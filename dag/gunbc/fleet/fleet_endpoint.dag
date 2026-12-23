@@ -1,34 +1,5 @@
 module gunbc.fleet.fleet_endpoint
 
-import std.types { Bool, Int, List, NonEmptyStr, Port, String, brand }
-import std.measure { Second, second_count }
-import std.decl_ref { decl_ref }
-import std.dissolution {
-  BoundDissolution,
-  UnboundDissolution,
-  bound_dissolution,
-  dissolution_trigger_ref,
-}
-import std.roster_frontier { FrontierRow, DeclSubject, frontier_row_decl, frontier_rows_well_formed }
-import std.error_primitives { Err, Ok, Result }
-import extdeps.dns.domain_name {
-  DomainName,
-  DnsLabel,
-  HostName,
-  domain_name_wire,
-  host_name_eq,
-  parse_host_name,
-}
-import extdeps.network.endpoint {
-  SocketAddress,
-  host_by_name,
-  render_uri_host,
-  socket_address,
-}
-import extdeps.uri { uri_https, uri_wire }
-import gunbc.fleet.fleet_naming { ProviderEndpoint, provider_endpoint, provider_endpoint_text }
-import gunbc.hostname_allocation { HostnameAllocation }
-import product.host_identity { HostIdentity }
 
 type ServiceEndpointAuthority
   = FleetDns
@@ -46,33 +17,33 @@ type FleetServiceRole
 type ServiceEndpointIdentity sole_constructor {
   authority: ServiceEndpointAuthority
   service: FleetServiceRole
-  member: ProviderEndpoint
-  host: HostName
-  port: Port
+  member: gunbc.fleet.fleet_naming.ProviderEndpoint
+  host: extdeps.dns.domain_name.HostName
+  port: std.types.Port
 }
 
 type ServiceEndpointRefusal
-  = HostUnparsable { service: FleetServiceRole, raw: NonEmptyStr }
-  | AuthorityWithoutProof { service: FleetServiceRole, claimed: ServiceEndpointAuthority, source: HostIdentity }
+  = HostUnparsable { service: FleetServiceRole, raw: std.types.NonEmptyStr }
+  | AuthorityWithoutProof { service: FleetServiceRole, claimed: ServiceEndpointAuthority, source: product.host_identity.HostIdentity }
 
 type ServiceEndpointUrlRefusal = UrlFormAbsent { service: FleetServiceRole }
 
 fn service_endpoint_identity(
   authority: ServiceEndpointAuthority,
   service: FleetServiceRole,
-  member: ProviderEndpoint,
-  port: Port,
-) -> Result<ServiceEndpointIdentity, ServiceEndpointRefusal> {
-  match parse_host_name(raw: provider_endpoint_text(endpoint: member) as String) {
-    Err { value: _ } => Err {
+  member: gunbc.fleet.fleet_naming.ProviderEndpoint,
+  port: std.types.Port,
+) -> std.error_primitives.Result<ServiceEndpointIdentity, ServiceEndpointRefusal> {
+  match extdeps.dns.domain_name.parse_host_name(raw: gunbc.fleet.fleet_naming.provider_endpoint_text(endpoint: member) as String) {
+    std.error_primitives.Err { value: _ } => std.error_primitives.Err {
       value: HostUnparsable {
         service: service,
-        raw: provider_endpoint_text(endpoint: member),
+        raw: gunbc.fleet.fleet_naming.provider_endpoint_text(endpoint: member),
       }
     }
-    Ok { value: host } =>
+    std.error_primitives.Ok { value: host } =>
       if !service_endpoint_authority_is_supported(authority: authority) {
-        Err {
+        std.error_primitives.Err {
           value: AuthorityWithoutProof {
             service: service,
             claimed: authority,
@@ -80,7 +51,7 @@ fn service_endpoint_identity(
           }
         }
       } else {
-        Ok {
+        std.error_primitives.Ok {
           value: ServiceEndpointIdentity {
             authority: authority,
             service: service,
@@ -97,32 +68,32 @@ fn service_endpoint_authority_is_supported(authority: ServiceEndpointAuthority) 
   authority != LiteralAddress
 }
 
-data fleet_endpoint_authority_frontier: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "service_endpoint_identity"),
+data fleet_endpoint_authority_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "service_endpoint_identity"),
     reason: "the authority argument (FleetDns / ProviderNameserver) is unchecked because no resolution or zone-ownership observation exists in dag/ to check it against; a caller can label a provider-derived name FleetDns and this gate cannot see the difference. Only LiteralAddress is refused today.",
-    dissolution: bound_dissolution(
-      ref: decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "EndpointResolutionEvidence"),
+    dissolution: std.dissolution.bound_dissolution(
+      ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "EndpointResolutionEvidence"),
     ),
   ),
 ]
 
 fn fleet_endpoint_authority_frontier_is_well_formed() -> Bool {
-  frontier_rows_well_formed(rows: fleet_endpoint_authority_frontier)
+  std.roster_frontier.frontier_rows_well_formed(rows: fleet_endpoint_authority_frontier)
 }
 
 fn authority_gap_frontier_names_this_gate() -> Bool {
   fleet_endpoint_authority_frontier.any(
     r => match r.subject {
-      DeclSubject { ref: d } =>
+      std.roster_frontier.DeclSubject { ref: d } =>
         d.module_path == "gunbc.fleet.fleet_endpoint" && d.decl_name == "service_endpoint_identity"
       _ => false
     },
   )
 }
 
-fn service_endpoint_address(endpoint: ServiceEndpointIdentity) -> SocketAddress {
-  socket_address(host: host_by_name(name: endpoint.host), port: endpoint.port)
+fn service_endpoint_address(endpoint: ServiceEndpointIdentity) -> extdeps.network.endpoint.SocketAddress {
+  extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_name(name: endpoint.host), port: endpoint.port)
 }
 
 fn service_role_publishes_url(role: FleetServiceRole) -> Bool {
@@ -138,14 +109,14 @@ fn service_role_publishes_url(role: FleetServiceRole) -> Bool {
 
 fn service_endpoint_https_url(
   endpoint: ServiceEndpointIdentity,
-) -> Result<NonEmptyStr, ServiceEndpointUrlRefusal> {
+) -> std.error_primitives.Result<std.types.NonEmptyStr, ServiceEndpointUrlRefusal> {
   if !service_role_publishes_url(role: endpoint.service) {
-    Err { value: UrlFormAbsent { service: endpoint.service } }
+    std.error_primitives.Err { value: UrlFormAbsent { service: endpoint.service } }
   } else {
-    let host_text = render_uri_host(host: host_by_name(name: endpoint.host))
-    Ok {
-      value: uri_wire(
-        uri: uri_https(locator: join([host_text, ":", to_string(endpoint.port as Int)], "") as NonEmptyStr),
+    let host_text = extdeps.network.endpoint.render_uri_host(host: extdeps.network.endpoint.host_by_name(name: endpoint.host))
+    std.error_primitives.Ok {
+      value: extdeps.uri.uri_wire(
+        uri: extdeps.uri.uri_https(locator: join([host_text, ":", to_string(endpoint.port as Int)], "") as std.types.NonEmptyStr),
       ),
     }
   }
@@ -155,27 +126,27 @@ fn service_endpoint_identity_eq(a: ServiceEndpointIdentity, b: ServiceEndpointId
   a.service == b.service
     && a.authority == b.authority
     && a.port == b.port
-    && host_name_eq(a: a.host, b: b.host)
+    && extdeps.dns.domain_name.host_name_eq(a: a.host, b: b.host)
 }
 
-data fleet_endpoint_deployment_risk_frontier: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.deployment_risk", decl_name: "deployment_external_binding_table"),
+data fleet_endpoint_deployment_risk_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.deployment_risk", decl_name: "deployment_external_binding_table"),
     reason: "a deployment-risk row is meant to name the service endpoint it is about; today it names only its external bindings, so an operator reading a ProdRisk row cannot see which service answering which member the row was filed against. The field is not added at P2 (model-only phase; the plan puts the cutover at P5), and ServiceEndpointIdentity is not slipped in beside it, which would be a second source for the same fact.",
-    dissolution: bound_dissolution(
-      ref: decl_ref(module_path: "gunbc.deployment_risk", decl_name: "deployment_risk_service_endpoint"),
+    dissolution: std.dissolution.bound_dissolution(
+      ref: std.decl_ref.decl_ref(module_path: "gunbc.deployment_risk", decl_name: "deployment_risk_service_endpoint"),
     ),
   ),
 ]
 
 fn fleet_endpoint_frontier_is_well_formed() -> Bool {
-  frontier_rows_well_formed(rows: fleet_endpoint_deployment_risk_frontier)
+  std.roster_frontier.frontier_rows_well_formed(rows: fleet_endpoint_deployment_risk_frontier)
 }
 
 fn deployment_risk_seam_names_the_binding_table() -> Bool {
   fleet_endpoint_deployment_risk_frontier.any(
     r => match r.subject {
-      DeclSubject { ref: d } =>
+      std.roster_frontier.DeclSubject { ref: d } =>
         d.module_path == "gunbc.deployment_risk" && d.decl_name == "deployment_external_binding_table"
       _ => false
     },
@@ -185,21 +156,21 @@ fn deployment_risk_seam_names_the_binding_table() -> Bool {
 fn deployment_risk_seam_does_not_dissolve_on_its_own_subject() -> Bool {
   fleet_endpoint_deployment_risk_frontier.all(
     r => match r.subject {
-      DeclSubject { ref: subject } => match r.dissolution {
-        BoundDissolution { trigger: t } => dissolution_trigger_ref(trigger: t) != subject
-        UnboundDissolution { description: _ } => false
+      std.roster_frontier.DeclSubject { ref: subject } => match r.dissolution {
+        std.dissolution.BoundDissolution { trigger: t } => std.dissolution.dissolution_trigger_ref(trigger: t) != subject
+        std.dissolution.UnboundDissolution { description: _ } => false
       }
       _ => false
     },
   )
 }
 
-data fleet_endpoint_transport_frontier: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "ServiceEndpointIdentity"),
+data fleet_endpoint_transport_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "ServiceEndpointIdentity"),
     reason: "the identity carries no transport slot: this phase serves HTTPS only, so the scheme is a contract of the module rather than a fact of an endpoint, and a service served over any other transport cannot be named here at all. The share role is refused a URL by service_role_publishes_url rather than being dressed in https://.",
-    dissolution: bound_dissolution(
-      ref: decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "ServiceEndpointTransport"),
+    dissolution: std.dissolution.bound_dissolution(
+      ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "ServiceEndpointTransport"),
     ),
   ),
 ]
@@ -207,17 +178,17 @@ data fleet_endpoint_transport_frontier: List<FrontierRow> = [
 fn transport_gap_frontier_names_the_identity_it_gates() -> Bool {
   fleet_endpoint_transport_frontier.all(
     r => match r.subject {
-      DeclSubject { ref: subject } =>
+      std.roster_frontier.DeclSubject { ref: subject } =>
         subject.module_path == "gunbc.fleet.fleet_endpoint"
           && subject.decl_name == "ServiceEndpointIdentity"
           && match r.dissolution {
-            BoundDissolution { trigger: t } => {
-              let trigger = dissolution_trigger_ref(trigger: t)
+            std.dissolution.BoundDissolution { trigger: t } => {
+              let trigger = std.dissolution.dissolution_trigger_ref(trigger: t)
               trigger != subject
                 && trigger.module_path == "gunbc.fleet.fleet_endpoint"
                 && trigger.decl_name == "ServiceEndpointTransport"
             }
-            UnboundDissolution { description: _ } => false
+            std.dissolution.UnboundDissolution { description: _ } => false
           }
       _ => false
     },
@@ -227,12 +198,12 @@ fn transport_gap_frontier_names_the_identity_it_gates() -> Bool {
 type ReachRequester
   = OperatorConsole
   | CiConvergence
-  | FleetPeerMember { member: HostIdentity }
+  | FleetPeerMember { member: product.host_identity.HostIdentity }
   | ExternalConsumer
 
 type ReachTarget
   = ServiceOnMember { endpoint: ServiceEndpointIdentity }
-  | MemberManagementSurface { member: HostIdentity, surface: ReachSurface }
+  | MemberManagementSurface { member: product.host_identity.HostIdentity, surface: ReachSurface }
   | MemberByAddress { endpoint: ServiceEndpointIdentity }
 
 type ReachSurface
@@ -258,15 +229,15 @@ type ReachDemand sole_constructor {
   transport: ReachTransport
   intent: ReachAuthorizationIntent
   duration: ReachDuration
-  justification: NonEmptyStr
+  justification: std.types.NonEmptyStr
 }
 
 type ReachDuration
   = ForSession
-  | ForWindow { window: Second }
+  | ForWindow { window: std.measure.Second }
 
 type ReachDemandRefusal
-  = JustificationMissing { requester: ReachRequester, target: ReachTarget, cause: NonEmptyStr }
+  = JustificationMissing { requester: ReachRequester, target: ReachTarget, cause: std.types.NonEmptyStr }
   | WindowNotPositive { requester: ReachRequester, target: ReachTarget }
 
 fn reach_demand(
@@ -275,23 +246,23 @@ fn reach_demand(
   transport: ReachTransport,
   intent: ReachAuthorizationIntent,
   duration: ReachDuration,
-  justification: NonEmptyStr,
-) -> Result<ReachDemand, ReachDemandRefusal> {
+  justification: std.types.NonEmptyStr,
+) -> std.error_primitives.Result<ReachDemand, ReachDemandRefusal> {
   let reason = justification as String
   if reason.trim() == "" {
-    Err {
+    std.error_primitives.Err {
       value: JustificationMissing {
         requester: requester,
         target: target,
-        cause: "the justification is whitespace, which states no reason" as NonEmptyStr,
+        cause: "the justification is whitespace, which states no reason" as std.types.NonEmptyStr,
       }
     }
   } else if !reach_duration_is_meaningful(duration: duration) {
-    Err {
+    std.error_primitives.Err {
       value: WindowNotPositive { requester: requester, target: target }
     }
   } else {
-    Ok {
+    std.error_primitives.Ok {
       value: ReachDemand {
         requester: requester,
         target: target,
@@ -307,7 +278,7 @@ fn reach_demand(
 fn reach_duration_is_meaningful(duration: ReachDuration) -> Bool {
   match duration {
     ForSession => true
-    ForWindow { window: w } => second_count(s: w) > 0
+    ForWindow { window: w } => std.measure.second_count(s: w) > 0
   }
 }
 

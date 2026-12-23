@@ -1,109 +1,8 @@
 module gunbc.roadmap.roadmap_served_observation
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_read_at }
-import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_of_read }
-import gunbc.site.markup { page_render_refusal_body }
-import gunbc.site.document { SiteStyles }
-import gunbc.roadmap.roadmap_style { roadmap_styles }
 
-import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day, roadmap_node_standing_key }
-import gunbc.roadmap.roadmap_work_item_projection {
-  roadmap_projection_document_for_read, roadmap_work_item_projection_refusal_json,
-}
-import gunbc.planning.positions { plan_positions }
-import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_json, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
-import gunbc.roadmap.roadmap_claim_balance_document { roadmap_claim_balance_document_json, roadmap_claim_balance_document_refusal_json }
-import gunbc.roadmap.roadmap_event_carrier {
-  roadmap_standings_at_head_read, StandingsAtHead, StandingsAtHeadUnobserved,
-  roadmap_event_carrier_layout_for_instance, roadmap_events_read_all,
-  roadmap_projection_read_one_snapshot, CarrierProjectionRead,
-  CarrierClosed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed, RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, RoadmapStandingsAtHead,
-}
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  FilesystemFileObservation,
-  FilesystemFileRead,
-  FilesystemFileAbsent,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  filesystem_established_absence_detail,
-}
-import gunbc.filesystem_file_observe { filesystem_file_observation_of_path }
-import std.algebra { trim }
-import extdeps.time.rfc3339 {
-  Rfc3339Timestamp, Rfc3339Comparison,
-  Rfc3339Precedes, Rfc3339Follows, Rfc3339Simultaneous, Rfc3339OrderUndecidable,
-  rfc3339_is_canonically_spelled, rfc3339_compare,
-  Rfc3339InstantParse, Rfc3339InstantParsed, Rfc3339InstantRefused,
-  rfc3339_parse_instant, rfc3339_instant_unix_seconds,
-}
-import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
-import std.host_text { replace }
-import extdeps.http.server { http_extension_field_name, HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused, ServeResponseHeader, ServeResponseHeaderField }
-import std.measure { Second, second_count }
-import std.checked_arithmetic { checked_int_to_nat }
-import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
-import gunbc.live_deploy.release_locus {
-  ReleaseRecordReport, release_record_report_standing, release_record_report_source_revision,
-  release_record_report_artifact_digest, release_record_standing_matched,
-  release_record_standing_malformed, release_record_standing_unreadable,
-  ReleaseRecordIdentityAdmitted, ReleaseRecordIdentityRefused,
-  release_record_identity_admission, release_record_artifact_digest_canonical,
-}
-import std.content_hash { content_hash_tagged_structural, content_hash_atom }
-import extdeps.http.server { MediaType, text_html_utf8, text_plain_utf8, application_json_utf8, ServeHttpResponse }
-import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
-import extdeps.languages.json.emit {
-  JsonValue, JsonString, JsonArray, JsonNull, JsonBool, JsonNumber, JsonObject, JsonKeyValue,
-  serialize_json, json_string, json_array, json_object, json_kv,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import gunbc.host.host_layout { instance_receipts_dir }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.auth.profile_store_root { profile_store }
-import gunbc.auth.profile_projection { profile_store_roster, ProfileStoreRead, ProfileStoreUnread, PrincipalProfile }
-import gunbc.roadmap.roadmap_page {
-  DailyWorkspaceProjection, daily_workspace_projection, daily_workspace_page_from_projection,
-  issue_query_snapshot_for_workspace, RoadmapRenderSource, RenderSourceRecorded,
-}
-import gunbc.roadmap.roadmap_event_carrier { RoadmapStandingsAtHead }
-import gunbc.roadmap.roadmap_claim_balance {
-  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, claim_balance_projection_of_read,
-}
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused, declared_roadmap_nodes }
-import gunbc.roadmap.roadmap_site_surface_render { site_artifact_digest }
 
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchHostStanding, LaunchHostObserved, LaunchHostObserveOnly, LaunchHostHalted, LaunchHostUnobserved,
-  launch_identity_of_json, LaunchIdentityDecoded, LaunchIdentityUnreadable, launch_identity_revision_hex,
-}
-import gunbc.fleet.origin_main_revision_observe { LocalTreeRevisionObserved, LocalTreeRevisionUnobserved }
-import extdeps.git.object_store { git_object_id_wire_hex }
 
-import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
-import gunbc.roadmap.roadmap_presentation { AttemptRevisionObservation, stale_attempt_nodes }
-import gunbc.roadmap.roadmap_session_placement {
-  SessionSlotSnapshot, session_slot_snapshot_for_instance, session_slot_snapshot_records,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltPassOutcome, BeltPassRecorded, BeltPassFailed,
-  belt_capacity_of_instance,
-  belt_launch_host_standing_for_page_over,
-  belt_sessions_observe_for_instance, belt_sessions_observed_json, belt_sessions_http_status,
-  belt_attempts_observe_for_instance, belt_attempts_observed_json, belt_attempts_http_status,
-  belt_attempt_outcome_rows_for_instance, BeltAttempts, AttemptsObserved, AttemptsRefused,
-  belt_workflow_attempts_from_refs, belt_workflow_plan_of, ObserveServedWorkflow, WorkflowAttemptsAllNodes,
-  belt_workflow_attempts_observed_json_for_instance, belt_workflow_attempts_http_status, belt_items_by_identity_of_plan,
-  BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
-}
 
 
 type ServedObservationKind
@@ -135,7 +34,7 @@ type ServedObservationSource {
 type ServedObservationSnapshot {
   observed_at: String
   source: ServedObservationSource
-  surfaces: List<ServedObservationSurface>
+  surfaces: std.types.List<ServedObservationSurface>
 }
 
 type ServedObservationEntry {
@@ -147,7 +46,7 @@ type ServedObservationEntry {
 type ServedObservationIndex {
   observed_at: String
   source: ServedObservationSource
-  entries: List<ServedObservationEntry>
+  entries: std.types.List<ServedObservationEntry>
 }
 
 type ServedObservationRead
@@ -159,17 +58,17 @@ data served_observation_schema: String = "roadmap-served-observation/v5"
 
 data served_observation_index_file_name: String = "served-observation.json"
 
-fn served_observation_path_for_instance(instance: HostDashboardInstance) -> String {
+fn served_observation_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
   join([
-    instance_receipts_dir(instance_root: instance.instance_root as String),
+    gunbc.host.host_layout.instance_receipts_dir(instance_root: instance.instance_root as String),
     "/",
     served_observation_index_file_name,
   ], "")
 }
 
-fn served_observation_body_path_for_instance(instance: HostDashboardInstance, kind: ServedObservationKind) -> String {
+fn served_observation_body_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, kind: ServedObservationKind) -> String {
   join([
-    instance_receipts_dir(instance_root: instance.instance_root as String),
+    gunbc.host.host_layout.instance_receipts_dir(instance_root: instance.instance_root as String),
     "/served-observation-",
     served_observation_kind_key(kind: kind),
     ".body",
@@ -202,16 +101,16 @@ fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
   }
 }
 
-fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) -> MediaType {
+fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) -> extdeps.http.server.MediaType {
   match kind {
-    DailyPage => if status == 200 { text_html_utf8 } else { text_plain_utf8 }
-    AttemptsJson => application_json_utf8
-    WorkflowJson => application_json_utf8
-    IssueQueryRows => text_plain_utf8
-    SessionsJson => application_json_utf8
-    StandingsJson => application_json_utf8
-    ProjectionJson => application_json_utf8
-    ClaimBalanceJson => application_json_utf8
+    DailyPage => if status == 200 { extdeps.http.server.text_html_utf8 } else { extdeps.http.server.text_plain_utf8 }
+    AttemptsJson => extdeps.http.server.application_json_utf8
+    WorkflowJson => extdeps.http.server.application_json_utf8
+    IssueQueryRows => extdeps.http.server.text_plain_utf8
+    SessionsJson => extdeps.http.server.application_json_utf8
+    StandingsJson => extdeps.http.server.application_json_utf8
+    ProjectionJson => extdeps.http.server.application_json_utf8
+    ClaimBalanceJson => extdeps.http.server.application_json_utf8
   }
 }
 
@@ -242,201 +141,201 @@ fn served_observation_status_of_label(label: String) -> ServedObservationStatusD
   else { ServedObservationStatusUnknown { label: label } }
 }
 
-fn served_current_revision_hex(launch: LaunchHostStanding) -> String {
+fn served_current_revision_hex(launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding) -> String {
   match launch {
-    LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision, sessions: _, capacity: _, mode: _, orders: _ } =>
+    gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision, sessions: _, capacity: _, mode: _, orders: _ } =>
       match revision {
-        LocalTreeRevisionObserved { revision: oid } => git_object_id_wire_hex(oid: oid) as String
-        LocalTreeRevisionUnobserved { cause: _ } => ""
+        gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionObserved { revision: oid } => extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String
+        gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionUnobserved { cause: _ } => ""
       }
-    LaunchHostObserveOnly { instance_id: _ } => ""
-    LaunchHostHalted { instance_id: _, gate: _, refusal: _ } => ""
-    LaunchHostUnobserved { reason: _ } => ""
+    gunbc.roadmap.roadmap_launch_admission.LaunchHostObserveOnly { instance_id: _ } => ""
+    gunbc.roadmap.roadmap_launch_admission.LaunchHostHalted { instance_id: _, gate: _, refusal: _ } => ""
+    gunbc.roadmap.roadmap_launch_admission.LaunchHostUnobserved { reason: _ } => ""
   }
 }
 
-fn attempt_launch_revision_hex(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> String {
-  let read = attempt_state_read_at(instance: instance, node: node_id, attempt_key: attempt_key, member: AttemptLaunchIdentity)
+fn attempt_launch_revision_hex(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  let read = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: instance, node: node_id, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity)
   match read {
-    FilesystemReadRefused { error: _ } => ""
-    FilesystemReadSucceeded { content: c } =>
-      match parse_json_document(s: c) {
-        JsonDocumentUnreadable { gap: _ } => ""
-        JsonDocumentParsed { value: doc } =>
-          match launch_identity_of_json(doc: doc) {
-            LaunchIdentityDecoded { identity } => launch_identity_revision_hex(id: identity)
-            LaunchIdentityUnreadable { reason: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } =>
+      match extdeps.languages.json.parse.parse_json_document(s: c) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ""
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+          match gunbc.roadmap.roadmap_launch_admission.launch_identity_of_json(doc: doc) {
+            gunbc.roadmap.roadmap_launch_admission.LaunchIdentityDecoded { identity } => gunbc.roadmap.roadmap_launch_admission.launch_identity_revision_hex(id: identity)
+            gunbc.roadmap.roadmap_launch_admission.LaunchIdentityUnreadable { reason: _ } => ""
           }
       }
   }
 }
 
-fn served_attempt_revision_observations(instance: HostDashboardInstance, attempts: List<WorkflowAttemptProgress>) -> List<AttemptRevisionObservation> {
-  map(attempts, p => AttemptRevisionObservation {
+fn served_attempt_revision_observations(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempts: std.types.List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>) -> std.types.List<gunbc.roadmap.roadmap_presentation.AttemptRevisionObservation> {
+  map(attempts, p => gunbc.roadmap.roadmap_presentation.AttemptRevisionObservation {
     node_id: p.node_id,
     launch_revision_hex: attempt_launch_revision_hex(instance: instance, node_id: p.node_id, attempt_key: p.attempt_key),
   })
 }
 
 type ServedAttemptViews {
-  observed: BeltWorkflowAttempts
-  stale_nodes: List<String>
-  profiles: List<PrincipalProfile>
+  observed: gunbc.roadmap.roadmap_belt_actuate.BeltWorkflowAttempts
+  stale_nodes: std.types.List<String>
+  profiles: std.types.List<gunbc.auth.profile_projection.PrincipalProfile>
 }
 
-fn served_attempt_views(instance: HostDashboardInstance, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedAttemptViews {
+fn served_attempt_views(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, observed: gunbc.roadmap.roadmap_belt_actuate.BeltWorkflowAttempts, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding) -> ServedAttemptViews {
   let stale_nodes = match observed {
-    WorkflowAttemptsObserved { attempts } => stale_attempt_nodes(
+    gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts } => gunbc.roadmap.roadmap_presentation.stale_attempt_nodes(
       observations: served_attempt_revision_observations(instance: instance, attempts: attempts),
       current_revision_hex: served_current_revision_hex(launch: launch),
     )
-    WorkflowAttemptsRefused { reason: _ } => []
+    gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason: _ } => []
   }
   ServedAttemptViews {
     observed: observed, stale_nodes: stale_nodes, profiles: served_observation_profiles_for_instance(instance: instance),
   }
 }
 
-fn served_workspace_projection(plan: RoadmapAuthorityProjection, views: ServedAttemptViews, launch: LaunchHostStanding, standings: RoadmapStandings) -> DailyWorkspaceProjection {
-  daily_workspace_projection(
+fn served_workspace_projection(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, views: ServedAttemptViews, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings) -> gunbc.roadmap.roadmap_page.DailyWorkspaceProjection {
+  gunbc.roadmap.roadmap_page.daily_workspace_projection(
     proj: plan,
     attempts: match views.observed {
-      WorkflowAttemptsObserved { attempts } => attempts
-      WorkflowAttemptsRefused { reason: _ } => []
+      gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts } => attempts
+      gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason: _ } => []
     },
     attempts_refused: match views.observed {
-      WorkflowAttemptsObserved { attempts: _ } => none
-      WorkflowAttemptsRefused { reason } => Present { value: reason }
+      gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts: _ } => none
+      gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason } => Present { value: reason }
     },
     standings: standings, launch: launch, stale_nodes: views.stale_nodes, profiles: views.profiles,
   )
 }
 
-fn served_observation_daily_surface_over(projection: DailyWorkspaceProjection, source: RoadmapRenderSource, stylesheet: SiteStyles = roadmap_styles()) -> ServedObservationSurface {
-  let page = daily_workspace_page_from_projection(projection: projection, source: source, stylesheet: stylesheet)
-  match try_serialize_html_source(node: page) {
-    EmitOk { html } => ServedObservationSurface { kind: DailyPage, status: 200, body: html }
-    EmitRejected { reason } => ServedObservationSurface { kind: DailyPage, status: 500, body: page_render_refusal_body(reason: reason) }
+fn served_observation_daily_surface_over(projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection, source: gunbc.roadmap.roadmap_page.RoadmapRenderSource, stylesheet: gunbc.site.document.SiteStyles = gunbc.roadmap.roadmap_style.roadmap_styles()) -> ServedObservationSurface {
+  let page = gunbc.roadmap.roadmap_page.daily_workspace_page_from_projection(projection: projection, source: source, stylesheet: stylesheet)
+  match extdeps.languages.html.try_serialize_html_source(node: page) {
+    extdeps.languages.html.EmitOk { html } => ServedObservationSurface { kind: DailyPage, status: 200, body: html }
+    extdeps.languages.html.EmitRejected { reason } => ServedObservationSurface { kind: DailyPage, status: 500, body: gunbc.site.markup.page_render_refusal_body(reason: reason) }
   }
 }
 
-fn served_standings_after_snapshot_close(read: CarrierClosed<RoadmapStandings>) -> RoadmapStandings {
+fn served_standings_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_log.RoadmapStandings>) -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
   match read.close {
-    SnapshotNotOpened => read.result
-    SnapshotClosed => read.result
-    SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
   }
 }
 
-fn served_observation_profiles_for_instance(instance: HostDashboardInstance) -> List<PrincipalProfile> {
-  match profile_store_roster(reading: profile_store(instance: instance)) {
-    ProfileStoreRead { profiles, skipped: _ } => profiles
-    ProfileStoreUnread { step: _, reason: _ } => []
+fn served_observation_profiles_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.auth.profile_projection.PrincipalProfile> {
+  match gunbc.auth.profile_projection.profile_store_roster(reading: gunbc.auth.profile_store_root.profile_store(instance: instance)) {
+    gunbc.auth.profile_projection.ProfileStoreRead { profiles, skipped: _ } => profiles
+    gunbc.auth.profile_projection.ProfileStoreUnread { step: _, reason: _ } => []
   }
 }
 
-fn served_observation_attempts_surface_for_instance(instance: HostDashboardInstance) -> ServedObservationSurface {
+fn served_observation_attempts_surface_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ServedObservationSurface {
   served_observation_attempts_over_refs(
-    instance: instance, a: belt_attempts_observe_for_instance(instance: instance),
-    sessions: session_slot_snapshot_for_instance(instance: instance),
+    instance: instance, a: gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observe_for_instance(instance: instance),
+    sessions: gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_for_instance(instance: instance),
   )
 }
 
-fn served_observation_attempts_over_refs(instance: HostDashboardInstance, a: BeltAttempts, sessions: SessionSlotSnapshot) -> ServedObservationSurface {
-  let slots = session_slot_snapshot_records(snapshot: sessions)
+fn served_observation_attempts_over_refs(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, a: gunbc.roadmap.roadmap_belt_actuate.BeltAttempts, sessions: gunbc.roadmap.roadmap_session_placement.SessionSlotSnapshot) -> ServedObservationSurface {
+  let slots = gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_records(snapshot: sessions)
   let outcomes = match a {
-    AttemptsObserved { attempts } => belt_attempt_outcome_rows_for_instance(instance: instance, attempts: attempts)
-    AttemptsRefused { reason: _ } => []
+    gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved { attempts } => gunbc.roadmap.roadmap_belt_actuate.belt_attempt_outcome_rows_for_instance(instance: instance, attempts: attempts)
+    gunbc.roadmap.roadmap_belt_actuate.AttemptsRefused { reason: _ } => []
   }
-  ServedObservationSurface { kind: AttemptsJson, status: belt_attempts_http_status(a: a), body: belt_attempts_observed_json(a: a, slots: slots, outcomes: outcomes) }
+  ServedObservationSurface { kind: AttemptsJson, status: gunbc.roadmap.roadmap_belt_actuate.belt_attempts_http_status(a: a), body: gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(a: a, slots: slots, outcomes: outcomes) }
 }
 
-fn served_observation_workflow_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, views: ServedAttemptViews) -> ServedObservationSurface {
+fn served_observation_workflow_surface_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, views: ServedAttemptViews) -> ServedObservationSurface {
   let observed = views.observed
   let stale_nodes = views.stale_nodes
   ServedObservationSurface {
     kind: WorkflowJson,
-    status: belt_workflow_attempts_http_status(observed: observed),
-    body: belt_workflow_attempts_observed_json_for_instance(instance: instance, observed: observed, items: belt_items_by_identity_of_plan(plan: plan), stale_nodes: stale_nodes),
+    status: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempts_http_status(observed: observed),
+    body: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempts_observed_json_for_instance(instance: instance, observed: observed, items: gunbc.roadmap.roadmap_belt_actuate.belt_items_by_identity_of_plan(plan: plan), stale_nodes: stale_nodes),
   }
 }
 
-fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
+fn served_observation_standings_surface_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, observed_at: String, identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> ServedObservationSurface {
   served_observation_standings_surface_over_read(
     plan: plan,
     observed_at: observed_at,
     identity: identity,
-    read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+    read: served_head_read_after_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_standings_at_head_read(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance))))
 }
 
-fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSurface {
+fn served_observation_standings_surface_over_read(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, observed_at: String, identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, read: gunbc.roadmap.roadmap_event_carrier.RoadmapStandingsAtHead) -> ServedObservationSurface {
   match plan {
-    RoadmapAuthorityProjectionRefused { detail } => ServedObservationSurface {
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } => ServedObservationSurface {
       kind: StandingsJson, status: 503,
-      body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: detail)),
+      body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: detail)),
     }
-    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
       match read {
-        StandingsAtHead { head, rows } => ServedObservationSurface {
+        gunbc.roadmap.roadmap_event_carrier.StandingsAtHead { head, rows } => ServedObservationSurface {
           kind: StandingsJson, status: 200,
-          body: serialize_json(v: roadmap_standings_document_json(log_head: head, observed_at: observed_at, declared: declared_roadmap_nodes(), rows: rows, plan: plan, identity: identity)),
+          body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_json(log_head: head, observed_at: observed_at, declared: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), rows: rows, plan: plan, identity: identity)),
         }
-        StandingsAtHeadUnobserved { step, reason } => ServedObservationSurface {
+        gunbc.roadmap.roadmap_event_carrier.StandingsAtHeadUnobserved { step, reason } => ServedObservationSurface {
           kind: StandingsJson, status: 503,
-          body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: step, reason: reason)),
+          body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_refusal_json(observed_at: observed_at, step: step, reason: reason)),
         }
       }
   }
 }
 
-fn served_observation_claim_balance_surface(observed_at: String, identity: ServedReleaseIdentity, account: ServedObservationAccount) -> ServedObservationSurface {
-  let projection = claim_balance_projection_of_read(read: account.events)
+fn served_observation_claim_balance_surface(observed_at: String, identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, account: ServedObservationAccount) -> ServedObservationSurface {
+  let projection = gunbc.roadmap.roadmap_claim_balance.claim_balance_projection_of_read(read: account.events)
   match projection {
-    ClaimBalanceUnobserved { reason } => ServedObservationSurface {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => ServedObservationSurface {
       kind: ClaimBalanceJson, status: 503,
-      body: serialize_json(v: roadmap_claim_balance_document_refusal_json(observed_at: observed_at, reason: reason)),
+      body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_claim_balance_document.roadmap_claim_balance_document_refusal_json(observed_at: observed_at, reason: reason)),
     }
-    ClaimBalanceObserved { totals: _, nodes: _ } => if account.source.acceptance_log_head == "" {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals: _, nodes: _ } => if account.source.acceptance_log_head == "" {
       ServedObservationSurface {
         kind: ClaimBalanceJson, status: 503,
-        body: serialize_json(v: roadmap_claim_balance_document_refusal_json(
+        body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_claim_balance_document.roadmap_claim_balance_document_refusal_json(
           observed_at: observed_at,
           reason: join(["the log head the tick read is unobserved: ", account.source.acceptance_log_refusal], ""))),
       }
     } else {
       ServedObservationSurface {
         kind: ClaimBalanceJson, status: 200,
-        body: serialize_json(v: roadmap_claim_balance_document_json(
-          observed_at: observed_at, log_head: account.source.acceptance_log_head as NonEmptyStr,
+        body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_claim_balance_document.roadmap_claim_balance_document_json(
+          observed_at: observed_at, log_head: account.source.acceptance_log_head as std.types.NonEmptyStr,
           identity: identity, projection: projection)),
       }
     }
   }
 }
 
-fn served_observation_projection_surface_for_instance(instance: HostDashboardInstance, observed_at: String, account: ServedObservationAccount) -> ServedObservationSurface {
+fn served_observation_projection_surface_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, observed_at: String, account: ServedObservationAccount) -> ServedObservationSurface {
   let standings = account.standings
   match account.events {
-    AllEventsReadRefused { step, reason } => ServedObservationSurface {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => ServedObservationSurface {
       kind: ProjectionJson, status: 503,
-      body: serialize_json(v: roadmap_work_item_projection_refusal_json(read_on: observed_at, step: step, reason: reason)),
+      body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_work_item_projection_refusal_json(read_on: observed_at, step: step, reason: reason)),
     }
-    AllEventsRead { envelopes } => match roadmap_acceptance_day(text: substring(s: observed_at, start: 0, end: 10)) {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: substring(s: observed_at, start: 0, end: 10)) {
       Absent => ServedObservationSurface {
         kind: ProjectionJson, status: 503,
-        body: serialize_json(v: roadmap_work_item_projection_refusal_json(read_on: observed_at, step: "read_day", reason: "the tick clock carries no parseable YYYY-MM-DD day")),
+        body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_work_item_projection_refusal_json(read_on: observed_at, step: "read_day", reason: "the tick clock carries no parseable YYYY-MM-DD day")),
       }
-      Present { value: read_on_date } => match checked_int_to_nat(n: roadmap_projection_assumed_findings_count()) {
+      Present { value: read_on_date } => match std.checked_arithmetic.checked_int_to_nat(n: roadmap_projection_assumed_findings_count()) {
         Absent => ServedObservationSurface {
           kind: ProjectionJson, status: 503,
-          body: serialize_json(v: roadmap_work_item_projection_refusal_json(read_on: observed_at, step: "findings_count", reason: "the assumed findings count is not a natural number")),
+          body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_work_item_projection_refusal_json(read_on: observed_at, step: "findings_count", reason: "the assumed findings count is not a natural number")),
         }
         Present { value: findings } => ServedObservationSurface {
           kind: ProjectionJson, status: 200,
-          body: serialize_json(v: roadmap_projection_document_for_read(
-            nodes: map(plan_positions, b => b.node),
+          body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read(
+            nodes: map(gunbc.planning.positions.plan_positions, b => b.node),
             read_on_date: read_on_date,
-            workers: belt_capacity_of_instance(instance: instance),
+            workers: gunbc.roadmap.roadmap_belt_actuate.belt_capacity_of_instance(instance: instance),
             findings_count: findings,
             standings: standings,
             envs: envelopes,
@@ -449,41 +348,41 @@ fn served_observation_projection_surface_for_instance(instance: HostDashboardIns
 
 fn roadmap_projection_assumed_findings_count() -> Int { 4 }
 
-fn served_observation_sessions_surface_for_instance(instance: HostDashboardInstance) -> ServedObservationSurface {
-  let o = belt_sessions_observe_for_instance(instance: instance)
-  ServedObservationSurface { kind: SessionsJson, status: belt_sessions_http_status(o: o), body: belt_sessions_observed_json(o: o) }
+fn served_observation_sessions_surface_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ServedObservationSurface {
+  let o = gunbc.roadmap.roadmap_belt_actuate.belt_sessions_observe_for_instance(instance: instance)
+  ServedObservationSurface { kind: SessionsJson, status: gunbc.roadmap.roadmap_belt_actuate.belt_sessions_http_status(o: o), body: gunbc.roadmap.roadmap_belt_actuate.belt_sessions_observed_json(o: o) }
 }
 
-fn served_observation_source_of(identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead, record: ReleaseRecordReport) -> ServedObservationSource {
+fn served_observation_source_of(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, read: gunbc.roadmap.roadmap_event_carrier.RoadmapStandingsAtHead, record: gunbc.live_deploy.release_locus.ReleaseRecordReport) -> ServedObservationSource {
   match read {
-    StandingsAtHead { head, rows: _ } => ServedObservationSource {
-      source_head: git_object_id_wire_hex(oid: identity.revision) as String,
+    gunbc.roadmap.roadmap_event_carrier.StandingsAtHead { head, rows: _ } => ServedObservationSource {
+      source_head: extdeps.git.object_store.git_object_id_wire_hex(oid: identity.revision) as String,
       release_identity: identity.surface.digest as String,
       acceptance_log_head: head as String,
       acceptance_log_refusal: "",
-      release_record_standing: release_record_report_standing(report: record),
-      release_record_source: release_record_report_source_revision(report: record),
-      release_record_artifact: release_record_report_artifact_digest(report: record),
+      release_record_standing: gunbc.live_deploy.release_locus.release_record_report_standing(report: record),
+      release_record_source: gunbc.live_deploy.release_locus.release_record_report_source_revision(report: record),
+      release_record_artifact: gunbc.live_deploy.release_locus.release_record_report_artifact_digest(report: record),
     }
-    StandingsAtHeadUnobserved { step, reason } => ServedObservationSource {
-      source_head: git_object_id_wire_hex(oid: identity.revision) as String,
+    gunbc.roadmap.roadmap_event_carrier.StandingsAtHeadUnobserved { step, reason } => ServedObservationSource {
+      source_head: extdeps.git.object_store.git_object_id_wire_hex(oid: identity.revision) as String,
       release_identity: identity.surface.digest as String,
       acceptance_log_head: "",
       acceptance_log_refusal: join([step, ": ", reason], ""),
-      release_record_standing: release_record_report_standing(report: record),
-      release_record_source: release_record_report_source_revision(report: record),
-      release_record_artifact: release_record_report_artifact_digest(report: record),
+      release_record_standing: gunbc.live_deploy.release_locus.release_record_report_standing(report: record),
+      release_record_source: gunbc.live_deploy.release_locus.release_record_report_source_revision(report: record),
+      release_record_artifact: gunbc.live_deploy.release_locus.release_record_report_artifact_digest(report: record),
     }
   }
 }
 
 type ServedObservationAccount {
   source: ServedObservationSource
-  standings: RoadmapStandings
-  events: RoadmapAllEventsRead
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings
+  events: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead
 }
 
-fn served_observation_account_of(identity: ServedReleaseIdentity, read: CarrierProjectionRead, record: ReleaseRecordReport) -> ServedObservationAccount {
+fn served_observation_account_of(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, read: gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead, record: gunbc.live_deploy.release_locus.ReleaseRecordReport) -> ServedObservationAccount {
   ServedObservationAccount {
     source: served_observation_source_of(identity: identity, read: read.at_head, record: record),
     standings: served_standings_of_head_read(read: read.at_head),
@@ -491,8 +390,8 @@ fn served_observation_account_of(identity: ServedReleaseIdentity, read: CarrierP
   }
 }
 
-fn served_observation_render_source(observed_at: String, source: ServedObservationSource) -> RoadmapRenderSource {
-  RenderSourceRecorded {
+fn served_observation_render_source(observed_at: String, source: ServedObservationSource) -> gunbc.roadmap.roadmap_page.RoadmapRenderSource {
+  gunbc.roadmap.roadmap_page.RenderSourceRecorded {
     observed_at: observed_at,
     source_head: source.source_head,
     release_identity: source.release_identity,
@@ -512,21 +411,21 @@ fn served_projection_inputs(
   account: ServedObservationAccount, observed_at: String, worker_count: Int, findings_count: Int,
 ) -> ServedProjectionInputs? {
   let source = account.source
-  if source.release_record_standing != release_record_standing_matched
+  if source.release_record_standing != gunbc.live_deploy.release_locus.release_record_standing_matched
     || source.release_record_source != source.source_head || source.source_head == ""
-    || source.release_identity == "" || release_record_artifact_digest_canonical(digest: source.release_record_artifact) == ""
+    || source.release_identity == "" || gunbc.live_deploy.release_locus.release_record_artifact_digest_canonical(digest: source.release_record_artifact) == ""
     || source.acceptance_log_head == "" || source.acceptance_log_refusal != ""
     || string_length(s: observed_at) < 10 {
     none
   } else {
     let day = substring(s: observed_at, start: 0, end: 10)
-    match roadmap_acceptance_day(text: day) {
+    match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: day) {
       Absent => none
       Present { value: _ } => match account.events {
-        AllEventsReadRefused { step: _, reason: _ } => none
-        AllEventsRead { envelopes } => match account.standings {
-          StandingsUnobserved { reason: _ } => none
-          StandingsObserved { rows } => {
+        gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => none
+        gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => match account.standings {
+          gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: _ } => none
+          gunbc.roadmap.roadmap_event_log.StandingsObserved { rows } => {
             let payload = join([
               served_observation_identity_frame(member: served_observation_source_identity_text(source: source)),
               served_observation_identity_frame(member: day),
@@ -536,12 +435,12 @@ fn served_projection_inputs(
                 served_observation_identity_frame(member: e.id as String)), "")),
               served_observation_identity_frame(member: join(map(rows, r => join([
                 served_observation_identity_frame(member: r.identity as String),
-                served_observation_identity_frame(member: roadmap_node_standing_key(s: r.standing)),
+                served_observation_identity_frame(member: gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: r.standing)),
               ], "")), "")),
             ], "")
-            Present { value: ServedProjectionInputs { digest: content_hash_tagged_structural(
-              tag: "roadmap-projection-inputs-v1" as NonEmptyStr,
-              payload: content_hash_atom(value: payload as NonEmptyStr),
+            Present { value: ServedProjectionInputs { digest: std.content_hash.content_hash_tagged_structural(
+              tag: "roadmap-projection-inputs-v1" as std.types.NonEmptyStr,
+              payload: std.content_hash.content_hash_atom(value: payload as std.types.NonEmptyStr),
             ).digest as String } }
           }
         }
@@ -551,19 +450,19 @@ fn served_projection_inputs(
 }
 
 fn served_projection_receipt(inputs: ServedProjectionInputs, snapshot_identity: String) -> String {
-  content_hash_tagged_structural(
-    tag: "roadmap-projection-in-snapshot-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: join([
+  std.content_hash.content_hash_tagged_structural(
+    tag: "roadmap-projection-in-snapshot-v1" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: join([
       served_observation_identity_frame(member: inputs.digest),
       served_observation_identity_frame(member: snapshot_identity),
-    ], "") as NonEmptyStr),
+    ], "") as std.types.NonEmptyStr),
   ).digest as String
 }
 
 fn served_projection_previous_entry(raw: String, inputs: ServedProjectionInputs) -> ServedObservationEntry? {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: doc } => match served_observation_decode_document(doc: doc) {
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match served_observation_decode_document(doc: doc) {
       ServedObservationPresent { index } => {
         let receipt = served_projection_receipt(inputs: inputs, snapshot_identity: served_observation_identity_hex(index: index))
         if served_observation_string_member(v: doc, key: "projection_receipt") != Present { value: receipt } {
@@ -580,9 +479,9 @@ fn served_projection_previous_entry(raw: String, inputs: ServedProjectionInputs)
   }
 }
 
-fn served_projection_previous_body(instance: HostDashboardInstance, inputs: ServedProjectionInputs) -> String? {
-  match filesystem_file_observation_of_path(path: served_observation_path_for_instance(instance: instance)) {
-    FilesystemFileRead { path: _, content } => match served_projection_previous_entry(raw: content, inputs: inputs) {
+fn served_projection_previous_body(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, inputs: ServedProjectionInputs) -> String? {
+  match gunbc.filesystem_file_observe.filesystem_file_observation_of_path(path: served_observation_path_for_instance(instance: instance)) {
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => match served_projection_previous_entry(raw: content, inputs: inputs) {
       Absent => none
       Present { value: entry } => match served_observation_body_read_for_instance(instance: instance, entry: entry) {
         ServedObservationBodyPresent { body } => Present { value: body }
@@ -594,17 +493,17 @@ fn served_projection_previous_body(instance: HostDashboardInstance, inputs: Serv
 }
 
 fn served_observation_snapshot_observe_over(
-  instance: HostDashboardInstance, read: CarrierProjectionRead, observed_at: String,
-  identity: ServedReleaseIdentity, account: ServedObservationAccount, projection_inputs: ServedProjectionInputs?,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, read: gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead, observed_at: String,
+  identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, account: ServedObservationAccount, projection_inputs: ServedProjectionInputs?,
 ) -> ServedObservationSnapshot {
-  let plan = roadmap_plan_projection_of_read(read: read.events)
-  let refs = belt_attempts_observe_for_instance(instance: instance)
-  let sessions = session_slot_snapshot_for_instance(instance: instance)
-  let observed = belt_workflow_attempts_from_refs(
-    instance: instance, scope: WorkflowAttemptsAllNodes, refs: refs,
-    workflow_observation: ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan), slots: sessions },
+  let plan = gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_of_read(read: read.events)
+  let refs = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observe_for_instance(instance: instance)
+  let sessions = gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_for_instance(instance: instance)
+  let observed = gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempts_from_refs(
+    instance: instance, scope: gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsAllNodes, refs: refs,
+    workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow { plan: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_of(plan: plan), slots: sessions },
   )
-  let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
+  let launch = gunbc.roadmap.roadmap_belt_actuate.belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
   let views = served_attempt_views(instance: instance, observed: observed, launch: launch)
   let workspace = served_workspace_projection(plan: plan, views: views, launch: launch, standings: account.standings)
   let previous_projection = match projection_inputs {
@@ -631,7 +530,7 @@ fn served_observation_snapshot_observe_over(
 }
 
 fn served_observation_body_digest(body: String) -> String {
-  site_artifact_digest(body: body).digest as String
+  gunbc.roadmap.roadmap_site_surface_render.site_artifact_digest(body: body).digest as String
 }
 
 fn served_observation_entry_of_surface(s: ServedObservationSurface) -> ServedObservationEntry {
@@ -679,105 +578,105 @@ fn served_observation_identity_text(index: ServedObservationIndex) -> String {
 }
 
 fn served_observation_identity_hex(index: ServedObservationIndex) -> String {
-  content_hash_tagged_structural(
-    tag: "roadmap-served-observation-v2" as NonEmptyStr,
-    payload: content_hash_atom(value: served_observation_identity_text(index: index) as NonEmptyStr),
+  std.content_hash.content_hash_tagged_structural(
+    tag: "roadmap-served-observation-v2" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: served_observation_identity_text(index: index) as std.types.NonEmptyStr),
   ).digest as String
 }
 
-fn served_observation_entry_json_value(e: ServedObservationEntry) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "kind", value: json_string(s: served_observation_kind_key(kind: e.kind))),
-    json_kv(key: "status", value: json_string(s: to_string(e.status))),
-    json_kv(key: "digest", value: json_string(s: e.digest)),
+fn served_observation_entry_json_value(e: ServedObservationEntry) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: served_observation_kind_key(kind: e.kind))),
+    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: to_string(e.status))),
+    extdeps.languages.json.emit.json_kv(key: "digest", value: extdeps.languages.json.emit.json_string(s: e.digest)),
   ])
 }
 
-fn served_observation_index_json_value(index: ServedObservationIndex, projection_inputs: ServedProjectionInputs? = none) -> JsonValue {
+fn served_observation_index_json_value(index: ServedObservationIndex, projection_inputs: ServedProjectionInputs? = none) -> extdeps.languages.json.emit.JsonValue {
   let identity = served_observation_identity_hex(index: index)
-  let reuse: List<JsonKeyValue> = match projection_inputs {
+  let reuse: std.types.List<extdeps.languages.json.emit.JsonKeyValue> = match projection_inputs {
     Absent => []
-    Present { value: inputs } => [json_kv(key: "projection_receipt", value: json_string(
+    Present { value: inputs } => [extdeps.languages.json.emit.json_kv(key: "projection_receipt", value: extdeps.languages.json.emit.json_string(
       s: served_projection_receipt(inputs: inputs, snapshot_identity: identity),
     ))]
   }
-  json_object(members: concat([
-    json_kv(key: "schema", value: json_string(s: served_observation_schema)),
-    json_kv(key: "observed_at", value: json_string(s: index.observed_at)),
-    json_kv(key: "source_head", value: json_string(s: index.source.source_head)),
-    json_kv(key: "release_identity", value: json_string(s: index.source.release_identity)),
-    json_kv(key: "acceptance_log_head", value: json_string(s: index.source.acceptance_log_head)),
-    json_kv(key: "acceptance_log_refusal", value: json_string(s: index.source.acceptance_log_refusal)),
-    json_kv(key: "release_record_standing", value: json_string(s: index.source.release_record_standing)),
-    json_kv(key: "release_record_source", value: json_string(s: index.source.release_record_source)),
-    json_kv(key: "release_record_artifact", value: json_string(s: index.source.release_record_artifact)),
-    json_kv(key: "surfaces", value: json_array(elements: index.entries |> map(e => served_observation_entry_json_value(e: e)))),
-    json_kv(key: "snapshot_identity", value: json_string(s: identity)),
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_observation_schema)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: index.observed_at)),
+    extdeps.languages.json.emit.json_kv(key: "source_head", value: extdeps.languages.json.emit.json_string(s: index.source.source_head)),
+    extdeps.languages.json.emit.json_kv(key: "release_identity", value: extdeps.languages.json.emit.json_string(s: index.source.release_identity)),
+    extdeps.languages.json.emit.json_kv(key: "acceptance_log_head", value: extdeps.languages.json.emit.json_string(s: index.source.acceptance_log_head)),
+    extdeps.languages.json.emit.json_kv(key: "acceptance_log_refusal", value: extdeps.languages.json.emit.json_string(s: index.source.acceptance_log_refusal)),
+    extdeps.languages.json.emit.json_kv(key: "release_record_standing", value: extdeps.languages.json.emit.json_string(s: index.source.release_record_standing)),
+    extdeps.languages.json.emit.json_kv(key: "release_record_source", value: extdeps.languages.json.emit.json_string(s: index.source.release_record_source)),
+    extdeps.languages.json.emit.json_kv(key: "release_record_artifact", value: extdeps.languages.json.emit.json_string(s: index.source.release_record_artifact)),
+    extdeps.languages.json.emit.json_kv(key: "surfaces", value: extdeps.languages.json.emit.json_array(elements: index.entries |> map(e => served_observation_entry_json_value(e: e)))),
+    extdeps.languages.json.emit.json_kv(key: "snapshot_identity", value: extdeps.languages.json.emit.json_string(s: identity)),
   ], reuse))
 }
 
 fn served_observation_index_wire(index: ServedObservationIndex, projection_inputs: ServedProjectionInputs? = none) -> String {
-  serialize_json(v: served_observation_index_json_value(index: index, projection_inputs: projection_inputs))
+  extdeps.languages.json.emit.serialize_json(v: served_observation_index_json_value(index: index, projection_inputs: projection_inputs))
 }
 
 type ServedObservationEntryDecode
   = ServedObservationEntryDecoded { entry: ServedObservationEntry }
   | ServedObservationEntryUnreadable { reason: String }
 
-fn served_observation_entry_of_json(doc: JsonValue) -> ServedObservationEntryDecode {
-  match json_object_unique_member(v: doc, key: "kind") {
-    JsonMemberFound { value: JsonString { value: kind_key } } =>
+fn served_observation_entry_of_json(doc: extdeps.languages.json.emit.JsonValue) -> ServedObservationEntryDecode {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "kind") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: kind_key } } =>
       match served_observation_kind_of_key(key: kind_key) {
         ServedObservationKindUnknown { key } =>
           ServedObservationEntryUnreadable { reason: join(["served observation surface kind is unknown: ", key], "") }
         ServedObservationKindDecoded { kind } =>
-          match json_object_unique_member(v: doc, key: "status") {
-            JsonMemberFound { value: JsonString { value: status_label } } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "status") {
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: status_label } } =>
               match served_observation_status_of_label(label: status_label) {
                 ServedObservationStatusUnknown { label } =>
                   ServedObservationEntryUnreadable { reason: join(["served observation surface status is outside the closed set: ", label], "") }
                 ServedObservationStatusDecoded { status } =>
-                  match json_object_unique_member(v: doc, key: "digest") {
-                    JsonMemberFound { value: JsonString { value: digest } } =>
+                  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "digest") {
+                    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: digest } } =>
                       ServedObservationEntryDecoded { entry: ServedObservationEntry { kind: kind, status: status, digest: digest } }
-                    JsonMemberAbsent => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
-                    JsonMemberDuplicated { count: _ } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
-                    JsonMemberNotAnObject => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
-                    JsonMemberFound { value: JsonNull } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
-                    JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
-                    JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
-                    JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
-                    JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberAbsent => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberNotAnObject => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
+                    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface digest is missing" }
                   }
               }
-            JsonMemberAbsent => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
-            JsonMemberDuplicated { count: _ } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
-            JsonMemberNotAnObject => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
-            JsonMemberFound { value: JsonNull } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
-            JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
-            JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
-            JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
-            JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberAbsent => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberNotAnObject => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface status is missing" }
           }
       }
-    JsonMemberAbsent => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
-    JsonMemberDuplicated { count: _ } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
-    JsonMemberNotAnObject => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
-    JsonMemberFound { value: JsonNull } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
-    JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
-    JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
-    JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberAbsent => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => ServedObservationEntryUnreadable { reason: "served observation surface kind is missing" }
   }
 }
 
 type ServedObservationEntriesDecode
-  = ServedObservationEntriesDecoded { entries: List<ServedObservationEntry> }
+  = ServedObservationEntriesDecoded { entries: std.types.List<ServedObservationEntry> }
   | ServedObservationEntriesUnreadable { reason: String }
 
-fn served_observation_entries_from_member(doc: JsonValue) -> ServedObservationEntriesDecode {
-  match json_object_unique_member(v: doc, key: "surfaces") {
-    JsonMemberFound { value: JsonArray { elements } } =>
+fn served_observation_entries_from_member(doc: extdeps.languages.json.emit.JsonValue) -> ServedObservationEntriesDecode {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "surfaces") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } =>
       fold(elements, init: ServedObservationEntriesDecoded { entries: [] }, f: (acc, e) => match acc {
         ServedObservationEntriesUnreadable { reason } => ServedObservationEntriesUnreadable { reason: reason }
         ServedObservationEntriesDecoded { entries } =>
@@ -786,10 +685,10 @@ fn served_observation_entries_from_member(doc: JsonValue) -> ServedObservationEn
             ServedObservationEntryDecoded { entry } => ServedObservationEntriesDecoded { entries: concat(entries, [entry]) }
           }
       })
-    JsonMemberFound { value: _ } => ServedObservationEntriesUnreadable { reason: "served observation surfaces is not an array" }
-    JsonMemberAbsent => ServedObservationEntriesUnreadable { reason: "served observation surfaces is missing" }
-    JsonMemberDuplicated { count: _ } => ServedObservationEntriesUnreadable { reason: "served observation surfaces is duplicated" }
-    JsonMemberNotAnObject => ServedObservationEntriesUnreadable { reason: "served observation is not an object" }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => ServedObservationEntriesUnreadable { reason: "served observation surfaces is not an array" }
+    extdeps.languages.json.parse.JsonMemberAbsent => ServedObservationEntriesUnreadable { reason: "served observation surfaces is missing" }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ServedObservationEntriesUnreadable { reason: "served observation surfaces is duplicated" }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ServedObservationEntriesUnreadable { reason: "served observation is not an object" }
   }
 }
 
@@ -797,26 +696,26 @@ type ServedObservationSourceDecode
   = ServedObservationSourceDecoded { source: ServedObservationSource }
   | ServedObservationSourceUnreadable { reason: String }
 
-fn served_observation_string_member(v: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: JsonString { value: text } } => Present { value: text }
+fn served_observation_string_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: text } } => Present { value: text }
     _ => none
   }
 }
 
 fn served_observation_release_record_pair_refusal(standing: String, source_field: String, artifact_field: String) -> String {
-  if standing == release_record_standing_matched {
+  if standing == gunbc.live_deploy.release_locus.release_record_standing_matched {
     if source_field == "" {
       "served observation names a matched release record without its source revision"
     } else if artifact_field == "" {
       "served observation names a matched release record without its artifact digest"
     } else {
-      match release_record_identity_admission(revision: source_field, digest: artifact_field) {
-        ReleaseRecordIdentityAdmitted { source_revision: _, artifact_digest: _ } => ""
-        ReleaseRecordIdentityRefused { cause } => cause as String
+      match gunbc.live_deploy.release_locus.release_record_identity_admission(revision: source_field, digest: artifact_field) {
+        gunbc.live_deploy.release_locus.ReleaseRecordIdentityAdmitted { source_revision: _, artifact_digest: _ } => ""
+        gunbc.live_deploy.release_locus.ReleaseRecordIdentityRefused { cause } => cause as String
       }
     }
-  } else if standing == release_record_standing_malformed || standing == release_record_standing_unreadable {
+  } else if standing == gunbc.live_deploy.release_locus.release_record_standing_malformed || standing == gunbc.live_deploy.release_locus.release_record_standing_unreadable {
     if source_field != "" || artifact_field != "" {
       "served observation names a refusing release record standing together with record fields"
     } else {
@@ -861,7 +760,7 @@ fn served_observation_source_of_members(source_head: String?, release_identity: 
                       acceptance_log_refusal: lr,
                       release_record_standing: rs,
                       release_record_source: rsrc,
-                      release_record_artifact: release_record_artifact_digest_canonical(digest: rart),
+                      release_record_artifact: gunbc.live_deploy.release_locus.release_record_artifact_digest_canonical(digest: rart),
                     } }
                   }
               }
@@ -873,7 +772,7 @@ fn served_observation_source_of_members(source_head: String?, release_identity: 
   }
 }
 
-fn served_observation_source_from_member(doc: JsonValue) -> ServedObservationSourceDecode {
+fn served_observation_source_from_member(doc: extdeps.languages.json.emit.JsonValue) -> ServedObservationSourceDecode {
   served_observation_source_of_members(
     source_head: served_observation_string_member(v: doc, key: "source_head"),
     release_identity: served_observation_string_member(v: doc, key: "release_identity"),
@@ -885,21 +784,21 @@ fn served_observation_source_from_member(doc: JsonValue) -> ServedObservationSou
 }
 
 fn served_observation_decode(raw: String) -> ServedObservationRead {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap } =>
-      ServedObservationUnreadable { reason: concat("the served observation index is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } => served_observation_decode_document(doc: doc)
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      ServedObservationUnreadable { reason: concat("the served observation index is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => served_observation_decode_document(doc: doc)
   }
 }
 
-fn served_observation_decode_document(doc: JsonValue) -> ServedObservationRead {
-  match json_object_unique_member(v: doc, key: "schema") {
-    JsonMemberFound { value: JsonString { value: schema } } =>
+fn served_observation_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> ServedObservationRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "schema") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: schema } } =>
       if schema != served_observation_schema {
         ServedObservationUnreadable { reason: "served observation schema is unknown" }
       } else {
-        match json_object_unique_member(v: doc, key: "observed_at") {
-          JsonMemberFound { value: JsonString { value: observed_at } } =>
+        match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "observed_at") {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: observed_at } } =>
             match served_observation_source_from_member(doc: doc) {
               ServedObservationSourceUnreadable { reason } => ServedObservationUnreadable { reason: reason }
               ServedObservationSourceDecoded { source } =>
@@ -907,116 +806,116 @@ fn served_observation_decode_document(doc: JsonValue) -> ServedObservationRead {
               ServedObservationEntriesUnreadable { reason } => ServedObservationUnreadable { reason: reason }
               ServedObservationEntriesDecoded { entries } => {
                 let index = ServedObservationIndex { observed_at: observed_at, source: source, entries: entries }
-                match json_object_unique_member(v: doc, key: "snapshot_identity") {
-                  JsonMemberFound { value: JsonString { value: claimed } } =>
+                match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "snapshot_identity") {
+                  extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: claimed } } =>
                     if claimed != served_observation_identity_hex(index: index) {
                       ServedObservationUnreadable { reason: "served observation identity does not match its members" }
                     } else {
                       ServedObservationPresent { index: index }
                     }
-                  JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                  JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                  JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                  JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                  JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                  JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                  JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
-                  JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
+                  extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation snapshot_identity is missing" }
                 }
               }
             }
             }
-          JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-          JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-          JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-          JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-          JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-          JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-          JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
-          JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation observed_at is missing" }
         }
       }
-    JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation schema is missing" }
-    JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-    JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation schema is missing" }
-    JsonMemberFound { value: JsonNull } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-    JsonMemberFound { value: JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-    JsonMemberFound { value: JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
-    JsonMemberFound { value: JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberAbsent => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => ServedObservationUnreadable { reason: "served observation schema is missing" }
   }
 }
 
-fn served_observation_read_from_observation(observation: FilesystemFileObservation) -> ServedObservationRead {
+fn served_observation_read_from_observation(observation: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> ServedObservationRead {
   match observation {
-    FilesystemFileAbsent(_) => ServedObservationAbsent
-    FilesystemFileRead { path: _, content } =>
-      if trim(content) == "" { ServedObservationAbsent } else { served_observation_decode(raw: content) }
-    FilesystemFileIndeterminate { cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => ServedObservationAbsent
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
+      if std.algebra.trim(content) == "" { ServedObservationAbsent } else { served_observation_decode(raw: content) }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } =>
       ServedObservationUnreadable { reason: join(["served observation index could not be read: ", cause], "") }
-    FilesystemFileObservationsDisagree { path: _, cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } =>
       ServedObservationUnreadable { reason: join(["served observation index could not be read: ", cause], "") }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } =>
       ServedObservationUnreadable { reason: join(["served observation index could not be read: ", cause], "") }
   }
 }
 
-fn served_observation_read_for_instance(instance: HostDashboardInstance) -> ServedObservationRead {
+fn served_observation_read_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ServedObservationRead {
   served_observation_read_from_observation(
-    observation: filesystem_file_observation_of_path(
+    observation: gunbc.filesystem_file_observe.filesystem_file_observation_of_path(
       path: served_observation_path_for_instance(instance: instance),
     ),
   )
 }
 
-fn served_observation_write_bodies_for_instance(instance: HostDashboardInstance, surfaces: List<ServedObservationSurface>) -> BeltPassOutcome {
-  fold(surfaces, init: BeltPassRecorded, f: (acc, s) => match acc {
-    BeltPassRecorded => {
-      let write = Filesystem.Write(
+fn served_observation_write_bodies_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, surfaces: std.types.List<ServedObservationSurface>) -> gunbc.roadmap.roadmap_belt_actuate.BeltPassOutcome {
+  fold(surfaces, init: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded, f: (acc, s) => match acc {
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => {
+      let write = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: served_observation_body_path_for_instance(instance: instance, kind: s.kind),
         content: s.body,
       )
       if write.success {
-        BeltPassRecorded
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded
       } else {
-        BeltPassFailed { reason: join(["the served observation ", served_observation_kind_key(kind: s.kind), " body could not be written: ", write.error], "") }
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: join(["the served observation ", served_observation_kind_key(kind: s.kind), " body could not be written: ", write.error], "") }
       }
     }
     BeltPassDeferred { reason: _ } => acc
     BeltPassRefused { reason: _ } => acc
-    BeltPassFailed { reason: _ } => acc
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: _ } => acc
   })
 }
 
 fn served_observation_write_for_instance(
-  instance: HostDashboardInstance, snapshot: ServedObservationSnapshot, projection_inputs: ServedProjectionInputs? = none,
-) -> BeltPassOutcome {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, snapshot: ServedObservationSnapshot, projection_inputs: ServedProjectionInputs? = none,
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltPassOutcome {
   match served_observation_write_bodies_for_instance(instance: instance, surfaces: snapshot.surfaces) {
-    BeltPassRecorded => {
-      let write = Filesystem.Write(
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => {
+      let write = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: served_observation_path_for_instance(instance: instance),
         content: served_observation_index_wire(index: served_observation_index_of_snapshot(snapshot: snapshot), projection_inputs: projection_inputs),
       )
       if write.success {
-        BeltPassRecorded
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded
       } else {
-        BeltPassFailed { reason: join(["the served observation index could not be written: ", write.error], "") }
+        gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: join(["the served observation index could not be written: ", write.error], "") }
       }
     }
     other => other
   }
 }
 
-fn served_observation_observe_and_write_for_instance(instance: HostDashboardInstance, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
-  let read = served_projection_after_snapshot_close(read: roadmap_projection_read_one_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
+fn served_observation_observe_and_write_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, observed_at: String, identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, record: gunbc.live_deploy.release_locus.ReleaseRecordReport) -> gunbc.roadmap.roadmap_belt_actuate.BeltPassOutcome {
+  let read = served_projection_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_projection_read_one_snapshot(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)))
   served_observation_observe_and_write_over(instance: instance, read: read, observed_at: observed_at, identity: identity, record: record)
 }
 
-fn served_observation_observe_and_write_over(instance: HostDashboardInstance, read: CarrierProjectionRead, observed_at: String, identity: ServedReleaseIdentity, record: ReleaseRecordReport) -> BeltPassOutcome {
+fn served_observation_observe_and_write_over(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, read: gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead, observed_at: String, identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, record: gunbc.live_deploy.release_locus.ReleaseRecordReport) -> gunbc.roadmap.roadmap_belt_actuate.BeltPassOutcome {
   let account = served_observation_account_of(identity: identity, read: read, record: record)
   let inputs = served_projection_inputs(
     account: account, observed_at: observed_at,
-    worker_count: belt_capacity_of_instance(instance: instance).max_concurrent,
+    worker_count: gunbc.roadmap.roadmap_belt_actuate.belt_capacity_of_instance(instance: instance).max_concurrent,
     findings_count: roadmap_projection_assumed_findings_count(),
   )
   served_observation_write_for_instance(
@@ -1046,10 +945,10 @@ type ServedObservationBodyRead
   | ServedObservationBodyUnreadable { cause: String }
   | ServedObservationBodyMismatch { expected: String, actual: String }
 
-fn served_observation_body_read_from_observation(entry: ServedObservationEntry, observation: FilesystemFileObservation) -> ServedObservationBodyRead {
+fn served_observation_body_read_from_observation(entry: ServedObservationEntry, observation: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> ServedObservationBodyRead {
   match observation {
-    FilesystemFileAbsent(absence) => ServedObservationBodyMissing { reason: filesystem_established_absence_detail(absence: absence) }
-    FilesystemFileRead { path: _, content } => {
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(absence) => ServedObservationBodyMissing { reason: extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: absence) }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => {
       let actual = served_observation_body_digest(body: content)
       if actual == entry.digest {
         ServedObservationBodyPresent { body: content }
@@ -1057,39 +956,39 @@ fn served_observation_body_read_from_observation(entry: ServedObservationEntry, 
         ServedObservationBodyMismatch { expected: entry.digest, actual: actual }
       }
     }
-    FilesystemFileIndeterminate { cause } => ServedObservationBodyUnreadable { cause: cause }
-    FilesystemFileObservationsDisagree { path: _, cause } => ServedObservationBodyUnreadable { cause: cause }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause } => ServedObservationBodyUnreadable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => ServedObservationBodyUnreadable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => ServedObservationBodyUnreadable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => ServedObservationBodyUnreadable { cause: cause }
   }
 }
 
-fn served_observation_body_read_for_instance(instance: HostDashboardInstance, entry: ServedObservationEntry) -> ServedObservationBodyRead {
+fn served_observation_body_read_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, entry: ServedObservationEntry) -> ServedObservationBodyRead {
   served_observation_body_read_from_observation(
     entry: entry,
-    observation: filesystem_file_observation_of_path(
+    observation: gunbc.filesystem_file_observe.filesystem_file_observation_of_path(
       path: served_observation_body_path_for_instance(instance: instance, kind: entry.kind),
     ),
   )
 }
 
 fn served_observation_refusal_body(refusal: String, detail: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: served_observation_schema)),
-    json_kv(key: "refusal", value: json_string(s: refusal)),
-    json_kv(key: "detail", value: json_string(s: detail)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_observation_schema)),
+    extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: refusal)),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
   ]))
 }
 
-fn served_observation_refusal_response(refusal: String, detail: String) -> ServeHttpResponse {
-  ServeHttpResponse {
+fn served_observation_refusal_response(refusal: String, detail: String) -> extdeps.http.server.ServeHttpResponse {
+  extdeps.http.server.ServeHttpResponse {
     headers: [],
     status: 503,
-    content_type: application_json_utf8,
+    content_type: extdeps.http.server.application_json_utf8,
     body: served_observation_refusal_body(refusal: refusal, detail: detail),
   }
 }
 
-fn served_observation_body_response(entry: ServedObservationEntry, body: ServedObservationBodyRead) -> ServeHttpResponse {
+fn served_observation_body_response(entry: ServedObservationEntry, body: ServedObservationBodyRead) -> extdeps.http.server.ServeHttpResponse {
   match body {
     ServedObservationBodyMissing { reason } =>
       served_observation_refusal_response(
@@ -1107,7 +1006,7 @@ fn served_observation_body_response(entry: ServedObservationEntry, body: ServedO
         detail: join(["the ", served_observation_kind_key(kind: entry.kind), " body hashes to ", actual, " but the index names ", expected], ""),
       )
     ServedObservationBodyPresent { body: bytes } =>
-      ServeHttpResponse {
+      extdeps.http.server.ServeHttpResponse {
         headers: [],
         status: entry.status,
         content_type: served_observation_kind_media_type(kind: entry.kind, status: entry.status),
@@ -1116,7 +1015,7 @@ fn served_observation_body_response(entry: ServedObservationEntry, body: ServedO
   }
 }
 
-fn served_observation_index_refusal(read: ServedObservationRead, kind: ServedObservationKind) -> ServeHttpResponse {
+fn served_observation_index_refusal(read: ServedObservationRead, kind: ServedObservationKind) -> extdeps.http.server.ServeHttpResponse {
   match read {
     ServedObservationAbsent =>
       served_observation_refusal_response(refusal: "ServedObservationAbsent", detail: "no follow-up has published a served observation for this instance yet")
@@ -1141,22 +1040,22 @@ fn served_observation_entry_for(read: ServedObservationRead, kind: ServedObserva
 type ServedObservationFreshness
   = ObservationCurrent
   | ObservationStale { observed_at: String, newest_event_at: String }
-  | ObservationStaleByAge { observed_at: String, horizon: Second }
+  | ObservationStaleByAge { observed_at: String, horizon: std.measure.Second }
   | ObservationUnparseable { observed_at: String }
   | ObservationFreshnessUnread { reason: String }
 
 type ServedObservationNewestInstant
   = NewestInstantNone
   | NewestInstantUnread { reason: String }
-  | NewestInstantAt { at: Rfc3339Timestamp }
+  | NewestInstantAt { at: extdeps.time.rfc3339.Rfc3339Timestamp }
 
-fn served_observation_admit_instant(text: String) -> Rfc3339Timestamp? {
-  let t = trim(s: text)
+fn served_observation_admit_instant(text: String) -> extdeps.time.rfc3339.Rfc3339Timestamp? {
+  let t = std.algebra.trim(s: text)
   if t == "" {
     none
   } else {
-    let stamp = t as Rfc3339Timestamp
-    if rfc3339_is_canonically_spelled(value: stamp) {
+    let stamp = t as extdeps.time.rfc3339.Rfc3339Timestamp
+    if extdeps.time.rfc3339.rfc3339_is_canonically_spelled(value: stamp) {
       Present { value: stamp }
     } else {
       none
@@ -1164,16 +1063,16 @@ fn served_observation_admit_instant(text: String) -> Rfc3339Timestamp? {
   }
 }
 
-fn served_observation_newer_instant(acc: Rfc3339Timestamp, next: Rfc3339Timestamp) -> ServedObservationNewestInstant {
-  match rfc3339_compare(left: acc, right: next) {
-    Rfc3339Precedes => NewestInstantAt { at: next }
-    Rfc3339Follows => NewestInstantAt { at: acc }
-    Rfc3339Simultaneous => NewestInstantAt { at: acc }
-    Rfc3339OrderUndecidable { cause } => NewestInstantUnread { reason: cause as String }
+fn served_observation_newer_instant(acc: extdeps.time.rfc3339.Rfc3339Timestamp, next: extdeps.time.rfc3339.Rfc3339Timestamp) -> ServedObservationNewestInstant {
+  match extdeps.time.rfc3339.rfc3339_compare(left: acc, right: next) {
+    extdeps.time.rfc3339.Rfc3339Precedes => NewestInstantAt { at: next }
+    extdeps.time.rfc3339.Rfc3339Follows => NewestInstantAt { at: acc }
+    extdeps.time.rfc3339.Rfc3339Simultaneous => NewestInstantAt { at: acc }
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => NewestInstantUnread { reason: cause as String }
   }
 }
 
-fn served_observation_newest_instant(envelopes: List<RoadmapEventEnvelope>) -> ServedObservationNewestInstant {
+fn served_observation_newest_instant(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> ServedObservationNewestInstant {
   fold(envelopes, init: NewestInstantNone, f: (acc, env) =>
     match acc {
       NewestInstantUnread { reason: _ } => acc
@@ -1190,7 +1089,7 @@ fn served_observation_newest_instant(envelopes: List<RoadmapEventEnvelope>) -> S
     })
 }
 
-fn served_observation_newest_event_at(envelopes: List<RoadmapEventEnvelope>) -> String {
+fn served_observation_newest_event_at(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
   match served_observation_newest_instant(envelopes: envelopes) {
     NewestInstantNone => ""
     NewestInstantUnread { reason: _ } => ""
@@ -1205,20 +1104,20 @@ fn served_observation_freshness(observed_at: String, newest_event_at: String) ->
       match served_observation_admit_instant(text: newest_event_at) {
         Absent => ObservationFreshnessUnread { reason: "newest recorded_at is empty or not a canonical RFC 3339 UTC instant" }
         Present { value: newest } =>
-          match rfc3339_compare(left: observed, right: newest) {
-            Rfc3339Precedes => ObservationStale { observed_at: observed_at, newest_event_at: newest_event_at }
-            Rfc3339Follows => ObservationCurrent
-            Rfc3339Simultaneous => ObservationCurrent
-            Rfc3339OrderUndecidable { cause } => ObservationFreshnessUnread { reason: cause as String }
+          match extdeps.time.rfc3339.rfc3339_compare(left: observed, right: newest) {
+            extdeps.time.rfc3339.Rfc3339Precedes => ObservationStale { observed_at: observed_at, newest_event_at: newest_event_at }
+            extdeps.time.rfc3339.Rfc3339Follows => ObservationCurrent
+            extdeps.time.rfc3339.Rfc3339Simultaneous => ObservationCurrent
+            extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => ObservationFreshnessUnread { reason: cause as String }
           }
       }
   }
 }
 
-fn served_observation_freshness_from_events(observed_at: String, events: RoadmapAllEventsRead) -> ServedObservationFreshness {
+fn served_observation_freshness_from_events(observed_at: String, events: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> ServedObservationFreshness {
   match events {
-    AllEventsReadRefused { step, reason } => ObservationFreshnessUnread { reason: join([step, ": ", reason], "") }
-    AllEventsRead { envelopes } =>
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => ObservationFreshnessUnread { reason: join([step, ": ", reason], "") }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
       match served_observation_newest_instant(envelopes: envelopes) {
         NewestInstantNone => ObservationCurrent
         NewestInstantUnread { reason } => ObservationFreshnessUnread { reason: reason }
@@ -1227,11 +1126,11 @@ fn served_observation_freshness_from_events(observed_at: String, events: Roadmap
   }
 }
 
-fn served_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsRead>) -> RoadmapAllEventsRead {  match read.close {
-    SnapshotNotOpened => read.result
-    SnapshotClosed => read.result
-    SnapshotCloseFailed { worktree, exit_code: _, stderr } =>
-      AllEventsReadRefused {
+fn served_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead>) -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {  match read.close {
+    gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree, exit_code: _, stderr } =>
+      gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused {
         step: "snapshot-close",
         reason: join([
           "the event-log snapshot was not closed (", worktree as String, "): ", stderr,
@@ -1240,28 +1139,28 @@ fn served_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsRead>)
   }
 }
 
-fn served_standings_of_head_read(read: RoadmapStandingsAtHead) -> RoadmapStandings {
+fn served_standings_of_head_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapStandingsAtHead) -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
   match read {
-    StandingsAtHead { head: _, rows } => StandingsObserved { rows: rows }
-    StandingsAtHeadUnobserved { step, reason } => StandingsUnobserved { reason: join([step, ": ", reason], "") }
+    gunbc.roadmap.roadmap_event_carrier.StandingsAtHead { head: _, rows } => gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: rows }
+    gunbc.roadmap.roadmap_event_carrier.StandingsAtHeadUnobserved { step, reason } => gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: join([step, ": ", reason], "") }
   }
 }
 
-fn served_head_read_after_close(read: CarrierClosed<RoadmapStandingsAtHead>) -> RoadmapStandingsAtHead {
+fn served_head_read_after_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_carrier.RoadmapStandingsAtHead>) -> gunbc.roadmap.roadmap_event_carrier.RoadmapStandingsAtHead {
   match read.close {
-    SnapshotNotOpened => read.result
-    SnapshotClosed => read.result
-    SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
   }
 }
 
-fn served_projection_after_snapshot_close(read: CarrierClosed<CarrierProjectionRead>) -> CarrierProjectionRead {
+fn served_projection_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead>) -> gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead {
   match read.close {
-    SnapshotNotOpened => read.result
-    SnapshotClosed => read.result
-    SnapshotCloseFailed { worktree, exit_code: _, stderr } => CarrierProjectionRead {
+    gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree, exit_code: _, stderr } => gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead {
       at_head: read.result.at_head,
-      events: AllEventsReadRefused {
+      events: gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused {
         step: "snapshot-close",
         reason: join(["the projection snapshot was not closed (", worktree as String, "): ", stderr], ""),
       },
@@ -1269,11 +1168,11 @@ fn served_projection_after_snapshot_close(read: CarrierClosed<CarrierProjectionR
   }
 }
 
-fn served_observation_events_for_instance(instance: HostDashboardInstance) -> RoadmapAllEventsRead {
-  served_events_after_snapshot_close(read: roadmap_events_read_all(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
+fn served_observation_events_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
+  served_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)))
 }
 
-fn served_observation_freshness_for_read(read: ServedObservationRead, events: RoadmapAllEventsRead) -> ServedObservationFreshness {
+fn served_observation_freshness_for_read(read: ServedObservationRead, events: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> ServedObservationFreshness {
   match read {
     ServedObservationPresent { index } => served_observation_freshness_from_events(observed_at: index.observed_at, events: events)
     ServedObservationAbsent => ObservationCurrent
@@ -1281,25 +1180,25 @@ fn served_observation_freshness_for_read(read: ServedObservationRead, events: Ro
   }
 }
 
-fn served_observation_apply_freshness(response: ServeHttpResponse, freshness: ServedObservationFreshness) -> ServeHttpResponse {
+fn served_observation_apply_freshness(response: extdeps.http.server.ServeHttpResponse, freshness: ServedObservationFreshness) -> extdeps.http.server.ServeHttpResponse {
   match freshness {
     ObservationCurrent => response
     ObservationStale { observed_at: _, newest_event_at: _ } =>
-      ServeHttpResponse {
+      extdeps.http.server.ServeHttpResponse {
         status: 409,
         content_type: response.content_type,
         body: response.body,
         headers: response.headers,
       }
     ObservationStaleByAge { observed_at: _, horizon: _ } =>
-      ServeHttpResponse {
+      extdeps.http.server.ServeHttpResponse {
         status: 409,
         content_type: response.content_type,
         body: response.body,
         headers: response.headers,
       }
     ObservationUnparseable { observed_at: _ } =>
-      ServeHttpResponse {
+      extdeps.http.server.ServeHttpResponse {
         status: 409,
         content_type: response.content_type,
         body: response.body,
@@ -1311,19 +1210,19 @@ fn served_observation_apply_freshness(response: ServeHttpResponse, freshness: Se
 }
 
 fn served_observation_age_verdict(observed_at: String, now_secs: Int) -> ServedObservationFreshness {
-  match rfc3339_parse_instant(text: observed_at) {
-    Rfc3339InstantRefused { cause: _ } =>
+  match extdeps.time.rfc3339.rfc3339_parse_instant(text: observed_at) {
+    extdeps.time.rfc3339.Rfc3339InstantRefused { cause: _ } =>
       ObservationUnparseable { observed_at: observed_at }
-    Rfc3339InstantParsed { instant: i, spelling: _ } => {
-      let age_secs = now_secs - rfc3339_instant_unix_seconds(i: i)
+    extdeps.time.rfc3339.Rfc3339InstantParsed { instant: i, spelling: _ } => {
+      let age_secs = now_secs - extdeps.time.rfc3339.rfc3339_instant_unix_seconds(i: i)
       if age_secs < 0 {
         ObservationFreshnessUnread { reason: join(["the observation is dated after the present clock: ", observed_at], "") }
       } else {
-        match checked_int_to_nat(n: age_secs) {
+        match std.checked_arithmetic.checked_int_to_nat(n: age_secs) {
           Absent => ObservationFreshnessUnread { reason: "the observation age could not be measured" }
           Present { value } =>
-            if value > second_count(s: belt_standings_refresh_staleness_horizon) {
-              ObservationStaleByAge { observed_at: observed_at, horizon: belt_standings_refresh_staleness_horizon }
+            if value > std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon) {
+              ObservationStaleByAge { observed_at: observed_at, horizon: gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon }
             } else {
               ObservationCurrent
             }
@@ -1334,11 +1233,11 @@ fn served_observation_age_verdict(observed_at: String, now_secs: Int) -> ServedO
 }
 
 fn served_observation_age_staleness(observed_at: String) -> ServedObservationFreshness {
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail } =>
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail } =>
       ObservationFreshnessUnread { reason: join(["the refresh-age clock could not be read: ", detail], "") }
-    ClockUnixMillisObserved { millis } =>
-      served_observation_age_verdict(observed_at: observed_at, now_secs: epoch_secs_of_millis(millis: millis) as Int)
+    extdeps.clock.ClockUnixMillisObserved { millis } =>
+      served_observation_age_verdict(observed_at: observed_at, now_secs: extdeps.clock.epoch_secs_of_millis(millis: millis) as Int)
   }
 }
 
@@ -1366,11 +1265,11 @@ type ServedProvenanceField {
 }
 
 type ServedProvenanceMark
-  = ProvenanceMarked { headers: List<ServeResponseHeader> }
+  = ProvenanceMarked { headers: std.types.List<extdeps.http.server.ServeResponseHeader> }
   | ProvenanceMarkRefused { reason: String }
 
 fn served_provenance_field_safe(value: String) -> String {
-  trim(
+  std.algebra.trim(
     s: value
         .replace(from: "\r", to: " ")
         .replace(from: "\n", to: " ")
@@ -1399,17 +1298,17 @@ fn served_provenance_observed_at_word(read: ServedObservationRead) -> String {
   }
 }
 
-fn served_provenance_age_word(read: ServedObservationRead, now: ClockUnixMillisRead) -> String {
+fn served_provenance_age_word(read: ServedObservationRead, now: extdeps.clock.ClockUnixMillisRead) -> String {
   match read {
     ServedObservationPresent { index } =>
-      match rfc3339_parse_instant(text: index.observed_at) {
-        Rfc3339InstantRefused { cause: _ } =>
+      match extdeps.time.rfc3339.rfc3339_parse_instant(text: index.observed_at) {
+        extdeps.time.rfc3339.Rfc3339InstantRefused { cause: _ } =>
           join(["unlocatable: ", index.observed_at, " is not a canonical RFC 3339 UTC instant"], "")
-        Rfc3339InstantParsed { instant: i, spelling: _ } => match now {
-          ClockUnixMillisRefused { detail } =>
+        extdeps.time.rfc3339.Rfc3339InstantParsed { instant: i, spelling: _ } => match now {
+          extdeps.clock.ClockUnixMillisRefused { detail } =>
             join(["unlocatable: the refresh-age clock refused the reading: ", detail], "")
-          ClockUnixMillisObserved { millis } => {
-            let age_secs = (epoch_secs_of_millis(millis: millis) as Int) - rfc3339_instant_unix_seconds(i: i)
+          extdeps.clock.ClockUnixMillisObserved { millis } => {
+            let age_secs = (extdeps.clock.epoch_secs_of_millis(millis: millis) as Int) - extdeps.time.rfc3339.rfc3339_instant_unix_seconds(i: i)
             if age_secs < 0 {
               join(["unlocatable: the observation is dated after the supplied clock: ", index.observed_at], "")
             } else {
@@ -1423,7 +1322,7 @@ fn served_provenance_age_word(read: ServedObservationRead, now: ClockUnixMillisR
   }
 }
 
-fn served_observation_verdict(read: ServedObservationRead, freshness: ServedObservationFreshness, kind: ServedObservationKind, now: ClockUnixMillisRead) -> ServedObservationFreshness {
+fn served_observation_verdict(read: ServedObservationRead, freshness: ServedObservationFreshness, kind: ServedObservationKind, now: extdeps.clock.ClockUnixMillisRead) -> ServedObservationFreshness {
   match freshness {
     ObservationCurrent =>
       match read {
@@ -1439,12 +1338,12 @@ fn served_observation_verdict(read: ServedObservationRead, freshness: ServedObse
   }
 }
 
-fn served_observation_age_verdict_over(observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
+fn served_observation_age_verdict_over(observed_at: String, now: extdeps.clock.ClockUnixMillisRead) -> ServedObservationFreshness {
   match now {
-    ClockUnixMillisRefused { detail } =>
+    extdeps.clock.ClockUnixMillisRefused { detail } =>
       ObservationFreshnessUnread { reason: join(["the refresh-age clock could not be read: ", detail], "") }
-    ClockUnixMillisObserved { millis } =>
-      served_observation_age_verdict(observed_at: observed_at, now_secs: epoch_secs_of_millis(millis: millis) as Int)
+    extdeps.clock.ClockUnixMillisObserved { millis } =>
+      served_observation_age_verdict(observed_at: observed_at, now_secs: extdeps.clock.epoch_secs_of_millis(millis: millis) as Int)
   }
 }
 
@@ -1462,20 +1361,20 @@ fn served_provenance_verdict_cause(freshness: ServedObservationFreshness) -> Str
     ObservationStale { observed_at, newest_event_at } =>
       join(["a newer event is recorded: observed_at ", observed_at, ", newest_event_at ", newest_event_at], "")
     ObservationStaleByAge { observed_at, horizon } =>
-      join(["the snapshot is older than the declared freshness horizon: observed_at ", observed_at, ", horizon_secs ", to_string(second_count(s: horizon))], "")
+      join(["the snapshot is older than the declared freshness horizon: observed_at ", observed_at, ", horizon_secs ", to_string(std.measure.second_count(s: horizon))], "")
     ObservationUnparseable { observed_at } =>
       join(["observed_at is not a canonical RFC 3339 UTC instant: ", observed_at], "")
     ObservationFreshnessUnread { reason } => reason
   }
 }
 
-fn served_provenance_age_verdict_word(read: ServedObservationRead, now: ClockUnixMillisRead) -> String {
+fn served_provenance_age_verdict_word(read: ServedObservationRead, now: extdeps.clock.ClockUnixMillisRead) -> String {
   match read {
     ServedObservationPresent { index } =>
       match served_observation_age_verdict_over(observed_at: index.observed_at, now: now) {
         ObservationCurrent => "current"
         ObservationStale { observed_at: _, newest_event_at: _ } => "current"
-        ObservationStaleByAge { observed_at: _, horizon } => join(["stale_by_age: horizon_secs ", to_string(second_count(s: horizon))], "")
+        ObservationStaleByAge { observed_at: _, horizon } => join(["stale_by_age: horizon_secs ", to_string(std.measure.second_count(s: horizon))], "")
         ObservationUnparseable { observed_at } => join(["unparseable: ", observed_at], "")
         ObservationFreshnessUnread { reason } => join(["unread: ", reason], "")
       }
@@ -1517,14 +1416,14 @@ fn served_provenance_identity_word(read: ServedObservationRead) -> String {
   }
 }
 
-fn served_provenance_fields(read: ServedObservationRead, surface: String, verdict: ServedObservationFreshness, now: ClockUnixMillisRead) -> List<ServedProvenanceField> {
+fn served_provenance_fields(read: ServedObservationRead, surface: String, verdict: ServedObservationFreshness, now: extdeps.clock.ClockUnixMillisRead) -> std.types.List<ServedProvenanceField> {
   [
     served_provenance_field_row(field: served_provenance_surface_field, value: surface),
     served_provenance_field_row(field: served_provenance_standing_field, value: served_provenance_standing_word(read: read)),
     served_provenance_field_row(field: served_provenance_observed_at_field, value: served_provenance_observed_at_word(read: read)),
     served_provenance_field_row(field: served_provenance_age_field, value: served_provenance_age_word(read: read, now: now)),
     served_provenance_field_row(field: served_provenance_age_verdict_field, value: served_provenance_age_verdict_word(read: read, now: now)),
-    served_provenance_field_row(field: served_provenance_horizon_field, value: to_string(second_count(s: belt_standings_refresh_staleness_horizon))),
+    served_provenance_field_row(field: served_provenance_horizon_field, value: to_string(std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon))),
     served_provenance_field_row(field: served_provenance_verdict_field, value: served_provenance_verdict_word(read: read, freshness: verdict)),
     served_provenance_field_row(field: served_provenance_verdict_cause_field, value: served_provenance_verdict_cause(freshness: verdict)),
     served_provenance_field_row(field: served_provenance_source_head_field, value: served_provenance_source_head_word(read: read)),
@@ -1535,33 +1434,33 @@ fn served_provenance_fields(read: ServedObservationRead, surface: String, verdic
 }
 
 type ServedProvenanceBuild
-  = ProvenanceBuild { headers: List<ServeResponseHeader> }
+  = ProvenanceBuild { headers: std.types.List<extdeps.http.server.ServeResponseHeader> }
   | ProvenanceBuildRefused { reason: String }
 
 fn served_provenance_build_step(acc: ServedProvenanceBuild, f: ServedProvenanceField) -> ServedProvenanceBuild {
   match acc {
     ProvenanceBuildRefused { reason } => ProvenanceBuildRefused { reason: reason }
     ProvenanceBuild { headers } =>
-      match http_extension_field_name(label: f.field) {
-        HttpExtensionFieldNameAdmitted { name } =>
-          ProvenanceBuild { headers: concat(headers, [ServeResponseHeaderField { name: name, value: f.value }]) }
-        HttpExtensionFieldNameRefused { cause } =>
+      match extdeps.http.server.http_extension_field_name(label: f.field) {
+        extdeps.http.server.HttpExtensionFieldNameAdmitted { name } =>
+          ProvenanceBuild { headers: concat(headers, [extdeps.http.server.ServeResponseHeaderField { name: name, value: f.value }]) }
+        extdeps.http.server.HttpExtensionFieldNameRefused { cause } =>
           ProvenanceBuildRefused { reason: join(["the provenance field name ", f.field, " is refused by the extension-field gate: ", cause], "") }
       }
   }
 }
 
-fn served_provenance_headers(fields: List<ServedProvenanceField>) -> ServedProvenanceMark {
+fn served_provenance_headers(fields: std.types.List<ServedProvenanceField>) -> ServedProvenanceMark {
   match fold(fields, init: ProvenanceBuild { headers: [] }, f: served_provenance_build_step) {
     ProvenanceBuild { headers } => ProvenanceMarked { headers: headers }
     ProvenanceBuildRefused { reason } => ProvenanceMarkRefused { reason: reason }
   }
 }
 
-fn served_provenance_attach(response: ServeHttpResponse, mark: ServedProvenanceMark) -> ServeHttpResponse {
+fn served_provenance_attach(response: extdeps.http.server.ServeHttpResponse, mark: ServedProvenanceMark) -> extdeps.http.server.ServeHttpResponse {
   match mark {
     ProvenanceMarked { headers } =>
-      ServeHttpResponse {
+      extdeps.http.server.ServeHttpResponse {
         headers: concat(response.headers, headers),
         status: response.status,
         content_type: response.content_type,
@@ -1572,7 +1471,7 @@ fn served_provenance_attach(response: ServeHttpResponse, mark: ServedProvenanceM
   }
 }
 
-fn served_observation_surface_response_for_instance(instance: HostDashboardInstance, kind: ServedObservationKind) -> ServeHttpResponse {
+fn served_observation_surface_response_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, kind: ServedObservationKind) -> extdeps.http.server.ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
   let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
   served_observation_surface_response_over(
@@ -1580,10 +1479,10 @@ fn served_observation_surface_response_for_instance(instance: HostDashboardInsta
     kind: kind,
     read: read,
     freshness: freshness,
-    now: clock_unix_millis_read())
+    now: extdeps.clock.clock_unix_millis_read())
 }
 
-fn served_observation_surface_response_over(instance: HostDashboardInstance, kind: ServedObservationKind, read: ServedObservationRead, freshness: ServedObservationFreshness, now: ClockUnixMillisRead) -> ServeHttpResponse {
+fn served_observation_surface_response_over(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, kind: ServedObservationKind, read: ServedObservationRead, freshness: ServedObservationFreshness, now: extdeps.clock.ClockUnixMillisRead) -> extdeps.http.server.ServeHttpResponse {
   let verdict = served_observation_verdict(read: read, freshness: freshness, kind: kind, now: now)
   let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_observation_kind_key(kind: kind), verdict: verdict, now: now))
   let answered = match served_observation_entry_for(read: read, kind: kind) {
@@ -1597,37 +1496,37 @@ fn served_observation_surface_response_over(instance: HostDashboardInstance, kin
   served_provenance_attach(response: answered, mark: mark)
 }
 
-fn served_observation_standing_json_value(read: ServedObservationRead, freshness: ServedObservationFreshness, now: ClockUnixMillisRead) -> JsonValue {
+fn served_observation_standing_json_value(read: ServedObservationRead, freshness: ServedObservationFreshness, now: extdeps.clock.ClockUnixMillisRead) -> extdeps.languages.json.emit.JsonValue {
   match read {
     ServedObservationAbsent =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: served_observation_schema)),
-        json_kv(key: "standing", value: json_string(s: "absent")),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_observation_schema)),
+        extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "absent")),
       ])
     ServedObservationUnreadable { reason } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: served_observation_schema)),
-        json_kv(key: "standing", value: json_string(s: "unreadable")),
-        json_kv(key: "reason", value: json_string(s: reason)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_observation_schema)),
+        extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "unreadable")),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
     ServedObservationPresent { index } =>
-      json_object(members: concat(
+      extdeps.languages.json.emit.json_object(members: concat(
         [
-          json_kv(key: "schema", value: json_string(s: served_observation_schema)),
-          json_kv(key: "standing", value: json_string(s: served_observation_freshness_standing_word(freshness: freshness))),
-          json_kv(key: "observed_at", value: json_string(s: index.observed_at)),
-          json_kv(key: "snapshot_identity", value: json_string(s: served_observation_identity_hex(index: index))),
-          json_kv(key: "source_head", value: json_string(s: served_provenance_source_head_word(read: read))),
-          json_kv(key: "release_identity", value: json_string(s: served_provenance_release_identity_word(read: read))),
-          json_kv(key: "release_record", value: served_observation_release_record_json(source: index.source)),
-          json_kv(key: "acceptance_log", value: json_string(s: served_provenance_acceptance_log_word(read: read))),
-          json_kv(key: "age_secs", value: json_string(s: served_provenance_age_word(read: read, now: now))),
-          json_kv(key: "age_verdict", value: json_string(s: served_provenance_age_verdict_word(read: read, now: now))),
-          json_kv(key: "freshness_horizon_secs", value: json_string(s: to_string(second_count(s: belt_standings_refresh_staleness_horizon)))),
-          json_kv(key: "surfaces", value: json_array(elements: index.entries |> map(e => json_object(members: [
-            json_kv(key: "url_path", value: json_string(s: served_observation_kind_url_path(kind: e.kind))),
-            json_kv(key: "status", value: json_string(s: to_string(e.status))),
-            json_kv(key: "digest", value: json_string(s: e.digest)),
+          extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_observation_schema)),
+          extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: served_observation_freshness_standing_word(freshness: freshness))),
+          extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: index.observed_at)),
+          extdeps.languages.json.emit.json_kv(key: "snapshot_identity", value: extdeps.languages.json.emit.json_string(s: served_observation_identity_hex(index: index))),
+          extdeps.languages.json.emit.json_kv(key: "source_head", value: extdeps.languages.json.emit.json_string(s: served_provenance_source_head_word(read: read))),
+          extdeps.languages.json.emit.json_kv(key: "release_identity", value: extdeps.languages.json.emit.json_string(s: served_provenance_release_identity_word(read: read))),
+          extdeps.languages.json.emit.json_kv(key: "release_record", value: served_observation_release_record_json(source: index.source)),
+          extdeps.languages.json.emit.json_kv(key: "acceptance_log", value: extdeps.languages.json.emit.json_string(s: served_provenance_acceptance_log_word(read: read))),
+          extdeps.languages.json.emit.json_kv(key: "age_secs", value: extdeps.languages.json.emit.json_string(s: served_provenance_age_word(read: read, now: now))),
+          extdeps.languages.json.emit.json_kv(key: "age_verdict", value: extdeps.languages.json.emit.json_string(s: served_provenance_age_verdict_word(read: read, now: now))),
+          extdeps.languages.json.emit.json_kv(key: "freshness_horizon_secs", value: extdeps.languages.json.emit.json_string(s: to_string(std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon)))),
+          extdeps.languages.json.emit.json_kv(key: "surfaces", value: extdeps.languages.json.emit.json_array(elements: index.entries |> map(e => extdeps.languages.json.emit.json_object(members: [
+            extdeps.languages.json.emit.json_kv(key: "url_path", value: extdeps.languages.json.emit.json_string(s: served_observation_kind_url_path(kind: e.kind))),
+            extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: to_string(e.status))),
+            extdeps.languages.json.emit.json_kv(key: "digest", value: extdeps.languages.json.emit.json_string(s: e.digest)),
           ])))),
         ],
         served_observation_freshness_standing_members(freshness: freshness),
@@ -1635,11 +1534,11 @@ fn served_observation_standing_json_value(read: ServedObservationRead, freshness
   }
 }
 
-fn served_observation_release_record_json(source: ServedObservationSource) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "standing", value: json_string(s: source.release_record_standing)),
-    json_kv(key: "source_revision", value: json_string(s: source.release_record_source)),
-    json_kv(key: "artifact_digest", value: json_string(s: source.release_record_artifact)),
+fn served_observation_release_record_json(source: ServedObservationSource) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: source.release_record_standing)),
+    extdeps.languages.json.emit.json_kv(key: "source_revision", value: extdeps.languages.json.emit.json_string(s: source.release_record_source)),
+    extdeps.languages.json.emit.json_kv(key: "artifact_digest", value: extdeps.languages.json.emit.json_string(s: source.release_record_artifact)),
   ])
 }
 
@@ -1653,17 +1552,17 @@ fn served_observation_freshness_standing_word(freshness: ServedObservationFreshn
   }
 }
 
-fn served_observation_freshness_standing_members(freshness: ServedObservationFreshness) -> List<JsonKeyValue> {
+fn served_observation_freshness_standing_members(freshness: ServedObservationFreshness) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match freshness {
     ObservationCurrent => []
     ObservationStale { observed_at: _, newest_event_at } =>
-      [json_kv(key: "newest_event_at", value: json_string(s: newest_event_at))]
+      [extdeps.languages.json.emit.json_kv(key: "newest_event_at", value: extdeps.languages.json.emit.json_string(s: newest_event_at))]
     ObservationStaleByAge { observed_at: _, horizon: horizon } =>
-      [json_kv(key: "stale_by_age_horizon_secs", value: json_string(s: to_string(second_count(s: horizon))))]
+      [extdeps.languages.json.emit.json_kv(key: "stale_by_age_horizon_secs", value: extdeps.languages.json.emit.json_string(s: to_string(std.measure.second_count(s: horizon))))]
     ObservationUnparseable { observed_at: _ } =>
       []
     ObservationFreshnessUnread { reason } =>
-      [json_kv(key: "reason", value: json_string(s: reason))]
+      [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason))]
   }
 }
 
@@ -1682,29 +1581,29 @@ fn served_observation_standing_http_status(read: ServedObservationRead, freshnes
   }
 }
 
-fn served_observation_standing_response_for_instance(instance: HostDashboardInstance) -> ServeHttpResponse {
+fn served_observation_standing_response_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> extdeps.http.server.ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
   let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
-  let now = clock_unix_millis_read()
+  let now = extdeps.clock.clock_unix_millis_read()
   served_provenance_attach(
-    response: ServeHttpResponse {
+    response: extdeps.http.server.ServeHttpResponse {
       headers: [],
       status: served_observation_standing_http_status(read: read, freshness: freshness),
-      content_type: application_json_utf8,
-      body: serialize_json(v: served_observation_standing_json_value(read: read, freshness: freshness, now: now)),
+      content_type: extdeps.http.server.application_json_utf8,
+      body: extdeps.languages.json.emit.serialize_json(v: served_observation_standing_json_value(read: read, freshness: freshness, now: now)),
     },
     mark: served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_provenance_standing_surface_name, verdict: freshness, now: now)))
 }
 
-fn served_observation_issue_query_surface(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding, standings: RoadmapStandings) -> ServedObservationSurface {
+fn served_observation_issue_query_surface(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, observed: gunbc.roadmap.roadmap_belt_actuate.BeltWorkflowAttempts, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings) -> ServedObservationSurface {
   served_observation_issue_query_over(projection: served_workspace_projection(
     plan: plan, views: served_attempt_views(instance: instance, observed: observed, launch: launch),
     launch: launch, standings: standings,
   ))
 }
 
-fn served_observation_issue_query_over(projection: DailyWorkspaceProjection) -> ServedObservationSurface {
-  let body = issue_query_snapshot_for_workspace(projection: projection)
+fn served_observation_issue_query_over(projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection) -> ServedObservationSurface {
+  let body = gunbc.roadmap.roadmap_page.issue_query_snapshot_for_workspace(projection: projection)
   match body {
     Present { value } => ServedObservationSurface { kind: IssueQueryRows, status: 200, body: value }
     Absent => ServedObservationSurface { kind: IssueQueryRows, status: 503, body: "Issue query observation unavailable." }

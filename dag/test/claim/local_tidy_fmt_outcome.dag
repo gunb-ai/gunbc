@@ -1,91 +1,78 @@
 module test.claim.local_tidy_fmt_outcome
 
-import gunbc.local_tidy_spec {
-  LocalTidyFmtOutcome,
-  FmtClean,
-  FmtDrift,
-  FmtToolUnavailable,
-  local_tidy_fmt_outcome_recipe,
-  local_tidy_fmt_outcome_of_exit_status,
-  local_tidy_fmt_outcome_blocks,
-  local_tidy_fmt_pre_push_drift_recipe,
-  local_tidy_fmt_pre_commit_drift_recipe,
-}
-import gunbc.githooks.githooks_pre_push_emit { expected_githooks_pre_push_sh }
-import gunbc.githooks.githooks_pre_commit_emit { expected_githooks_pre_commit_sh }
 
 fn has(s: String, p: String) -> Bool {
   string_contains(s: s, pattern: p)
 }
 
 fn unavailable_recipe(status: Int) -> String {
-  local_tidy_fmt_outcome_recipe(
-    outcome: local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: status),
-    drift_recipe: local_tidy_fmt_pre_push_drift_recipe
+  gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+    outcome: gunbc.local_tidy_spec.local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: status),
+    drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
   )
 }
 
 fn cargo_fmt_status_blocks(status: Int) -> Bool {
-  local_tidy_fmt_outcome_blocks(outcome: local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: status))
+  gunbc.local_tidy_spec.local_tidy_fmt_outcome_blocks(outcome: gunbc.local_tidy_spec.local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: status))
 }
 
 test fn witness_exit_zero_is_clean() -> Bool {
-  match local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 0) {
-    FmtClean => true
-    FmtDrift => false
-    FmtToolUnavailable { program: _, cause: _ } => false
+  match gunbc.local_tidy_spec.local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 0) {
+    gunbc.local_tidy_spec.FmtClean => true
+    gunbc.local_tidy_spec.FmtDrift => false
+    gunbc.local_tidy_spec.FmtToolUnavailable { program: _, cause: _ } => false
   }
 }
 
 test fn witness_exit_one_is_drift() -> Bool {
-  match local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 1) {
-    FmtDrift => true
-    FmtClean => false
-    FmtToolUnavailable { program: _, cause: _ } => false
+  match gunbc.local_tidy_spec.local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 1) {
+    gunbc.local_tidy_spec.FmtDrift => true
+    gunbc.local_tidy_spec.FmtClean => false
+    gunbc.local_tidy_spec.FmtToolUnavailable { program: _, cause: _ } => false
   }
 }
 
 test fn witness_command_not_found_is_tool_unavailable() -> Bool {
-  match local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 127) {
-    FmtToolUnavailable { program, cause } =>
+  match gunbc.local_tidy_spec.local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 127) {
+    gunbc.local_tidy_spec.FmtToolUnavailable { program, cause } =>
       program == "cargo" && has(s: cause, p: "127")
-    FmtClean => false
-    FmtDrift => false
+    gunbc.local_tidy_spec.FmtClean => false
+    gunbc.local_tidy_spec.FmtDrift => false
   }
 }
 
 test fn witness_not_executable_and_no_such_subcommand_are_tool_unavailable() -> Bool {
-  let not_executable = match local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 126) {
-    FmtToolUnavailable { program: _, cause: _ } => true
-    FmtClean => false
-    FmtDrift => false
+  let not_executable = match gunbc.local_tidy_spec.local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 126) {
+    gunbc.local_tidy_spec.FmtToolUnavailable { program: _, cause: _ } => true
+    gunbc.local_tidy_spec.FmtClean => false
+    gunbc.local_tidy_spec.FmtDrift => false
   }
-  let no_such_subcommand = match local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 101) {
-    FmtToolUnavailable { program: _, cause: _ } => true
-    FmtClean => false
-    FmtDrift => false
+  let no_such_subcommand = match gunbc.local_tidy_spec.local_tidy_fmt_outcome_of_exit_status(program: "cargo", status: 101) {
+    gunbc.local_tidy_spec.FmtToolUnavailable { program: _, cause: _ } => true
+    gunbc.local_tidy_spec.FmtClean => false
+    gunbc.local_tidy_spec.FmtDrift => false
   }
   not_executable && no_such_subcommand
 }
 
 test fn witness_drift_recipe_is_reached_only_by_the_drift_arm() -> Bool {
-  local_tidy_fmt_outcome_recipe(
-    outcome: FmtDrift,
-    drift_recipe: local_tidy_fmt_pre_push_drift_recipe
-  ) == local_tidy_fmt_pre_push_drift_recipe
+  gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+    outcome: gunbc.local_tidy_spec.FmtDrift,
+    drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
+  ) == gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
 }
 
 test fn witness_clean_recipe_is_empty() -> Bool {
-  local_tidy_fmt_outcome_recipe(
-    outcome: FmtClean,
-    drift_recipe: local_tidy_fmt_pre_push_drift_recipe
+  gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+    outcome: gunbc.local_tidy_spec.FmtClean,
+    drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
   ) == ""
 }
 
 test fn witness_unavailable_recipe_never_says_drift() -> Bool {
   let recipe = unavailable_recipe(status: 127)
   !has(s: recipe, p: "drift")
-    && !has(s: recipe, p: local_tidy_fmt_pre_push_drift_recipe)
+    && !has(s: recipe, p: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe)
 }
 
 test fn witness_unavailable_recipe_proposes_no_cargo_remedy() -> Bool {
@@ -103,25 +90,25 @@ test fn witness_unavailable_recipe_advertises_no_bypass() -> Bool {
 }
 
 test fn witness_hooks_end_the_unavailable_message_at_the_remedy() -> Bool {
-  let push = expected_githooks_pre_push_sh()
-  let commit = expected_githooks_pre_commit_sh()
+  let push = gunbc.githooks.githooks_pre_push_emit.expected_githooks_pre_push_sh()
+  let commit = gunbc.githooks.githooks_pre_commit_emit.expected_githooks_pre_commit_sh()
   has(s: push, p: "then re-run.\" >&2")
     && has(s: commit, p: "then re-run.\" >&2")
 }
 
 test fn witness_unavailable_recipe_is_reachable_for_the_pre_commit_surface_too() -> Bool {
-  let recipe = local_tidy_fmt_outcome_recipe(
-    outcome: FmtToolUnavailable { program: "cargo", cause: "exit status 127" },
-    drift_recipe: local_tidy_fmt_pre_commit_drift_recipe
+  let recipe = gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+    outcome: gunbc.local_tidy_spec.FmtToolUnavailable { program: "cargo", cause: "exit status 127" },
+    drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_commit_drift_recipe
   )
   !has(s: recipe, p: "drift")
-    && !has(s: recipe, p: local_tidy_fmt_pre_commit_drift_recipe)
+    && !has(s: recipe, p: gunbc.local_tidy_spec.local_tidy_fmt_pre_commit_drift_recipe)
 }
 
 test fn witness_spawn_refusal_is_tool_unavailable_not_drift() -> Bool {
-  let recipe = local_tidy_fmt_outcome_recipe(
-    outcome: FmtToolUnavailable { program: "cargo", cause: "No such file or directory" },
-    drift_recipe: local_tidy_fmt_pre_push_drift_recipe
+  let recipe = gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+    outcome: gunbc.local_tidy_spec.FmtToolUnavailable { program: "cargo", cause: "No such file or directory" },
+    drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
   )
   has(s: recipe, p: "No such file or directory")
     && has(s: recipe, p: "DID NOT RUN")
@@ -129,7 +116,7 @@ test fn witness_spawn_refusal_is_tool_unavailable_not_drift() -> Bool {
 }
 
 test fn witness_every_non_verdict_status_still_stops_the_line() -> Bool {
-  !local_tidy_fmt_outcome_blocks(outcome: FmtClean)
+  !gunbc.local_tidy_spec.local_tidy_fmt_outcome_blocks(outcome: gunbc.local_tidy_spec.FmtClean)
     && cargo_fmt_status_blocks(status: 1)
     && cargo_fmt_status_blocks(status: 127)
     && cargo_fmt_status_blocks(status: 126)
@@ -137,7 +124,7 @@ test fn witness_every_non_verdict_status_still_stops_the_line() -> Bool {
 }
 
 test fn witness_pre_push_hook_branches_on_exit_status() -> Bool {
-  let sh = expected_githooks_pre_push_sh()
+  let sh = gunbc.githooks.githooks_pre_push_emit.expected_githooks_pre_push_sh()
   has(s: sh, p: "fmt_rc=0")
     && has(s: sh, p: "cargo fmt --all --check || fmt_rc=$?")
     && has(s: sh, p: "if [[ \"$fmt_rc\" == \"1\" ]]; then")
@@ -145,13 +132,13 @@ test fn witness_pre_push_hook_branches_on_exit_status() -> Bool {
 }
 
 test fn witness_pre_push_hook_reports_tool_unavailable() -> Bool {
-  let sh = expected_githooks_pre_push_sh()
+  let sh = gunbc.githooks.githooks_pre_push_emit.expected_githooks_pre_push_sh()
   has(s: sh, p: "could not be run (exit status $fmt_rc)")
     && has(s: sh, p: "DID NOT RUN")
 }
 
 test fn witness_pre_commit_hook_branches_on_exit_status() -> Bool {
-  let sh = expected_githooks_pre_commit_sh()
+  let sh = gunbc.githooks.githooks_pre_commit_emit.expected_githooks_pre_commit_sh()
   has(s: sh, p: "fmt_rc=0")
     && has(s: sh, p: "cargo fmt --all --check || fmt_rc=$?")
     && has(s: sh, p: "if [[ \"$fmt_rc\" == \"1\" ]]; then")
@@ -159,16 +146,16 @@ test fn witness_pre_commit_hook_branches_on_exit_status() -> Bool {
 }
 
 test fn witness_hooks_no_longer_conflate_absence_with_drift() -> Bool {
-  let push = expected_githooks_pre_push_sh()
-  let commit = expected_githooks_pre_commit_sh()
+  let push = gunbc.githooks.githooks_pre_push_emit.expected_githooks_pre_push_sh()
+  let commit = gunbc.githooks.githooks_pre_commit_emit.expected_githooks_pre_commit_sh()
   !has(s: push, p: "if ! cargo fmt --all --check; then")
     && !has(s: commit, p: "if cargo fmt --all --check; then")
 }
 
 test fn witness_drift_recipe_advertises_no_bypass() -> Bool {
-  let recipe = local_tidy_fmt_outcome_recipe(
-    outcome: FmtDrift,
-    drift_recipe: local_tidy_fmt_pre_push_drift_recipe
+  let recipe = gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+    outcome: gunbc.local_tidy_spec.FmtDrift,
+    drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
   )
   !has(s: recipe, p: "--no-verify")
     && !has(s: recipe, p: "skip")
@@ -177,7 +164,7 @@ test fn witness_drift_recipe_advertises_no_bypass() -> Bool {
 }
 
 test fn witness_emitted_pre_push_drift_text_advertises_no_bypass() -> Bool {
-  let sh = expected_githooks_pre_push_sh()
+  let sh = gunbc.githooks.githooks_pre_push_emit.expected_githooks_pre_push_sh()
   !has(s: sh, p: "--no-verify")
     && has(s: sh, p: "rustfmt drift — HOLD this push and report it to your lane manager")
 }

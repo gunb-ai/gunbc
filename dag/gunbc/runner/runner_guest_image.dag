@@ -1,81 +1,22 @@
 module gunbc.runner.runner_guest_image
 
-import extdeps.posix.environment { posix_home_env }
-import gunbc.compute.vm_guest_artifacts {
-  GuestArtifactDigestProvenance, PublishedByUpstream, FirstObservedOnFetch,
-  GuestArtifactIntegrity, ArtifactDigestPinned, ArtifactDigestUnpinned, ArtifactDigestNotPinnable,
-  GuestBaseArtifact, runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact,
-  runner_guest_base_dir, runner_guest_base_artifact_path,
-  GuestArtifactVerdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact, ArtifactBuildReceipt,
-  ArtifactContradictsPin, ArtifactNotMeasured, guest_artifact_verdict,
-  guest_artifact_verdict_text, guest_artifact_verdict_admits_build,
-}
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { String, NonEmptyStr, Bool, List, FilePath }
-import std.algebra { trim }
-import std.measure { Mebibyte, mebibyte }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import extdeps.toolchain.types { Aarch64 }
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.gnu_coreutils { rm_force_command, rm_recursive_force_command, ln_symbolic_force_command }
-import extdeps.linux.procfs { ProcNetPnp, procfs_path_literal }
-import extdeps.tools.squashfs_tools { unsquashfs_extract_command }
-import extdeps.tools.e2fsprogs { Ext2FilesystemType, Ext4, mke2fs_populate_command }
-import extdeps.tools.sha256sum {
-  Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell,
-}
-import extdeps.github.actions_runner {
-  ActionsRunnerRelease, ActionsRunnerBinaryArtifact,
-  actions_runner_base_dir, actions_runner_binary_artifact_for_arch,
-  actions_runner_download_url, actions_runner_tarball_filename,
-  actions_runner_listener_relative_path, actions_runner_listener_run_verb,
-  actions_runner_listening_line_suffix,
-}
-import extdeps.virtualization.firecracker {
-  firecracker_ci_smoke_kernel_url, firecracker_ci_smoke_rootfs_url,
-}
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SystemdInstallSection, Installable,
-  SystemdDropIn, SystemdDropInSection, DropInUnitSection,
-  Description, After, Wants, SuccessAction, FailureAction, SystemdUnitStateAction, UnitActionPoweroffForce,
-  systemd_environment_reference, systemd_exit_code_variable, systemd_exit_status_variable,
-  ServiceType, ExecMode, ExecStartPre, ExecStart, ExecStartPost, ExecStopPostIgnoringFailure, WorkingDirectory,
-  Restart, Environment, EnvironmentFileIfPresent,
-  ServiceStandardOutput, ServiceStandardError, OutputJournalAndConsole,
-  WantedBy, serialize_systemd_unit_file, serialize_systemd_drop_in, ServiceTasksMax,
-}
-import gunbc.runner.runner_microvm {
-  RunnerGuestImage, gunbc_runner_guest_image, gunbc_runner_microvm_task_ceiling,
-  JitDriveDeviceResolution, JitDriveDevice, JitDriveNotAttached, jit_drive_guest_device,
-}
-import gunbc.command_runner {
-  run_shell_commands, LocalExec,
-}
 
-data runner_guest_image_disposition: ConstructionMechanism = SingleAuthority
+data runner_guest_image_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-data runner_guest_built_image_artifact: GuestBaseArtifact = GuestBaseArtifact {
-  url: "about:built-here" as NonEmptyStr,
-  filename: "guest-image" as NonEmptyStr,
-  integrity: ArtifactDigestNotPinnable {
+data runner_guest_built_image_artifact: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact = gunbc.compute.vm_guest_artifacts.GuestBaseArtifact {
+  url: "about:built-here" as std.types.NonEmptyStr,
+  filename: "guest-image" as std.types.NonEmptyStr,
+  integrity: gunbc.compute.vm_guest_artifacts.ArtifactDigestNotPinnable {
     cause: "the image is built here, so its digest is a receipt of this build rather than a pin to verify against",
   },
 }
 
-data runner_guest_image_size: Mebibyte = mebibyte(count: 8192)
+data runner_guest_image_size: std.measure.Mebibyte = std.measure.mebibyte(count: 8192)
 
-data runner_guest_image_filesystem: Ext2FilesystemType = Ext4
+data runner_guest_image_filesystem: extdeps.tools.e2fsprogs.Ext2FilesystemType = extdeps.tools.e2fsprogs.Ext4
 
-fn runner_guest_image_name(image: RunnerGuestImage) -> String {
+fn runner_guest_image_name(image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([
     image.distribution as String, "-", image.release_series as String, "-", image.arch as String,
     "-runner-", image.runner.version as String,
@@ -87,11 +28,11 @@ fn runner_guest_image_root(executor_home: String) -> String {
 }
 
 
-fn runner_guest_tree_dir(root: String, image: RunnerGuestImage) -> String {
+fn runner_guest_tree_dir(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([root, "/tree/", runner_guest_image_name(image: image)], "")
 }
 
-fn runner_guest_image_path(root: String, image: RunnerGuestImage) -> String {
+fn runner_guest_image_path(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([root, "/images/", runner_guest_image_name(image: image), ".ext4"], "")
 }
 
@@ -101,7 +42,7 @@ fn runner_guest_image_dir(root: String) -> String {
 
 data runner_guest_agent_unit_name: String = "gunbc-runner-agent.service"
 
-data runner_guest_agent_target: NonEmptyStr = "multi-user.target" as NonEmptyStr
+data runner_guest_agent_target: std.types.NonEmptyStr = "multi-user.target" as std.types.NonEmptyStr
 
 data runner_guest_agent_drop_in_suffix: String = ".conf"
 
@@ -131,28 +72,28 @@ fn guest_observation_kind_label(kind: GuestObservationKind) -> String {
   }
 }
 
-fn guest_observation_line(event: GuestEmittedEvent, image: RunnerGuestImage) -> String {
+fn guest_observation_line(event: GuestEmittedEvent, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([guest_observation_marker, " ", guest_emitted_event_wire(event: event), " image=", runner_guest_image_name(image: image)], "")
 }
 
 data runner_guest_echo_program: String = "/usr/bin/echo"
-data runner_guest_job_path_name: NonEmptyStr = "PATH" as NonEmptyStr
-data runner_guest_job_path_value: NonEmptyStr = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" as NonEmptyStr
-data runner_guest_job_home_name: NonEmptyStr = posix_home_env
-data runner_guest_job_home_value: NonEmptyStr = "/root" as NonEmptyStr
-data runner_guest_job_path: NonEmptyStr = concat(runner_guest_job_path_name, concat("=", runner_guest_job_path_value)) as NonEmptyStr
-data runner_guest_job_home: NonEmptyStr = concat(runner_guest_job_home_name, concat("=", runner_guest_job_home_value)) as NonEmptyStr
+data runner_guest_job_path_name: std.types.NonEmptyStr = "PATH" as std.types.NonEmptyStr
+data runner_guest_job_path_value: std.types.NonEmptyStr = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" as std.types.NonEmptyStr
+data runner_guest_job_home_name: std.types.NonEmptyStr = extdeps.posix.environment.posix_home_env
+data runner_guest_job_home_value: std.types.NonEmptyStr = "/root" as std.types.NonEmptyStr
+data runner_guest_job_path: std.types.NonEmptyStr = concat(runner_guest_job_path_name, concat("=", runner_guest_job_path_value)) as std.types.NonEmptyStr
+data runner_guest_job_home: std.types.NonEmptyStr = concat(runner_guest_job_home_name, concat("=", runner_guest_job_home_value)) as std.types.NonEmptyStr
 
-fn guest_observation_emit_command(event: GuestEmittedEvent, image: RunnerGuestImage) -> NonEmptyStr {
-  join([runner_guest_echo_program, " ", guest_observation_line(event: event, image: image)], "") as NonEmptyStr
+fn guest_observation_emit_command(event: GuestEmittedEvent, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> std.types.NonEmptyStr {
+  join([runner_guest_echo_program, " ", guest_observation_line(event: event, image: image)], "") as std.types.NonEmptyStr
 }
 
-fn guest_runner_exited_emit_command(image: RunnerGuestImage) -> NonEmptyStr {
+fn guest_runner_exited_emit_command(image: gunbc.runner.runner_microvm.RunnerGuestImage) -> std.types.NonEmptyStr {
   join([
     runner_guest_echo_program, " ", guest_observation_line(event: RunnerExited, image: image),
-    " exit_code=", systemd_environment_reference(name: systemd_exit_code_variable),
-    " exit_status=", systemd_environment_reference(name: systemd_exit_status_variable),
-  ], "") as NonEmptyStr
+    " exit_code=", extdeps.systemd.unit_file.systemd_environment_reference(name: extdeps.systemd.unit_file.systemd_exit_code_variable),
+    " exit_status=", extdeps.systemd.unit_file.systemd_environment_reference(name: extdeps.systemd.unit_file.systemd_exit_status_variable),
+  ], "") as std.types.NonEmptyStr
 }
 
 type GuestObservationRead
@@ -170,15 +111,15 @@ fn guest_observation_of_console_line(line: String) -> GuestObservationRead {
     GuestObservationSeen { kind: GuestEmitted { event: RunnerStarted }, line: line }
   } else if guest_emitted_event_in_line(line: line, event: RunnerExited) {
     GuestObservationSeen { kind: GuestEmitted { event: RunnerExited }, line: line }
-  } else if string_contains(s: line, pattern: actions_runner_listening_line_suffix) {
+  } else if string_contains(s: line, pattern: extdeps.github.actions_runner.actions_runner_listening_line_suffix) {
     GuestObservationSeen { kind: RunnerListening, line: line }
   } else {
     NotAGuestObservation
   }
 }
 
-fn guest_console_observations(console: String) -> List<GuestObservationKind> {
-  fold(split(s: console, delimiter: "\n"), init: [] as List<GuestObservationKind>, f: fn(acc, line) {
+fn guest_console_observations(console: String) -> std.types.List<GuestObservationKind> {
+  fold(split(s: console, delimiter: "\n"), init: [] as std.types.List<GuestObservationKind>, f: fn(acc, line) {
     match guest_observation_of_console_line(line: line) {
       GuestObservationSeen { kind: k, line: _ } => append(acc, items: [k])
       NotAGuestObservation => acc
@@ -186,7 +127,7 @@ fn guest_console_observations(console: String) -> List<GuestObservationKind> {
   })
 }
 
-fn guest_console_observation_labels(console: String) -> List<String> {
+fn guest_console_observation_labels(console: String) -> std.types.List<String> {
   map(guest_console_observations(console: console), k => guest_observation_kind_label(kind: k))
 }
 
@@ -204,66 +145,66 @@ fn guest_console_carries(console: String, kind: GuestObservationKind) -> Bool {
   })
 }
 
-data guest_agent_real_job_acceptance_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: gunbc.runner.runner_guest_image runner_guest_agent_unit, credential arm. TRIGGER: the modeled host path -- gunbc.github_effect_perform perform_organization_jit_mint and gunbc.runner.runner_attempt_launch stage_bootstrap_device, which writes gunbc.runner.runner_microvm jit_drive_content to the attempt's credential drive -- is executed by the lifecycle controller (gunbc.github_effect_perform jit_mint_lifecycle_controller_consumer_frontier). SUFFICIENT FOR deleting this row only together with one real job run on srv1 under a test label whose console shows GuestBooted, RunnerStarted, the listener's Listening line, RunnerExited, and a VMM that exited. NOT satisfied by the boot probe, by a hand-staged credential, or by a floor-label job." as NonEmptyStr,
+data guest_agent_real_job_acceptance_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: gunbc.runner.runner_guest_image runner_guest_agent_unit, credential arm. TRIGGER: the modeled host path -- gunbc.github_effect_perform perform_organization_jit_mint and gunbc.runner.runner_attempt_launch stage_bootstrap_device, which writes gunbc.runner.runner_microvm jit_drive_content to the attempt's credential drive -- is executed by the lifecycle controller (gunbc.github_effect_perform jit_mint_lifecycle_controller_consumer_frontier). SUFFICIENT FOR deleting this row only together with one real job run on srv1 under a test label whose console shows GuestBooted, RunnerStarted, the listener's Listening line, RunnerExited, and a VMM that exited. NOT satisfied by the boot probe, by a hand-staged credential, or by a floor-label job." as std.types.NonEmptyStr,
 )
 
-fn runner_guest_version_readback_command() -> NonEmptyStr {
-  join([actions_runner_base_dir, actions_runner_listener_relative_path, " --version"], "") as NonEmptyStr
+fn runner_guest_version_readback_command() -> std.types.NonEmptyStr {
+  join([extdeps.github.actions_runner.actions_runner_base_dir, extdeps.github.actions_runner.actions_runner_listener_relative_path, " --version"], "") as std.types.NonEmptyStr
 }
 
-fn runner_guest_listener_command() -> NonEmptyStr {
-  join([actions_runner_base_dir, actions_runner_listener_relative_path, " ", actions_runner_listener_run_verb], "") as NonEmptyStr
+fn runner_guest_listener_command() -> std.types.NonEmptyStr {
+  join([extdeps.github.actions_runner.actions_runner_base_dir, extdeps.github.actions_runner.actions_runner_listener_relative_path, " ", extdeps.github.actions_runner.actions_runner_listener_run_verb], "") as std.types.NonEmptyStr
 }
 
-data runner_guest_agent_end_action: SystemdUnitStateAction = UnitActionPoweroffForce
+data runner_guest_agent_end_action: extdeps.systemd.unit_file.SystemdUnitStateAction = extdeps.systemd.unit_file.UnitActionPoweroffForce
 
-fn runner_guest_agent_unit(image: RunnerGuestImage, credential_device: NonEmptyStr) -> SystemdUnitFile {
-  ServiceUnitFile {
+fn runner_guest_agent_unit(image: gunbc.runner.runner_microvm.RunnerGuestImage, credential_device: std.types.NonEmptyStr) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc ephemeral Actions runner guest agent" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
-      After { target: "network-online.target" as NonEmptyStr },
-      SuccessAction { action: runner_guest_agent_end_action },
-      FailureAction { action: runner_guest_agent_end_action },
+      extdeps.systemd.unit_file.Description { text: "gunbc ephemeral Actions runner guest agent" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.SuccessAction { action: runner_guest_agent_end_action },
+      extdeps.systemd.unit_file.FailureAction { action: runner_guest_agent_end_action },
     ],
     service: [
-      ServiceType { mode: ExecMode },
-      Restart { policy: "no" as NonEmptyStr },
-      ServiceTasksMax { count: gunbc_runner_microvm_task_ceiling() },
-      WorkingDirectory { path: actions_runner_base_dir as NonEmptyStr },
-      Environment { assignment: runner_guest_job_path },
-      Environment { assignment: runner_guest_job_home },
-      EnvironmentFileIfPresent { path: credential_device },
-      ServiceStandardOutput { stream: OutputJournalAndConsole },
-      ServiceStandardError { stream: OutputJournalAndConsole },
-      ExecStartPre { command: guest_observation_emit_command(event: GuestBooted, image: image) },
-      ExecStartPre { command: runner_guest_version_readback_command() },
-      ExecStart { command: runner_guest_listener_command() },
-      ExecStartPost { command: guest_observation_emit_command(event: RunnerStarted, image: image) },
-      ExecStopPostIgnoringFailure { command: guest_runner_exited_emit_command(image: image) },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.ExecMode },
+      extdeps.systemd.unit_file.Restart { policy: "no" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.ServiceTasksMax { count: gunbc.runner.runner_microvm.gunbc_runner_microvm_task_ceiling() },
+      extdeps.systemd.unit_file.WorkingDirectory { path: extdeps.github.actions_runner.actions_runner_base_dir as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: runner_guest_job_path },
+      extdeps.systemd.unit_file.Environment { assignment: runner_guest_job_home },
+      extdeps.systemd.unit_file.EnvironmentFileIfPresent { path: credential_device },
+      extdeps.systemd.unit_file.ServiceStandardOutput { stream: extdeps.systemd.unit_file.OutputJournalAndConsole },
+      extdeps.systemd.unit_file.ServiceStandardError { stream: extdeps.systemd.unit_file.OutputJournalAndConsole },
+      extdeps.systemd.unit_file.ExecStartPre { command: guest_observation_emit_command(event: GuestBooted, image: image) },
+      extdeps.systemd.unit_file.ExecStartPre { command: runner_guest_version_readback_command() },
+      extdeps.systemd.unit_file.ExecStart { command: runner_guest_listener_command() },
+      extdeps.systemd.unit_file.ExecStartPost { command: guest_observation_emit_command(event: RunnerStarted, image: image) },
+      extdeps.systemd.unit_file.ExecStopPostIgnoringFailure { command: guest_runner_exited_emit_command(image: image) },
     ],
-    install: Installable {
-      directives: [WantedBy { target: runner_guest_agent_target }],
+    install: extdeps.systemd.unit_file.Installable {
+      directives: [extdeps.systemd.unit_file.WantedBy { target: runner_guest_agent_target }],
     },
   }
 }
 
-fn runner_guest_agent_unit_path(root: String, image: RunnerGuestImage) -> String {
+fn runner_guest_agent_unit_path(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([runner_guest_tree_dir(root: root, image: image), "/etc/systemd/system/", runner_guest_agent_unit_name], "")
 }
 
-fn runner_guest_agent_target_drop_in() -> SystemdDropIn {
-  SystemdDropIn {
+fn runner_guest_agent_target_drop_in() -> extdeps.systemd.unit_file.SystemdDropIn {
+  extdeps.systemd.unit_file.SystemdDropIn {
     sections: [
-      DropInUnitSection {
-        directives: [Wants { target: runner_guest_agent_unit_name as NonEmptyStr }],
+      extdeps.systemd.unit_file.DropInUnitSection {
+        directives: [extdeps.systemd.unit_file.Wants { target: runner_guest_agent_unit_name as std.types.NonEmptyStr }],
       },
     ],
   }
 }
 
-fn runner_guest_agent_drop_in_path(root: String, image: RunnerGuestImage) -> String {
+fn runner_guest_agent_drop_in_path(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([
     runner_guest_tree_dir(root: root, image: image),
     "/etc/systemd/system/", runner_guest_agent_target as String, ".d/10-",
@@ -271,7 +212,7 @@ fn runner_guest_agent_drop_in_path(root: String, image: RunnerGuestImage) -> Str
   ], "")
 }
 
-fn runner_guest_agent_drop_in_dir(root: String, image: RunnerGuestImage) -> String {
+fn runner_guest_agent_drop_in_dir(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([
     runner_guest_tree_dir(root: root, image: image),
     "/etc/systemd/system/", runner_guest_agent_target as String, ".d",
@@ -279,11 +220,11 @@ fn runner_guest_agent_drop_in_dir(root: String, image: RunnerGuestImage) -> Stri
 }
 
 type RunnerTarballResolution
-  = RunnerTarballResolved { artifact: ActionsRunnerBinaryArtifact }
+  = RunnerTarballResolved { artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact }
   | RunnerTarballUnpublished { cause: String }
 
-fn runner_guest_tarball(image: RunnerGuestImage) -> RunnerTarballResolution {
-  match actions_runner_binary_artifact_for_arch(binary_release: image.runner, arch: Aarch64) {
+fn runner_guest_tarball(image: gunbc.runner.runner_microvm.RunnerGuestImage) -> RunnerTarballResolution {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: image.runner, arch: extdeps.toolchain.types.Aarch64) {
     Absent =>
       RunnerTarballUnpublished {
         cause: "the cited Actions runner release publishes no linux binary for this image's architecture, so no image can be built for it",
@@ -292,77 +233,77 @@ fn runner_guest_tarball(image: RunnerGuestImage) -> RunnerTarballResolution {
   }
 }
 
-fn runner_guest_fetch_commands(root: String, artifact: ActionsRunnerBinaryArtifact) -> List<ArgvCommand> {
+fn runner_guest_fetch_commands(root: String, artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    mkdir_parents_command(path: runner_guest_base_dir(root: root)),
-    mkdir_parents_command(path: runner_guest_image_dir(root: root)),
-    curl_download_command(
-      url: firecracker_ci_smoke_kernel_url,
-      destination: runner_guest_base_artifact_path(root: root, artifact: runner_guest_kernel_artifact),
+    extdeps.tools.mkdir.mkdir_parents_command(path: gunbc.compute.vm_guest_artifacts.runner_guest_base_dir(root: root)),
+    extdeps.tools.mkdir.mkdir_parents_command(path: runner_guest_image_dir(root: root)),
+    extdeps.tools.curl.curl_download_command(
+      url: extdeps.virtualization.firecracker.firecracker_ci_smoke_kernel_url,
+      destination: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact),
     ),
-    curl_download_command(
-      url: firecracker_ci_smoke_rootfs_url,
-      destination: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact),
+    extdeps.tools.curl.curl_download_command(
+      url: extdeps.virtualization.firecracker.firecracker_ci_smoke_rootfs_url,
+      destination: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact),
     ),
-    curl_download_command(
-      url: actions_runner_download_url(artifact: artifact),
+    extdeps.tools.curl.curl_download_command(
+      url: extdeps.github.actions_runner.actions_runner_download_url(artifact: artifact),
       destination: runner_guest_runner_tarball_path(root: root, artifact: artifact),
     ),
   ]
 }
 
-fn runner_guest_runner_tarball_path(root: String, artifact: ActionsRunnerBinaryArtifact) -> String {
-  join([runner_guest_base_dir(root: root), "/", actions_runner_tarball_filename(artifact: artifact)], "")
+fn runner_guest_runner_tarball_path(root: String, artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact) -> String {
+  join([gunbc.compute.vm_guest_artifacts.runner_guest_base_dir(root: root), "/", extdeps.github.actions_runner.actions_runner_tarball_filename(artifact: artifact)], "")
 }
 
-fn runner_guest_tree_commands(root: String, image: RunnerGuestImage, artifact: ActionsRunnerBinaryArtifact) -> List<ArgvCommand> {
+fn runner_guest_tree_commands(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage, artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    rm_recursive_force_command(path: runner_guest_tree_dir(root: root, image: image)),
-    mkdir_parents_command(path: runner_guest_tree_dir(root: root, image: image)),
-    unsquashfs_extract_command(
-      archive: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact),
+    extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: runner_guest_tree_dir(root: root, image: image)),
+    extdeps.tools.mkdir.mkdir_parents_command(path: runner_guest_tree_dir(root: root, image: image)),
+    extdeps.tools.squashfs_tools.unsquashfs_extract_command(
+      archive: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact),
       into_directory: runner_guest_tree_dir(root: root, image: image),
     ),
     runner_guest_resolver_link_command(root: root, image: image),
-    mkdir_parents_command(path: runner_guest_tree_runner_dir(root: root, image: image)),
-    tar_extract_command(
+    extdeps.tools.mkdir.mkdir_parents_command(path: runner_guest_tree_runner_dir(root: root, image: image)),
+    extdeps.tools.tar.tar_extract_command(
       archive: runner_guest_runner_tarball_path(root: root, artifact: artifact),
       into_directory: runner_guest_tree_runner_dir(root: root, image: image),
       strip_components: 0,
-      existing_directories: TarOverwriteDir,
+      existing_directories: extdeps.tools.tar.TarOverwriteDir,
     ),
-    mkdir_parents_command(path: runner_guest_tree_unit_dir(root: root, image: image)),
-    mkdir_parents_command(path: runner_guest_agent_drop_in_dir(root: root, image: image)),
+    extdeps.tools.mkdir.mkdir_parents_command(path: runner_guest_tree_unit_dir(root: root, image: image)),
+    extdeps.tools.mkdir.mkdir_parents_command(path: runner_guest_agent_drop_in_dir(root: root, image: image)),
   ]
 }
 
 fn runner_guest_resolver_link_target() -> String {
-  procfs_path_literal(p: ProcNetPnp) as String
+  extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcNetPnp) as String
 }
 
-fn runner_guest_tree_resolv_conf_path(root: String, image: RunnerGuestImage) -> String {
+fn runner_guest_tree_resolv_conf_path(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([runner_guest_tree_dir(root: root, image: image), "/etc/resolv.conf"], "")
 }
 
-fn runner_guest_resolver_link_command(root: String, image: RunnerGuestImage) -> ArgvCommand {
-  ln_symbolic_force_command(
+fn runner_guest_resolver_link_command(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.ln_symbolic_force_command(
     target: runner_guest_resolver_link_target(),
     link_name: runner_guest_tree_resolv_conf_path(root: root, image: image),
   )
 }
 
-fn runner_guest_tree_runner_dir(root: String, image: RunnerGuestImage) -> String {
-  join([runner_guest_tree_dir(root: root, image: image), actions_runner_base_dir], "")
+fn runner_guest_tree_runner_dir(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
+  join([runner_guest_tree_dir(root: root, image: image), extdeps.github.actions_runner.actions_runner_base_dir], "")
 }
 
-fn runner_guest_tree_unit_dir(root: String, image: RunnerGuestImage) -> String {
+fn runner_guest_tree_unit_dir(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
   join([runner_guest_tree_dir(root: root, image: image), "/etc/systemd/system"], "")
 }
 
-fn runner_guest_image_commands(root: String, image: RunnerGuestImage) -> List<ArgvCommand> {
+fn runner_guest_image_commands(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    rm_force_command(path: runner_guest_image_path(root: root, image: image)),
-    mke2fs_populate_command(
+    extdeps.tools.gnu_coreutils.rm_force_command(path: runner_guest_image_path(root: root, image: image)),
+    extdeps.tools.e2fsprogs.mke2fs_populate_command(
       fs: runner_guest_image_filesystem,
       image_path: runner_guest_image_path(root: root, image: image),
       from_directory: runner_guest_tree_dir(root: root, image: image),
@@ -372,18 +313,18 @@ fn runner_guest_image_commands(root: String, image: RunnerGuestImage) -> List<Ar
 }
 
 type RunnerGuestImageStanding {
-  kernel: GuestArtifactVerdict
-  rootfs: GuestArtifactVerdict
+  kernel: gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict
+  rootfs: gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict
   image_path: String
-  image_digest: GuestArtifactVerdict
+  image_digest: gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict
 }
 
 fn runner_guest_image_standing_text(s: RunnerGuestImageStanding) -> String {
   join([
-    guest_artifact_verdict_text(artifact: runner_guest_kernel_artifact, verdict: s.kernel), "\n",
-    guest_artifact_verdict_text(artifact: runner_guest_base_rootfs_artifact, verdict: s.rootfs), "\n",
+    gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_text(artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact, verdict: s.kernel), "\n",
+    gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_text(artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact, verdict: s.rootfs), "\n",
     "image=", s.image_path, "\n",
-    guest_artifact_verdict_text(artifact: runner_guest_built_image_artifact, verdict: s.image_digest),
+    gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_text(artifact: runner_guest_built_image_artifact, verdict: s.image_digest),
   ], "")
 }
 
@@ -392,72 +333,72 @@ data runner_guest_image_receipt_dir: String = "target"
 data runner_guest_image_receipt_path: String = "target/runner-guest-image-standing.txt"
 
 fn executor_home_wet() -> String? {
-  match shell.Env.Get(name: "HOME" as NonEmptyStr).value {
+  match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
     Absent => none
-    Present { value: h } => if trim(s: h) == "" { none } else { Present { value: h } }
+    Present { value: h } => if std.algebra.trim(s: h) == "" { none } else { Present { value: h } }
   }
 }
 
-fn measure_artifact_wet(root: String, artifact: GuestBaseArtifact) -> GuestArtifactVerdict {
-  guest_artifact_verdict(
+fn measure_artifact_wet(root: String, artifact: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict {
+  gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
     artifact: artifact,
-    observed: sha256sum_file_digest_via_shell(
-      path: runner_guest_base_artifact_path(root: root, artifact: artifact) as NonEmptyStr,
+    observed: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(
+      path: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: artifact) as std.types.NonEmptyStr,
     ),
   )
 }
 
-fn write_guest_agent_unit_wet(root: String, image: RunnerGuestImage) -> ProcessExit {
-  match jit_drive_guest_device() {
-    JitDriveNotAttached { cause: c } =>
-      exit_failure(reason: join(["runner_guest_image: no guest device names the credential drive, so no agent was rendered: ", c], ""))
-    JitDriveDevice { device: d } => write_guest_agent_unit_for_device_wet(root: root, image: image, credential_device: d)
+fn write_guest_agent_unit_wet(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm.jit_drive_guest_device() {
+    gunbc.runner.runner_microvm.JitDriveNotAttached { cause: c } =>
+      std.process.exit_failure(reason: join(["runner_guest_image: no guest device names the credential drive, so no agent was rendered: ", c], ""))
+    gunbc.runner.runner_microvm.JitDriveDevice { device: d } => write_guest_agent_unit_for_device_wet(root: root, image: image, credential_device: d)
   }
 }
 
-fn write_guest_agent_unit_for_device_wet(root: String, image: RunnerGuestImage, credential_device: NonEmptyStr) -> ProcessExit {
-  let text = serialize_systemd_unit_file(file: runner_guest_agent_unit(image: image, credential_device: credential_device))
-  let a = Filesystem.Write(path: runner_guest_agent_unit_path(root: root, image: image), content: text)
+fn write_guest_agent_unit_for_device_wet(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage, credential_device: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let text = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: runner_guest_agent_unit(image: image, credential_device: credential_device))
+  let a = extdeps.filesystem.filesystem_io.Filesystem.Write(path: runner_guest_agent_unit_path(root: root, image: image), content: text)
   if !a.success {
-    exit_failure(reason: join(["runner_guest_image: guest agent unit write refused: ", a.error], ""))
+    std.process.exit_failure(reason: join(["runner_guest_image: guest agent unit write refused: ", a.error], ""))
   } else {
-    let b = Filesystem.Write(
+    let b = extdeps.filesystem.filesystem_io.Filesystem.Write(
       path: runner_guest_agent_drop_in_path(root: root, image: image),
-      content: serialize_systemd_drop_in(drop_in: runner_guest_agent_target_drop_in()),
+      content: extdeps.systemd.unit_file.serialize_systemd_drop_in(drop_in: runner_guest_agent_target_drop_in()),
     )
     if !b.success {
-      exit_failure(reason: join(["runner_guest_image: guest agent target drop-in write refused: ", b.error], ""))
+      std.process.exit_failure(reason: join(["runner_guest_image: guest agent target drop-in write refused: ", b.error], ""))
     } else {
-      ExitSuccess
+      std.process.ExitSuccess
     }
   }
 }
 
-fn runner_guest_image_receipt_wet(standing: RunnerGuestImageStanding) -> ProcessExit {
+fn runner_guest_image_receipt_wet(standing: RunnerGuestImageStanding) -> std.process.ProcessExit {
   let text = runner_guest_image_standing_text(s: standing)
-  let _ = run_shell_commands(commands: [mkdir_parents_command(path: runner_guest_image_receipt_dir)], transport: LocalExec)
-  let w = Filesystem.Write(path: runner_guest_image_receipt_path, content: concat(text, "\n"))
+  let _ = gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: runner_guest_image_receipt_dir)], transport: extdeps.exec.command.LocalExec)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: runner_guest_image_receipt_path, content: concat(text, "\n"))
   if !w.success {
-    exit_failure(reason: join(["runner_guest_image: receipt write refused: ", w.error], ""))
-  } else if guest_artifact_verdict_admits_build(verdict: standing.image_digest) {
-    ExitSuccess
+    std.process.exit_failure(reason: join(["runner_guest_image: receipt write refused: ", w.error], ""))
+  } else if gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: standing.image_digest) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join(["runner_guest_image: no image was produced --\n", text], ""))
+    std.process.exit_failure(reason: join(["runner_guest_image: no image was produced --\n", text], ""))
   }
 }
 
 fn runner_guest_image_build_and_receipt_wet(
   root: String,
-  image: RunnerGuestImage,
-  artifact: ActionsRunnerBinaryArtifact,
-  kernel: GuestArtifactVerdict,
-  rootfs: GuestArtifactVerdict,
-) -> ProcessExit {
-  let built = match run_shell_commands(commands: runner_guest_tree_commands(root: root, image: image, artifact: artifact), transport: LocalExec) {
-    ExitSuccess =>
+  image: gunbc.runner.runner_microvm.RunnerGuestImage,
+  artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact,
+  kernel: gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict,
+  rootfs: gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict,
+) -> std.process.ProcessExit {
+  let built = match gunbc.command_runner.run_shell_commands(commands: runner_guest_tree_commands(root: root, image: image, artifact: artifact), transport: extdeps.exec.command.LocalExec) {
+    std.process.ExitSuccess =>
       match write_guest_agent_unit_wet(root: root, image: image) {
-        ExitSuccess =>
-          run_shell_commands(commands: runner_guest_image_commands(root: root, image: image), transport: LocalExec)
+        std.process.ExitSuccess =>
+          gunbc.command_runner.run_shell_commands(commands: runner_guest_image_commands(root: root, image: image), transport: extdeps.exec.command.LocalExec)
         other => other
       }
     other => other
@@ -466,36 +407,36 @@ fn runner_guest_image_build_and_receipt_wet(
     kernel: kernel,
     rootfs: rootfs,
     image_path: runner_guest_image_path(root: root, image: image),
-    image_digest: guest_artifact_verdict(
+    image_digest: gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
       artifact: runner_guest_built_image_artifact,
-      observed: sha256sum_file_digest_via_shell(path: runner_guest_image_path(root: root, image: image) as NonEmptyStr),
+      observed: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: runner_guest_image_path(root: root, image: image) as std.types.NonEmptyStr),
     ),
   })
   match built {
-    ExitSuccess => receipt
+    std.process.ExitSuccess => receipt
     other => other
   }
 }
 
-fn runner_guest_image_observe_wet() -> ProcessExit
+fn runner_guest_image_observe_wet() -> std.process.ProcessExit
 {
   match executor_home_wet() {
-    Absent => exit_failure(reason: "runner_guest_image_observe: HOME is unset, so the executor-owned image root cannot be named")
+    Absent => std.process.exit_failure(reason: "runner_guest_image_observe: HOME is unset, so the executor-owned image root cannot be named")
     Present { value: home } => {
       let root = runner_guest_image_root(executor_home: home)
-      let image = gunbc_runner_guest_image
+      let image = gunbc.runner.runner_microvm.gunbc_runner_guest_image
       match runner_guest_tarball(image: image) {
         RunnerTarballUnpublished { cause: c } =>
-          exit_failure(reason: join(["runner_guest_image_observe: ", c], ""))
+          std.process.exit_failure(reason: join(["runner_guest_image_observe: ", c], ""))
         RunnerTarballResolved { artifact: a } => {
-          let _ = run_shell_commands(commands: runner_guest_fetch_commands(root: root, artifact: a), transport: LocalExec)
+          let _ = gunbc.command_runner.run_shell_commands(commands: runner_guest_fetch_commands(root: root, artifact: a), transport: extdeps.exec.command.LocalExec)
           runner_guest_image_receipt_wet(standing: RunnerGuestImageStanding {
-            kernel: measure_artifact_wet(root: root, artifact: runner_guest_kernel_artifact),
-            rootfs: measure_artifact_wet(root: root, artifact: runner_guest_base_rootfs_artifact),
+            kernel: measure_artifact_wet(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact),
+            rootfs: measure_artifact_wet(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact),
             image_path: runner_guest_image_path(root: root, image: image),
-            image_digest: guest_artifact_verdict(
+            image_digest: gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(
               artifact: runner_guest_built_image_artifact,
-              observed: sha256sum_file_digest_via_shell(path: runner_guest_image_path(root: root, image: image) as NonEmptyStr),
+              observed: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: runner_guest_image_path(root: root, image: image) as std.types.NonEmptyStr),
             ),
           })
         }
@@ -504,26 +445,26 @@ fn runner_guest_image_observe_wet() -> ProcessExit
   }
 }
 
-fn runner_guest_image_converge_wet() -> ProcessExit
+fn runner_guest_image_converge_wet() -> std.process.ProcessExit
 {
   match executor_home_wet() {
-    Absent => exit_failure(reason: "runner_guest_image_converge: HOME is unset, so the executor-owned image root cannot be named")
+    Absent => std.process.exit_failure(reason: "runner_guest_image_converge: HOME is unset, so the executor-owned image root cannot be named")
     Present { value: home } => {
       let root = runner_guest_image_root(executor_home: home)
-      let image = gunbc_runner_guest_image
+      let image = gunbc.runner.runner_microvm.gunbc_runner_guest_image
       match runner_guest_tarball(image: image) {
         RunnerTarballUnpublished { cause: c } =>
-          exit_failure(reason: join(["runner_guest_image_converge: ", c], ""))
+          std.process.exit_failure(reason: join(["runner_guest_image_converge: ", c], ""))
         RunnerTarballResolved { artifact: a } =>
-          match run_shell_commands(commands: runner_guest_fetch_commands(root: root, artifact: a), transport: LocalExec) {
-            ExitSuccess => {
-              let kernel = measure_artifact_wet(root: root, artifact: runner_guest_kernel_artifact)
-              let rootfs = measure_artifact_wet(root: root, artifact: runner_guest_base_rootfs_artifact)
-              if !guest_artifact_verdict_admits_build(verdict: kernel) || !guest_artifact_verdict_admits_build(verdict: rootfs) {
-                exit_failure(reason: join([
+          match gunbc.command_runner.run_shell_commands(commands: runner_guest_fetch_commands(root: root, artifact: a), transport: extdeps.exec.command.LocalExec) {
+            std.process.ExitSuccess => {
+              let kernel = measure_artifact_wet(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact)
+              let rootfs = measure_artifact_wet(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact)
+              if !gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: kernel) || !gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_admits_build(verdict: rootfs) {
+                std.process.exit_failure(reason: join([
                   "runner_guest_image_converge: a base artifact is not admissible, so NOTHING was built --\n",
-                  guest_artifact_verdict_text(artifact: runner_guest_kernel_artifact, verdict: kernel), "\n",
-                  guest_artifact_verdict_text(artifact: runner_guest_base_rootfs_artifact, verdict: rootfs),
+                  gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_text(artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact, verdict: kernel), "\n",
+                  gunbc.compute.vm_guest_artifacts.guest_artifact_verdict_text(artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact, verdict: rootfs),
                 ], ""))
               } else {
                 runner_guest_image_build_and_receipt_wet(

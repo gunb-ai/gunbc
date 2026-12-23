@@ -1,178 +1,73 @@
 module gunbc.fleet.fleet_multi_principal_probe
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { trim, Cons, Empty, list_append }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.typed_argv_exec {  typed_argv_probe_over_ssh, typed_argv_exec_over_fleet_ssh, TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.clock_read { clock_now_probed_at, probed_at_word }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  ProbeLeg,
-  SshTargetResolved,
-  SshTargetRefused,
-  fleet_ssh_target_at_standard_port,
-  ssh_target_refusal_text,
-  FleetSshAttemptIdentity,
-  fleet_ssh_attempt_identity,
-  FleetSshExecutionContext,
-  FleetSshCredentialBinding,
-  fleet_ssh_execution_context_of,
-  materialize_fleet_ssh_multiplex_directory,
-  fleet_ssh_multiplex_receipt,
-  materialize_fleet_known_hosts_anchor,
-  known_hosts_materialization_receipt,
-  SshTarget,
-  PortableRemoteWords,
-  portable_remote_words,
-  FleetBareWordLeg, fleet_ssh_exec_key_leg,
-  fleet_ssh_credential_identity,
-  fleet_ssh_credential_locus_label,
-}
-import gunbc.fleet.fleet_ssh_credential_verify {
-  FleetSshCredentialVerification,
-  FleetSshCredentialVerified,
-  FleetSshCredentialIdentityMismatch,
-  FleetSshCredentialDerivationRefused,
-  FleetSshCredentialAdmissionEmpty,
-  verify_fleet_ssh_agent_credential,
-  materialize_agent_public_selector,
-  AgentSelectorMaterialized,
-  AgentSelectorRefused,
-  fleet_ssh_credential_verification_refusal_reason,
-}
-import extdeps.ssh.session {
-  SessionCompleted, SessionOverran, SessionWireInconsistent, ssh_session_exec_wire_refusal_text,
-}
-import std.measure { Second }
-import gunbc.hostname_allocation { registered_host_handle }
-import gunbc.auth.access_token_source { GcloudPrintToken }
-import gunbc.spark.credential_workflow { run_with_materialized_fleet_ssh_binding, spark_administrator_credential_roster_hosts }
-import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key, fleet_automation_ssh_key_fingerprint }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash, content_hash_atom }
-import gunbc.spark.managed_access_bootstrap {
-  PrincipalReachObservation,
-  SparkManagedAccessStanding,
-  ManagedAccessGrounded,
-  ManagedAccessBootstrapRequired,
-  ManagedAccessUnobserved,
-  derive_spark_managed_access_standing,
-  derive_spark_bootstrap_plan,
-  authorize_spark_bootstrap,
-  SparkBootstrapAuthorization,
-  BootstrapProceedsUnprivileged,
-  OperatorBootstrapCredentialRequired,
-  spark_bootstrap_effect_label,
-  spark_bootstrap_plan_effects,
-}
-import gunbc.spark.managed_grant_reconcile {
-  spark_managed_grant_report,
-  SparkInspectDropinShape, SharedInspectDropinShape, PerContainerInspectDropinShape, InspectDropinShapeUnobserved,
-  spark_sudoers_dropin_listing_argv, spark_inspect_dropin_shape_of_listing,
-  spark_inspect_dropin_shape_wire,
-}
-import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.spark.managed_access_bootstrap { SparkGrantOutcome, GrantEnumerated, GrantAbsent, GrantProbeRefused }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_posix_accounts {
-  fleet_bootstrap_principal_login,
-  FleetAccountHostAdministrator,
-  fleet_principal_intent,
-  host_administrator_allocation_standing,
-  PosixAccountObservation,
-  PosixAccountOccurrence,
-  PosixAccessObservation,
-  HostAccessOutcome,
-  HostAccessGrounded,
-  HostAccessAccountNotGrounded,
-  HostAccessKeyPopulationDrifted,
-  HostAccessPasswordLoginStillAdmitted,
-  HostAccessPrivilegeNotProven,
-}
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.fleet.fleet_lifecycle_observation { process_receipt }
-import gunbc.fleet.fleet_ssh_access { fleet_access_principals, authorized_keys_for_account }
-import gunbc.host.host_authorized_keys_reconcile { ground_host_access, host_authorized_keys_reconcile }
-import gunbc.membership_reconcile { membership_tally }
-import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_subject_host_env_name }
-import extdeps.access.posix { PosixUser, LoginShellObserved, LoginShellUnobserved }
-import extdeps.ssh.keys { SshPublicKey, SshKeyAlgorithm, Ed25519, Rsa, EcdsaP256, ssh_key_algorithm_token }
-import std.list { first_where }
-import extdeps.ssh.openssh_server_commands { SshdConnectionSpec, sshd_effective_config_for_connection_argv, sshd_effective_config_value, SshConnectionEnvironment, ssh_connection_environment_of }
-import extdeps.sudo.elevation { sudo_elevate }
 
-data multi_principal_probe_hosts: List<HostIdentity> = [operator_host_srv3, operator_host_srv4]
+data multi_principal_probe_hosts: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230]
 
-data multi_principal_probe_principals: List<String> = ["ubuntu", "briansrls", "ghrunner", "root", "gunbc-automation"]
+data multi_principal_probe_principals: std.types.List<String> = ["ubuntu", "briansrls", "ghrunner", "root", "gunbc-automation"]
 
 data fleet_multi_principal_probe_receipt_path: String = "target/fleet-multi-principal-probe-receipt.txt"
 
 type ProbeLegOutcome
   = ProbeLegRan { exit_code: Int, success: Bool, stdout: String, stderr: String }
-  | ProbeLegOverran { deadline: Second }
-  | ProbeLegWireInconsistent { cause: NonEmptyStr }
+  | ProbeLegOverran { deadline: std.measure.Second }
+  | ProbeLegWireInconsistent { cause: std.types.NonEmptyStr }
   | ProbeLegRefused { cause: String }
 
-fn probe_leg(context: FleetSshExecutionContext, host: String, principal: String, raw_words: List<String>) -> ProbeLegOutcome {
-  match portable_remote_words(raws: raw_words) {
-    Absent => ProbeLegRefused { cause: "non-portable-remote-word" }
-    Present { value: words } =>
-      match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host), principal: principal as NonEmptyStr) {
-        SshTargetRefused { endpoint: e, refusal: why } => ProbeLegRefused { cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
-        SshTargetResolved { target: target } => {
-          match fleet_ssh_exec_key_leg(
-            context: context, leg: FleetBareWordLeg { target: target, words: words, kind: ProbeLeg },
+fn probe_leg(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, principal: String, raw_words: std.types.List<String>) -> ProbeLegOutcome {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: raw_words) {
+    std.optional.Absent => ProbeLegRefused { cause: "non-portable-remote-word" }
+    std.optional.Present { value: words } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host), principal: principal as std.types.NonEmptyStr) {
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => ProbeLegRefused { cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } => {
+          match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_exec_key_leg(
+            context: context, leg: (gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }),
           ) {
-            SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
+            extdeps.ssh.session.SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
               ProbeLegRan { exit_code: e, success: s, stdout: o, stderr: er }
-            SessionOverran { deadline: d } => ProbeLegOverran { deadline: d }
-            SessionWireInconsistent { fault: f } =>
-              ProbeLegWireInconsistent { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
+            extdeps.ssh.session.SessionOverran { deadline: d } => ProbeLegOverran { deadline: d }
+            extdeps.ssh.session.SessionWireInconsistent { fault: f } =>
+              ProbeLegWireInconsistent { cause: extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f) as std.types.NonEmptyStr }
           }
         }
       }
   }
 }
 
-fn multi_principal_reach_line(context: FleetSshExecutionContext, host: String, principal: String) -> String {
+fn multi_principal_reach_line(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, principal: String) -> String {
   match probe_leg(context: context, host: host, principal: principal, raw_words: ["hostname"]) {
     ProbeLegRefused { cause: why } => join(["reach host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
     ProbeLegOverran { deadline: d } =>
-      join(["reach host=", host, " principal=", principal, " ", typed_argv_exec_overran_reason(leg_hint: "reach", deadline: d), "\n"], "")
+      join(["reach host=", host, " principal=", principal, " ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "reach", deadline: d), "\n"], "")
     ProbeLegWireInconsistent { cause: why } =>
       join(["reach host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
     ProbeLegRan { exit_code: _, success: ok, stdout: out, stderr: err } =>
       if ok {
-        join(["reach host=", host, " principal=", principal, " auth=accepted command=executed hostname=", trim(s: out), "\n"], "")
+        join(["reach host=", host, " principal=", principal, " auth=accepted command=executed hostname=", std.algebra.trim(s: out), "\n"], "")
       } else {
-        join(["reach host=", host, " principal=", principal, " auth-or-command=refused stderr=", trim(s: err), " stdout=", trim(s: out), "\n"], "")
+        join(["reach host=", host, " principal=", principal, " auth-or-command=refused stderr=", std.algebra.trim(s: err), " stdout=", std.algebra.trim(s: out), "\n"], "")
       }
   }
 }
 
-fn multi_principal_sudo_line(context: FleetSshExecutionContext, host: String, principal: String) -> String {
+fn multi_principal_sudo_line(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, principal: String) -> String {
   match probe_leg(context: context, host: host, principal: principal, raw_words: ["sudo", "-n", "-l"]) {
     ProbeLegRefused { cause: why } => join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
     ProbeLegOverran { deadline: d } =>
-      join(["sudo  host=", host, " principal=", principal, " ", typed_argv_exec_overran_reason(leg_hint: "sudo", deadline: d), "\n"], "")
+      join(["sudo  host=", host, " principal=", principal, " ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "sudo", deadline: d), "\n"], "")
     ProbeLegWireInconsistent { cause: why } =>
       join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
     ProbeLegRan { exit_code: _, success: ok, stdout: out, stderr: err } =>
       if ok {
-        join(["sudo  host=", host, " principal=", principal, " sudo-n-l=listed grants=", trim(s: out), "\n"], "")
+        join(["sudo  host=", host, " principal=", principal, " sudo-n-l=listed grants=", std.algebra.trim(s: out), "\n"], "")
       } else {
-        join(["sudo  host=", host, " principal=", principal, " sudo-n-l=refused stderr=", trim(s: err), "\n"], "")
+        join(["sudo  host=", host, " principal=", principal, " sudo-n-l=refused stderr=", std.algebra.trim(s: err), "\n"], "")
       }
   }
 }
 
-fn multi_principal_host_block(context: FleetSshExecutionContext, host: String) -> String {
+fn multi_principal_host_block(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String) -> String {
   join(
     map(multi_principal_probe_principals, p =>
       join([multi_principal_reach_line(context: context, host: host, principal: p), multi_principal_sudo_line(context: context, host: host, principal: p)], "")),
@@ -180,42 +75,42 @@ fn multi_principal_host_block(context: FleetSshExecutionContext, host: String) -
 }
 
 fn multi_principal_reach_line_agent_backed(host: String, principal: String) -> String {
-  let endpoint = fleet_probe_endpoint_for(host: host)
+  let endpoint = gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host)
   if endpoint == "" {
     concat("probe refused for ", host, ": no live endpoint\n")
   } else {
     let target = join([principal, "@", endpoint], "")
-    match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: ["hostname"]) {
-      TypedArgvExecConverged { result: r } =>
+    match gunbc.typed_argv_exec.typed_argv_probe_over_ssh(host: target as std.types.NonEmptyStr, argv: ["hostname"]) {
+      gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
         if r.success {
-          join(["reach host=", host, " principal=", principal, " auth=accepted command=executed hostname=", trim(s: r.stdout), "\n"], "")
+          join(["reach host=", host, " principal=", principal, " auth=accepted command=executed hostname=", std.algebra.trim(s: r.stdout), "\n"], "")
         } else {
-          join(["reach host=", host, " principal=", principal, " auth-or-command=refused stderr=", trim(s: r.stderr), " stdout=", trim(s: r.stdout), "\n"], "")
+          join(["reach host=", host, " principal=", principal, " auth-or-command=refused stderr=", std.algebra.trim(s: r.stderr), " stdout=", std.algebra.trim(s: r.stdout), "\n"], "")
         }
-        TypedArgvExecOverran { deadline: d } =>
-          join(["reach host=", host, " principal=", principal, " probe-refused cause=", typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
-      TypedArgvExecRefused { reason: why } =>
+        gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+          join(["reach host=", host, " principal=", principal, " probe-refused cause=", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
+      gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
         join(["reach host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
     }
   }
 }
 
 fn multi_principal_sudo_line_agent_backed(host: String, principal: String) -> String {
-  let endpoint = fleet_probe_endpoint_for(host: host)
+  let endpoint = gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host)
   if endpoint == "" {
     concat("probe refused for ", host, ": no live endpoint\n")
   } else {
     let target = join([principal, "@", endpoint], "")
-    match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: ["sudo", "-n", "-l"]) {
-      TypedArgvExecConverged { result: r } =>
+    match gunbc.typed_argv_exec.typed_argv_probe_over_ssh(host: target as std.types.NonEmptyStr, argv: ["sudo", "-n", "-l"]) {
+      gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
         if r.success {
-          join(["sudo  host=", host, " principal=", principal, " sudo-n-l=listed grants=", trim(s: r.stdout), "\n"], "")
+          join(["sudo  host=", host, " principal=", principal, " sudo-n-l=listed grants=", std.algebra.trim(s: r.stdout), "\n"], "")
         } else {
-          join(["sudo  host=", host, " principal=", principal, " sudo-n-l=refused stderr=", trim(s: r.stderr), "\n"], "")
+          join(["sudo  host=", host, " principal=", principal, " sudo-n-l=refused stderr=", std.algebra.trim(s: r.stderr), "\n"], "")
         }
-        TypedArgvExecOverran { deadline: d } =>
-          join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
-      TypedArgvExecRefused { reason: why } =>
+        gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+          join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "multi principal probe", deadline: d), "\n"], "")
+      gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
         join(["sudo  host=", host, " principal=", principal, " probe-refused cause=", why, "\n"], "")
     }
   }
@@ -231,73 +126,73 @@ fn multi_principal_host_block_agent_backed(host: String) -> String {
     "")
 }
 
-fn probe_agent_socket() -> NonEmptyStr? {
-  match shell.Env.Get(name: "SSH_AUTH_SOCK" as NonEmptyStr).value {
-    Present { value: raw } => if trim(s: raw) == "" { none } else { Present { value: trim(s: raw) as NonEmptyStr } }
-    Absent => none
+fn probe_agent_socket() -> std.types.NonEmptyStr? {
+  match extdeps.shell.shell.Env.Get(name: "SSH_AUTH_SOCK" as std.types.NonEmptyStr).value {
+    std.optional.Present { value: raw } => if std.algebra.trim(s: raw) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: raw) as std.types.NonEmptyStr } }
+    std.optional.Absent => none
   }
 }
 
-fn probe_agent_credential_verification(attempt: FleetSshAttemptIdentity) -> FleetSshCredentialVerification
+fn probe_agent_credential_verification(attempt: gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity) -> gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerification
 {
   match probe_agent_socket() {
-    Absent =>
-      FleetSshCredentialDerivationRefused {
+    std.optional.Absent =>
+      gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused {
         cause: "SSH_AUTH_SOCK is unset or empty: this run has no named agent to verify the fleet credential against",
       }
-    Present { value: sock } =>
-      match materialize_agent_public_selector(attempt: attempt, key: fleet_automation_ssh_key) {
-        AgentSelectorRefused { cause: cause } => FleetSshCredentialDerivationRefused { cause: cause }
-        AgentSelectorMaterialized { selector: selector } =>
-          verify_fleet_ssh_agent_credential(
+    std.optional.Present { value: sock } =>
+      match gunbc.fleet.fleet_ssh_credential_verify.materialize_agent_public_selector(attempt: attempt, key: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key) {
+        gunbc.fleet.fleet_ssh_credential_verify.AgentSelectorRefused { cause: cause } => gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: cause }
+        gunbc.fleet.fleet_ssh_credential_verify.AgentSelectorMaterialized { selector: selector } =>
+          gunbc.fleet.fleet_ssh_credential_verify.verify_fleet_ssh_agent_credential(
             agent_socket: sock,
             selector: selector,
-            expected_key: fleet_automation_ssh_key,
-            expected_fingerprint: fleet_automation_ssh_key_fingerprint as NonEmptyStr,
+            expected_key: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key,
+            expected_fingerprint: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key_fingerprint as std.types.NonEmptyStr,
           )
       }
   }
 }
 
-fn agent_backed_probe_success(host: String, principal: String, argv: List<String>) -> Bool {
-  let endpoint = fleet_probe_endpoint_for(host: host)
+fn agent_backed_probe_success(host: String, principal: String, argv: std.types.List<String>) -> Bool {
+  let endpoint = gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host)
   if endpoint == "" {
     false
   } else {
     let target = join([principal, "@", endpoint], "")
-    match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: argv) {
-      TypedArgvExecConverged { result: r } => r.success
-      TypedArgvExecOverran { deadline: d } => false
-      TypedArgvExecRefused { reason: _ } => false
+    match gunbc.typed_argv_exec.typed_argv_probe_over_ssh(host: target as std.types.NonEmptyStr, argv: argv) {
+      gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => r.success
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => false
+      gunbc.typed_argv_exec.TypedArgvExecRefused { reason: _ } => false
     }
   }
 }
 
 fn agent_backed_principal_observation(
-  credential_identity: ContentHash,
-  host: HostIdentity,
+  credential_identity: std.content_hash.ContentHash,
+  host: product.host_identity.HostIdentity,
   principal: String,
-) -> PrincipalReachObservation {
-  PrincipalReachObservation {
+) -> gunbc.spark.managed_access_bootstrap.PrincipalReachObservation {
+  gunbc.spark.managed_access_bootstrap.PrincipalReachObservation {
     host: host,
-    principal_login_name: principal as NonEmptyStr,
+    principal_login_name: principal as std.types.NonEmptyStr,
     credential_identity: credential_identity,
     authenticated: agent_backed_probe_success(host: host as String, principal: principal, argv: ["hostname"]),
     holds_any_passwordless_grant: agent_backed_probe_success(host: host as String, principal: principal, argv: ["sudo", "-n", "-l"]),
   }
 }
 
-fn probe_attempt_identity(raw: String) -> FleetSshAttemptIdentity? {
-  fleet_ssh_attempt_identity(raw: raw)
+fn probe_attempt_identity(raw: String) -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity? {
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: raw)
 }
 
-fn env_var_nonempty(name: NonEmptyStr) -> String? {
-  match shell.Env.Get(name: name).value {
-    Present { value: raw } => {
-      let line = trim(s: raw)
-      if line == "" { none } else { Present { value: line } }
+fn env_var_nonempty(name: std.types.NonEmptyStr) -> String? {
+  match extdeps.shell.shell.Env.Get(name: name).value {
+    std.optional.Present { value: raw } => {
+      let line = std.algebra.trim(s: raw)
+      if line == "" { none } else { std.optional.Present { value: line } }
     }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
@@ -305,32 +200,32 @@ fn compose_fleet_ssh_attempt_raw(run_id: String, run_attempt: String) -> String?
   if run_id == "" || run_attempt == "" {
     none
   } else {
-    Present { value: join(["run-", run_id, "-attempt-", run_attempt], "") }
+    std.optional.Present { value: join(["run-", run_id, "-attempt-", run_attempt], "") }
   }
 }
 
 fn fleet_ssh_attempt_raw_from_env() -> String? {
-  match env_var_nonempty(name: "GUNBC_FLEET_SSH_ATTEMPT_RAW" as NonEmptyStr) {
-    Present { value: explicit } => Present { value: explicit }
-    Absent =>
-      match env_var_nonempty(name: "GITHUB_RUN_ID" as NonEmptyStr) {
-        Absent => none
-        Present { value: run_id } =>
-          match env_var_nonempty(name: "GITHUB_RUN_ATTEMPT" as NonEmptyStr) {
-            Absent => none
-            Present { value: run_attempt } =>
+  match env_var_nonempty(name: "GUNBC_FLEET_SSH_ATTEMPT_RAW" as std.types.NonEmptyStr) {
+    std.optional.Present { value: explicit } => std.optional.Present { value: explicit }
+    std.optional.Absent =>
+      match env_var_nonempty(name: "GITHUB_RUN_ID" as std.types.NonEmptyStr) {
+        std.optional.Absent => none
+        std.optional.Present { value: run_id } =>
+          match env_var_nonempty(name: "GITHUB_RUN_ATTEMPT" as std.types.NonEmptyStr) {
+            std.optional.Absent => none
+            std.optional.Present { value: run_attempt } =>
               compose_fleet_ssh_attempt_raw(run_id: run_id, run_attempt: run_attempt)
           }
       }
   }
 }
 
-data spark_converge_target_env_name: NonEmptyStr = "SPARK_CONVERGE_TARGET"
+data spark_converge_target_env_name: std.types.NonEmptyStr = "SPARK_CONVERGE_TARGET"
 
-data spark_converge_execute_env_name: NonEmptyStr = "SPARK_CONVERGE_EXECUTE"
+data spark_converge_execute_env_name: std.types.NonEmptyStr = "SPARK_CONVERGE_EXECUTE"
 
 type SparkConvergeTargetSelection =
-    SparkConvergeTargetSingle { host: HostIdentity }
+    SparkConvergeTargetSingle { host: product.host_identity.HostIdentity }
   | SparkConvergeTargetAllObserveOnly
   | SparkConvergeTargetRefused { reason: String }
 
@@ -342,23 +237,23 @@ fn spark_converge_target_selection(execute_apply: Bool) -> SparkConvergeTargetSe
 }
 
 fn spark_converge_target_selection_of(
-  raw: NonEmptyStr?,
+  raw: std.types.NonEmptyStr?,
   execute_apply: Bool,
 ) -> SparkConvergeTargetSelection {
   match raw {
-    Present { value: raw } =>
-      match first(filter(spark_administrator_credential_roster_hosts(), h => (h as String) == (raw as String))) {
-        Present { value: host } => SparkConvergeTargetSingle { host: host }
-        Absent =>
+    std.optional.Present { value: raw } =>
+      match first(filter(gunbc.spark.credential_workflow.spark_administrator_credential_roster_hosts(), h => (h as String) == (raw as String))) {
+        std.optional.Present { value: host } => SparkConvergeTargetSingle { host: host }
+        std.optional.Absent =>
           SparkConvergeTargetRefused {
             reason: join([
               "SPARK_CONVERGE_TARGET names no rostered Spark target (expected one of ",
-              join(map(spark_administrator_credential_roster_hosts(), h => h as String), ", "),
+              join(map(gunbc.spark.credential_workflow.spark_administrator_credential_roster_hosts(), h => h as String), ", "),
               "): ", raw as String,
             ], ""),
           }
       }
-    Absent =>
+    std.optional.Absent =>
       if execute_apply {
         SparkConvergeTargetRefused {
           reason: "SPARK_CONVERGE_EXECUTE=1 with no SPARK_CONVERGE_TARGET — refusing rather than actuating against every enrolled Spark",
@@ -371,62 +266,62 @@ fn spark_converge_target_selection_of(
 
 fn spark_converge_execute_apply_from_env() -> Bool {
   match env_var_nonempty(name: spark_converge_execute_env_name) {
-    Present { value: v } => v == "1"
-    Absent => false
+    std.optional.Present { value: v } => v == "1"
+    std.optional.Absent => false
   }
 }
 
-fn fleet_multi_principal_probe_wet() -> ProcessExit {
-  let now = clock_now_probed_at()
+fn fleet_multi_principal_probe_wet() -> std.process.ProcessExit {
+  let now = gunbc.clock_read.clock_now_probed_at()
   let body = join([
     join([
-      "multi-principal fleet-key probe probed_at=", probed_at_word(reading: now) as String,
+      "multi-principal fleet-key probe probed_at=", gunbc.clock_read.probed_at_word(reading: now) as String,
       " (read-only: hostname + sudo -n -l; in-run ssh-agent from WIF key materialization)\n",
     ], ""),
     join(map(multi_principal_probe_hosts, h => multi_principal_host_block_agent_backed(host: h as String)), ""),
   ], "")
-  let w = Filesystem.Write(path: fleet_multi_principal_probe_receipt_path, content: body)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_multi_principal_probe_receipt_path, content: body)
   if w.success {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join(["multi-principal probe receipt write failed: ", w.error], ""))
+    std.process.exit_failure(reason: join(["multi-principal probe receipt write failed: ", w.error], ""))
   }
 }
 
-fn fleet_multi_principal_probe_with_attempt(attempt_raw: String) -> ProcessExit
+fn fleet_multi_principal_probe_with_attempt(attempt_raw: String) -> std.process.ProcessExit
 {
-  let now = clock_now_probed_at()
-  let token_source = GcloudPrintToken
-  run_with_materialized_fleet_ssh_binding(
+  let now = gunbc.clock_read.clock_now_probed_at()
+  let token_source = gunbc.auth.access_token_source.GcloudPrintToken
+  gunbc.spark.credential_workflow.run_with_materialized_fleet_ssh_binding(
     attempt_raw: attempt_raw,
     token_source: token_source,
     body: fn(credential) {
-      let credential_locus = fleet_ssh_credential_locus_label(binding: credential)
+      let credential_locus = gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_credential_locus_label(binding: credential)
       let body = match probe_attempt_identity(raw: attempt_raw) {
-        Absent =>
-          join(["multi-principal fleet-key probe probed_at=", probed_at_word(reading: now) as String, " REFUSED before any ssh leg: attempt identity is not a safe path segment\n"], "")
-        Present { value: attempt } => {
-          let materialization = materialize_fleet_known_hosts_anchor(attempt: attempt)
-          let multiplex = materialize_fleet_ssh_multiplex_directory()
-          match fleet_ssh_execution_context_of(outcome: materialization, credential: credential, multiplex: multiplex) {
-            Absent => join([
-              "multi-principal fleet-key probe probed_at=", probed_at_word(reading: now) as String,
-              " REFUSED before any ssh leg: ", known_hosts_materialization_receipt(outcome: materialization), " ", fleet_ssh_multiplex_receipt(preparation: multiplex), "\n",
+        std.optional.Absent =>
+          join(["multi-principal fleet-key probe probed_at=", gunbc.clock_read.probed_at_word(reading: now) as String, " REFUSED before any ssh leg: attempt identity is not a safe path segment\n"], "")
+        std.optional.Present { value: attempt } => {
+          let materialization = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_known_hosts_anchor(attempt: attempt)
+          let multiplex = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_ssh_multiplex_directory()
+          match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_execution_context_of(outcome: materialization, credential: credential, multiplex: multiplex) {
+            std.optional.Absent => join([
+              "multi-principal fleet-key probe probed_at=", gunbc.clock_read.probed_at_word(reading: now) as String,
+              " REFUSED before any ssh leg: ", gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: materialization), " ", gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_receipt(preparation: multiplex), "\n",
             ], "")
-            Present { value: context } => join([
-              join(["multi-principal fleet-key probe probed_at=", probed_at_word(reading: now) as String, " (read-only: hostname + sudo -n -l)\n"], ""),
-              known_hosts_materialization_receipt(outcome: materialization), " ", fleet_ssh_multiplex_receipt(preparation: multiplex),
-              join(["credential ", credential_locus, " public_material_identity=", serialize_content_hash(hash: fleet_ssh_credential_identity(binding: credential)) as String, " ambient_config=suppressed\n"], ""),
+            std.optional.Present { value: context } => join([
+              join(["multi-principal fleet-key probe probed_at=", gunbc.clock_read.probed_at_word(reading: now) as String, " (read-only: hostname + sudo -n -l)\n"], ""),
+              gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: materialization), " ", gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_receipt(preparation: multiplex),
+              join(["credential ", credential_locus, " public_material_identity=", std.content_hash.serialize_content_hash(hash: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_credential_identity(binding: credential)) as String, " ambient_config=suppressed\n"], ""),
               join(map(multi_principal_probe_hosts, h => multi_principal_host_block(context: context, host: h as String)), ""),
             ], "")
           }
         }
       }
-      let w = Filesystem.Write(path: fleet_multi_principal_probe_receipt_path, content: body)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_multi_principal_probe_receipt_path, content: body)
       if w.success {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join(["multi-principal probe receipt write failed: ", w.error], ""))
+        std.process.exit_failure(reason: join(["multi-principal probe receipt write failed: ", w.error], ""))
       }
     },
   )
@@ -436,37 +331,37 @@ fn fleet_multi_principal_probe_with_attempt(attempt_raw: String) -> ProcessExit
 data spark_grant_probe_receipt_path: String = "target/spark-exact-grant-probe-receipt.txt"
 
 type SparkGrantRow {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   principal: String
-  outcome: SparkGrantOutcome
-  inspect_dropins: SparkInspectDropinShape
+  outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome
+  inspect_dropins: gunbc.spark.managed_grant_reconcile.SparkInspectDropinShape
 }
 
 type SparkGrantReport
-  = GrantsObserved { first: SparkGrantRow, more: List<SparkGrantRow> }
+  = GrantsObserved { first: SparkGrantRow, more: std.types.List<SparkGrantRow> }
   | GrantProbeNotAttempted { cause: String }
 
-fn spark_exact_grant_row(context: FleetSshExecutionContext, host: HostIdentity, principal: String) -> SparkGrantRow {
+fn spark_exact_grant_row(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: product.host_identity.HostIdentity, principal: String) -> SparkGrantRow {
   SparkGrantRow {
     host: host,
     principal: principal,
-    inspect_dropins: match probe_leg(context: context, host: host as String, principal: principal, raw_words: spark_sudoers_dropin_listing_argv()) {
-      ProbeLegRefused { cause: why } => InspectDropinShapeUnobserved { cause: why as NonEmptyStr }
+    inspect_dropins: match probe_leg(context: context, host: host as String, principal: principal, raw_words: gunbc.spark.managed_grant_reconcile.spark_sudoers_dropin_listing_argv()) {
+      ProbeLegRefused { cause: why } => gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: why as std.types.NonEmptyStr }
       ProbeLegOverran { deadline: d } =>
-        InspectDropinShapeUnobserved { cause: typed_argv_exec_overran_reason(leg_hint: "dropin-listing", deadline: d) as NonEmptyStr }
-      ProbeLegWireInconsistent { cause: why } => InspectDropinShapeUnobserved { cause: why }
-      ProbeLegRan { exit_code: e, stdout: o, stderr: er } => spark_inspect_dropin_shape_of_listing(exit_code: e, stdout: o, stderr: er)
+        gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "dropin-listing", deadline: d) as std.types.NonEmptyStr }
+      ProbeLegWireInconsistent { cause: why } => gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: why }
+      ProbeLegRan { exit_code: e, stdout: o, stderr: er } => gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_of_listing(exit_code: e, stdout: o, stderr: er)
     },
     outcome: match probe_leg(context: context, host: host as String, principal: principal, raw_words: ["sudo", "-n", "-l"]) {
-      ProbeLegRefused { cause: why } => GrantProbeRefused { cause: why }
+      ProbeLegRefused { cause: why } => gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: why }
       ProbeLegOverran { deadline: d } =>
-        GrantProbeRefused { cause: typed_argv_exec_overran_reason(leg_hint: "grant-listing", deadline: d) }
-      ProbeLegWireInconsistent { cause: why } => GrantProbeRefused { cause: why as String }
+        gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "grant-listing", deadline: d) }
+      ProbeLegWireInconsistent { cause: why } => gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: why as String }
       ProbeLegRan { exit_code: e, success: ok, stdout: o, stderr: er } =>
         if ok {
-          GrantEnumerated { listing: o }
+          gunbc.spark.managed_access_bootstrap.GrantEnumerated { listing: o }
         } else {
-          GrantAbsent { detail: join(["exit=", to_string(e), " stderr=", trim(s: er)], "") }
+          gunbc.spark.managed_access_bootstrap.GrantAbsent { detail: join(["exit=", to_string(e), " stderr=", std.algebra.trim(s: er)], "") }
         }
     },
   }
@@ -474,15 +369,15 @@ fn spark_exact_grant_row(context: FleetSshExecutionContext, host: HostIdentity, 
 
 fn spark_grant_report_refusal(report: SparkGrantReport) -> String? {
   match report {
-    GrantProbeNotAttempted { cause: c } => Present { value: c }
+    GrantProbeNotAttempted { cause: c } => std.optional.Present { value: c }
     GrantsObserved { first: f, more: m } =>
       fold(concat([f], m), init: none, f: fn(acc, row) {
         match acc {
-          Present { value: _ } => acc
-          Absent => match row.outcome {
-            GrantProbeRefused { cause: c } => Present { value: join(["host=", row.host as String, " principal=", row.principal, " probe-refused cause=", c], "") }
-            GrantEnumerated { listing: _ } => none
-            GrantAbsent { detail: _ } => none
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => match row.outcome {
+            gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: c } => std.optional.Present { value: join(["host=", row.host as String, " principal=", row.principal, " probe-refused cause=", c], "") }
+            gunbc.spark.managed_access_bootstrap.GrantEnumerated { listing: _ } => none
+            gunbc.spark.managed_access_bootstrap.GrantAbsent { detail: _ } => none
           }
         }
       })
@@ -492,16 +387,16 @@ fn spark_grant_report_refusal(report: SparkGrantReport) -> String? {
 fn spark_grant_row_text(row: SparkGrantRow) -> String {
   join([
     spark_grant_row_listing_text(row: row),
-    spark_managed_grant_report(host: row.host, outcome: row.outcome),
-    spark_inspect_dropin_shape_wire(host: row.host as String, shape: row.inspect_dropins),
+    gunbc.spark.managed_grant_reconcile.spark_managed_grant_report(host: row.host, outcome: row.outcome),
+    gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_wire(host: row.host as String, shape: row.inspect_dropins),
   ], "")
 }
 
 fn spark_grant_row_listing_text(row: SparkGrantRow) -> String {
   match row.outcome {
-    GrantEnumerated { listing: l } => join(["grant host=", row.host as String, " principal=", row.principal, " enumerated:\n", l, "\n"], "")
-    GrantAbsent { detail: d } => join(["grant host=", row.host as String, " principal=", row.principal, " NO-PASSWORDLESS-GRANT ", d, "\n"], "")
-    GrantProbeRefused { cause: c } => join(["grant host=", row.host as String, " principal=", row.principal, " probe-refused cause=", c, "\n"], "")
+    gunbc.spark.managed_access_bootstrap.GrantEnumerated { listing: l } => join(["grant host=", row.host as String, " principal=", row.principal, " enumerated:\n", l, "\n"], "")
+    gunbc.spark.managed_access_bootstrap.GrantAbsent { detail: d } => join(["grant host=", row.host as String, " principal=", row.principal, " NO-PASSWORDLESS-GRANT ", d, "\n"], "")
+    gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: c } => join(["grant host=", row.host as String, " principal=", row.principal, " probe-refused cause=", c, "\n"], "")
   }
 }
 
@@ -512,43 +407,43 @@ fn spark_grant_report_text(report: SparkGrantReport) -> String {
   }
 }
 
-fn spark_exact_grant_report(context: FleetSshExecutionContext) -> SparkGrantReport {
+fn spark_exact_grant_report(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> SparkGrantReport {
   let rows = flat_map(spark_standing_hosts, h => [
     spark_exact_grant_row(context: context, host: h, principal: "gunbc-automation"),
-    spark_exact_grant_row(context: context, host: h, principal: fleet_bootstrap_principal_login() as String),
+    spark_exact_grant_row(context: context, host: h, principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String),
   ])
   match rows {
-    Empty => GrantProbeNotAttempted { cause: "no standing hosts are declared" }
-    Cons { head: f, tail: t } => GrantsObserved { first: f, more: t }
+    std.algebra.Empty => GrantProbeNotAttempted { cause: "no standing hosts are declared" }
+    std.algebra.Cons { head: f, tail: t } => GrantsObserved { first: f, more: t }
   }
 }
 
-fn spark_exact_grant_probe_wet(attempt_raw: String) -> ProcessExit
+fn spark_exact_grant_probe_wet(attempt_raw: String) -> std.process.ProcessExit
 {
-  run_with_materialized_fleet_ssh_binding(
+  gunbc.spark.credential_workflow.run_with_materialized_fleet_ssh_binding(
     attempt_raw: attempt_raw,
-    token_source: GcloudPrintToken,
+    token_source: gunbc.auth.access_token_source.GcloudPrintToken,
     body: fn(credential) {
       let report = match probe_attempt_identity(raw: attempt_raw) {
-        Absent => GrantProbeNotAttempted { cause: "attempt identity is not a safe path segment" }
-        Present { value: attempt } => {
-          let materialization = materialize_fleet_known_hosts_anchor(attempt: attempt)
-          let multiplex = materialize_fleet_ssh_multiplex_directory()
-          match fleet_ssh_execution_context_of(outcome: materialization, credential: credential, multiplex: multiplex) {
-            Absent => GrantProbeNotAttempted {
-              cause: join(["trust could not be established, so no ssh leg ran: ", known_hosts_materialization_receipt(outcome: materialization), " ", fleet_ssh_multiplex_receipt(preparation: multiplex)], ""),
+        std.optional.Absent => GrantProbeNotAttempted { cause: "attempt identity is not a safe path segment" }
+        std.optional.Present { value: attempt } => {
+          let materialization = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_known_hosts_anchor(attempt: attempt)
+          let multiplex = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_ssh_multiplex_directory()
+          match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_execution_context_of(outcome: materialization, credential: credential, multiplex: multiplex) {
+            std.optional.Absent => GrantProbeNotAttempted {
+              cause: join(["trust could not be established, so no ssh leg ran: ", gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: materialization), " ", gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_receipt(preparation: multiplex)], ""),
             }
-            Present { value: context } => spark_exact_grant_report(context: context)
+            std.optional.Present { value: context } => spark_exact_grant_report(context: context)
           }
         }
       }
-      let w = Filesystem.Write(path: spark_grant_probe_receipt_path, content: spark_grant_report_text(report: report))
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: spark_grant_probe_receipt_path, content: spark_grant_report_text(report: report))
       if !w.success {
-        exit_failure(reason: join(["exact-grant probe receipt write failed: ", w.error], ""))
+        std.process.exit_failure(reason: join(["exact-grant probe receipt write failed: ", w.error], ""))
       } else {
         match spark_grant_report_refusal(report: report) {
-          Present { value: c } => exit_failure(reason: join(["spark exact-grant probe could not run: ", c], ""))
-          Absent => ExitSuccess
+          std.optional.Present { value: c } => std.process.exit_failure(reason: join(["spark exact-grant probe could not run: ", c], ""))
+          std.optional.Absent => std.process.ExitSuccess
         }
       }
     },
@@ -557,34 +452,34 @@ fn spark_exact_grant_probe_wet(attempt_raw: String) -> ProcessExit
 
 data spark_grant_probe_ci_attempt_raw: String = "spark-grant-probe-ci"
 
-fn spark_exact_grant_probe_ci_wet() -> ProcessExit
+fn spark_exact_grant_probe_ci_wet() -> std.process.ProcessExit
 {
-  let report = match prepare_fleet_ssh_agent_context(attempt_raw: spark_grant_probe_ci_attempt_raw) {
-    FleetSshContextRefused { cause: c } => GrantProbeNotAttempted { cause: c }
-    FleetSshContextReady { context: context, receipt: _ } => spark_exact_grant_report(context: context)
+  let report = match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: spark_grant_probe_ci_attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => GrantProbeNotAttempted { cause: c }
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => spark_exact_grant_report(context: context)
   }
-  let w = Filesystem.Write(path: spark_grant_probe_receipt_path, content: spark_grant_report_text(report: report))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: spark_grant_probe_receipt_path, content: spark_grant_report_text(report: report))
   if !w.success {
-    exit_failure(reason: join(["exact-grant probe receipt write failed: ", w.error], ""))
+    std.process.exit_failure(reason: join(["exact-grant probe receipt write failed: ", w.error], ""))
   } else {
     match spark_grant_report_refusal(report: report) {
-      Present { value: c } => exit_failure(reason: join(["spark exact-grant probe could not run: ", c], ""))
-      Absent => ExitSuccess
+      std.optional.Present { value: c } => std.process.exit_failure(reason: join(["spark exact-grant probe could not run: ", c], ""))
+      std.optional.Absent => std.process.ExitSuccess
     }
   }
 }
 
 fn principal_observation(
-  context: FleetSshExecutionContext,
-  credential_identity: ContentHash,
-  host: HostIdentity,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  credential_identity: std.content_hash.ContentHash,
+  host: product.host_identity.HostIdentity,
   principal: String,
-) -> PrincipalReachObservation {
+) -> gunbc.spark.managed_access_bootstrap.PrincipalReachObservation {
   let reach = probe_leg(context: context, host: host as String, principal: principal, raw_words: ["hostname"])
   let sudo = probe_leg(context: context, host: host as String, principal: principal, raw_words: ["sudo", "-n", "-l"])
-  PrincipalReachObservation {
+  gunbc.spark.managed_access_bootstrap.PrincipalReachObservation {
     host: host,
-    principal_login_name: principal as NonEmptyStr,
+    principal_login_name: principal as std.types.NonEmptyStr,
     credential_identity: credential_identity,
     authenticated: match reach {
       ProbeLegRan { exit_code: _, success: ok, stdout: _, stderr: _ } => ok
@@ -601,31 +496,31 @@ fn principal_observation(
   }
 }
 
-fn spark_standing_line(standing: SparkManagedAccessStanding) -> String {
+fn spark_standing_line(standing: gunbc.spark.managed_access_bootstrap.SparkManagedAccessStanding) -> String {
   match standing {
-    ManagedAccessGrounded { occurrence: o } =>
+    gunbc.spark.managed_access_bootstrap.ManagedAccessGrounded { occurrence: o } =>
       join(["standing host=", o.host as String, " managed-access=GROUNDED\n"], "")
-    ManagedAccessBootstrapRequired { host: h, missing: _, bootstrap_transport: _ } =>
+    gunbc.spark.managed_access_bootstrap.ManagedAccessBootstrapRequired { host: h, missing: _, bootstrap_transport: _ } =>
       join(["standing host=", h as String, " managed-access=BOOTSTRAP-REQUIRED (human bootstrap observed, managed executor absent)\n"], "")
-    ManagedAccessUnobserved { host: h } =>
+    gunbc.spark.managed_access_bootstrap.ManagedAccessUnobserved { host: h } =>
       join(["standing host=", h as String, " managed-access=UNOBSERVED (no reachable principal, so no transport to bootstrap through)\n"], "")
   }
 }
 
-fn spark_authorization_lines(standing: SparkManagedAccessStanding, credential_identity: ContentHash) -> String {
-  match derive_spark_bootstrap_plan(standing: standing, fleet_public_material_identity: credential_identity) {
-    Absent => ""
-    Present { value: plan } => {
-      let effects = join(map(spark_bootstrap_plan_effects(plan: plan), e =>
-        join(["  effect ", spark_bootstrap_effect_label(effect: e), "\n"], "")), "")
-      match authorize_spark_bootstrap(plan: plan) {
-        BootstrapProceedsUnprivileged { plan: _ } =>
+fn spark_authorization_lines(standing: gunbc.spark.managed_access_bootstrap.SparkManagedAccessStanding, credential_identity: std.content_hash.ContentHash) -> String {
+  match gunbc.spark.managed_access_bootstrap.derive_spark_bootstrap_plan(standing: standing, fleet_public_material_identity: credential_identity) {
+    std.optional.Absent => ""
+    std.optional.Present { value: plan } => {
+      let effects = join(map(gunbc.spark.managed_access_bootstrap.spark_bootstrap_plan_effects(plan: plan), e =>
+        join(["  effect ", gunbc.spark.managed_access_bootstrap.spark_bootstrap_effect_label(effect: e), "\n"], "")), "")
+      match gunbc.spark.managed_access_bootstrap.authorize_spark_bootstrap(plan: plan) {
+        gunbc.spark.managed_access_bootstrap.BootstrapProceedsUnprivileged { plan: _ } =>
           join(["authorization host=", plan.host as String, " UNPRIVILEGED\n", effects], "")
-        OperatorBootstrapCredentialRequired { host: h, first_privileged: f, more_privileged: m, secret_purpose: p } =>
+        gunbc.spark.managed_access_bootstrap.OperatorBootstrapCredentialRequired { host: h, first_privileged: f, more_privileged: m, secret_purpose: p } =>
           join([
             "authorization host=", h as String, " OPERATOR-CREDENTIAL-REQUIRED privileged_effects=",
             to_string(1 + length(m)), "\n  purpose ", p as String, "\n", effects,
-            "  first-privileged ", spark_bootstrap_effect_label(effect: f), "\n",
+            "  first-privileged ", gunbc.spark.managed_access_bootstrap.spark_bootstrap_effect_label(effect: f), "\n",
           ], "")
       }
     }
@@ -634,79 +529,79 @@ fn spark_authorization_lines(standing: SparkManagedAccessStanding, credential_id
 
 data spark_standing_receipt_path: String = "target/spark-managed-access-standing-receipt.txt"
 
-data spark_standing_hosts: List<HostIdentity> = dgx_spark_procurement_intent.reserved_identities
+data spark_standing_hosts: std.types.List<product.host_identity.HostIdentity> = gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.reserved_identities
 
-fn spark_managed_access_standing_wet() -> ProcessExit
+fn spark_managed_access_standing_wet() -> std.process.ProcessExit
 {
   match fleet_ssh_attempt_raw_from_env() {
-    Absent =>
-      exit_failure(
+    std.optional.Absent =>
+      std.process.exit_failure(
         reason: "spark_managed_access_standing_wet requires GUNBC_FLEET_SSH_ATTEMPT_RAW or GitHub GITHUB_RUN_ID+GITHUB_RUN_ATTEMPT env"
       )
-    Present { value: attempt_raw } => spark_managed_access_standing_with_attempt(attempt_raw: attempt_raw)
+    std.optional.Present { value: attempt_raw } => spark_managed_access_standing_with_attempt(attempt_raw: attempt_raw)
   }
 }
 
-fn spark_standing_unobserved_host(standings: List<SparkManagedAccessStanding>) -> String? {
+fn spark_standing_unobserved_host(standings: std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedAccessStanding>) -> String? {
   fold(standings, init: none, f: fn(acc, standing) {
     match acc {
-      Present { value: _ } => acc
-      Absent => match standing {
-        ManagedAccessUnobserved { host: h } => Present { value: h as String }
-        ManagedAccessGrounded { occurrence: _ } => none
-        ManagedAccessBootstrapRequired { host: _, missing: _, bootstrap_transport: _ } => none
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => match standing {
+        gunbc.spark.managed_access_bootstrap.ManagedAccessUnobserved { host: h } => std.optional.Present { value: h as String }
+        gunbc.spark.managed_access_bootstrap.ManagedAccessGrounded { occurrence: _ } => none
+        gunbc.spark.managed_access_bootstrap.ManagedAccessBootstrapRequired { host: _, missing: _, bootstrap_transport: _ } => none
       }
     }
   })
 }
 
-fn spark_managed_access_standing_with_attempt(attempt_raw: String) -> ProcessExit {
+fn spark_managed_access_standing_with_attempt(attempt_raw: String) -> std.process.ProcessExit {
   match probe_attempt_identity(raw: attempt_raw) {
-    Absent =>
-      exit_failure(reason: "spark managed-access standing refused before any observation: attempt identity is not a safe path segment, so the agent selector has no attempt-owned path to be materialized at")
-    Present { value: attempt } =>
+    std.optional.Absent =>
+      std.process.exit_failure(reason: "spark managed-access standing refused before any observation: attempt identity is not a safe path segment, so the agent selector has no attempt-owned path to be materialized at")
+    std.optional.Present { value: attempt } =>
       spark_managed_access_standing_for_attempt(attempt_raw: attempt_raw, attempt: attempt)
   }
 }
 
 fn spark_managed_access_standing_for_attempt(
   attempt_raw: String,
-  attempt: FleetSshAttemptIdentity,
-) -> ProcessExit
+  attempt: gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity,
+) -> std.process.ProcessExit
 {
   match probe_agent_credential_verification(attempt: attempt) {
-    FleetSshCredentialIdentityMismatch { expected_line: expected, observed_line: observed } =>
-      exit_failure(
-        reason: fleet_ssh_credential_verification_refusal_reason(
-          verification: FleetSshCredentialIdentityMismatch { expected_line: expected, observed_line: observed },
+    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: expected, observed_line: observed } =>
+      std.process.exit_failure(
+        reason: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(
+          verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: expected, observed_line: observed },
         ),
       )
-    FleetSshCredentialDerivationRefused { cause: cause } =>
-      exit_failure(
-        reason: fleet_ssh_credential_verification_refusal_reason(
-          verification: FleetSshCredentialDerivationRefused { cause: cause },
+    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: cause } =>
+      std.process.exit_failure(
+        reason: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(
+          verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: cause },
         ),
       )
-    FleetSshCredentialAdmissionEmpty { observed_line: o } =>
-      exit_failure(
-        reason: fleet_ssh_credential_verification_refusal_reason(
-          verification: FleetSshCredentialAdmissionEmpty { observed_line: o },
+    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: o } =>
+      std.process.exit_failure(
+        reason: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(
+          verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: o },
         ),
       )
-    FleetSshCredentialVerified { binding: binding } =>
+    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerified { binding: binding } =>
       spark_managed_access_standing_with_verified_credential(
         attempt_raw: attempt_raw,
-        credential_identity: fleet_ssh_credential_identity(binding: binding),
+        credential_identity: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_credential_identity(binding: binding),
       )
   }
 }
 
 fn spark_managed_access_standing_with_verified_credential(
   attempt_raw: String,
-  credential_identity: ContentHash,
-) -> ProcessExit
+  credential_identity: std.content_hash.ContentHash,
+) -> std.process.ProcessExit
 {
-  let now = clock_now_probed_at()
+  let now = gunbc.clock_read.clock_now_probed_at()
   let observations = flat_map(spark_standing_hosts, h =>
     map(multi_principal_probe_principals, p =>
       agent_backed_principal_observation(
@@ -715,12 +610,12 @@ fn spark_managed_access_standing_with_verified_credential(
         principal: p,
       )))
   let standings = map(spark_standing_hosts, h =>
-    derive_spark_managed_access_standing(host: h, observations: observations))
+    gunbc.spark.managed_access_bootstrap.derive_spark_managed_access_standing(host: h, observations: observations))
   let body = join([
     join([
-      "spark managed-access standing probed_at=", probed_at_word(reading: now) as String,
+      "spark managed-access standing probed_at=", gunbc.clock_read.probed_at_word(reading: now) as String,
       " attempt_raw=", attempt_raw,
-      " credential_identity=", serialize_content_hash(hash: credential_identity) as String,
+      " credential_identity=", std.content_hash.serialize_content_hash(hash: credential_identity) as String,
       " transport=in-run-ssh-agent\n",
     ], ""),
     join(map(observations, o => join([
@@ -734,14 +629,14 @@ fn spark_managed_access_standing_with_verified_credential(
         spark_authorization_lines(standing: standing, credential_identity: credential_identity),
       ], "")), ""),
   ], "")
-  let w = Filesystem.Write(path: spark_standing_receipt_path, content: body)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: spark_standing_receipt_path, content: body)
   if !w.success {
-    exit_failure(reason: join(["spark standing receipt write failed: ", w.error], ""))
+    std.process.exit_failure(reason: join(["spark standing receipt write failed: ", w.error], ""))
   } else {
     match spark_standing_unobserved_host(standings: standings) {
-      Present { value: h } =>
-        exit_failure(reason: join(["spark managed-access standing could not be observed on host=", h, ": no reachable principal, so no transport to bootstrap through"], ""))
-      Absent => ExitSuccess
+      std.optional.Present { value: h } =>
+        std.process.exit_failure(reason: join(["spark managed-access standing could not be observed on host=", h, ": no reachable principal, so no transport to bootstrap through"], ""))
+      std.optional.Absent => std.process.ExitSuccess
     }
   }
 }
@@ -759,20 +654,20 @@ type AdministratorAccessLegs {
   authorized_keys_text: String
   key_fingerprint_listing: String
   connection_text: String
-  sshd_probe_argv: List<String>
+  sshd_probe_argv: std.types.List<String>
   privileged_exit: Int
   sshd_effective_text: String
 }
 
-fn administrator_sshd_policy_argv(login: String, context: SshConnectionEnvironment) -> List<String> {
-  let inv = sudo_elevate(command: sshd_effective_config_for_connection_argv(spec: SshdConnectionSpec {
-    user: login as NonEmptyStr,
+fn administrator_sshd_policy_argv(login: String, context: extdeps.ssh.openssh_server_commands.SshConnectionEnvironment) -> std.types.List<String> {
+  let inv = extdeps.sudo.elevation.sudo_elevate(command: extdeps.ssh.openssh_server_commands.sshd_effective_config_for_connection_argv(spec: extdeps.ssh.openssh_server_commands.SshdConnectionSpec {
+    user: login as std.types.NonEmptyStr,
     host: context.client_address,
     addr: context.client_address,
     laddr: context.server_address,
     lport: context.server_port,
   }))
-  list_append(left: [inv.bin_path], right: inv.args)
+  std.algebra.list_append(left: [inv.bin_path], right: inv.args)
 }
 
 type SshdRequiredSetting {
@@ -781,7 +676,7 @@ type SshdRequiredSetting {
   admits: String
 }
 
-data administrator_sshd_required_settings: List<SshdRequiredSetting> = [
+data administrator_sshd_required_settings: std.types.List<SshdRequiredSetting> = [
   SshdRequiredSetting { keyword: "authorizedkeysfile", required: administrator_access_default_authorized_keys_files, admits: "keys from a file this read does not see" },
   SshdRequiredSetting { keyword: "authorizedkeyscommand", required: "none", admits: "keys a command prints, which this read does not see" },
   SshdRequiredSetting { keyword: "trustedusercakeys", required: "none", admits: "certificate keys signed by a user CA, outside authorized_keys" },
@@ -791,87 +686,87 @@ data administrator_sshd_required_settings: List<SshdRequiredSetting> = [
 ]
 
 fn administrator_sshd_policy_finding(text: String) -> SshdRequiredSetting? {
-  first_where(xs: administrator_sshd_required_settings, keep: r => sshd_effective_config_value(text: text, keyword: r.keyword as NonEmptyStr) != Present { value: r.required })
+  std.list.first_where(xs: administrator_sshd_required_settings, keep: r => extdeps.ssh.openssh_server_commands.sshd_effective_config_value(text: text, keyword: r.keyword as std.types.NonEmptyStr) != std.optional.Present { value: r.required })
 }
 
 type AdministratorAccessRead
   = AdministratorAccessObserved {
-      host: HostIdentity,
-      account: PosixUser,
-      observed_keys: List<ObservedAuthorizedKey>,
+      host: product.host_identity.HostIdentity,
+      account: extdeps.access.posix.PosixUser,
+      observed_keys: std.types.List<ObservedAuthorizedKey>,
       password_login_refused: Bool,
-      scope: SshConnectionEnvironment,
-      verdict: HostAccessOutcome,
-      read_at: NonEmptyStr,
+      scope: extdeps.ssh.openssh_server_commands.SshConnectionEnvironment,
+      verdict: gunbc.fleet.fleet_posix_accounts.HostAccessOutcome,
+      read_at: std.types.NonEmptyStr,
     }
   | AdministratorSubjectUnresolved { reason: String }
-  | AdministratorAccessRefused { host: HostIdentity, reason: String }
-  | AdministratorAccessPolicyRefused { host: HostIdentity, setting: String, observed: String?, admits: String }
+  | AdministratorAccessRefused { host: product.host_identity.HostIdentity, reason: String }
+  | AdministratorAccessPolicyRefused { host: product.host_identity.HostIdentity, setting: String, observed: String?, admits: String }
 
 type AuthorizedKeysParse
-  = AuthorizedKeysParsed { keys: List<SshPublicKey> }
+  = AuthorizedKeysParsed { keys: std.types.List<extdeps.ssh.keys.SshPublicKey> }
   | AuthorizedKeysUnmodeledLine { position: Int }
 
-fn ssh_key_algorithm_of_token(token: String) -> SshKeyAlgorithm? {
-  first_where(xs: [Ed25519, Rsa, EcdsaP256], keep: a => ssh_key_algorithm_token(a: a) as String == token)
+fn ssh_key_algorithm_of_token(token: String) -> extdeps.ssh.keys.SshKeyAlgorithm? {
+  std.list.first_where(xs: [extdeps.ssh.keys.Ed25519, extdeps.ssh.keys.Rsa, extdeps.ssh.keys.EcdsaP256], keep: a => extdeps.ssh.keys.ssh_key_algorithm_token(a: a) as String == token)
 }
 
-fn authorized_keys_content_lines(text: String) -> List<String> {
-  filter(map(split(s: text, delimiter: "\n"), ln => trim(ln)), ln => ln != "" && !starts_with(s: ln, prefix: "#"))
+fn authorized_keys_content_lines(text: String) -> std.types.List<String> {
+  filter(map(split(s: text, delimiter: "\n"), ln => std.algebra.trim(ln)), ln => ln != "" && !starts_with(s: ln, prefix: "#"))
 }
 
-fn authorized_key_of_line(line: String) -> SshPublicKey? {
-  let words: List<String> = filter(split(s: line, delimiter: " "), w => w != "")
+fn authorized_key_of_line(line: String) -> extdeps.ssh.keys.SshPublicKey? {
+  let words: std.types.List<String> = filter(split(s: line, delimiter: " "), w => w != "")
   match words.first() {
-    Absent => none
-    Present { value: token } =>
+    std.optional.Absent => none
+    std.optional.Present { value: token } =>
       match ssh_key_algorithm_of_token(token: token) {
-        Absent => none
-        Present { value: algorithm } =>
+        std.optional.Absent => none
+        std.optional.Present { value: algorithm } =>
           match words.skip(n: 1).first() {
-            Absent => none
-            Present { value: material } =>
-              Present { value: SshPublicKey { algorithm: algorithm, material: material as NonEmptyStr, comment: words.skip(n: 2).join(" ") } }
+            std.optional.Absent => none
+            std.optional.Present { value: material } =>
+              std.optional.Present { value: extdeps.ssh.keys.SshPublicKey { algorithm: algorithm, material: material as std.types.NonEmptyStr, comment: words.skip(n: 2).join(" ") } }
           }
       }
   }
 }
 
 type ObservedAuthorizedKey {
-  key: SshPublicKey
+  key: extdeps.ssh.keys.SshPublicKey
   fingerprint: String
 }
 
 type AuthorizedKeyFingerprintPairing {
   next: Int
-  paired: List<ObservedAuthorizedKey>
+  paired: std.types.List<ObservedAuthorizedKey>
   complete: Bool
 }
 
-fn authorized_key_fingerprints_of_listing(listing: String) -> List<String> {
+fn authorized_key_fingerprints_of_listing(listing: String) -> std.types.List<String> {
   map(
-    filter(map(split(s: listing, delimiter: "\n"), ln => trim(ln)), ln => ln != ""),
-    ln => match filter(split(s: ln, delimiter: " "), w => w != "").skip(n: 1).first() { Present { value: fp } => fp  Absent => "" },
+    filter(map(split(s: listing, delimiter: "\n"), ln => std.algebra.trim(ln)), ln => ln != ""),
+    ln => match filter(split(s: ln, delimiter: " "), w => w != "").skip(n: 1).first() { std.optional.Present { value: fp } => fp  std.optional.Absent => "" },
   )
 }
 
-fn pair_authorized_key_fingerprints(keys: List<SshPublicKey>, listing: String) -> List<ObservedAuthorizedKey>? {
+fn pair_authorized_key_fingerprints(keys: std.types.List<extdeps.ssh.keys.SshPublicKey>, listing: String) -> std.types.List<ObservedAuthorizedKey>? {
   let fps = authorized_key_fingerprints_of_listing(listing: listing)
   if length(fps) != length(keys) {
     none
   } else {
     let pairing = fold(keys, init: AuthorizedKeyFingerprintPairing { next: 0, paired: [], complete: true }, f: (acc, k) =>
       match fps[acc.next] {
-        Absent => AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: acc.paired, complete: false }
-        Present { value: fp } =>
+        std.optional.Absent => AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: acc.paired, complete: false }
+        std.optional.Present { value: fp } =>
           if starts_with(s: fp, prefix: "SHA256:") {
-            AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: list_append(left: acc.paired, right: [ObservedAuthorizedKey { key: k, fingerprint: fp }]), complete: acc.complete }
+            AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: std.algebra.list_append(left: acc.paired, right: [ObservedAuthorizedKey { key: k, fingerprint: fp }]), complete: acc.complete }
           } else {
             AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: acc.paired, complete: false }
           }
       }
     )
-    if pairing.complete { Present { value: pairing.paired } } else { none }
+    if pairing.complete { std.optional.Present { value: pairing.paired } } else { none }
   }
 }
 
@@ -881,48 +776,48 @@ fn parse_authorized_keys_text(text: String) -> AuthorizedKeysParse {
       AuthorizedKeysUnmodeledLine { position: p } => acc
       AuthorizedKeysParsed { keys: ks } =>
         match authorized_key_of_line(line: line) {
-          Absent => AuthorizedKeysUnmodeledLine { position: length(ks) + 1 }
-          Present { value: k } => AuthorizedKeysParsed { keys: list_append(left: ks, right: [k]) }
+          std.optional.Absent => AuthorizedKeysUnmodeledLine { position: length(ks) + 1 }
+          std.optional.Present { value: k } => AuthorizedKeysParsed { keys: std.algebra.list_append(left: ks, right: [k]) }
         }
     }
   )
 }
 
-fn posix_user_of_passwd_fields(name: String, uid_raw: String, gid_raw: String, shell: String) -> PosixUser? {
+fn posix_user_of_passwd_fields(name: String, uid_raw: String, gid_raw: String, shell: String) -> extdeps.access.posix.PosixUser? {
   if name == "" {
     none
   } else {
     match parse_int(s: uid_raw) {
-      Absent => none
-      Present { value: uid } =>
+      std.optional.Absent => none
+      std.optional.Present { value: uid } =>
         match parse_int(s: gid_raw) {
-          Absent => none
-          Present { value: gid } =>
-            Present { value: PosixUser {
-              name: name as NonEmptyStr,
+          std.optional.Absent => none
+          std.optional.Present { value: gid } =>
+            std.optional.Present { value: extdeps.access.posix.PosixUser {
+              name: name as std.types.NonEmptyStr,
               uid: uid,
               gid: gid,
-              shell: if shell == "" { LoginShellUnobserved } else { LoginShellObserved { path: shell as NonEmptyStr } },
+              shell: if shell == "" { extdeps.access.posix.LoginShellUnobserved } else { extdeps.access.posix.LoginShellObserved { path: shell as std.types.NonEmptyStr } },
             } }
         }
     }
   }
 }
 
-fn posix_user_of_passwd_line(line: String) -> PosixUser? {
-  let fields = split(s: trim(line), delimiter: ":")
+fn posix_user_of_passwd_line(line: String) -> extdeps.access.posix.PosixUser? {
+  let fields = split(s: std.algebra.trim(line), delimiter: ":")
   if length(fields) != 7 {
     none
   } else {
     match fields[0] {
-      Absent => none
-      Present { value: name } => match fields[2] {
-        Absent => none
-        Present { value: uid_raw } => match fields[3] {
-          Absent => none
-          Present { value: gid_raw } => match fields[6] {
-            Absent => none
-            Present { value: shell } => posix_user_of_passwd_fields(name: name, uid_raw: uid_raw, gid_raw: gid_raw, shell: shell)
+      std.optional.Absent => none
+      std.optional.Present { value: name } => match fields[2] {
+        std.optional.Absent => none
+        std.optional.Present { value: uid_raw } => match fields[3] {
+          std.optional.Absent => none
+          std.optional.Present { value: gid_raw } => match fields[6] {
+            std.optional.Absent => none
+            std.optional.Present { value: shell } => posix_user_of_passwd_fields(name: name, uid_raw: uid_raw, gid_raw: gid_raw, shell: shell)
           }
         }
       }
@@ -930,15 +825,15 @@ fn posix_user_of_passwd_line(line: String) -> PosixUser? {
   }
 }
 
-fn administrator_access_refused(host: HostIdentity, why: String) -> AdministratorAccessRead {
+fn administrator_access_refused(host: product.host_identity.HostIdentity, why: String) -> AdministratorAccessRead {
   AdministratorAccessRefused { host: host, reason: concat("administrator_access_read: ", why) }
 }
 
-fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAccessLegs, read_at: NonEmptyStr) -> AdministratorAccessRead {
+fn administrator_access_read_from_legs(host: product.host_identity.HostIdentity, legs: AdministratorAccessLegs, read_at: std.types.NonEmptyStr) -> AdministratorAccessRead {
   match posix_user_of_passwd_line(line: legs.passwd_line) {
-    Absent => administrator_access_refused(host: host, why: "the passwd row of the administrator login did not parse")
-    Present { value: user } =>
-      if any(split(s: legs.ssh_directory_listing, delimiter: "\n"), ln => trim(ln) == "authorized_keys2") {
+    std.optional.Absent => administrator_access_refused(host: host, why: "the passwd row of the administrator login did not parse")
+    std.optional.Present { value: user } =>
+      if any(split(s: legs.ssh_directory_listing, delimiter: "\n"), ln => std.algebra.trim(ln) == "authorized_keys2") {
         administrator_access_refused(host: host, why: "the account carries .ssh/authorized_keys2, which admits keys this read does not parse")
       } else {
         match parse_authorized_keys_text(text: legs.authorized_keys_text) {
@@ -946,32 +841,32 @@ fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAc
             administrator_access_refused(host: host, why: concat("authorized_keys key line ", concat(to_string(p), " carries options or an algorithm this read does not model")))
           AuthorizedKeysParsed { keys: keys } =>
             match pair_authorized_key_fingerprints(keys: keys, listing: legs.key_fingerprint_listing) {
-              Absent => administrator_access_refused(host: host, why: "ssh-keygen -lf printed a different key population than the file parses to")
-              Present { value: observed_keys } =>
-            match ssh_connection_environment_of(text: legs.connection_text) {
-              Absent => administrator_access_refused(host: host, why: "the connection context (SSH_CONNECTION) did not parse, so the policy for this connection cannot be established")
-              Present { value: context } =>
+              std.optional.Absent => administrator_access_refused(host: host, why: "ssh-keygen -lf printed a different key population than the file parses to")
+              std.optional.Present { value: observed_keys } =>
+            match extdeps.ssh.openssh_server_commands.ssh_connection_environment_of(text: legs.connection_text) {
+              std.optional.Absent => administrator_access_refused(host: host, why: "the connection context (SSH_CONNECTION) did not parse, so the policy for this connection cannot be established")
+              std.optional.Present { value: context } =>
             if join(legs.sshd_probe_argv, " ") != join(administrator_sshd_policy_argv(login: user.name as String, context: context), " ") {
               administrator_access_refused(host: host, why: "the sshd policy was not read with -C for this read's own login and connection, so its Match blocks were not applied")
             } else if legs.privileged_exit != 0 {
               administrator_access_refused(host: host, why: concat("sudo -n sshd -T -C exited ", concat(to_string(legs.privileged_exit), ": privilege not proven, so the effective sshd policy is unobserved")))
             } else {
-              let password = sshd_effective_config_value(text: legs.sshd_effective_text, keyword: "passwordauthentication")
-              let keyboard = sshd_effective_config_value(text: legs.sshd_effective_text, keyword: "kbdinteractiveauthentication")
+              let password = extdeps.ssh.openssh_server_commands.sshd_effective_config_value(text: legs.sshd_effective_text, keyword: "passwordauthentication")
+              let keyboard = extdeps.ssh.openssh_server_commands.sshd_effective_config_value(text: legs.sshd_effective_text, keyword: "kbdinteractiveauthentication")
               match administrator_sshd_policy_finding(text: legs.sshd_effective_text) {
-                Present { value: r } =>
-                  AdministratorAccessPolicyRefused { host: host, setting: r.keyword, observed: sshd_effective_config_value(text: legs.sshd_effective_text, keyword: r.keyword as NonEmptyStr), admits: r.admits }
-                Absent =>
+                std.optional.Present { value: r } =>
+                  AdministratorAccessPolicyRefused { host: host, setting: r.keyword, observed: extdeps.ssh.openssh_server_commands.sshd_effective_config_value(text: legs.sshd_effective_text, keyword: r.keyword as std.types.NonEmptyStr), admits: r.admits }
+                std.optional.Absent =>
               if password == none || keyboard == none {
                 administrator_access_refused(host: host, why: "sshd -T printed no password or keyboard-interactive setting")
               } else {
-                let refused = password == Present { value: "no" } && keyboard == Present { value: "no" }
-                let observation = PosixAccessObservation {
-                  account: PosixAccountObservation {
-                    occurrence: PosixAccountOccurrence { host: host, principal: FleetAccountHostAdministrator },
+                let refused = password == std.optional.Present { value: "no" } && keyboard == std.optional.Present { value: "no" }
+                let observation = gunbc.fleet.fleet_posix_accounts.PosixAccessObservation {
+                  account: gunbc.fleet.fleet_posix_accounts.PosixAccountObservation {
+                    occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence { host: host, principal: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator },
                     observed_user: user,
-                    effect_receipt: process_receipt(label: administrator_access_read_attempt_raw as NonEmptyStr, exit_status: 0),
-                    raw_output_identity: content_hash_atom(value: concat("passwd:", legs.passwd_line) as NonEmptyStr),
+                    effect_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: administrator_access_read_attempt_raw as std.types.NonEmptyStr, exit_status: 0),
+                    raw_output_identity: std.content_hash.content_hash_atom(value: concat("passwd:", legs.passwd_line) as std.types.NonEmptyStr),
                     observed_at: read_at as String,
                   },
                   observed_authorized_keys: keys,
@@ -984,9 +879,9 @@ fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAc
                   observed_keys: observed_keys,
                   password_login_refused: refused,
                   scope: context,
-                  verdict: ground_host_access(
-                    intent: fleet_principal_intent(key: FleetAccountHostAdministrator),
-                    standing: host_administrator_allocation_standing(host: host),
+                  verdict: gunbc.host.host_authorized_keys_reconcile.ground_host_access(
+                    intent: gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator),
+                    standing: gunbc.fleet.fleet_posix_accounts.host_administrator_allocation_standing(host: host),
                     access: observation,
                   ),
                   read_at: read_at,
@@ -1001,41 +896,41 @@ fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAc
   }
 }
 
-fn host_access_outcome_wire(outcome: HostAccessOutcome) -> String {
+fn host_access_outcome_wire(outcome: gunbc.fleet.fleet_posix_accounts.HostAccessOutcome) -> String {
   match outcome {
-    HostAccessGrounded { principal: _ } => "grounded"
-    HostAccessAccountNotGrounded { account_outcome: _ } => "account-not-grounded"
-    HostAccessKeyPopulationDrifted { expected: _, observed: _ } => "key-population-drifted"
-    HostAccessPasswordLoginStillAdmitted => "password-login-still-admitted"
-    HostAccessPrivilegeNotProven => "privilege-not-proven"
+    gunbc.fleet.fleet_posix_accounts.HostAccessGrounded { principal: _ } => "grounded"
+    gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: _ } => "account-not-grounded"
+    gunbc.fleet.fleet_posix_accounts.HostAccessKeyPopulationDrifted { expected: _, observed: _ } => "key-population-drifted"
+    gunbc.fleet.fleet_posix_accounts.HostAccessPasswordLoginStillAdmitted => "password-login-still-admitted"
+    gunbc.fleet.fleet_posix_accounts.HostAccessPrivilegeNotProven => "privilege-not-proven"
   }
 }
 
-fn host_access_outcome_is_grounded(outcome: HostAccessOutcome) -> Bool {
+fn host_access_outcome_is_grounded(outcome: gunbc.fleet.fleet_posix_accounts.HostAccessOutcome) -> Bool {
   host_access_outcome_wire(outcome: outcome) == "grounded"
 }
 
-fn administrator_access_key_principal(k: SshPublicKey) -> String? {
-  match first_where(xs: fleet_access_principals, keep: p => p.public_key.material == k.material) {
-    Present { value: p } => Present { value: p.principal as String }
-    Absent => none
+fn administrator_access_key_principal(k: extdeps.ssh.keys.SshPublicKey) -> String? {
+  match std.list.first_where(xs: gunbc.fleet.fleet_ssh_access.fleet_access_principals, keep: p => p.public_key.material == k.material) {
+    std.optional.Present { value: p } => std.optional.Present { value: p.principal as String }
+    std.optional.Absent => none
   }
 }
 
 fn administrator_access_observed_key_line(o: ObservedAuthorizedKey) -> String {
   match administrator_access_key_principal(k: o.key) {
-    Present { value: name } => join(["key principal=", name, "\n"], "")
-    Absent => join(["key principal=unrostered fingerprint=", o.fingerprint, "\n"], "")
+    std.optional.Present { value: name } => join(["key principal=", name, "\n"], "")
+    std.optional.Absent => join(["key principal=unrostered fingerprint=", o.fingerprint, "\n"], "")
   }
 }
 
-fn administrator_access_missing_key_line(observed: List<SshPublicKey>, e: SshPublicKey) -> String {
+fn administrator_access_missing_key_line(observed: std.types.List<extdeps.ssh.keys.SshPublicKey>, e: extdeps.ssh.keys.SshPublicKey) -> String {
   if any(observed, o => o.material == e.material) {
     ""
   } else {
     match administrator_access_key_principal(k: e) {
-      Present { value: name } => join(["missing principal=", name, "\n"], "")
-      Absent => ""
+      std.optional.Present { value: name } => join(["missing principal=", name, "\n"], "")
+      std.optional.Absent => ""
     }
   }
 }
@@ -1046,14 +941,14 @@ fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
     AdministratorAccessRefused { host: h, reason: why } =>
       join(["administrator-access host=", h as String, " outcome=refused reason=", why, "\n"], "")
     AdministratorAccessPolicyRefused { host: h, setting: k, observed: o, admits: a } =>
-      join(["administrator-access host=", h as String, " outcome=refused sshd-policy setting=", k, " observed=", match o { Present { value: v } => v  Absent => "absent" }, " admits=", a, "\n"], "")
+      join(["administrator-access host=", h as String, " outcome=refused sshd-policy setting=", k, " observed=", match o { std.optional.Present { value: v } => v  std.optional.Absent => "absent" }, " admits=", a, "\n"], "")
     AdministratorAccessObserved { host: h, account: user, observed_keys: observed, password_login_refused: refused, scope: ctx, verdict: verdict, read_at: at } => {
       let keys = map(observed, o => o.key)
-      let tally = membership_tally(plan: host_authorized_keys_reconcile(observed: keys))
+      let tally = gunbc.membership_reconcile.membership_tally(plan: gunbc.host.host_authorized_keys_reconcile.host_authorized_keys_reconcile(observed: keys))
       join([
         "administrator-access host=", h as String, " account=", user.name as String, " uid=", to_string(user.uid), " read_at=", at as String, "\n",
         join(map(observed, o => administrator_access_observed_key_line(o: o)), ""),
-        join(map(authorized_keys_for_account(account: FleetAccountHostAdministrator), e => administrator_access_missing_key_line(observed: keys, e: e)), ""),
+        join(map(gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator), e => administrator_access_missing_key_line(observed: keys, e: e)), ""),
         "plan adds=", to_string(tally.adds), " changes=", to_string(tally.changes), " removals=", to_string(tally.removals), " refusals=", to_string(tally.refusals), "\n",
         "scope user=", user.name as String, " addr=", ctx.client_address as String, " laddr=", ctx.server_address as String, " lport=", ctx.server_port as String, " (the effective sshd policy for this login on this connection only; other source addresses, local addresses and ports, and any Match RDomain block, are unexamined)\n",
         "password_login_refused=", if refused { "true" } else { "false" }, " privileged_probe=true\n",
@@ -1067,11 +962,11 @@ type AdministratorAccessLegRead
   = AdministratorAccessLegOutput { exit_code: Int, stdout: String }
   | AdministratorAccessLegNotRun { reason: String }
 
-fn administrator_access_leg(target: SshTarget, context: FleetSshExecutionContext, argv: List<String>) -> AdministratorAccessLegRead {
-  match typed_argv_exec_over_fleet_ssh(target: target, context: context, argv: argv, kind: ProbeLeg) {
-    TypedArgvExecRefused { reason: why } => AdministratorAccessLegNotRun { reason: concat("the leg was refused: ", why) }
-    TypedArgvExecOverran { deadline: _ } => AdministratorAccessLegNotRun { reason: "the leg overran its ProbeLeg wall ceiling" }
-    TypedArgvExecConverged { result: r } => AdministratorAccessLegOutput { exit_code: r.exit_code, stdout: r.stdout }
+fn administrator_access_leg(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> AdministratorAccessLegRead {
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(target: target, context: context, argv: argv, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg) {
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => AdministratorAccessLegNotRun { reason: concat("the leg was refused: ", why) }
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } => AdministratorAccessLegNotRun { reason: "the leg overran its ProbeLeg wall ceiling" }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => AdministratorAccessLegOutput { exit_code: r.exit_code, stdout: r.stdout }
   }
 }
 
@@ -1091,9 +986,9 @@ fn administrator_access_leg_stdout(leg: AdministratorAccessLegRead, what: String
   }
 }
 
-fn administrator_access_read_over_ssh(host: HostIdentity, target: SshTarget, context: FleetSshExecutionContext) -> AdministratorAccessRead {
-  let login = executor_bootstrap_principal.login as String
-  let read_at = probed_at_word(reading: clock_now_probed_at())
+fn administrator_access_read_over_ssh(host: product.host_identity.HostIdentity, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> AdministratorAccessRead {
+  let login = gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String
+  let read_at = gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at())
   match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/usr/bin/getent", "passwd", login]), what: "getent passwd") {
     AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
     AdministratorAccessLegSucceeded { stdout: passwd_line } =>
@@ -1109,9 +1004,9 @@ fn administrator_access_read_over_ssh(host: HostIdentity, target: SshTarget, con
               match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/usr/bin/printenv", "SSH_CONNECTION"]), what: "printenv SSH_CONNECTION") {
                 AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
                 AdministratorAccessLegSucceeded { stdout: connection_text } =>
-              match ssh_connection_environment_of(text: connection_text) {
-                Absent => administrator_access_refused(host: host, why: "the connection context (SSH_CONNECTION) did not parse, so the policy for this connection cannot be established")
-                Present { value: connection } => {
+              match extdeps.ssh.openssh_server_commands.ssh_connection_environment_of(text: connection_text) {
+                std.optional.Absent => administrator_access_refused(host: host, why: "the connection context (SSH_CONNECTION) did not parse, so the policy for this connection cannot be established")
+                std.optional.Present { value: connection } => {
                   let policy_argv = administrator_sshd_policy_argv(login: login, context: connection)
                   match administrator_access_leg(target: target, context: context, argv: policy_argv) {
                     AdministratorAccessLegNotRun { reason: why } => administrator_access_refused(host: host, why: concat("sudo -n sshd -T -C: ", why))
@@ -1140,44 +1035,44 @@ fn administrator_access_read_over_ssh(host: HostIdentity, target: SshTarget, con
   }
 }
 
-fn administrator_access_read_for_subject(host: HostIdentity) -> AdministratorAccessRead {
-  match administrator_ssh_target(host: host) {
-    SshTargetRefused { endpoint: e, refusal: _ } =>
+fn administrator_access_read_for_subject(host: product.host_identity.HostIdentity) -> AdministratorAccessRead {
+  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } =>
       administrator_access_refused(host: host, why: concat("no anchored ssh target for subject ", concat(e, "; refusing to read a host the anchor does not name")))
-    SshTargetResolved { target: target } =>
-      match prepare_fleet_ssh_agent_context(attempt_raw: administrator_access_read_attempt_raw) {
-        FleetSshContextRefused { cause: c } => administrator_access_refused(host: host, why: c)
-        FleetSshContextReady { context: context, receipt: _ } =>
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: administrator_access_read_attempt_raw) {
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => administrator_access_refused(host: host, why: c)
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
           administrator_access_read_over_ssh(host: host, target: target, context: context)
       }
   }
 }
 
-fn administrator_access_read_ci_wet() -> ProcessExit {
-  let read = match actions_variable_read(name: fleet_converge_subject_host_env_name) {
-    ActionsVariablePresent { value: subject } =>
+fn administrator_access_read_ci_wet() -> std.process.ProcessExit {
+  let read = match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: subject } =>
       if subject == "" {
         AdministratorSubjectUnresolved { reason: "administrator_access_read: subject_host is required" }
       } else {
-        match registered_host_handle(raw: subject) {
-          Absent => AdministratorSubjectUnresolved { reason: "administrator_access_read: subject_host must be a registered handle" }
-          Present { value: host } => administrator_access_read_for_subject(host: host)
+        match gunbc.hostname_allocation.registered_host_handle(raw: subject) {
+          std.optional.Absent => AdministratorSubjectUnresolved { reason: "administrator_access_read: subject_host must be a registered handle" }
+          std.optional.Present { value: host } => administrator_access_read_for_subject(host: host)
         }
       }
-    ActionsVariableAbsent { variable: _, detail: _ } =>
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } =>
       AdministratorSubjectUnresolved { reason: "administrator_access_read: subject_host is required" }
   }
   let text = administrator_access_receipt_text(read: read)
-  let w = Filesystem.Write(path: administrator_access_read_receipt_path, content: text)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: administrator_access_read_receipt_path, content: text)
   if w.success == false {
-    exit_failure(reason: join(["administrator_access_read: receipt write failed: ", w.error, "\n", text], ""))
+    std.process.exit_failure(reason: join(["administrator_access_read: receipt write failed: ", w.error, "\n", text], ""))
   } else {
     match read {
-      AdministratorSubjectUnresolved { reason: _ } => exit_failure(reason: text)
-      AdministratorAccessRefused { host: _, reason: _ } => exit_failure(reason: text)
-      AdministratorAccessPolicyRefused { host: _, setting: _, observed: _, admits: _ } => exit_failure(reason: text)
+      AdministratorSubjectUnresolved { reason: _ } => std.process.exit_failure(reason: text)
+      AdministratorAccessRefused { host: _, reason: _ } => std.process.exit_failure(reason: text)
+      AdministratorAccessPolicyRefused { host: _, setting: _, observed: _, admits: _ } => std.process.exit_failure(reason: text)
       AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, scope: _, verdict: v, read_at: _ } =>
-        if host_access_outcome_is_grounded(outcome: v) { ExitSuccess } else { exit_failure(reason: text) }
+        if host_access_outcome_is_grounded(outcome: v) { std.process.ExitSuccess } else { std.process.exit_failure(reason: text) }
     }
   }
 }

@@ -1,26 +1,5 @@
 module gunbc.roadmap.roadmap_dashboard_target_write
 
-import std.optional { Present }
-import std.types { String, Int, Bool, List, NonEmptyStr, FilePath }
-import std.algebra { trim }
-import std.filesystem { path_parent_directory }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.tools.gnu_coreutils {
-  mktemp_file_command,
-  dd_fsync_into_staging_command,
-  ln_hard_command,
-  rm_force_command,
-}
-import gunbc.roadmap.roadmap_dashboard_instance_observe {
-  dashboard_target_run,
-  DashboardTargetRan,
-  DashboardTargetRunMode,
-  TargetExec,
-  TargetExecWithStdin,
-  TargetRan,
-  TargetNotRun,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 
 type DashboardCreateNewOutcome
   = CreateNewWritten
@@ -28,51 +7,51 @@ type DashboardCreateNewOutcome
   | CreateNewNotDispatched { reason: String }
   | CreateNewStagingResidue { stage: String, landed: Bool, stderr: String }
 
-fn dashboard_target_run_command(instance: HostDashboardInstance, command: ArgvCommand, mode: DashboardTargetRunMode) -> DashboardTargetRan {
-  let argv = argv_words(command: command)
+fn dashboard_target_run_command(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, command: extdeps.exec.command.ArgvCommand, mode: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardTargetRunMode) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardTargetRan {
+  let argv = extdeps.exec.command.argv_words(command: command)
   match first(argv) {
-    Absent => TargetNotRun { reason: "a modelled command projected to no argv" }
-    Present { value: program } =>
-      dashboard_target_run(instance: instance, program: program as FilePath, args: argv |> skip(n: 1), mode: mode)
+    Absent => gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason: "a modelled command projected to no argv" }
+    std.optional.Present { value: program } =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(instance: instance, program: program as std.types.FilePath, args: argv |> skip(n: 1), mode: mode)
   }
 }
 
 fn dashboard_target_write_create_new(
-  instance: HostDashboardInstance,
-  path: FilePath,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  path: std.types.FilePath,
   content: String,
 ) -> DashboardCreateNewOutcome {
   if !starts_with(s: path as String, prefix: "/") {
     CreateNewNotDispatched { reason: "the create-new path is not absolute; the stdin leg has no instance workdir" }
   } else {
-    let template = join([path_parent_directory(path: path as String), "/.gunbc-create-XXXXXX"], "") as NonEmptyStr
-    match dashboard_target_run_command(instance: instance, command: mktemp_file_command(template: template), mode: TargetExec) {
-      TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
-      TargetRan { exit_code: allocated, success: _, stdout: allocated_out, stderr: allocated_err } =>
+    let template = join([std.filesystem.path_parent_directory(path: path as String), "/.gunbc-create-XXXXXX"], "") as std.types.NonEmptyStr
+    match dashboard_target_run_command(instance: instance, command: extdeps.tools.gnu_coreutils.mktemp_file_command(template: template), mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec) {
+      gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
+      gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: allocated, success: _, stdout: allocated_out, stderr: allocated_err } =>
         if allocated != 0 {
           CreateNewRefused { exit_code: allocated, stderr: allocated_err }
         } else {
-          let stage = trim(s: allocated_out)
+          let stage = std.algebra.trim(s: allocated_out)
           if !starts_with(s: stage, prefix: "/") {
             CreateNewNotDispatched { reason: "mktemp reported no absolute staging path; nothing was staged" }
           } else {
           let staged = match dashboard_target_run_command(
             instance: instance,
-            command: dd_fsync_into_staging_command(path: stage),
-            mode: TargetExecWithStdin { payload: content },
+            command: extdeps.tools.gnu_coreutils.dd_fsync_into_staging_command(path: stage),
+            mode: (gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: content }),
           ) {
-            TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
-            TargetRan { exit_code: wrote, success: _, stdout: _, stderr: wrote_err } =>
+            gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
+            gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: wrote, success: _, stdout: _, stderr: wrote_err } =>
               if wrote != 0 {
                 CreateNewRefused { exit_code: wrote, stderr: wrote_err }
               } else {
                 match dashboard_target_run_command(
                   instance: instance,
-                  command: ln_hard_command(source: stage, destination: path as String),
-                  mode: TargetExec,
+                  command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: path as String),
+                  mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec,
                 ) {
-                  TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
-                  TargetRan { exit_code: linked, success: _, stdout: _, stderr: linked_err } =>
+                  gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => CreateNewNotDispatched { reason: reason }
+                  gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: linked, success: _, stdout: _, stderr: linked_err } =>
                     if linked == 0 {
                       CreateNewWritten
                     } else {
@@ -81,9 +60,9 @@ fn dashboard_target_write_create_new(
                 }
               }
           }
-          match dashboard_target_run_command(instance: instance, command: rm_force_command(path: stage), mode: TargetExec) {
-            TargetNotRun { reason } => CreateNewStagingResidue { stage: stage, landed: staged == CreateNewWritten, stderr: reason }
-            TargetRan { exit_code: removed, success: _, stdout: _, stderr: removed_err } =>
+          match dashboard_target_run_command(instance: instance, command: extdeps.tools.gnu_coreutils.rm_force_command(path: stage), mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec) {
+            gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => CreateNewStagingResidue { stage: stage, landed: staged == CreateNewWritten, stderr: reason }
+            gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: removed, success: _, stdout: _, stderr: removed_err } =>
               if removed == 0 {
                 staged
               } else {

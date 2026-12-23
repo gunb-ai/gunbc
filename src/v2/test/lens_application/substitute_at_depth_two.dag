@@ -1,75 +1,71 @@
 module v2.test.lens_application.substitute_at_depth_two
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.application { substitute_at }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { node_same_occurrence, Atom, Conj, Edge, Authored, Node, Path, Symbol, TypeNode, NotADeclaration }
 
-data substitute_original_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^substitute_original_leaf_symbol } },
+data substitute_original_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^substitute_original_leaf_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data substitute_replacement_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^substitute_replacement_leaf_symbol } },
+data substitute_replacement_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^substitute_replacement_leaf_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data substitute_middle: Node = Node {
-  kind: TypeNode { connective: Conj },
+data substitute_middle: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^substitute_step_b },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^substitute_step_b },
       target: substitute_original_leaf,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data substitute_root: Node = Node {
-  kind: TypeNode { connective: Conj },
+data substitute_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^substitute_step_a },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^substitute_step_a },
       target: substitute_middle,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data substitute_expected_root: Node = Node {
-  kind: TypeNode { connective: Conj },
+data substitute_expected_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^substitute_step_a },
-      target: Node {
-        kind: TypeNode { connective: Conj },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^substitute_step_a },
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Authored { name: ^substitute_step_b },
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: ^substitute_step_b },
             target: substitute_replacement_leaf,
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 },
-declaration: NotADeclaration
+declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn substitute_at_depth_two_claim_holds() -> Bool {
-  match substitute_at(
+  match v2.lens.application.substitute_at(
     root: substitute_root,
-    path: Path { steps: [Authored { name: ^substitute_step_a }, Authored { name: ^substitute_step_b }] },
+    path: (v2.std.node.Path { steps: [(v2.std.node.Authored { name: ^substitute_step_a }), (v2.std.node.Authored { name: ^substitute_step_b })] }),
     replacement: substitute_replacement_leaf
   ) {
-    Accepted { value: n, diagnostics: _ } => node_same_occurrence(a: n, b: substitute_expected_root)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => v2.std.node.node_same_occurrence(a: n, b: substitute_expected_root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

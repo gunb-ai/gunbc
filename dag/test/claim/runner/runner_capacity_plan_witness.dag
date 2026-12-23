@@ -1,149 +1,25 @@
 module test.claim.runner.runner_capacity_plan_witness
 
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import gunbc.fleet.fleet_enrollment { runner_executor_hosts }
-import gunbc.fleet.fleet_enrollment { fleet_enrollments }
 
-import std.nat { Nat, nat_range_inclusive }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv3,
-  operator_host_srv4,
-  operator_host_e2d4b7,
-  operator_host_3598aa,
-}
-import gunbc.runner.runner_capacity_plan {
-  admit_runner_capacity_width,
-  WidthAdmission,
-  WidthAdmitted,
-  WidthRefused,
-  BuildPoolWidthCeiling,
-  CeilingCleared,
-  ReservationExceedsCommittedWidth,
-  committed_width_after_reservation,
-  remote_build_pool_slot_reservation,
-}
-import std.measure { measure_fit_count_floor, byte_size, byte_size_count, measure_add }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import gunbc.compute.host_capacity {
-  ComputeBuildPool,
-  host_capacity_build_seat,
-  ruled_pool_seat_of,
-  build_pool_ruled_seat_count_for_host,
-  host_capacity_pool_slots_for_home,
-  ruled_pool_seat_count_from_footprint,
-  restricted_compile_slots_for_host,
-  user_work_slice_memory_max_for_host,
-  capacity_seat_for_reservation,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { host_capacity_ledger_home, compute_build_memory_ceiling_default }
-import gunbc.live_deploy.serving_child_observations {
-  serving_child_residency,
-  serving_child_engine_bound,
-  user_work_request_footprint_of,
-  user_work_serving_census_headroom,
-  user_work_serving_door_residency,
-  user_work_slice_fits,
-}
-import gunbc.runner.runner_slot_desired {
-  build_pool_carve_is_due,
-  host_carries_own_ledger,
-  gunbc_runner_slot_memory_max,
-  host_build_pool_reservation,
-  build_pool_reservation_of_ruling,
-  host_build_pool_is_ruled,
-  host_build_pool_reservation_from_ci_width,
-  ruled_build_pool_reservations,
-  host_ruled_build_pool_seat_count,
-  host_ruled_build_pool_reservation,
-  ruled_seats_driven_pool,
-  RuledBuildPoolSize,
-  RuledPoolNamed,
-  RuledSeatsNamed,
-  RuledRestrictedSeatsNamed,
-}
-import gunbc.design_ruling {
-  srv14_serving_memory_charge_retirement_operator_approved_2026_11_24,
-  remote_build_capacity_ruling_default_approved_2026_11_27,
-}
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
-import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits_for_host, restricted_compile_request_footprint }
-import gunbc.runner.runner_capacity_plan {
-  parse_positive_width,
-  desired_github_identities,
-  validate_observed_github_slot_members,
-  SlotPopulationVerdict,
-  SlotPopulationReconciled,
-  SlotPopulationRefused,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_slot_allocation {
-  host_committed_identities_at,
-  committed_slot_identities,
-  CommittedSlotPopulation, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  fabric_execution_slot_identities,
-  srv1_revision_job_slot,
-  host_ci_width_is_ruled_zero,
-}
-import gunbc.runner.runner_capacity_plan {
-  runner_capacity_plan,
-  addition_actions,
-  RunnerCapacityAction,
-  RunnerSlotAdd,
-  RunnerSlotChange,
-  RunnerSlotRemove,
-  RunnerIncarnationReplace,
-  PlanReady,
-  PlanRefused,
-}
-import gunbc.fleet.fleet_runner_connectivity {
-  incident_2026_08_06_roster_fixture,
-  incident_2026_08_06_managed_roster_fixture,
-  RosterReadUnavailable,
-  RosterObserved,
-  OrganizationRunnerRosterEvidence,
-}
-import std.types { String, NonEmptyStr, Int, List }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import extdeps.github.ci_runner { GitHubSelfHostedRunnerRegistration, GitHubRunnerOnline }
-import gunbc.runner.runner_capacity_plan {
-  plan_runner_capacity_host,
-  HostCapacityPlanOutcome,
-  HostCapacityPlanReady,
-  HostCapacityPlanRefused,
-  observed_github_slot_identities,
-  ObservedGitHubSlotPopulation,
-  GitHubSlotPopulationObserved,
-  GitHubSlotPopulationUnreadable,
-  GitHubSlotPopulationDuplicateRegistration,
-  GitHubSlotPopulationForeignRegistration,
-}
-import gunbc.integration_concern { concern_declarations }
-import gunbc.integration_concern.h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home { h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn committed_width_of(host: HostIdentity) -> Int {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } => 0 - 1
-    RunnerWidthDerived { slots: n } => n
+fn committed_width_of(host: product.host_identity.HostIdentity) -> Int {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => 0 - 1
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n
   }
 }
 
-fn committed_members_of(host: HostIdentity) -> List<RunnerSlotIdentity> {
-  match committed_slot_identities(host: host) {
-    CommittedPopulationDerived { members: m } => m
-    CommittedPopulationWidthUnresolved { host: _, cause: _ } => []
+fn committed_members_of(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
+  match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: host) {
+    gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: m } => m
+    gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: _, cause: _ } => []
   }
 }
 
 fn last_fabric_member_index() -> Int {
-  fold(fabric_execution_slot_identities(), init: 0, f: (acc, s) =>
+  fold(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), init: 0, f: (acc, s) =>
     if s.slot_index > acc { s.slot_index as Int } else { acc })
 }
 
@@ -152,429 +28,429 @@ fn first_width_above_the_fabric_carve() -> Int {
 }
 
 test fn the_build_pool_reservation_is_subtracted_where_width_is_admitted() -> Bool {
-  let derived_committed = committed_width_of(host: operator_host_srv3)
-  let one_slot_held = committed_width_after_reservation(
+  let derived_committed = committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let one_slot_held = gunbc.runner.runner_capacity_plan.committed_width_after_reservation(
     committed_slots: derived_committed,
     reserved_slots: 1,
   )
   match one_slot_held {
-    CeilingCleared { committed_slots: c, reserved_slots: r, spendable_ceiling: spendable } =>
+    gunbc.runner.runner_capacity_plan.CeilingCleared { committed_slots: c, reserved_slots: r, spendable_ceiling: spendable } =>
       c == derived_committed
         && r == 1
         && spendable == derived_committed - 1
-        && match admit_runner_capacity_width(committed: derived_committed, requested: derived_committed) {
-          WidthAdmitted { width: w } => (w as Int) == derived_committed
-          WidthRefused { requested: _, cause: _ } => false
+        && match gunbc.runner.runner_capacity_plan.admit_runner_capacity_width(committed: derived_committed, requested: derived_committed) {
+          gunbc.runner.runner_capacity_plan.WidthAdmitted { width: w } => (w as Int) == derived_committed
+          gunbc.runner.runner_capacity_plan.WidthRefused { requested: _, cause: _ } => false
         }
-        && match admit_runner_capacity_width(committed: spendable, requested: derived_committed) {
-          WidthAdmitted { width: _ } => false
-          WidthRefused { requested: _, cause: _ } => true
+        && match gunbc.runner.runner_capacity_plan.admit_runner_capacity_width(committed: spendable, requested: derived_committed) {
+          gunbc.runner.runner_capacity_plan.WidthAdmitted { width: _ } => false
+          gunbc.runner.runner_capacity_plan.WidthRefused { requested: _, cause: _ } => true
         }
-    ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
+    gunbc.runner.runner_capacity_plan.ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
   }
-    && match committed_width_after_reservation(committed_slots: 0, reserved_slots: 1) {
-      ReservationExceedsCommittedWidth { committed_slots: c, reserved_slots: r } => c == 0 && r == 1
-      CeilingCleared { committed_slots: _, reserved_slots: _, spendable_ceiling: _ } => false
+    && match gunbc.runner.runner_capacity_plan.committed_width_after_reservation(committed_slots: 0, reserved_slots: 1) {
+      gunbc.runner.runner_capacity_plan.ReservationExceedsCommittedWidth { committed_slots: c, reserved_slots: r } => c == 0 && r == 1
+      gunbc.runner.runner_capacity_plan.CeilingCleared { committed_slots: _, reserved_slots: _, spendable_ceiling: _ } => false
     }
 }
 
 test fn the_plan_holds_back_exactly_the_carve_the_fleet_already_grants() -> Bool {
-  all(fleet_enrollments, e =>
-    (remote_build_pool_slot_reservation(host: e.host) > 0)
-      == (build_pool_carve_is_due(
-        rostered: remote_build_host_is_serving(host: e.host),
-        carries_own_ledger: host_carries_own_ledger(host: e.host))
-      && !host_build_pool_is_ruled(host: e.host)))
-    && all(fleet_enrollments, e => remote_build_pool_slot_reservation(host: e.host) <= 1)
+  all(gunbc.fleet.fleet_enrollment.fleet_enrollments, e =>
+    (gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: e.host) > 0)
+      == (gunbc.runner.runner_slot_desired.build_pool_carve_is_due(
+        rostered: gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: e.host),
+        carries_own_ledger: gunbc.runner.runner_slot_desired.host_carries_own_ledger(host: e.host))
+      && !gunbc.runner.runner_slot_desired.host_build_pool_is_ruled(host: e.host)))
+    && all(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: e.host) <= 1)
 }
 
 test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool {
-  all(ruled_build_pool_reservations, r =>
-    ((r.host as String) == (operator_host_3598aa as String)
+  all(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r =>
+    ((r.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "srv14_serving_memory_charge_retirement_operator_approved_2026_11_24"
       && match r.size {
-          RuledPoolNamed { bytes } => byte_size_count(b: bytes) == 206158430208
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes } => std.measure.byte_size_count(b: bytes) == 206158430208
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats: _ } => false
         })
     || ((r.host as String) == "srv3"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16"
       && match r.size {
-          RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats } => seats == 5
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 5
         })
     || ((r.host as String) == "srv4"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16"
       && match r.size {
-          RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats } => seats == 3
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 3
         })
     || ((r.host as String) == "host-e2d4b7"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11"
       && match r.size {
-          RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats } => seats == 2
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 2
         })
     || ((r.host as String) == "host-33d28b"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16"
       && match r.size {
-          RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats } => seats == 7
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 7
         })
     || ((r.host as String) == (operator_host_021171 as String)
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16"
       && match r.size {
-          RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats } => seats == 8
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 8
         })
     || ((r.host as String) == "srv1"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16"
       && match r.size {
-          RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats } => seats == 7
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 7
         })
     || ((r.host as String) == "host-c7692b"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_john_tok_measuring_window_five_seats_operator_ruled_2026_12_19"
       && match r.size {
-          RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats } => seats == 5
+          gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => false
+          gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats: _ } => false
+          gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats == 5
         })
     )
-    && ruled_build_pool_reservations.length() == 8
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv1").length() == 1
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-c7692b").length() == 1
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == (operator_host_3598aa as String)).length() == 1
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 1
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv3").length() == 1
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv4").length() == 1
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-33d28b").length() == 1
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == (operator_host_021171 as String)).length() == 1
-    && byte_size_count(
-      b: build_pool_reservation_of_ruling(
-        ruled: Present { value: byte_size(206158430208) },
+    && gunbc.runner.runner_slot_desired.ruled_build_pool_reservations.length() == 8
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == "srv1").length() == 1
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == "host-c7692b").length() == 1
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)).length() == 1
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 1
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == "srv3").length() == 1
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == "srv4").length() == 1
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == "host-33d28b").length() == 1
+    && filter(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => (r.host as String) == (operator_host_021171 as String)).length() == 1
+    && std.measure.byte_size_count(
+      b: gunbc.runner.runner_slot_desired.build_pool_reservation_of_ruling(
+        ruled: std.optional.Present { value: std.measure.byte_size(206158430208) },
         carve_due: true,
       )) == 206158430208
-    && byte_size_count(
-      b: build_pool_reservation_of_ruling(ruled: Absent, carve_due: true))
-      == byte_size_count(b: gunbc_runner_slot_memory_max)
-    && byte_size_count(
-      b: build_pool_reservation_of_ruling(ruled: Absent, carve_due: false)) == 0
+    && std.measure.byte_size_count(
+      b: gunbc.runner.runner_slot_desired.build_pool_reservation_of_ruling(ruled: std.optional.Absent, carve_due: true))
+      == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
+    && std.measure.byte_size_count(
+      b: gunbc.runner.runner_slot_desired.build_pool_reservation_of_ruling(ruled: std.optional.Absent, carve_due: false)) == 0
 }
 
 test fn a_ruled_pool_never_demands_a_carved_slot_from_a_zero_ci_host() -> Bool {
-  host_build_pool_is_ruled(host: operator_host_3598aa)
-    && host_ci_width_is_ruled_zero(host: operator_host_3598aa)
-    && remote_build_pool_slot_reservation(host: operator_host_3598aa) == 0
-    && byte_size_count(b: host_build_pool_reservation_from_ci_width(host: operator_host_3598aa)) == 0
-    && match committed_width_after_reservation(
-      committed_slots: committed_width_of(host: operator_host_3598aa),
-      reserved_slots: remote_build_pool_slot_reservation(host: operator_host_3598aa),
+  gunbc.runner.runner_slot_desired.host_build_pool_is_ruled(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+    && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+    && gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == 0
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation_from_ci_width(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)) == 0
+    && match gunbc.runner.runner_capacity_plan.committed_width_after_reservation(
+      committed_slots: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa),
+      reserved_slots: gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa),
     ) {
-      CeilingCleared { committed_slots: c, reserved_slots: r, spendable_ceiling: s } =>
+      gunbc.runner.runner_capacity_plan.CeilingCleared { committed_slots: c, reserved_slots: r, spendable_ceiling: s } =>
         c == 0 && r == 0 && s == 0
-      ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
+      gunbc.runner.runner_capacity_plan.ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
     }
 }
 
 test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_only_srv1_carries_its_own_ledger() -> Bool {
-  ruled_build_pool_reservations.length() > 0
-    && all(ruled_build_pool_reservations, r =>
-      (host_ci_width_is_ruled_zero(host: r.host)
-        || byte_size_count(b: host_build_pool_reservation(host: r.host)) > 0)
-        && (!host_carries_own_ledger(host: r.host) || (r.host as String) == (operator_host_srv1 as String)))
-    && host_carries_own_ledger(host: operator_host_srv1)
-    && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv1)) > 0
+  gunbc.runner.runner_slot_desired.ruled_build_pool_reservations.length() > 0
+    && all(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r =>
+      (gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: r.host)
+        || std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: r.host)) > 0)
+        && (!gunbc.runner.runner_slot_desired.host_carries_own_ledger(host: r.host) || (r.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)))
+    && gunbc.runner.runner_slot_desired.host_carries_own_ledger(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) > 0
 }
 
 test fn ken_holds_his_two_seat_restricted_pool_on_the_cutover_row() -> Bool {
-  match restricted_compile_approved_limits_for_host(host: operator_host_e2d4b7) {
-    Absent => false
-    Present { value: limits } => {
-      let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: operator_host_e2d4b7))
-      let probes = remote_build_probe_slots_for_host(host: operator_host_e2d4b7) * byte_size_count(b: user_work_serving_door_residency)
-      let expected = 2 * byte_size_count(b: footprint) + probes + byte_size_count(b: user_work_serving_census_headroom)
-      remote_build_host_is_serving(host: operator_host_e2d4b7)
-        && remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
-        && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)
-        && remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
-        && match host_ruled_build_pool_reservation(host: operator_host_e2d4b7) {
-            Present { value: pool } => byte_size_count(b: pool) == expected
-            Absent => false
+  match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+    std.optional.Absent => false
+    std.optional.Present { value: limits } => {
+      let footprint = gunbc.compute.restricted_compile_capacity.restricted_compile_request_footprint(limits: limits, serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7))
+      let probes = gunbc.compute.remote_build_hosts.remote_build_probe_slots_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) * std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_door_residency)
+      let expected = 2 * std.measure.byte_size_count(b: footprint) + probes + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
+      gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+        && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+        && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+        && gunbc.compute.remote_build_hosts.remote_build_host_is_serving_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+        && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+            std.optional.Present { value: pool } => std.measure.byte_size_count(b: pool) == expected
+            std.optional.Absent => false
           }
-        && byte_size_count(b: host_build_pool_reservation(host: operator_host_e2d4b7)) == expected
-        && restricted_compile_slots_for_host(host: operator_host_e2d4b7) == 2
-        && match build_pool_ruled_seat_count_for_host(host: operator_host_e2d4b7) {
-            Present { value: s } => s == 2
-            Absent => false
+        && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) == expected
+        && gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == 2
+        && match gunbc.compute.host_capacity.build_pool_ruled_seat_count_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+            std.optional.Present { value: s } => s == 2
+            std.optional.Absent => false
           }
-        && byte_size_count(b: host_capacity_build_seat(host: operator_host_e2d4b7)) == byte_size_count(b: footprint)
-        && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_e2d4b7)) < expected
-        && remote_build_pool_slot_reservation(host: operator_host_e2d4b7) == 0
-        && host_ci_width_is_ruled_zero(host: operator_host_e2d4b7)
+        && std.measure.byte_size_count(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) == std.measure.byte_size_count(b: footprint)
+        && std.measure.byte_size_count(b: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) < expected
+        && gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == 0
+        && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
     }
   }
 }
 
 test fn a_one_seat_ruled_pool_fits_one_footprint_and_not_two() -> Bool {
-  let pool = ruled_seats_driven_pool(host: operator_host_srv4, seats: 1)
-  let fp = user_work_request_footprint_of(
-    unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_engine_bound.bytes,
+  let pool = gunbc.runner.runner_slot_desired.ruled_seats_driven_pool(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, seats: 1)
+  let fp = gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+    unit_memory_max: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+    child_residency: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes,
   )
-  byte_size_count(b: pool) == byte_size_count(b: fp) + byte_size_count(b: user_work_serving_census_headroom)
-    && user_work_slice_fits(slots: 1, footprint: fp, slice_max: pool)
-    && !user_work_slice_fits(slots: 2, footprint: fp, slice_max: pool)
-    && all(ruled_build_pool_reservations, r =>
+  std.measure.byte_size_count(b: pool) == std.measure.byte_size_count(b: fp) + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
+    && gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 1, footprint: fp, slice_max: pool)
+    && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 2, footprint: fp, slice_max: pool)
+    && all(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r =>
       match r.size {
-        RuledSeatsNamed { seats } => seats > 0
-        RuledRestrictedSeatsNamed { seats } => seats > 0
-        RuledPoolNamed { bytes: _ } => true
+        gunbc.runner.runner_slot_desired.RuledSeatsNamed { seats } => seats > 0
+        gunbc.runner.runner_slot_desired.RuledRestrictedSeatsNamed { seats } => seats > 0
+        gunbc.runner.runner_slot_desired.RuledPoolNamed { bytes: _ } => true
       })
-    && byte_size_count(b: ruled_pool_seat_of(reservation: pool, seats: 1)) == byte_size_count(b: pool)
-    && byte_size_count(b: ruled_pool_seat_of(reservation: pool, seats: 2)) < byte_size_count(b: pool)
-    && byte_size_count(b: ruled_pool_seat_of(reservation: pool, seats: 0)) == 0
-    && build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
-    && byte_size_count(
-      b: build_pool_reservation_of_ruling(
-        ruled: Present { value: pool },
+    && std.measure.byte_size_count(b: gunbc.compute.host_capacity.ruled_pool_seat_of(reservation: pool, seats: 1)) == std.measure.byte_size_count(b: pool)
+    && std.measure.byte_size_count(b: gunbc.compute.host_capacity.ruled_pool_seat_of(reservation: pool, seats: 2)) < std.measure.byte_size_count(b: pool)
+    && std.measure.byte_size_count(b: gunbc.compute.host_capacity.ruled_pool_seat_of(reservation: pool, seats: 0)) == 0
+    && gunbc.runner.runner_slot_desired.build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
+    && std.measure.byte_size_count(
+      b: gunbc.runner.runner_slot_desired.build_pool_reservation_of_ruling(
+        ruled: std.optional.Present { value: pool },
         carve_due: true,
-      )) == byte_size_count(b: pool)
+      )) == std.measure.byte_size_count(b: pool)
 }
 
 test fn butch_ruled_pool_is_live_once_the_roster_admits_him() -> Bool {
-  match host_ruled_build_pool_reservation(host: operator_host_3598aa) {
-    Absent => false
-    Present { value: pool } => {
-      let seats = restricted_compile_slots_for_host(host: operator_host_3598aa)
-      remote_build_host_is_serving(host: operator_host_3598aa)
-        && remote_build_host_is_restricted_compile(host: operator_host_3598aa)
-        && match host_ruled_build_pool_seat_count(host: operator_host_3598aa) {
-            Present { value: _ } => false
-            Absent => true
+  match gunbc.runner.runner_slot_desired.host_ruled_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Absent => false
+    std.optional.Present { value: pool } => {
+      let seats = gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+      gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+        && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+        && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+            std.optional.Present { value: _ } => false
+            std.optional.Absent => true
           }
-        && byte_size_count(b: host_build_pool_reservation(host: operator_host_3598aa)) == byte_size_count(b: pool)
-        && match build_pool_ruled_seat_count_for_host(host: operator_host_3598aa) {
-            Present { value: s } => s == seats
-            Absent => false
+        && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)) == std.measure.byte_size_count(b: pool)
+        && match gunbc.compute.host_capacity.build_pool_ruled_seat_count_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+            std.optional.Present { value: s } => s == seats
+            std.optional.Absent => false
           }
         && seats == 8
-        && ruled_pool_seat_count_from_footprint(host: operator_host_3598aa, reservation: pool) == 6
-        && byte_size_count(b: host_capacity_build_seat(host: operator_host_3598aa)) * seats <= byte_size_count(b: pool)
-        && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_3598aa)) < byte_size_count(b: pool)
-        && host_ci_width_is_ruled_zero(host: operator_host_3598aa)
-        && remote_build_pool_slot_reservation(host: operator_host_3598aa) == 0
-        && host_capacity_pool_slots_for_home(
-             home: host_capacity_ledger_home(
-               host: operator_host_3598aa as NonEmptyStr,
-               build_seat: host_capacity_build_seat(host: operator_host_3598aa),
+        && gunbc.compute.host_capacity.ruled_pool_seat_count_from_footprint(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, reservation: pool) == 6
+        && std.measure.byte_size_count(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)) * seats <= std.measure.byte_size_count(b: pool)
+        && std.measure.byte_size_count(b: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)) < std.measure.byte_size_count(b: pool)
+        && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+        && gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == 0
+        && gunbc.compute.host_capacity.host_capacity_pool_slots_for_home(
+             home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(
+               host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as std.types.NonEmptyStr,
+               build_seat: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa),
              ),
-             pool: ComputeBuildPool,
+             pool: gunbc.compute.host_capacity.ComputeBuildPool,
            ) == seats
     }
   }
 }
 
 test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Bool {
-  let pool_192 = byte_size(206158430208)
-  let fp_butch = user_work_request_footprint_of(
-    unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_residency(host: operator_host_3598aa),
+  let pool_192 = std.measure.byte_size(206158430208)
+  let fp_butch = gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+    unit_memory_max: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+    child_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa),
   )
-  byte_size_count(b: pool_192) >= 2 * byte_size_count(b: fp_butch)
-    && ruled_pool_seat_count_from_footprint(host: operator_host_3598aa, reservation: pool_192) == 6
-    && ruled_pool_seat_count_from_footprint(host: operator_host_3598aa, reservation: pool_192) != 2
-    && byte_size_count(b: ruled_pool_seat_of(reservation: pool_192, seats: 6))
-      >= byte_size_count(b: fp_butch)
-    && 6 * byte_size_count(b: ruled_pool_seat_of(reservation: pool_192, seats: 6))
-      == byte_size_count(b: pool_192)
-    && user_work_slice_fits(slots: 6, footprint: fp_butch, slice_max: pool_192)
-    && !user_work_slice_fits(slots: 7, footprint: fp_butch, slice_max: pool_192)
-    && byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2))
-      == 2 * byte_size_count(b: user_work_request_footprint_of(
-           unit_memory_max: compute_build_memory_ceiling_default,
-           child_residency: serving_child_engine_bound.bytes,
-         )) + byte_size_count(b: user_work_serving_census_headroom)
-    && user_work_slice_fits(
+  std.measure.byte_size_count(b: pool_192) >= 2 * std.measure.byte_size_count(b: fp_butch)
+    && gunbc.compute.host_capacity.ruled_pool_seat_count_from_footprint(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, reservation: pool_192) == 6
+    && gunbc.compute.host_capacity.ruled_pool_seat_count_from_footprint(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, reservation: pool_192) != 2
+    && std.measure.byte_size_count(b: gunbc.compute.host_capacity.ruled_pool_seat_of(reservation: pool_192, seats: 6))
+      >= std.measure.byte_size_count(b: fp_butch)
+    && 6 * std.measure.byte_size_count(b: gunbc.compute.host_capacity.ruled_pool_seat_of(reservation: pool_192, seats: 6))
+      == std.measure.byte_size_count(b: pool_192)
+    && gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 6, footprint: fp_butch, slice_max: pool_192)
+    && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 7, footprint: fp_butch, slice_max: pool_192)
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.ruled_seats_driven_pool(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, seats: 2))
+      == 2 * std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+           unit_memory_max: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+           child_residency: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes,
+         )) + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
+    && gunbc.live_deploy.serving_child_observations.user_work_slice_fits(
         slots: 2,
-        footprint: user_work_request_footprint_of(
-          unit_memory_max: compute_build_memory_ceiling_default,
-          child_residency: serving_child_engine_bound.bytes,
+        footprint: gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+          unit_memory_max: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+          child_residency: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes,
         ),
-        slice_max: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2),
+        slice_max: gunbc.runner.runner_slot_desired.ruled_seats_driven_pool(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, seats: 2),
       )
-    && !user_work_slice_fits(
+    && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(
         slots: 3,
-        footprint: user_work_request_footprint_of(
-          unit_memory_max: compute_build_memory_ceiling_default,
-          child_residency: serving_child_engine_bound.bytes,
+        footprint: gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+          unit_memory_max: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+          child_residency: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes,
         ),
-        slice_max: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2),
+        slice_max: gunbc.runner.runner_slot_desired.ruled_seats_driven_pool(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, seats: 2),
       )
-    && byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv4, seats: 2))
-      == byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2))
-    && ruled_pool_seat_count_from_footprint(host: operator_host_3598aa, reservation: fp_butch) == 1
-    && byte_size_count(b: ruled_pool_seat_of(reservation: fp_butch, seats: 1))
-      == byte_size_count(b: fp_butch)
-    && ruled_pool_seat_count_from_footprint(host: operator_host_3598aa, reservation: byte_size(0)) == 1
-    && byte_size_count(b: ruled_pool_seat_of(reservation: byte_size(0), seats: 1)) == 0
-    && match host_ruled_build_pool_seat_count(host: operator_host_srv3) {
-        Present { value: n } => n == 5
-        Absent => false
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.ruled_seats_driven_pool(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, seats: 2))
+      == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.ruled_seats_driven_pool(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, seats: 2))
+    && gunbc.compute.host_capacity.ruled_pool_seat_count_from_footprint(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, reservation: fp_butch) == 1
+    && std.measure.byte_size_count(b: gunbc.compute.host_capacity.ruled_pool_seat_of(reservation: fp_butch, seats: 1))
+      == std.measure.byte_size_count(b: fp_butch)
+    && gunbc.compute.host_capacity.ruled_pool_seat_count_from_footprint(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, reservation: std.measure.byte_size(0)) == 1
+    && std.measure.byte_size_count(b: gunbc.compute.host_capacity.ruled_pool_seat_of(reservation: std.measure.byte_size(0), seats: 1)) == 0
+    && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+        std.optional.Present { value: n } => n == 5
+        std.optional.Absent => false
       }
-    && match host_ruled_build_pool_seat_count(host: operator_host_srv4) {
-        Present { value: n } => n == 3
-        Absent => false
+    && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+        std.optional.Present { value: n } => n == 3
+        std.optional.Absent => false
       }
-    && match host_ruled_build_pool_seat_count(host: operator_host_e2d4b7) {
-        Present { value: n } => n == 2
-        Absent => false
+    && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+        std.optional.Present { value: n } => n == 2
+        std.optional.Absent => false
       }
-    && match host_ruled_build_pool_seat_count(host: operator_host_3598aa) {
-        Present { value: _ } => false
-        Absent => true
+    && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
-    && match host_ruled_build_pool_reservation(host: operator_host_3598aa) {
-        Present { value: bytes } => byte_size_count(b: bytes) == 206158430208
-        Absent => false
+    && match gunbc.runner.runner_slot_desired.host_ruled_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+        std.optional.Present { value: bytes } => std.measure.byte_size_count(b: bytes) == 206158430208
+        std.optional.Absent => false
       }
 }
 
 test fn the_ruled_host_holds_back_no_ci_slot() -> Bool {
-  ruled_build_pool_reservations.length() > 0
-    && all(ruled_build_pool_reservations, r => remote_build_pool_slot_reservation(host: r.host) == 0)
+  gunbc.runner.runner_slot_desired.ruled_build_pool_reservations.length() > 0
+    && all(gunbc.runner.runner_slot_desired.ruled_build_pool_reservations, r => gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: r.host) == 0)
 }
 
 test fn the_ledger_carrying_host_holds_no_carved_slot() -> Bool {
-  all(fleet_enrollments, e =>
-    !host_carries_own_ledger(host: e.host) || remote_build_pool_slot_reservation(host: e.host) == 0)
-    && any(fleet_enrollments, e => host_carries_own_ledger(host: e.host))
-    && remote_build_pool_slot_reservation(host: operator_host_srv1) == 0
+  all(gunbc.fleet.fleet_enrollment.fleet_enrollments, e =>
+    !gunbc.runner.runner_slot_desired.host_carries_own_ledger(host: e.host) || gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: e.host) == 0)
+    && any(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => gunbc.runner.runner_slot_desired.host_carries_own_ledger(host: e.host))
+    && gunbc.runner.runner_capacity_plan.remote_build_pool_slot_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == 0
 }
 
 test fn a_build_roster_host_still_gets_no_unmeasured_runner_width() -> Bool {
-  any(remote_build_serving_hosts(), h => h == operator_host_e2d4b7)
-    && any(fleet_enrollments, e => e.host == operator_host_e2d4b7)
-    && match admit_runner_capacity_width(
-      committed: committed_width_of(host: operator_host_e2d4b7),
+  any(gunbc.compute.remote_build_hosts.remote_build_serving_hosts(), h => h == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+    && any(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => e.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+    && match gunbc.runner.runner_capacity_plan.admit_runner_capacity_width(
+      committed: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
       requested: 1,
     ) {
-      WidthAdmitted { width: _ } => false
-      WidthRefused { requested: _, cause: _ } => true
+      gunbc.runner.runner_capacity_plan.WidthAdmitted { width: _ } => false
+      gunbc.runner.runner_capacity_plan.WidthRefused { requested: _, cause: _ } => true
     }
 }
 
 test fn a_width_above_the_committed_ceiling_is_refused_not_silently_unfulfilled() -> Bool {
-  let outcome = plan_runner_capacity_host(
-    host: operator_host_srv3,
-    requested_width: committed_width_of(host: operator_host_srv3) + 1,
-    roster: incident_2026_08_06_managed_roster_fixture(),
-    receipt: ReceiptAbsent,
+  let outcome = gunbc.runner.runner_capacity_plan.plan_runner_capacity_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    requested_width: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) + 1,
+    roster: gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_managed_roster_fixture(),
+    receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
   )
   match outcome {
-    HostCapacityPlanReady { plan: p } =>
+    gunbc.runner.runner_capacity_plan.HostCapacityPlanReady { plan: p } =>
       match p.admission {
-        WidthRefused { requested: _, cause: _ } => true
-        WidthAdmitted { width: _ } => false
+        gunbc.runner.runner_capacity_plan.WidthRefused { requested: _, cause: _ } => true
+        gunbc.runner.runner_capacity_plan.WidthAdmitted { width: _ } => false
       }
-    HostCapacityPlanRefused { host: _, reason: _ } => false
+    gunbc.runner.runner_capacity_plan.HostCapacityPlanRefused { host: _, reason: _ } => false
   }
 }
 
-fn added_indices(actions: List<RunnerCapacityAction>) -> List<Int> {
+fn added_indices(actions: std.types.List<gunbc.runner.runner_capacity_plan.RunnerCapacityAction>) -> std.types.List<Int> {
   fold(
     actions,
     init: [],
     f: (acc, a) =>
       match a {
-        RunnerSlotAdd { to: id } => concat(acc, [id.slot_index])
-        RunnerSlotChange { from: _, to: _ } => acc
-        RunnerSlotRemove { from: _ } => acc
-        RunnerIncarnationReplace { slot: _, cause: _ } => acc
+        gunbc.runner.runner_capacity_plan.RunnerSlotAdd { to: id } => concat(acc, [id.slot_index])
+        gunbc.runner.runner_capacity_plan.RunnerSlotChange { from: _, to: _ } => acc
+        gunbc.runner.runner_capacity_plan.RunnerSlotRemove { from: _ } => acc
+        gunbc.runner.runner_capacity_plan.RunnerIncarnationReplace { slot: _, cause: _ } => acc
       }
   )
 }
 
 test fn at_the_committed_width_additions_follow_purpose_not_count() -> Bool {
-  let roster = incident_2026_08_06_managed_roster_fixture()
-  added_indices(actions: addition_actions(
-    members: committed_members_of(host: operator_host_srv1),
-    requested_width: committed_width_of(host: operator_host_srv1),
+  let roster = gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_managed_roster_fixture()
+  added_indices(actions: gunbc.runner.runner_capacity_plan.addition_actions(
+    members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+    requested_width: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
     observed: []
   )) == [1, 2]
     && !added_indices_contains(
-      added_indices(actions: addition_actions(
-        members: committed_members_of(host: operator_host_srv1),
-        requested_width: committed_width_of(host: operator_host_srv1),
+      added_indices(actions: gunbc.runner.runner_capacity_plan.addition_actions(
+        members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+        requested_width: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
         observed: []
       )), v: 13)
     && added_indices_contains(
-      added_indices(actions: addition_actions(
-        members: committed_members_of(host: operator_host_srv3),
-        requested_width: committed_width_of(host: operator_host_srv3),
-        observed: observed_prefix_from_roster(host: operator_host_srv3, roster: roster)
+      added_indices(actions: gunbc.runner.runner_capacity_plan.addition_actions(
+        members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+        requested_width: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+        observed: observed_prefix_from_roster(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, roster: roster)
       )), v: 6)
     && added_indices_contains(
-      added_indices(actions: addition_actions(
-        members: committed_members_of(host: operator_host_srv4),
-        requested_width: committed_width_of(host: operator_host_srv4),
-        observed: observed_prefix_from_roster(host: operator_host_srv4, roster: roster)
+      added_indices(actions: gunbc.runner.runner_capacity_plan.addition_actions(
+        members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+        requested_width: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+        observed: observed_prefix_from_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: roster)
       )), v: 7)
-    && match runner_capacity_plan(
+    && match gunbc.runner.runner_capacity_plan.runner_capacity_plan(
       roster: roster,
-      receipt_for: _ => ReceiptAbsent,
+      receipt_for: _ => gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
     ) {
-      PlanReady { hosts: hs, refusals: _ } => length(hs) > 0
-      PlanRefused { reason: _ } => false
+      gunbc.runner.runner_capacity_plan.PlanReady { hosts: hs, refusals: _ } => length(hs) > 0
+      gunbc.runner.runner_capacity_plan.PlanRefused { reason: _ } => false
     }
 }
 
 test fn the_whole_org_corpus_is_refused_and_srv2_now_plans_over_its_derived_zero_width() -> Bool {
-  match runner_capacity_plan(roster: incident_2026_08_06_roster_fixture(), receipt_for: _ => ReceiptAbsent) {
-    PlanReady { hosts: _, refusals: rs } =>
+  match gunbc.runner.runner_capacity_plan.runner_capacity_plan(roster: gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_roster_fixture(), receipt_for: _ => gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+    gunbc.runner.runner_capacity_plan.PlanReady { hosts: _, refusals: rs } =>
       fold(rs, init: false, f: (acc, r) =>
         acc || ((r.host as String) == "srv2"
           && string_contains(s: r.reason, pattern: "resolves to no committed fleet slot")
           && !string_contains(s: r.reason, pattern: "UNRESOLVED, not zero"))
       )
-        && committed_width_of(host: operator_host_srv2) == 0
-    PlanRefused { reason: _ } => false
+        && committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) == 0
+    gunbc.runner.runner_capacity_plan.PlanRefused { reason: _ } => false
   }
 }
 
-fn observed_prefix_from_roster(host: HostIdentity, roster: OrganizationRunnerRosterEvidence) -> List<RunnerSlotIdentity> {
-  match observed_github_slot_identities(host: host, roster: roster) {
-    GitHubSlotPopulationObserved { identities: ids } => ids
-    GitHubSlotPopulationUnreadable { reason: _ } => []
-    GitHubSlotPopulationDuplicateRegistration { slot: _ } => []
-    GitHubSlotPopulationForeignRegistration { registration_name: _ } => []
+fn observed_prefix_from_roster(host: product.host_identity.HostIdentity, roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
+  match gunbc.runner.runner_capacity_plan.observed_github_slot_identities(host: host, roster: roster) {
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationObserved { identities: ids } => ids
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationUnreadable { reason: _ } => []
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationDuplicateRegistration { slot: _ } => []
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationForeignRegistration { registration_name: _ } => []
     GitHubSlotPopulationHostWidthUnresolved { registration_name: _, host: _, cause: _ } => []
   }
 }
 
-fn srv1_members_at_six() -> List<RunnerSlotIdentity> {
-  host_committed_identities_at(host: operator_host_srv1, committed: 6)
+fn srv1_members_at_six() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
+  gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: 6)
 }
 
-fn prefix_of(members: List<RunnerSlotIdentity>, n: Int) -> List<RunnerSlotIdentity> {
+fn prefix_of(members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, n: Int) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   fold(members, init: [], f: (acc, id) => if id.slot_index > n { acc } else { concat(acc, [id]) })
 }
 
-fn observed_prefix(host: HostIdentity, n: Int) -> List<RunnerSlotIdentity> {
+fn observed_prefix(host: product.host_identity.HostIdentity, n: Int) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   fold(
     committed_members_of(host: host),
     init: [],
@@ -583,101 +459,101 @@ fn observed_prefix(host: HostIdentity, n: Int) -> List<RunnerSlotIdentity> {
 }
 
 test fn the_additions_run_is_general_across_transitions() -> Bool {
-  nat_range_inclusive(lo: 6, hi: 6) == [6]
-    && nat_range_inclusive(lo: 6, hi: 7) == [6, 7]
-    && nat_range_inclusive(lo: 1, hi: 3) == [1, 2, 3]
-    && nat_range_inclusive(lo: 6, hi: 5) == []
-    && addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 4
-    && addition_actions(members: srv1_members_at_six(), requested_width: 3, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 3
-    && addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 6)).length() == 0
+  std.nat.nat_range_inclusive(lo: 6, hi: 6) == [6]
+    && std.nat.nat_range_inclusive(lo: 6, hi: 7) == [6, 7]
+    && std.nat.nat_range_inclusive(lo: 1, hi: 3) == [1, 2, 3]
+    && std.nat.nat_range_inclusive(lo: 6, hi: 5) == []
+    && gunbc.runner.runner_capacity_plan.addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 4
+    && gunbc.runner.runner_capacity_plan.addition_actions(members: srv1_members_at_six(), requested_width: 3, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 3
+    && gunbc.runner.runner_capacity_plan.addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 6)).length() == 0
 }
 
 test fn the_desired_github_set_excludes_the_fabric_member() -> Bool {
-  desired_github_identities(members: committed_members_of(host: operator_host_srv3),
-    requested_width: committed_width_of(host: operator_host_srv3)).length()
-    == committed_width_of(host: operator_host_srv3)
-    && desired_github_identities(members: committed_members_of(host: operator_host_srv4),
-      requested_width: committed_width_of(host: operator_host_srv4)).length()
-      == committed_width_of(host: operator_host_srv4)
-    && desired_github_identities(members: fabric_execution_slot_identities(),
+  gunbc.runner.runner_capacity_plan.desired_github_identities(members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    requested_width: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)).length()
+    == committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && gunbc.runner.runner_capacity_plan.desired_github_identities(members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+      requested_width: committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)).length()
+      == committed_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && gunbc.runner.runner_capacity_plan.desired_github_identities(members: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(),
       requested_width: last_fabric_member_index()).length() == 0
-    && desired_github_identities(members: [srv3_slot(i: srv1_revision_job_slot().slot_index)],
+    && gunbc.runner.runner_capacity_plan.desired_github_identities(members: [srv3_slot(i: gunbc.runner.runner_slot_allocation.srv1_revision_job_slot().slot_index)],
       requested_width: last_fabric_member_index()).length() == 1
 }
 
 test fn the_two_managed_hosts_widen_alike_now_that_no_carve_sits_between_them() -> Bool {
   let width = 6
-  addition_actions(members: committed_members_of(host: operator_host_srv3), requested_width: width,
-    observed: observed_prefix(host: operator_host_srv3, n: width - 1)).length() == 1
-    && addition_actions(members: committed_members_of(host: operator_host_srv4), requested_width: width,
-      observed: observed_prefix(host: operator_host_srv4, n: width - 1)).length() == 1
-    && addition_actions(members: committed_members_of(host: operator_host_srv3), requested_width: width,
-      observed: observed_prefix(host: operator_host_srv3, n: width)).length() == 0
+  gunbc.runner.runner_capacity_plan.addition_actions(members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), requested_width: width,
+    observed: observed_prefix(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, n: width - 1)).length() == 1
+    && gunbc.runner.runner_capacity_plan.addition_actions(members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), requested_width: width,
+      observed: observed_prefix(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, n: width - 1)).length() == 1
+    && gunbc.runner.runner_capacity_plan.addition_actions(members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), requested_width: width,
+      observed: observed_prefix(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, n: width)).length() == 0
 }
 
 test fn roster_unavailable_refuses_runner_capacity_plan() -> Bool {
-  match runner_capacity_plan(roster: RosterReadUnavailable { reason: "503" }, receipt_for: _ => ReceiptAbsent) {
-    PlanRefused { reason: r } => string_contains(s: r, pattern: "roster read unavailable")
-    PlanReady { hosts: _, refusals: _ } => false
+  match gunbc.runner.runner_capacity_plan.runner_capacity_plan(roster: (gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "503" }), receipt_for: _ => gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+    gunbc.runner.runner_capacity_plan.PlanRefused { reason: r } => string_contains(s: r, pattern: "roster read unavailable")
+    gunbc.runner.runner_capacity_plan.PlanReady { hosts: _, refusals: _ } => false
   }
 }
 
 test fn satisfied_observed_width_plans_zero_additions() -> Bool {
-  addition_actions(members: committed_members_of(host: operator_host_srv3), requested_width: 5, observed: observed_prefix(host: operator_host_srv3, n: 5)).length() == 0
-    && addition_actions(members: committed_members_of(host: operator_host_srv3), requested_width: 7, observed: observed_prefix(host: operator_host_srv3, n: 7)).length() == 0
+  gunbc.runner.runner_capacity_plan.addition_actions(members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), requested_width: 5, observed: observed_prefix(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, n: 5)).length() == 0
+    && gunbc.runner.runner_capacity_plan.addition_actions(members: committed_members_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), requested_width: 7, observed: observed_prefix(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, n: 7)).length() == 0
 }
 
-fn added_indices_contains(indices: List<Int>, v: Int) -> Bool {
+fn added_indices_contains(indices: std.types.List<Int>, v: Int) -> Bool {
   fold(indices, init: false, f: (acc, x) => if x == v { true } else { acc })
 }
 
-fn population_is_refused(v: SlotPopulationVerdict) -> Bool {
+fn population_is_refused(v: gunbc.runner.runner_capacity_plan.SlotPopulationVerdict) -> Bool {
   match v {
-    SlotPopulationRefused { reason: _ } => true
-    SlotPopulationReconciled => false
+    gunbc.runner.runner_capacity_plan.SlotPopulationRefused { reason: _ } => true
+    gunbc.runner.runner_capacity_plan.SlotPopulationReconciled => false
   }
 }
 
 
-fn srv3_slot(i: Nat) -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv3, slot_index: i }
+fn srv3_slot(i: std.nat.Nat) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: i }
 }
 
-fn srv1_slot(i: Nat) -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv1, slot_index: i }
+fn srv1_slot(i: std.nat.Nat) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: i }
 }
 
 test fn an_identity_from_another_host_cannot_answer_for_this_one() -> Bool {
-  population_is_refused(v: validate_observed_github_slot_members(
-    host: operator_host_srv3,
-    observed: [srv3_slot(i: 1), RunnerSlotIdentity { host: operator_host_srv4, slot_index: 1 }],
+  population_is_refused(v: gunbc.runner.runner_capacity_plan.validate_observed_github_slot_members(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    observed: [srv3_slot(i: 1), gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 1 }],
   ))
-    && !population_is_refused(v: validate_observed_github_slot_members(
-      host: operator_host_srv4,
-      observed: [RunnerSlotIdentity { host: operator_host_srv4, slot_index: 1 }],
+    && !population_is_refused(v: gunbc.runner.runner_capacity_plan.validate_observed_github_slot_members(
+      host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+      observed: [gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 1 }],
     ))
 }
 
 
 test fn the_returned_slot_reads_converged_rather_than_refusing() -> Bool {
-  !population_is_refused(v: validate_observed_github_slot_members(
-    host: operator_host_srv3,
+  !population_is_refused(v: gunbc.runner.runner_capacity_plan.validate_observed_github_slot_members(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     observed: [srv3_slot(i: 1), srv3_slot(i: 2), srv3_slot(i: 3), srv3_slot(i: 4), srv3_slot(i: 5), srv3_slot(i: 6)],
   ))
 }
 
 
 fn width_parses_to(value: String, expected: Int) -> Bool {
-  match parse_positive_width(value: value) {
-    Absent => false
-    Present { value: n } => n == expected
+  match gunbc.runner.runner_capacity_plan.parse_positive_width(value: value) {
+    std.optional.Absent => false
+    std.optional.Present { value: n } => n == expected
   }
 }
 
 fn width_refuses(value: String) -> Bool {
-  match parse_positive_width(value: value) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.runner.runner_capacity_plan.parse_positive_width(value: value) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -693,22 +569,22 @@ test fn every_positive_width_is_spellable_at_the_apply_boundary() -> Bool {
     && width_refuses(value: "six")
 }
 
-fn one_registration(name: String, id: Nat) -> GitHubSelfHostedRunnerRegistration {
-  GitHubSelfHostedRunnerRegistration {
+fn one_registration(name: String, id: std.nat.Nat) -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
+  extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
     id: id,
-    name: name as NonEmptyStr,
-    status: GitHubRunnerOnline,
+    name: name as std.types.NonEmptyStr,
+    status: extdeps.github.ci_runner.GitHubRunnerOnline,
     busy: false,
-    ephemeral: Present { value: true },
-    version: Present { value: "2.334.0" as NonEmptyStr },
-    os: "Linux" as NonEmptyStr,
+    ephemeral: std.optional.Present { value: true },
+    version: std.optional.Present { value: "2.334.0" as std.types.NonEmptyStr },
+    os: "Linux" as std.types.NonEmptyStr,
     labels: [],
   }
 }
 
-fn roster_of(names: List<String>) -> OrganizationRunnerRosterEvidence {
-  RosterObserved {
-    observed_on: "witness-fixture" as NonEmptyStr,
+fn roster_of(names: std.types.List<String>) -> gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence {
+  gunbc.fleet.fleet_runner_connectivity.RosterObserved {
+    observed_on: "witness-fixture" as std.types.NonEmptyStr,
     registrations: fold(
       names,
       init: [],
@@ -717,16 +593,16 @@ fn roster_of(names: List<String>) -> OrganizationRunnerRosterEvidence {
   }
 }
 
-fn plan_is_refused(host: HostIdentity, width: Int, roster: OrganizationRunnerRosterEvidence) -> Bool {
-  match plan_runner_capacity_host(receipt: ReceiptAbsent, host: host, requested_width: width, roster: roster) {
-    HostCapacityPlanRefused { host: _, reason: _ } => true
-    HostCapacityPlanReady { plan: _ } => false
+fn plan_is_refused(host: product.host_identity.HostIdentity, width: Int, roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence) -> Bool {
+  match gunbc.runner.runner_capacity_plan.plan_runner_capacity_host(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, host: host, requested_width: width, roster: roster) {
+    gunbc.runner.runner_capacity_plan.HostCapacityPlanRefused { host: _, reason: _ } => true
+    gunbc.runner.runner_capacity_plan.HostCapacityPlanReady { plan: _ } => false
   }
 }
 
 test fn a_github_registration_on_the_fabric_slot_now_refuses_the_plan() -> Bool {
   plan_is_refused(
-    host: operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     width: 5,
     roster: roster_of(names: ["srv3-01", "srv3-02", "srv3-03", "srv3-04", "srv3-05", "srv3-06"]),
   )
@@ -734,7 +610,7 @@ test fn a_github_registration_on_the_fabric_slot_now_refuses_the_plan() -> Bool 
 
 test fn the_same_roster_without_the_fabric_slot_is_not_refused() -> Bool {
   !plan_is_refused(
-    host: operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     width: 5,
     roster: roster_of(names: ["srv3-01", "srv3-02", "srv3-03", "srv3-04", "srv3-05"]),
   )
@@ -742,28 +618,28 @@ test fn the_same_roster_without_the_fabric_slot_is_not_refused() -> Bool {
 
 test fn a_registration_naming_no_committed_slot_refuses_instead_of_being_dropped() -> Bool {
   plan_is_refused(
-    host: operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     width: 5,
     roster: roster_of(names: ["srv3-01", "srv3-02", "srv3-03", "srv3-04", "srv3-05", "srv9-01"]),
   )
 }
 
 test fn another_hosts_registrations_do_not_widen_this_host() -> Bool {
-  match observed_github_slot_identities(
-    host: operator_host_srv3,
+  match gunbc.runner.runner_capacity_plan.observed_github_slot_identities(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     roster: roster_of(names: ["srv1-01", "srv1-02", "srv1-13"]),
   ) {
-    GitHubSlotPopulationObserved { identities: ids } => length(ids) == 0
-    GitHubSlotPopulationUnreadable { reason: _ } => false
-    GitHubSlotPopulationDuplicateRegistration { slot: _ } => false
-    GitHubSlotPopulationForeignRegistration { registration_name: _ } => false
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationObserved { identities: ids } => length(ids) == 0
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationUnreadable { reason: _ } => false
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationDuplicateRegistration { slot: _ } => false
+    gunbc.runner.runner_capacity_plan.GitHubSlotPopulationForeignRegistration { registration_name: _ } => false
     GitHubSlotPopulationHostWidthUnresolved { registration_name: _, host: _, cause: _ } => false
   }
 }
 
 test fn a_duplicate_registration_refuses_because_the_observed_population_is_a_set() -> Bool {
   plan_is_refused(
-    host: operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     width: 5,
     roster: roster_of(names: ["srv3-01", "srv3-02", "srv3-02", "srv3-03", "srv3-04", "srv3-05"]),
   )
@@ -771,7 +647,7 @@ test fn a_duplicate_registration_refuses_because_the_observed_population_is_a_se
 
 test fn the_same_roster_without_the_duplicate_is_not_refused() -> Bool {
   !plan_is_refused(
-    host: operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     width: 5,
     roster: roster_of(names: ["srv3-01", "srv3-02", "srv3-03", "srv3-04", "srv3-05"]),
   )
@@ -779,7 +655,7 @@ test fn the_same_roster_without_the_duplicate_is_not_refused() -> Bool {
 
 test fn a_github_registration_with_no_local_incarnation_refuses_instead_of_being_dropped() -> Bool {
   plan_is_refused(
-    host: operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     width: 5,
     roster: roster_of(names: ["srv4-01", "srv4-02", "srv4-03", "srv4-04", "srv4-05", "srv4-06"]),
   )
@@ -787,20 +663,20 @@ test fn a_github_registration_with_no_local_incarnation_refuses_instead_of_being
 
 test fn the_same_roster_within_the_materialized_width_is_not_refused() -> Bool {
   !plan_is_refused(
-    host: operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     width: 5,
     roster: roster_of(names: ["srv4-01", "srv4-02", "srv4-03", "srv4-04", "srv4-05"]),
   )
 }
 
 test fn plan_covers_all_runner_executor_hosts_not_just_a_fixed_pair() -> Bool {
-  match runner_capacity_plan(
-    roster: incident_2026_08_06_managed_roster_fixture(),
-    receipt_for: _ => ReceiptAbsent,
+  match gunbc.runner.runner_capacity_plan.runner_capacity_plan(
+    roster: gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_managed_roster_fixture(),
+    receipt_for: _ => gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
   ) {
-    PlanReady { hosts: hs, refusals: rs } =>
+    gunbc.runner.runner_capacity_plan.PlanReady { hosts: hs, refusals: rs } =>
       fold(
-        runner_executor_hosts(),
+        gunbc.fleet.fleet_enrollment.runner_executor_hosts(),
         init: true,
         f: (acc, h) =>
           acc && fold(
@@ -812,34 +688,34 @@ test fn plan_covers_all_runner_executor_hosts_not_just_a_fixed_pair() -> Bool {
             f: (found, name) => found || name == (h as String),
           ),
       )
-    PlanRefused { reason: _ } => false
+    gunbc.runner.runner_capacity_plan.PlanRefused { reason: _ } => false
   }
 }
 
 test fn a_due_carve_holds_exactly_one_slot_and_changes_the_admission() -> Bool {
-  build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
-    && measure_fit_count_floor(
-      capacity: gunbc_runner_slot_memory_max,
-      each: gunbc_runner_slot_memory_max) == 1
-    && match committed_width_after_reservation(committed_slots: 5, reserved_slots: 1) {
-      CeilingCleared { committed_slots: _, reserved_slots: _, spendable_ceiling: s } => s == 4
-      ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
+  gunbc.runner.runner_slot_desired.build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
+    && std.measure.measure_fit_count_floor(
+      capacity: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max,
+      each: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max) == 1
+    && match gunbc.runner.runner_capacity_plan.committed_width_after_reservation(committed_slots: 5, reserved_slots: 1) {
+      gunbc.runner.runner_capacity_plan.CeilingCleared { committed_slots: _, reserved_slots: _, spendable_ceiling: s } => s == 4
+      gunbc.runner.runner_capacity_plan.ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
     }
-    && match admit_runner_capacity_width(committed: 4, requested: 5) {
-      WidthAdmitted { width: _ } => false
-      WidthRefused { requested: _, cause: _ } => true
+    && match gunbc.runner.runner_capacity_plan.admit_runner_capacity_width(committed: 4, requested: 5) {
+      gunbc.runner.runner_capacity_plan.WidthAdmitted { width: _ } => false
+      gunbc.runner.runner_capacity_plan.WidthRefused { requested: _, cause: _ } => true
     }
 }
 
 test fn the_held_join_is_withdrawn_and_points_at_the_carve_authority() -> Bool {
-  match h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home.disposition {
+  match gunbc.integration_concern.h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home.h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home.disposition {
     Open => false
     Triaged { home: _, preserve: _, next: _ } => false
     Distinct { reason: _, scope_examined: _ } => false
     Withdrawn { reason } => reason.contains("remote_build_ken_retired_no_x86_remote_builds_2026_12_04")
     Integrated { evidence: _ } => false
   }
-    && any(concern_declarations(c: h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home), d =>
+    && any(gunbc.integration_concern.concern_declarations(c: gunbc.integration_concern.h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home.h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home), d =>
       (d.module_path as String) == "gunbc.runner.runner_slot_desired"
         && (d.decl_name as String) == "host_build_pool_reservation")
 }

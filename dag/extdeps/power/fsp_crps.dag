@@ -1,29 +1,24 @@
 module extdeps.power.fsp_crps
-import std.types {List,NonEmptyStr}
-import std.measure {Volt,volt,Milliampere,milliampere,Millimeter,millimeter}
-import std.decl_ref {DeclarationRef,WholeDeclaration}
-import extdeps.external_authority {ExternalAuthority,ExternalModelScope,ExternalSubjectRef}
-import extdeps.uri {Uri,Https}
 
-data extdeps_external_authority_anchor:ExternalAuthority=ExternalAuthority {uri:Uri {scheme:Https,locator:"www.fsp-group.com/download/pro/FSP800-50FS_Datasheet.pdf"}}
-data fsp1200_50fs_authority:ExternalAuthority=ExternalAuthority {uri:Uri {scheme:Https,locator:"www.fsp-group.com/download/pro/FSP1200-50FS_Datasheet.pdf"}}
-data fsp_catalog_authority:ExternalAuthority=ExternalAuthority {uri:Uri {scheme:Https,locator:"www.fsp-group.com/download/catalog/IPCPSU.pdf"}}
-data extdeps_model_scope:ExternalModelScope=ExternalModelScope {subject:ExternalSubjectRef {declaration:DeclarationRef {module_path:"extdeps.power.fsp_crps",decl_name:"fsp_server_power_references",field:WholeDeclaration}},first_citation:extdeps_external_authority_anchor,further_citations:[fsp1200_50fs_authority,fsp_catalog_authority]}
+data extdeps_external_authority_anchor:extdeps.external_authority.ExternalAuthority=extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"www.fsp-group.com/download/pro/FSP800-50FS_Datasheet.pdf"}}
+data fsp1200_50fs_authority:extdeps.external_authority.ExternalAuthority=extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"www.fsp-group.com/download/pro/FSP1200-50FS_Datasheet.pdf"}}
+data fsp_catalog_authority:extdeps.external_authority.ExternalAuthority=extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"www.fsp-group.com/download/catalog/IPCPSU.pdf"}}
+data extdeps_model_scope:extdeps.external_authority.ExternalModelScope=extdeps.external_authority.ExternalModelScope {subject:extdeps.external_authority.ExternalSubjectRef {declaration:std.decl_ref.DeclarationRef {module_path:"extdeps.power.fsp_crps",decl_name:"fsp_server_power_references",field:std.decl_ref.WholeDeclaration}},first_citation:extdeps_external_authority_anchor,further_citations:[fsp1200_50fs_authority,fsp_catalog_authority]}
 
-type MainRailRating {input_min:Volt,input_max:Volt,current:Milliampere}
+type MainRailRating {input_min:std.measure.Volt,input_max:std.measure.Volt,current:std.measure.Milliampere}
 type ServerPowerReference {
- model:NonEmptyStr,main_voltage:Volt,main_ratings:List<MainRailRating>,
- reservation_length:Millimeter,reservation_width:Millimeter,reservation_height:Millimeter,
- authority:ExternalAuthority,
+ model:std.types.NonEmptyStr,main_voltage:std.measure.Volt,main_ratings:std.types.List<MainRailRating>,
+ reservation_length:std.measure.Millimeter,reservation_width:std.measure.Millimeter,reservation_height:std.measure.Millimeter,
+ authority:extdeps.external_authority.ExternalAuthority,
 }
 data fsp800_50fs_reference:ServerPowerReference=ServerPowerReference {
- model:"FSP800-50FS",main_voltage:volt(count:12),
- main_ratings:[MainRailRating {input_min:volt(count:100),input_max:volt(count:240),current:milliampere(count:65000)}],
- reservation_length:millimeter(count:265),reservation_width:millimeter(count:76),reservation_height:millimeter(count:84),authority:extdeps_external_authority_anchor,
+ model:"FSP800-50FS",main_voltage:std.measure.volt(count:12),
+ main_ratings:[MainRailRating {input_min:std.measure.volt(count:100),input_max:std.measure.volt(count:240),current:std.measure.milliampere(count:65000)}],
+ reservation_length:std.measure.millimeter(count:265),reservation_width:std.measure.millimeter(count:76),reservation_height:std.measure.millimeter(count:84),authority:extdeps_external_authority_anchor,
 }
 data fsp1200_50fs_reference:ServerPowerReference=ServerPowerReference {
- model:"FSP1200-50FS",main_voltage:volt(count:12),
- main_ratings:[MainRailRating {input_min:volt(count:100),input_max:volt(count:127),current:milliampere(count:80500)},MainRailRating {input_min:volt(count:180),input_max:volt(count:264),current:milliampere(count:97000)}],
- reservation_length:millimeter(count:265),reservation_width:millimeter(count:76),reservation_height:millimeter(count:84),authority:fsp1200_50fs_authority,
+ model:"FSP1200-50FS",main_voltage:std.measure.volt(count:12),
+ main_ratings:[MainRailRating {input_min:std.measure.volt(count:100),input_max:std.measure.volt(count:127),current:std.measure.milliampere(count:80500)},MainRailRating {input_min:std.measure.volt(count:180),input_max:std.measure.volt(count:264),current:std.measure.milliampere(count:97000)}],
+ reservation_length:std.measure.millimeter(count:265),reservation_width:std.measure.millimeter(count:76),reservation_height:std.measure.millimeter(count:84),authority:fsp1200_50fs_authority,
 }
-data fsp_server_power_references:List<ServerPowerReference> = [fsp800_50fs_reference,fsp1200_50fs_reference]
+data fsp_server_power_references:std.types.List<ServerPowerReference> = [fsp800_50fs_reference,fsp1200_50fs_reference]

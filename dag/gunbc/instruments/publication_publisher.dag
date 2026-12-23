@@ -1,42 +1,21 @@
 module gunbc.instruments.publication_publisher
 
-import std.types { Bool, List, NonEmptyStr, String, brand }
-import std.content_hash { serialize_content_hash }
-import extdeps.git.hooks { PrePushStdinRow }
-import gunbc.public_projection { PublicProjectionPlan, PublicProjectionSubject }
-import gunbc.publication_admission_delta {
-  ChangeLocalAdmissionRequest,
-  ChangeLocalAdmissionOutcome,
-  ChangeLocalAdmitted,
-  ChangeLocalRefused,
-  CandidateDigestInconsistent,
-  WholeProjectionAuditRequired,
-  ProjectionDeltaClass,
-  NewlyPublic,
-  admit_change_local_projection,
-}
-import gunbc.publication_decision {
-  PublicationDecisionReceipt,
-  PublicationAuthorityId,
-  publication_decision_binds_content,
-  publication_decision_authorizes_newly_public,
-}
 
-type ModeledSessionId = NonEmptyStr where brand("ModeledSessionId")
+type ModeledSessionId = std.types.NonEmptyStr where brand("ModeledSessionId")
 
 type SessionPublicationPosture
   = OrdinarySession { session: ModeledSessionId }
   | SoleModeledPublisher { session: ModeledSessionId }
 
 type AdmittedPublicProjection {
-  plan: PublicProjectionPlan
-  admission: ChangeLocalAdmissionOutcome
-  decisions: List<PublicationDecisionReceipt>
+  plan: gunbc.public_projection.PublicProjectionPlan
+  admission: gunbc.publication_admission_delta.ChangeLocalAdmissionOutcome
+  decisions: std.types.List<gunbc.publication_decision.PublicationDecisionReceipt>
 }
 
 type PublicationAuthority {
   publisher_session: ModeledSessionId
-  authority_id: PublicationAuthorityId
+  authority_id: gunbc.publication_decision.PublicationAuthorityId
   projection: AdmittedPublicProjection
 }
 
@@ -77,7 +56,7 @@ type PublicWriteRefusal
 
 data sole_modeled_publisher_session: ModeledSessionId = "gunbc-publication-publisher" as ModeledSessionId
 
-data sole_publication_authority_id: PublicationAuthorityId = "gunbc-publication-publisher" as PublicationAuthorityId
+data sole_publication_authority_id: gunbc.publication_decision.PublicationAuthorityId = "gunbc-publication-publisher" as gunbc.publication_decision.PublicationAuthorityId
 
 fn session_publication_posture(session: ModeledSessionId) -> SessionPublicationPosture {
   if session == sole_modeled_publisher_session {
@@ -98,27 +77,27 @@ fn session_publication_posture_fold<T>(
   }
 }
 
-fn change_local_admission_detail(outcome: ChangeLocalAdmissionOutcome) -> String {
+fn change_local_admission_detail(outcome: gunbc.publication_admission_delta.ChangeLocalAdmissionOutcome) -> String {
   match outcome {
-    ChangeLocalAdmitted { delta: delta, candidate: _ } =>
+    gunbc.publication_admission_delta.ChangeLocalAdmitted { delta: delta, candidate: _ } =>
       join(["change-local admission admitted; delta_count=", to_string(count(delta))], "")
-    ChangeLocalRefused { cause: cause } =>
+    gunbc.publication_admission_delta.ChangeLocalRefused { cause: cause } =>
       match cause {
-        CandidateDigestInconsistent { expected: _, observed: _ } =>
+        gunbc.publication_admission_delta.CandidateDigestInconsistent { expected: _, observed: _ } =>
           "change-local admission refused: candidate projection digest inconsistent"
-        WholeProjectionAuditRequired { detail: detail } => detail
+        gunbc.publication_admission_delta.WholeProjectionAuditRequired { detail: detail } => detail
       }
   }
 }
 
 fn receipt_authorizes_newly_public(
-  receipts: List<PublicationDecisionReceipt>,
-  subject: PublicProjectionSubject,
-  policy_version: NonEmptyStr,
-  authority: PublicationAuthorityId,
+  receipts: std.types.List<gunbc.publication_decision.PublicationDecisionReceipt>,
+  subject: gunbc.public_projection.PublicProjectionSubject,
+  policy_version: std.types.NonEmptyStr,
+  authority: gunbc.publication_decision.PublicationAuthorityId,
 ) -> Bool {
   fold(receipts, init: false, f: fn(found, receipt) {
-    found || publication_decision_authorizes_newly_public(
+    found || gunbc.publication_decision.publication_decision_authorizes_newly_public(
       receipt: receipt,
       subject: subject,
       policy_version: policy_version,
@@ -128,11 +107,11 @@ fn receipt_authorizes_newly_public(
 }
 
 fn receipt_binds_subject_content(
-  receipts: List<PublicationDecisionReceipt>,
-  subject: PublicProjectionSubject,
+  receipts: std.types.List<gunbc.publication_decision.PublicationDecisionReceipt>,
+  subject: gunbc.public_projection.PublicProjectionSubject,
 ) -> Bool {
   fold(receipts, init: false, f: fn(found, receipt) {
-    found || publication_decision_binds_content(
+    found || gunbc.publication_decision.publication_decision_binds_content(
       receipt: receipt,
       subject_identity: subject.subject_identity,
       content_identity: subject.content_identity,
@@ -141,10 +120,10 @@ fn receipt_binds_subject_content(
 }
 
 fn newly_public_subject_receipt_refusal(
-  delta: List<ProjectionDeltaClass>,
-  decisions: List<PublicationDecisionReceipt>,
-  policy_version: NonEmptyStr,
-  authority: PublicationAuthorityId,
+  delta: std.types.List<gunbc.publication_admission_delta.ProjectionDeltaClass>,
+  decisions: std.types.List<gunbc.publication_decision.PublicationDecisionReceipt>,
+  policy_version: std.types.NonEmptyStr,
+  authority: gunbc.publication_decision.PublicationAuthorityId,
   session: ModeledSessionId,
 ) -> PublicWriteRefusal? {
   fold(delta, init: none, f: fn(acc, item) {
@@ -152,7 +131,7 @@ fn newly_public_subject_receipt_refusal(
       Present { value: _ } => acc
       Absent =>
         match item {
-          NewlyPublic { subject: subject } =>
+          gunbc.publication_admission_delta.NewlyPublic { subject: subject } =>
             if receipt_authorizes_newly_public(
               receipts: decisions,
               subject: subject,
@@ -164,7 +143,7 @@ fn newly_public_subject_receipt_refusal(
               Present {
                 value: DecisionReceiptNotAuthorizing {
                   session: session,
-                  subject_identity: serialize_content_hash(hash: subject.subject_identity) as String,
+                  subject_identity: std.content_hash.serialize_content_hash(hash: subject.subject_identity) as String,
                   detail: "decision receipt does not authorize newly public subject",
                 },
               }
@@ -172,7 +151,7 @@ fn newly_public_subject_receipt_refusal(
               Present {
                 value: DecisionReceiptMissing {
                   session: session,
-                  subject_identity: serialize_content_hash(hash: subject.subject_identity) as String,
+                  subject_identity: std.content_hash.serialize_content_hash(hash: subject.subject_identity) as String,
                 },
               }
             }
@@ -184,8 +163,8 @@ fn newly_public_subject_receipt_refusal(
 }
 
 fn pushed_refs_match_candidate(
-  pushed_refs: List<PrePushStdinRow>,
-  candidate: PublicProjectionPlan,
+  pushed_refs: std.types.List<extdeps.git.hooks.PrePushStdinRow>,
+  candidate: gunbc.public_projection.PublicProjectionPlan,
 ) -> Bool {
   if count(pushed_refs) == 0 {
     false
@@ -197,8 +176,8 @@ fn pushed_refs_match_candidate(
 }
 
 fn unauthorized_push_detail(
-  pushed_refs: List<PrePushStdinRow>,
-  candidate: PublicProjectionPlan,
+  pushed_refs: std.types.List<extdeps.git.hooks.PrePushStdinRow>,
+  candidate: gunbc.public_projection.PublicProjectionPlan,
 ) -> String {
   join([
     "public write refused: pushed ref head does not match candidate source_revision; push_count=",
@@ -210,10 +189,10 @@ fn unauthorized_push_detail(
 
 fn admit_public_write(
   session: ModeledSessionId,
-  current: PublicProjectionPlan?,
-  candidate: PublicProjectionPlan,
-  decisions: List<PublicationDecisionReceipt>,
-  pushed_refs: List<PrePushStdinRow>,
+  current: gunbc.public_projection.PublicProjectionPlan?,
+  candidate: gunbc.public_projection.PublicProjectionPlan,
+  decisions: std.types.List<gunbc.publication_decision.PublicationDecisionReceipt>,
+  pushed_refs: std.types.List<extdeps.git.hooks.PrePushStdinRow>,
 ) -> PublicWriteAdmission {
   match session_publication_posture(session: session) {
     OrdinarySession { session: ordinary } =>
@@ -225,12 +204,12 @@ fn admit_public_write(
         },
       }
     SoleModeledPublisher { session: publisher } =>
-      let admission = admit_change_local_projection(request: ChangeLocalAdmissionRequest {
+      let admission = gunbc.publication_admission_delta.admit_change_local_projection(request: gunbc.publication_admission_delta.ChangeLocalAdmissionRequest {
         current: current,
         candidate: candidate,
       })
       match admission {
-        ChangeLocalAdmitted { delta: delta, candidate: plan } =>
+        gunbc.publication_admission_delta.ChangeLocalAdmitted { delta: delta, candidate: plan } =>
           match newly_public_subject_receipt_refusal(
             delta: delta,
             decisions: decisions,
@@ -280,7 +259,7 @@ fn admit_public_write(
                 }
               }
           }
-        ChangeLocalRefused { cause: cause } =>
+        gunbc.publication_admission_delta.ChangeLocalRefused { cause: cause } =>
           PublicWriteRefused {
             session: publisher,
             cause: ProjectionNotAdmitted {

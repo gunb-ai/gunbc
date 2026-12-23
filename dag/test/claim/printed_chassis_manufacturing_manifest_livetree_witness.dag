@@ -1,51 +1,34 @@
 module test.claim.printed_chassis_manufacturing_manifest_livetree_witness
 
-import std.types { String, Bool, Int, List }
-import gunbc.instruments.multi_module_compile_fixture {
-  measure_occurrences,
-  CompileFixtureRow,
-  CensusCmp,
-  census_relation_count_delta,
-  cmp_at_least,
-  cmp_eq,
-  delta_cmp_at_least,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  selector_located,
-  severity_blocking,
-  single_module_fixture,
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forged_source: String = "module probe_manifest_forged_admitted\nimport product.printed_chassis.manufacturing_manifest { AdmittedPrinterAsset }\nimport product.placement_supply { PhysicalAsset, PhysicalAssetIdentity }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nfn forged() -> AdmittedPrinterAsset {\n  AdmittedPrinterAsset {\n    asset: PhysicalAsset {\n      identity: \"forged\" as PhysicalAssetIdentity,\n      catalog: DeclarationRef { module_path: \"extdeps.printing.bambu_lab_a1_mini\", decl_name: \"a1_mini_build_envelope\", field: WholeDeclaration },\n      physical_serial: Absent,\n      procurement: Absent,\n    },\n  }\n}\n"
 
 data lawful_source: String = "module probe_manifest_lawful_admitted\nimport product.printed_chassis.manufacturing_manifest { AdmittedPrinterAsset }\nimport product.placement_supply { PhysicalAsset, PhysicalAssetIdentity }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nfn lawful(value: AdmittedPrinterAsset) -> AdmittedPrinterAsset {\n  value\n}\n"
 
-fn seal_violation_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedPrinterAsset", severity: severity_blocking()),
+fn seal_violation_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedPrinterAsset", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: cmp,
     k: k,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_a_foreign_record_literal_of_the_admitted_printer_refuses() -> CompileFixtureRow {
-  seal_violation_row(source: forged_source, cmp: cmp_at_least(), k: 1)
+test fn w_a_foreign_record_literal_of_the_admitted_printer_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_violation_row(source: forged_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 }
 
-test fn w_lawful_foreign_use_of_the_admitted_printer_is_unsealed() -> CompileFixtureRow {
-  seal_violation_row(source: lawful_source, cmp: cmp_eq(), k: 0)
+test fn w_lawful_foreign_use_of_the_admitted_printer_is_unsealed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_violation_row(source: lawful_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 }
 
-test fn w_the_printer_seal_is_the_only_difference_between_the_sources() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_source)),
+test fn w_the_printer_seal_is_the_only_difference_between_the_sources() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
     source_b: lawful_source,
-    relation: census_relation_count_delta(selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedPrinterAsset", severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1,
-  measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedPrinterAsset", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1,
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }

@@ -1,47 +1,26 @@
 module test.claim.roadmap.roadmap_belt_base_advance_witness
 
-import std.types { Bool, String, List, NonEmptyStr, Map }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.scm.ancestry { RepositoryCommitRef, repository_commit_ref_eq }
-import gunbc.scm.intake { IntakeRevision, GitIntakeRevision }
-import gunbc.scm.object_store {
-  find_corpus_manifest_record, CorpusManifestFound, CorpusManifestAbsent, CorpusManifestIsAuthoredSource, CorpusManifestIsSemanticNode,
-  CorpusManifestEntry, path_unique_entry_list, scm_object_identity, authored_source_object,
-}
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope, commit_at_reference,
-  encode_repository_v8, decode_repository_v8_index, decode_repository_v7_finish,
-  ShardedIndexDecoded, ShardedIndexRefused, RepositoryDecoded, RepositoryDecodeRefused,
-}
-import gunbc.scm.worktree_inventory { WorktreeChange, WorktreeBind, WorktreeDelete }
-import gunbc.scm.object_table_json { object_id_key }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_scm_advance_fold, BeltDeltaFold,
-  belt_scm_intake_base_for, BeltIntakeBaseReady, BeltIntakeBaseRefused, BeltIntakeBasePoisoned,
-}
-import test.fixture.scm_repository_builder { MbBuild, MbBuilt, MbSetupFailed, mb_start, mb_stage, mb_commit, mb_head, mb_intake_base }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data advance_r0_hex: String = "d012e00a3f1accbfbdafa732a7f9eb892ffa1e44"
 
-fn rev(hex: String) -> IntakeRevision? {
-  match git_object_id_from_untagged_hex(hex: hex) {
+fn rev(hex: String) -> gunbc.scm.intake.IntakeRevision? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) {
     Absent => none
-    Present { value: id } => Present { value: GitIntakeRevision { id: id } }
+    Present { value: id } => Present { value: gunbc.scm.intake.GitIntakeRevision { id: id } }
   }
 }
 
-fn tip_build(r0: IntakeRevision) -> MbBuild {
-  mb_intake_base(
-    build: mb_stage(build: mb_stage(build: mb_stage(build: mb_start(), path: "src/kept.dag", text: "kept"), path: "src/modified.dag", text: "before"), path: "src/deleted.dag", text: "gone"),
+fn tip_build(r0: gunbc.scm.intake.IntakeRevision) -> test.fixture.scm_repository_builder.MbBuild {
+  test.fixture.scm_repository_builder.mb_intake_base(
+    build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "src/kept.dag", text: "kept"), path: "src/modified.dag", text: "before"), path: "src/deleted.dag", text: "gone"),
     message: "project base",
     revision: r0,
   )
 }
 
-fn texts_of(rows: List<String>) -> Map<String, String> {
+fn texts_of(rows: std.types.List<String>) -> std.types.Map<String, String> {
   fold(rows, init: empty_map(), f: fn(m, row) {
     match split(s: row, delimiter: "=").first() {
       Absent => m
@@ -50,42 +29,42 @@ fn texts_of(rows: List<String>) -> Map<String, String> {
   })
 }
 
-fn population(entries: List<CorpusManifestEntry>) -> List<String> {
-  sort_by(map(entries, e => join([e.path as String, "=", object_id_key(identity: e.source.locator)], "")), r => r)
+fn population(entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> std.types.List<String> {
+  sort_by(map(entries, e => join([e.path as String, "=", gunbc.scm.object_table_json.object_id_key(identity: e.source.locator)], "")), r => r)
 }
 
-fn expected(rows: List<String>) -> List<String> {
+fn expected(rows: std.types.List<String>) -> std.types.List<String> {
   sort_by(map(rows, r => match split(s: r, delimiter: "=").first() {
     Absent => r
     Present { value: path } =>
-      join([path, "=", object_id_key(identity: scm_object_identity(object: authored_source_object(text: substring(s: r, start: string_length(s: path) + 1, end: string_length(s: r)))))], "")
+      join([path, "=", gunbc.scm.object_table_json.object_id_key(identity: gunbc.scm.object_store.scm_object_identity(object: gunbc.scm.object_store.authored_source_object(text: substring(s: r, start: string_length(s: path) + 1, end: string_length(s: r)))))], "")
   }), r => r)
 }
 
-fn advanced_population(changes: List<WorktreeChange>, texts: Map<String, String>) -> List<String>? {
+fn advanced_population(changes: std.types.List<gunbc.scm.worktree_inventory.WorktreeChange>, texts: std.types.Map<String, String>) -> std.types.List<String>? {
   match rev(hex: advance_r0_hex) {
     Absent => none
     Present { value: r0 } =>
       match tip_build(r0: r0) {
-        MbSetupFailed => none
-        MbBuilt { repository, at } =>
+        test.fixture.scm_repository_builder.MbSetupFailed => none
+        test.fixture.scm_repository_builder.MbBuilt { repository, at } =>
           match at {
             Absent => none
             Present { value: tip_ref } =>
-              match commit_at_reference(commits: repository.commits, reference: tip_ref) {
+              match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: tip_ref) {
                 Absent => none
                 Present { value: tip } =>
-                  match find_corpus_manifest_record(store: repository.store, identity: tip.root.locator) {
-                    CorpusManifestFound(record) => {
-                      let folded = belt_scm_advance_fold(store: repository.store, tip_record: record, changes: changes, texts: texts)
+                  match gunbc.scm.object_store.find_corpus_manifest_record(store: repository.store, identity: tip.root.locator) {
+                    gunbc.scm.object_store.CorpusManifestFound(record) => {
+                      let folded = gunbc.roadmap.roadmap_belt_actuate.belt_scm_advance_fold(store: repository.store, tip_record: record, changes: changes, texts: texts)
                       match folded.refused {
                         Present { value: _ } => none
-                        Absent => Present { value: population(entries: path_unique_entry_list(unique: folded.unique)) }
+                        Absent => Present { value: population(entries: gunbc.scm.object_store.path_unique_entry_list(unique: folded.unique)) }
                       }
                     }
-                    CorpusManifestAbsent { identity: _ } => none
-                    CorpusManifestIsAuthoredSource { identity: _ } => none
-                    CorpusManifestIsSemanticNode { identity: _ } => none
+                    gunbc.scm.object_store.CorpusManifestAbsent { identity: _ } => none
+                    gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: _ } => none
+                    gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: _ } => none
                   }
               }
           }
@@ -95,14 +74,14 @@ fn advanced_population(changes: List<WorktreeChange>, texts: Map<String, String>
 
 test fn an_advance_rebinds_exactly_the_paths_the_diff_names() -> Bool {
   advanced_population(
-    changes: [WorktreeBind { path: "src/modified.dag" as NonEmptyStr }, WorktreeBind { path: "src/added.dag" as NonEmptyStr }, WorktreeDelete { path: "src/deleted.dag" as NonEmptyStr }],
+    changes: [gunbc.scm.worktree_inventory.WorktreeBind { path: "src/modified.dag" as std.types.NonEmptyStr }, gunbc.scm.worktree_inventory.WorktreeBind { path: "src/added.dag" as std.types.NonEmptyStr }, gunbc.scm.worktree_inventory.WorktreeDelete { path: "src/deleted.dag" as std.types.NonEmptyStr }],
     texts: texts_of(rows: ["src/modified.dag=after", "src/added.dag=new"]),
   ) == Present { value: expected(rows: ["src/kept.dag=kept", "src/modified.dag=after", "src/added.dag=new"]) }
 }
 
 test fn an_advance_bind_without_its_bytes_refuses() -> Bool {
   match advanced_population(
-    changes: [WorktreeBind { path: "src/modified.dag" as NonEmptyStr }],
+    changes: [(gunbc.scm.worktree_inventory.WorktreeBind { path: "src/modified.dag" as std.types.NonEmptyStr })],
     texts: texts_of(rows: []),
   ) {
     Absent => true
@@ -115,15 +94,15 @@ test fn a_met_revision_answers_its_own_intake_commit() -> Bool {
     Absent => false
     Present { value: r0 } =>
       match tip_build(r0: r0) {
-        MbSetupFailed => false
-        MbBuilt { repository, at } =>
+        test.fixture.scm_repository_builder.MbSetupFailed => false
+        test.fixture.scm_repository_builder.MbBuilt { repository, at } =>
           match at {
             Absent => false
             Present { value: tip_ref } =>
-              match belt_scm_intake_base_for(git_program: "/nonexistent/git", worktree: "/nonexistent", path: "/nonexistent/envelope.json", envelope: repository, revision: r0) {
-                BeltIntakeBaseReady { envelope: _, base_ref } => repository_commit_ref_eq(left: base_ref, right: tip_ref)
-                BeltIntakeBaseRefused { detail: _ } => false
-                BeltIntakeBasePoisoned { detail: _ } => false
+              match gunbc.roadmap.roadmap_belt_actuate.belt_scm_intake_base_for(git_program: "/nonexistent/git", worktree: "/nonexistent", path: "/nonexistent/envelope.json", envelope: repository, revision: r0) {
+                gunbc.roadmap.roadmap_belt_actuate.BeltIntakeBaseReady { envelope: _, base_ref } => gunbc.scm.ancestry.repository_commit_ref_eq(left: base_ref, right: tip_ref)
+                gunbc.roadmap.roadmap_belt_actuate.BeltIntakeBaseRefused { detail: _ } => false
+                gunbc.roadmap.roadmap_belt_actuate.BeltIntakeBasePoisoned { detail: _ } => false
               }
           }
       }
@@ -131,23 +110,23 @@ test fn a_met_revision_answers_its_own_intake_commit() -> Bool {
 }
 
 test fn a_repository_predating_the_typed_record_is_refused_by_name() -> Bool {
-  let legacy = mb_commit(build: mb_stage(build: mb_start(), path: "src/a.dag", text: "A"), message: join(["project base: ", advance_r0_hex], ""))
+  let legacy = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "src/a.dag", text: "A"), message: join(["project base: ", advance_r0_hex], ""))
   match legacy {
-    MbSetupFailed => false
-    MbBuilt { repository, at: _ } =>
-      match decode_repository_v8_index(v: encode_repository_v8(repo: repository)) {
-        ShardedIndexRefused { cause: _ } => false
-        ShardedIndexDecoded { index } =>
-          match decode_repository_v7_finish(v: index.document, store: repository.store, commit_policy: index.commit_policy) {
-            RepositoryDecodeRefused { cause: _ } => false
-            RepositoryDecoded { envelope } =>
+    test.fixture.scm_repository_builder.MbSetupFailed => false
+    test.fixture.scm_repository_builder.MbBuilt { repository, at: _ } =>
+      match gunbc.scm.repository_envelope.decode_repository_v8_index(v: gunbc.scm.repository_envelope.encode_repository_v8(repo: repository)) {
+        gunbc.scm.repository_envelope.ShardedIndexRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.ShardedIndexDecoded { index } =>
+          match gunbc.scm.repository_envelope.decode_repository_v7_finish(v: index.document, store: repository.store, commit_policy: index.commit_policy) {
+            gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+            gunbc.scm.repository_envelope.RepositoryDecoded { envelope } =>
               match rev(hex: advance_r0_hex) {
                 Absent => false
                 Present { value: r0 } =>
-                  match belt_scm_intake_base_for(git_program: "/nonexistent/git", worktree: "/nonexistent", path: "/nonexistent/envelope.json", envelope: envelope, revision: r0) {
-                    BeltIntakeBasePoisoned { detail } => string_contains(s: detail, pattern: "predates typed base records")
-                    BeltIntakeBaseReady { envelope: _, base_ref: _ } => false
-                    BeltIntakeBaseRefused { detail: _ } => false
+                  match gunbc.roadmap.roadmap_belt_actuate.belt_scm_intake_base_for(git_program: "/nonexistent/git", worktree: "/nonexistent", path: "/nonexistent/envelope.json", envelope: envelope, revision: r0) {
+                    gunbc.roadmap.roadmap_belt_actuate.BeltIntakeBasePoisoned { detail } => string_contains(s: detail, pattern: "predates typed base records")
+                    gunbc.roadmap.roadmap_belt_actuate.BeltIntakeBaseReady { envelope: _, base_ref: _ } => false
+                    gunbc.roadmap.roadmap_belt_actuate.BeltIntakeBaseRefused { detail: _ } => false
                   }
               }
           }

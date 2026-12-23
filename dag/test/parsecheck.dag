@@ -1,92 +1,72 @@
 module test.parsecheck
-import std.types { Bool }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.memory.samsung { m393a8g40d40_crb0q_catalog }
-import extdeps.memory.cisco_ucs { ucs_mr_1x648ru_a }
-import gunbc.fleet.fleet_intent { srv1_memory_population, srv3_memory_population, srv4_memory_population }
-import gunbc.fleet.fleet_physical_inventory { fleet_dimm_verdicts, fleet_dimm_expectations }
-import gunbc.host.host_memory_qualification { srv2_failed_64gib_population_standing }
-import gunbc.host.host_memory_observation { gunbc_ci_srv3_memtotal_measured }
-import gunbc.runner.runner_disk_reclaim {
-  admit_reclaim_operation, reclaim_admission_proceeds, reclaim_operations,
-  operation_requires_idle_slot, repack_admits_pack_count, review_ref_should_be_dropped,
-  SlotHasLiveWorker, SlotIdle, SlotActivityUnobserved,
-  DiagLogRotation, IdleSlotGitRepack, WedgedReviewStoreHeal,
-  ReviewRefResolves, ReviewRefBadObject,
-  reclaim_diag_max_age, reclaim_repack_min_packs, reclaim_repack_timeout,
-  reclaim_source_observed_on_srv4,
-  ReclaimMember, reclaim_member_value_eq, reclaim_path_is_managed,
-  ReclaimUnitAbsent, ReclaimUnitPresent, ReclaimUnitUnreadable,
-  admit_reclaim_observation, ReclaimObservationAdmitted, ReclaimObservationRefused,
-}
 
 fn parsecheck_holds() -> Bool {
   memory_model_holds() && reclaim_model_holds()
 }
 
 fn memory_model_holds() -> Bool {
-  ucs_mr_1x648ru_a.underlying_module.rank_count == 8
-    && fleet_dimm_verdicts.length() == 4
-    && fleet_dimm_expectations.length() == 4
-    && srv1_memory_population.rows.length() == 1
+  extdeps.memory.cisco_ucs.ucs_mr_1x648ru_a.underlying_module.rank_count == 8
+    && gunbc.fleet.fleet_physical_inventory.fleet_dimm_verdicts.length() == 4
+    && gunbc.fleet.fleet_physical_inventory.fleet_dimm_expectations.length() == 4
+    && gunbc.fleet.fleet_intent.srv1_memory_population.rows.length() == 1
 }
 
 fn reclaim_model_holds() -> Bool {
-  let gc = IdleSlotGitRepack { min_packs: reclaim_repack_min_packs, timeout: reclaim_repack_timeout }
-  let rotate = DiagLogRotation { max_age: reclaim_diag_max_age }
-  !reclaim_admission_proceeds(a: admit_reclaim_operation(op: gc, activity: SlotHasLiveWorker))
-    && reclaim_admission_proceeds(a: admit_reclaim_operation(op: gc, activity: SlotIdle))
-    && reclaim_admission_proceeds(a: admit_reclaim_operation(op: rotate, activity: SlotHasLiveWorker))
-    && !reclaim_admission_proceeds(
-         a: admit_reclaim_operation(op: gc, activity: SlotActivityUnobserved { cause: "no cgroup read" })
+  let gc = gunbc.runner.runner_disk_reclaim.IdleSlotGitRepack { min_packs: gunbc.runner.runner_disk_reclaim.reclaim_repack_min_packs, timeout: gunbc.runner.runner_disk_reclaim.reclaim_repack_timeout }
+  let rotate = gunbc.runner.runner_disk_reclaim.DiagLogRotation { max_age: gunbc.runner.runner_disk_reclaim.reclaim_diag_max_age }
+  !gunbc.runner.runner_disk_reclaim.reclaim_admission_proceeds(a: gunbc.runner.runner_disk_reclaim.admit_reclaim_operation(op: gc, activity: gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker))
+    && gunbc.runner.runner_disk_reclaim.reclaim_admission_proceeds(a: gunbc.runner.runner_disk_reclaim.admit_reclaim_operation(op: gc, activity: gunbc.runner.runner_disk_reclaim.SlotIdle))
+    && gunbc.runner.runner_disk_reclaim.reclaim_admission_proceeds(a: gunbc.runner.runner_disk_reclaim.admit_reclaim_operation(op: rotate, activity: gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker))
+    && !gunbc.runner.runner_disk_reclaim.reclaim_admission_proceeds(
+         a: gunbc.runner.runner_disk_reclaim.admit_reclaim_operation(op: gc, activity: gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "no cgroup read" })
        )
-    && operation_requires_idle_slot(op: WedgedReviewStoreHeal)
-    && repack_admits_pack_count(observed_packs: 46, min_packs: 8)
-    && !repack_admits_pack_count(observed_packs: 8, min_packs: 8)
-    && review_ref_should_be_dropped(d: ReviewRefBadObject)
-    && !review_ref_should_be_dropped(d: ReviewRefResolves)
-    && reclaim_operations.length() == 6
-    && reclaim_source_observed_on_srv4.line_count == 191
-    && reclaim_path_is_managed(p: "/etc/systemd/system/gunbc-runner-reclaim.timer")
-    && !reclaim_path_is_managed(p: "/etc/systemd/system/ctrl-runner-reclaim.timer")
-    && !reclaim_member_value_eq(
-         a: ReclaimMember { unit_path: "/etc/systemd/system/gunbc-runner-reclaim.timer", content: "a" },
-         b: ReclaimMember { unit_path: "/etc/systemd/system/gunbc-runner-reclaim.timer", content: "b" },
+    && gunbc.runner.runner_disk_reclaim.operation_requires_idle_slot(op: gunbc.runner.runner_disk_reclaim.WedgedReviewStoreHeal)
+    && gunbc.runner.runner_disk_reclaim.repack_admits_pack_count(observed_packs: 46, min_packs: 8)
+    && !gunbc.runner.runner_disk_reclaim.repack_admits_pack_count(observed_packs: 8, min_packs: 8)
+    && gunbc.runner.runner_disk_reclaim.review_ref_should_be_dropped(d: gunbc.runner.runner_disk_reclaim.ReviewRefBadObject)
+    && !gunbc.runner.runner_disk_reclaim.review_ref_should_be_dropped(d: gunbc.runner.runner_disk_reclaim.ReviewRefResolves)
+    && gunbc.runner.runner_disk_reclaim.reclaim_operations.length() == 6
+    && gunbc.runner.runner_disk_reclaim.reclaim_source_observed_on_srv4.line_count == 191
+    && gunbc.runner.runner_disk_reclaim.reclaim_path_is_managed(p: "/etc/systemd/system/gunbc-runner-reclaim.timer")
+    && !gunbc.runner.runner_disk_reclaim.reclaim_path_is_managed(p: "/etc/systemd/system/ctrl-runner-reclaim.timer")
+    && !gunbc.runner.runner_disk_reclaim.reclaim_member_value_eq(
+         a: gunbc.runner.runner_disk_reclaim.ReclaimMember { unit_path: "/etc/systemd/system/gunbc-runner-reclaim.timer", content: "a" },
+         b: gunbc.runner.runner_disk_reclaim.ReclaimMember { unit_path: "/etc/systemd/system/gunbc-runner-reclaim.timer", content: "b" },
        )
     && observation_arms_hold()
 }
 
 fn observation_arms_hold() -> Bool {
-  let member = ReclaimMember {
+  let member = gunbc.runner.runner_disk_reclaim.ReclaimMember {
     unit_path: "/etc/systemd/system/gunbc-runner-reclaim.timer",
     content: "installed",
   }
   let with_absence = [
-    ReclaimUnitPresent { member: member },
-    ReclaimUnitAbsent { unit_path: "/etc/systemd/system/gunbc-runner-reclaim.service" },
+    gunbc.runner.runner_disk_reclaim.ReclaimUnitPresent { member: member },
+    gunbc.runner.runner_disk_reclaim.ReclaimUnitAbsent { unit_path: "/etc/systemd/system/gunbc-runner-reclaim.service" },
   ]
   let with_unreadable = [
-    ReclaimUnitPresent { member: member },
-    ReclaimUnitUnreadable {
+    gunbc.runner.runner_disk_reclaim.ReclaimUnitPresent { member: member },
+    gunbc.runner.runner_disk_reclaim.ReclaimUnitUnreadable {
       unit_path: "/etc/systemd/system/gunbc-runner-reclaim.service",
       cause: "exists but read failed",
     },
   ]
-  let admitted = match admit_reclaim_observation(obs: with_absence) {
-    ReclaimObservationAdmitted { members: ms } => ms.length() == 1
-    ReclaimObservationRefused { unreadable: _ } => false
+  let admitted = match gunbc.runner.runner_disk_reclaim.admit_reclaim_observation(obs: with_absence) {
+    gunbc.runner.runner_disk_reclaim.ReclaimObservationAdmitted { members: ms } => ms.length() == 1
+    gunbc.runner.runner_disk_reclaim.ReclaimObservationRefused { unreadable: _ } => false
   }
-  let refused = match admit_reclaim_observation(obs: with_unreadable) {
-    ReclaimObservationAdmitted { members: _ } => false
-    ReclaimObservationRefused { unreadable: u } => u.length() == 1
+  let refused = match gunbc.runner.runner_disk_reclaim.admit_reclaim_observation(obs: with_unreadable) {
+    gunbc.runner.runner_disk_reclaim.ReclaimObservationAdmitted { members: _ } => false
+    gunbc.runner.runner_disk_reclaim.ReclaimObservationRefused { unreadable: u } => u.length() == 1
   }
   admitted && refused
 }
 
-fn parsecheck_main() -> ProcessExit {
+fn parsecheck_main() -> std.process.ProcessExit {
   if parsecheck_holds() {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "parsecheck_holds returned false")
+    std.process.exit_failure(reason: "parsecheck_holds returned false")
   }
 }

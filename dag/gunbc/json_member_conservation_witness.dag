@@ -1,59 +1,38 @@
 module gunbc.json_member_conservation_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.languages.json.emit { JsonKeyValue, JsonNumber, JsonString, JsonValue, json_object }
-import extdeps.languages.json.parse { JsonDocumentParsed, parse_json_document }
-import extdeps.languages.json.member_conservation {
-  ConservationVerdict,
-  JsonMemberOccurrence,
-  MemberConsumed,
-  MemberDefective,
-  MemberDisposition,
-  MemberDispositionedTwice,
-  MemberForeignToObject,
-  PartitionSourcePathMismatch,
-  MemberLost,
-  MemberUnmodeled,
-  MembersConserved,
-  ObjectMemberPartition,
-  conservation_verdict,
-  occurrences_of_object,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data subject_text: String = "\{\"name\": \"CHASSIS\", \"type\": \"fan\", \"type\": \"stepwise\", \"vendorExtension\": 7\}"
 
-data subject: JsonValue = match parse_json_document(s: subject_text) {
-  JsonDocumentParsed { value } => value
-  other => json_object(members: [])
+data subject: extdeps.languages.json.emit.JsonValue = match extdeps.languages.json.parse.parse_json_document(s: subject_text) {
+  extdeps.languages.json.parse.JsonDocumentParsed { value } => value
+  other => extdeps.languages.json.emit.json_object(members: [])
 }
 
-data subject_occurrences: List<JsonMemberOccurrence> = occurrences_of_object(object_path: "zones[0].pids[1]", value: subject)
+data subject_occurrences: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence> = extdeps.languages.json.member_conservation.occurrences_of_object(object_path: "zones[0].pids[1]", value: subject)
 
-fn nth(occurrences: List<JsonMemberOccurrence>, ordinal: Int) -> List<JsonMemberOccurrence> {
+fn nth(occurrences: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, ordinal: Int) -> std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence> {
   filter(occurrences, occurrence => occurrence.identity.ordinal == ordinal)
 }
 
-fn consumed(occurrences: List<JsonMemberOccurrence>, role: NonEmptyStr) -> List<MemberDisposition> {
-  map(occurrences, occurrence => MemberConsumed { occurrence: occurrence, role: role })
+fn consumed(occurrences: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, role: std.types.NonEmptyStr) -> std.types.List<extdeps.languages.json.member_conservation.MemberDisposition> {
+  map(occurrences, occurrence => extdeps.languages.json.member_conservation.MemberConsumed { occurrence: occurrence, role: role })
 }
 
-fn defective(occurrences: List<JsonMemberOccurrence>, cause: NonEmptyStr) -> List<MemberDisposition> {
-  map(occurrences, occurrence => MemberDefective { occurrence: occurrence, cause: cause })
+fn defective(occurrences: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, cause: std.types.NonEmptyStr) -> std.types.List<extdeps.languages.json.member_conservation.MemberDisposition> {
+  map(occurrences, occurrence => extdeps.languages.json.member_conservation.MemberDefective { occurrence: occurrence, cause: cause })
 }
 
-fn unmodeled(occurrences: List<JsonMemberOccurrence>) -> List<MemberDisposition> {
-  map(occurrences, occurrence => MemberUnmodeled { occurrence: occurrence })
+fn unmodeled(occurrences: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>) -> std.types.List<extdeps.languages.json.member_conservation.MemberDisposition> {
+  map(occurrences, occurrence => extdeps.languages.json.member_conservation.MemberUnmodeled { occurrence: occurrence })
 }
 
-fn key_at(occurrences: List<JsonMemberOccurrence>, ordinal: Int) -> List<String> {
+fn key_at(occurrences: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, ordinal: Int) -> std.types.List<String> {
   map(nth(occurrences: occurrences, ordinal: ordinal), occurrence => occurrence.member.key)
 }
 
-data honest_partition: ObjectMemberPartition = ObjectMemberPartition {
+data honest_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition = extdeps.languages.json.member_conservation.ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
   dispositions: flat_map(
@@ -68,13 +47,13 @@ data honest_partition: ObjectMemberPartition = ObjectMemberPartition {
 }
 
 fn the_honest_partition_conserves() -> Bool {
-  match conservation_verdict(partition: honest_partition) {
-    MembersConserved { member_count } => member_count == 4
+  match extdeps.languages.json.member_conservation.conservation_verdict(partition: honest_partition) {
+    extdeps.languages.json.member_conservation.MembersConserved { member_count } => member_count == 4
     other => false
   }
 }
 
-data substituted_partition: ObjectMemberPartition = ObjectMemberPartition {
+data substituted_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition = extdeps.languages.json.member_conservation.ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
   dispositions: flat_map(
@@ -91,14 +70,14 @@ data substituted_partition: ObjectMemberPartition = ObjectMemberPartition {
 fn the_substitution_is_caught_and_named() -> Bool {
   let counts_agree =
     substituted_partition.dispositions.length() == substituted_partition.source.length()
-  let caught = match conservation_verdict(partition: substituted_partition) {
-    MemberDispositionedTwice { object_path, ordinal, times } => ordinal == 1 && times == 2
+  let caught = match extdeps.languages.json.member_conservation.conservation_verdict(partition: substituted_partition) {
+    extdeps.languages.json.member_conservation.MemberDispositionedTwice { object_path, ordinal, times } => ordinal == 1 && times == 2
     other => false
   }
   counts_agree && caught
 }
 
-data lossy_partition: ObjectMemberPartition = ObjectMemberPartition {
+data lossy_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition = extdeps.languages.json.member_conservation.ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
   dispositions: flat_map(
@@ -112,13 +91,13 @@ data lossy_partition: ObjectMemberPartition = ObjectMemberPartition {
 }
 
 fn a_dropped_member_is_named() -> Bool {
-  match conservation_verdict(partition: lossy_partition) {
-    MemberLost { object_path, ordinal } => object_path == "zones[0].pids[1]" && ordinal == 3
+  match extdeps.languages.json.member_conservation.conservation_verdict(partition: lossy_partition) {
+    extdeps.languages.json.member_conservation.MemberLost { object_path, ordinal } => object_path == "zones[0].pids[1]" && ordinal == 3
     other => false
   }
 }
 
-data foreign_partition: ObjectMemberPartition = ObjectMemberPartition {
+data foreign_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition = extdeps.languages.json.member_conservation.ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: nth(occurrences: subject_occurrences, ordinal: 0),
   dispositions: flat_map(
@@ -131,8 +110,8 @@ data foreign_partition: ObjectMemberPartition = ObjectMemberPartition {
 }
 
 fn a_foreign_occurrence_is_named() -> Bool {
-  match conservation_verdict(partition: foreign_partition) {
-    MemberForeignToObject { object_path, occurrence_path, ordinal } => ordinal == 3
+  match extdeps.languages.json.member_conservation.conservation_verdict(partition: foreign_partition) {
+    extdeps.languages.json.member_conservation.MemberForeignToObject { object_path, occurrence_path, ordinal } => ordinal == 3
     other => false
   }
 }
@@ -143,13 +122,13 @@ fn duplicate_keys_are_separate_occurrences() -> Bool {
     && key_at(occurrences: subject_occurrences, ordinal: 2) == ["type"]
 }
 
-data sibling_occurrences: List<JsonMemberOccurrence> = occurrences_of_object(object_path: "zones[0].pids[2]", value: subject)
+data sibling_occurrences: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence> = extdeps.languages.json.member_conservation.occurrences_of_object(object_path: "zones[0].pids[2]", value: subject)
 
-fn sibling_nth(ordinal: Int) -> List<JsonMemberOccurrence> {
+fn sibling_nth(ordinal: Int) -> std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence> {
   filter(sibling_occurrences, occurrence => occurrence.identity.ordinal == ordinal)
 }
 
-data sibling_substituted_partition: ObjectMemberPartition = ObjectMemberPartition {
+data sibling_substituted_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition = extdeps.languages.json.member_conservation.ObjectMemberPartition {
   object_path: "zones[0].pids[1]",
   source: subject_occurrences,
   dispositions: flat_map(
@@ -167,15 +146,15 @@ data sibling_substituted_partition: ObjectMemberPartition = ObjectMemberPartitio
 fn a_sibling_object_cannot_satisfy_this_objects_obligation() -> Bool {
   let ordinals_all_present =
     sibling_occurrences.length() == subject_occurrences.length()
-  let caught = match conservation_verdict(partition: sibling_substituted_partition) {
-    MemberForeignToObject { object_path, occurrence_path, ordinal } =>
+  let caught = match extdeps.languages.json.member_conservation.conservation_verdict(partition: sibling_substituted_partition) {
+    extdeps.languages.json.member_conservation.MemberForeignToObject { object_path, occurrence_path, ordinal } =>
       object_path == "zones[0].pids[1]" && occurrence_path == "zones[0].pids[2]" && ordinal == 1
     other => false
   }
   ordinals_all_present && caught
 }
 
-data mislabelled_partition: ObjectMemberPartition = ObjectMemberPartition {
+data mislabelled_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition = extdeps.languages.json.member_conservation.ObjectMemberPartition {
   object_path: "zones[0].pids[9]",
   source: subject_occurrences,
   dispositions: flat_map(
@@ -190,14 +169,14 @@ data mislabelled_partition: ObjectMemberPartition = ObjectMemberPartition {
 }
 
 fn a_partition_labelled_for_another_object_is_named() -> Bool {
-  match conservation_verdict(partition: mislabelled_partition) {
-    PartitionSourcePathMismatch { partition_path, occurrence_path, ordinal } =>
+  match extdeps.languages.json.member_conservation.conservation_verdict(partition: mislabelled_partition) {
+    extdeps.languages.json.member_conservation.PartitionSourcePathMismatch { partition_path, occurrence_path, ordinal } =>
       partition_path == "zones[0].pids[9]" && occurrence_path == "zones[0].pids[1]"
     other => false
   }
 }
 
-fn json_member_conservation_witness() -> ProcessExit {
+fn json_member_conservation_witness() -> std.process.ProcessExit {
   if the_honest_partition_conserves()
     && the_substitution_is_caught_and_named()
     && a_dropped_member_is_named()
@@ -205,8 +184,8 @@ fn json_member_conservation_witness() -> ProcessExit {
     && duplicate_keys_are_separate_occurrences()
     && a_sibling_object_cannot_satisfy_this_objects_obligation()
     && a_partition_labelled_for_another_object_is_named() {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "JSON member conservation: the identity join, the substitution catch, or duplicate-key occurrence separation changed")
+    std.process.exit_failure(reason: "JSON member conservation: the identity join, the substitution catch, or duplicate-key occurrence separation changed")
   }
 }

@@ -1,29 +1,16 @@
 module test.claim.machine_intake.host_capture_sol_crlf_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, String }
-import gunbc.machine_intake.host_capture_envelope {
-  host_capture_bind, host_capture_section_reading, HostCaptureOpen, HostCaptureSectionReading, SectionComplete,
-}
-import gunbc.machine_intake.mtcollins1_boot_run {
-  mtcollins1_boot_terminal_verdict, MtCollins1BootTerminalVerdict, TerminalPending,
-}
-import gunbc.host.boot_medium { BootMedium }
-import gunbc.machine_intake.mtcollins1_census_image { census_boot_medium, mtcollins1_census_image_stem, mtcollins1_census_volume_id }
-import gunbc.host.managed_host_boot { AdmittedBootSubject, BootSubjectAdmitted, BootSubjectRefused, boot_subject_admission_for }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.megarac_managed_host { megarac_operation_evidence }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn admitted_witness_subject(medium: BootMedium) -> AdmittedBootSubject? {
-  match boot_subject_admission_for(evidence: megarac_operation_evidence(), host: operator_host_mtcollins1, medium: medium, execution_revision: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr) {
-    BootSubjectAdmitted { subject: s } => Present { value: s }
-    BootSubjectRefused { host: _, cause: _ } => none
+fn admitted_witness_subject(medium: gunbc.host.boot_medium.BootMedium) -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
+  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: medium, execution_revision: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: s } => Present { value: s }
+    gunbc.host.managed_host_boot.BootSubjectRefused { host: _, cause: _ } => none
   }
 }
 
-data sol_crlf_capture_lines: List<String> = [
+data sol_crlf_capture_lines: std.types.List<String> = [
     "=====GUNBC-HOST-CAPTURE mtcollins1 boot-id=8d112fe8-4fe1-48d8-b02b-64068f758b30 begin 2026-09-22T22:54:17Z=====\r\n",
     "----SECTION boot-media----\r\n",
     "----ARGV boot-media: ls -l /dev/disk/by-label; blkid\r\n",
@@ -46,26 +33,26 @@ fn sol_crlf_capture() -> String {
   join(sol_crlf_capture_lines, "")
 }
 
-fn completed_with_exit_zero(r: HostCaptureSectionReading) -> Bool {
-  match r { SectionComplete { exit_code: c, output: _ } => c == "0"  _ => false }
+fn completed_with_exit_zero(r: gunbc.machine_intake.host_capture_envelope.HostCaptureSectionReading) -> Bool {
+  match r { gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: c, output: _ } => c == "0"  _ => false }
 }
 
 test fn sol_crlf_sections_complete_with_exit_zero() -> Bool {
-  match host_capture_bind(capture: sol_crlf_capture(), machine: "mtcollins1" as NonEmptyStr) {
-    HostCaptureOpen { envelope: e } =>
-      completed_with_exit_zero(r: host_capture_section_reading(envelope: e, name: "nproc"))
-        && completed_with_exit_zero(r: host_capture_section_reading(envelope: e, name: "boot-media"))
-        && completed_with_exit_zero(r: host_capture_section_reading(envelope: e, name: "edac-before"))
+  match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: sol_crlf_capture(), machine: "mtcollins1" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: e } =>
+      completed_with_exit_zero(r: gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: e, name: "nproc"))
+        && completed_with_exit_zero(r: gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: e, name: "boot-media"))
+        && completed_with_exit_zero(r: gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: e, name: "edac-before"))
     _ => false
   }
 }
 
 test fn sol_crlf_capture_refuses_nothing_it_carries() -> Bool {
-  match admitted_witness_subject(medium: census_boot_medium(image_stem: mtcollins1_census_image_stem, volume_id: mtcollins1_census_volume_id, output_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as NonEmptyStr)) {
+  match admitted_witness_subject(medium: gunbc.machine_intake.mtcollins1_census_image.census_boot_medium(image_stem: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem, volume_id: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_volume_id, output_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as std.types.NonEmptyStr)) {
   Absent => false
   Present { value: subject } => {
-  match mtcollins1_boot_terminal_verdict(capture: sol_crlf_capture(), subject: subject) {
-    TerminalPending { reason: _ } => true
+  match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_terminal_verdict(capture: sol_crlf_capture(), subject: subject) {
+    gunbc.machine_intake.mtcollins1_boot_run.TerminalPending { reason: _ } => true
     _ => false
   }
   }

@@ -1,92 +1,84 @@
 module extdeps.accounting.encumbrance
 
-import std.measure {Measure, measure_add, measure_le, Quantity, Scale}
-import std.nat { Nat }
-import std.types { NonEmptyStr, List, Timestamp }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import std.algebra { Cons, Empty }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Encumbrance_(accounting)"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.accounting.encumbrance",
       decl_name: "Encumbrance",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-type EncumbranceState<Q: Quantity, S: Scale> =
-  | Held { maximum_liability: Measure<Q, S, Nat> }
-  | Expended { actual: Measure<Q, S, Nat>, settled_at: Timestamp }
-  | Released { reason: NonEmptyStr, released_at: Timestamp }
+type EncumbranceState<Q: std.measure.Quantity, S: std.measure.Scale> =
+  | Held { maximum_liability: std.measure.Measure<Q, S, std.nat.Nat> }
+  | Expended { actual: std.measure.Measure<Q, S, std.nat.Nat>, settled_at: std.types.Timestamp }
+  | Released { reason: std.types.NonEmptyStr, released_at: std.types.Timestamp }
 
-type Encumbrance<Q: Quantity, S: Scale> {
-  reference: NonEmptyStr
+type Encumbrance<Q: std.measure.Quantity, S: std.measure.Scale> {
+  reference: std.types.NonEmptyStr
   state: EncumbranceState<Q, S>
 }
 
-type EncumbranceLedger<Q: Quantity, S: Scale> {
-  appropriation: Appropriation<Q, S>
-  entries: List<Encumbrance<Q, S>>
+type EncumbranceLedger<Q: std.measure.Quantity, S: std.measure.Scale> {
+  appropriation: extdeps.accounting.budget.Appropriation<Q, S>
+  entries: std.types.List<Encumbrance<Q, S>>
 }
 
-fn encumbrance_charge<Q: Quantity, S: Scale>(e: Encumbrance<Q, S>) -> Measure<Q, S, Nat> {
+fn encumbrance_charge<Q: std.measure.Quantity, S: std.measure.Scale>(e: Encumbrance<Q, S>) -> std.measure.Measure<Q, S, std.nat.Nat> {
   match e.state {
     Held { maximum_liability: m } => m
     Expended { actual: a, settled_at: _ } => a
-    Released { reason: _, released_at: _ } => Measure { count: 0 }
+    Released { reason: _, released_at: _ } => std.measure.Measure { count: 0 }
   }
 }
 
-fn committed_total<Q: Quantity, S: Scale>(ledger: EncumbranceLedger<Q, S>) -> Measure<Q, S, Nat> {
+fn committed_total<Q: std.measure.Quantity, S: std.measure.Scale>(ledger: EncumbranceLedger<Q, S>) -> std.measure.Measure<Q, S, std.nat.Nat> {
   fold(
     ledger.entries,
-    init: Measure { count: 0 },
-    f: (acc, e) => measure_add(a: acc, b: encumbrance_charge(e: e))
+    init: std.measure.Measure { count: 0 },
+    f: (acc, e) => std.measure.measure_add(a: acc, b: encumbrance_charge(e: e))
   )
 }
 
-type EncumbranceRefusal<Q: Quantity, S: Scale> =
+type EncumbranceRefusal<Q: std.measure.Quantity, S: std.measure.Scale> =
   | ExceedsAppropriation {
-      requested: Measure<Q, S, Nat>,
-      committed: Measure<Q, S, Nat>,
-      ceiling: Measure<Q, S, Nat>,
+      requested: std.measure.Measure<Q, S, std.nat.Nat>,
+      committed: std.measure.Measure<Q, S, std.nat.Nat>,
+      ceiling: std.measure.Measure<Q, S, std.nat.Nat>,
     }
-  | UnknownEncumbrance { reference: NonEmptyStr }
-  | DuplicateReference { reference: NonEmptyStr }
+  | UnknownEncumbrance { reference: std.types.NonEmptyStr }
+  | DuplicateReference { reference: std.types.NonEmptyStr }
   | ExpenditureExceedsEncumbrance {
-      reference: NonEmptyStr,
-      actual: Measure<Q, S, Nat>,
-      maximum_liability: Measure<Q, S, Nat>,
+      reference: std.types.NonEmptyStr,
+      actual: std.measure.Measure<Q, S, std.nat.Nat>,
+      maximum_liability: std.measure.Measure<Q, S, std.nat.Nat>,
     }
-  | AlreadyTerminal { reference: NonEmptyStr }
+  | AlreadyTerminal { reference: std.types.NonEmptyStr }
 
-type EncumbranceOutcome<Q: Quantity, S: Scale> =
+type EncumbranceOutcome<Q: std.measure.Quantity, S: std.measure.Scale> =
   | LedgerAdvanced { ledger: EncumbranceLedger<Q, S> }
   | EncumbranceRefused { refusal: EncumbranceRefusal<Q, S> }
 
-fn reserve_encumbrance<Q: Quantity, S: Scale>(
+fn reserve_encumbrance<Q: std.measure.Quantity, S: std.measure.Scale>(
   ledger: EncumbranceLedger<Q, S>,
-  reference: NonEmptyStr,
-  maximum_liability: Measure<Q, S, Nat>,
+  reference: std.types.NonEmptyStr,
+  maximum_liability: std.measure.Measure<Q, S, std.nat.Nat>,
 ) -> EncumbranceOutcome<Q, S> {
   match entry_matching(ledger: ledger, reference: reference) {
-    Cons { head: _, tail: _ } =>
+    std.algebra.Cons { head: _, tail: _ } =>
       EncumbranceRefused { refusal: DuplicateReference { reference: reference } }
-    Empty {} => reserve_fresh_reference(
+    std.algebra.Empty {} => reserve_fresh_reference(
       ledger: ledger,
       reference: reference,
       maximum_liability: maximum_liability,
@@ -94,14 +86,14 @@ fn reserve_encumbrance<Q: Quantity, S: Scale>(
   }
 }
 
-fn reserve_fresh_reference<Q: Quantity, S: Scale>(
+fn reserve_fresh_reference<Q: std.measure.Quantity, S: std.measure.Scale>(
   ledger: EncumbranceLedger<Q, S>,
-  reference: NonEmptyStr,
-  maximum_liability: Measure<Q, S, Nat>,
+  reference: std.types.NonEmptyStr,
+  maximum_liability: std.measure.Measure<Q, S, std.nat.Nat>,
 ) -> EncumbranceOutcome<Q, S> {
   let committed = committed_total(ledger: ledger)
-  let next = measure_add(a: committed, b: maximum_liability)
-  if measure_le(a: next, b: ledger.appropriation.ceiling) {
+  let next = std.measure.measure_add(a: committed, b: maximum_liability)
+  if std.measure.measure_le(a: next, b: ledger.appropriation.ceiling) {
     LedgerAdvanced {
       ledger: EncumbranceLedger {
         appropriation: ledger.appropriation,
@@ -124,11 +116,11 @@ fn reserve_fresh_reference<Q: Quantity, S: Scale>(
   }
 }
 
-fn entry_matching<Q: Quantity, S: Scale>(ledger: EncumbranceLedger<Q, S>, reference: NonEmptyStr) -> List<Encumbrance<Q, S>> {
+fn entry_matching<Q: std.measure.Quantity, S: std.measure.Scale>(ledger: EncumbranceLedger<Q, S>, reference: std.types.NonEmptyStr) -> std.types.List<Encumbrance<Q, S>> {
   ledger.entries |> filter(e => e.reference == reference)
 }
 
-fn held_liability<Q: Quantity, S: Scale>(e: Encumbrance<Q, S>) -> List<Measure<Q, S, Nat>> {
+fn held_liability<Q: std.measure.Quantity, S: std.measure.Scale>(e: Encumbrance<Q, S>) -> std.types.List<std.measure.Measure<Q, S, std.nat.Nat>> {
   match e.state {
     Held { maximum_liability: m } => [m]
     Expended { actual: _, settled_at: _ } => []
@@ -136,9 +128,9 @@ fn held_liability<Q: Quantity, S: Scale>(e: Encumbrance<Q, S>) -> List<Measure<Q
   }
 }
 
-fn replace_entry<Q: Quantity, S: Scale>(
+fn replace_entry<Q: std.measure.Quantity, S: std.measure.Scale>(
   ledger: EncumbranceLedger<Q, S>,
-  reference: NonEmptyStr,
+  reference: std.types.NonEmptyStr,
   next_state: EncumbranceState<Q, S>,
 ) -> EncumbranceLedger<Q, S> {
   EncumbranceLedger {
@@ -153,19 +145,19 @@ fn replace_entry<Q: Quantity, S: Scale>(
   }
 }
 
-type EncumbranceTransition<Q: Quantity, S: Scale> =
+type EncumbranceTransition<Q: std.measure.Quantity, S: std.measure.Scale> =
   | EntryAdvanced { entry: Encumbrance<Q, S> }
   | EntryRefused { refusal: EncumbranceRefusal<Q, S> }
 
-fn settle_entry<Q: Quantity, S: Scale>(
+fn settle_entry<Q: std.measure.Quantity, S: std.measure.Scale>(
   e: Encumbrance<Q, S>,
-  actual: Measure<Q, S, Nat>,
-  settled_at: Timestamp,
+  actual: std.measure.Measure<Q, S, std.nat.Nat>,
+  settled_at: std.types.Timestamp,
 ) -> EncumbranceTransition<Q, S> {
   match held_liability(e: e) {
-    Empty {} => EntryRefused { refusal: AlreadyTerminal { reference: e.reference } }
-    Cons { head: liability, tail: _ } =>
-      if measure_le(a: actual, b: liability) {
+    std.algebra.Empty {} => EntryRefused { refusal: AlreadyTerminal { reference: e.reference } }
+    std.algebra.Cons { head: liability, tail: _ } =>
+      if std.measure.measure_le(a: actual, b: liability) {
         EntryAdvanced { entry: Encumbrance { reference: e.reference, state: Expended { actual: actual, settled_at: settled_at } } }
       } else {
         EntryRefused {
@@ -179,21 +171,21 @@ fn settle_entry<Q: Quantity, S: Scale>(
   }
 }
 
-fn release_entry<Q: Quantity, S: Scale>(
+fn release_entry<Q: std.measure.Quantity, S: std.measure.Scale>(
   e: Encumbrance<Q, S>,
-  reason: NonEmptyStr,
-  released_at: Timestamp,
+  reason: std.types.NonEmptyStr,
+  released_at: std.types.Timestamp,
 ) -> EncumbranceTransition<Q, S> {
   match held_liability(e: e) {
-    Empty {} => EntryRefused { refusal: AlreadyTerminal { reference: e.reference } }
-    Cons { head: _, tail: _ } =>
+    std.algebra.Empty {} => EntryRefused { refusal: AlreadyTerminal { reference: e.reference } }
+    std.algebra.Cons { head: _, tail: _ } =>
       EntryAdvanced { entry: Encumbrance { reference: e.reference, state: Released { reason: reason, released_at: released_at } } }
   }
 }
 
-fn ledger_transition<Q: Quantity, S: Scale>(
+fn ledger_transition<Q: std.measure.Quantity, S: std.measure.Scale>(
   ledger: EncumbranceLedger<Q, S>,
-  reference: NonEmptyStr,
+  reference: std.types.NonEmptyStr,
   transition: EncumbranceTransition<Q, S>,
 ) -> EncumbranceOutcome<Q, S> {
   match transition {
@@ -202,28 +194,28 @@ fn ledger_transition<Q: Quantity, S: Scale>(
   }
 }
 
-fn settle_encumbrance<Q: Quantity, S: Scale>(
+fn settle_encumbrance<Q: std.measure.Quantity, S: std.measure.Scale>(
   ledger: EncumbranceLedger<Q, S>,
-  reference: NonEmptyStr,
-  actual: Measure<Q, S, Nat>,
-  settled_at: Timestamp,
+  reference: std.types.NonEmptyStr,
+  actual: std.measure.Measure<Q, S, std.nat.Nat>,
+  settled_at: std.types.Timestamp,
 ) -> EncumbranceOutcome<Q, S> {
   match entry_matching(ledger: ledger, reference: reference) {
-    Empty {} => EncumbranceRefused { refusal: UnknownEncumbrance { reference: reference } }
-    Cons { head: e, tail: _ } =>
+    std.algebra.Empty {} => EncumbranceRefused { refusal: UnknownEncumbrance { reference: reference } }
+    std.algebra.Cons { head: e, tail: _ } =>
       ledger_transition(ledger: ledger, reference: reference, transition: settle_entry(e: e, actual: actual, settled_at: settled_at))
   }
 }
 
-fn release_encumbrance<Q: Quantity, S: Scale>(
+fn release_encumbrance<Q: std.measure.Quantity, S: std.measure.Scale>(
   ledger: EncumbranceLedger<Q, S>,
-  reference: NonEmptyStr,
-  reason: NonEmptyStr,
-  released_at: Timestamp,
+  reference: std.types.NonEmptyStr,
+  reason: std.types.NonEmptyStr,
+  released_at: std.types.Timestamp,
 ) -> EncumbranceOutcome<Q, S> {
   match entry_matching(ledger: ledger, reference: reference) {
-    Empty {} => EncumbranceRefused { refusal: UnknownEncumbrance { reference: reference } }
-    Cons { head: e, tail: _ } =>
+    std.algebra.Empty {} => EncumbranceRefused { refusal: UnknownEncumbrance { reference: reference } }
+    std.algebra.Cons { head: e, tail: _ } =>
       ledger_transition(ledger: ledger, reference: reference, transition: release_entry(e: e, reason: reason, released_at: released_at))
   }
 }

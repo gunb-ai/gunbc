@@ -1,132 +1,103 @@
 module test.claim.fleet.fleet_cpu_heat_rejection_witness
 
-import std.types { Bool, Int, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.measure { hertz, millikelvin_per_watt_count, rpm_count, watt, watt_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_max_m12830_usage_power }
-import extdeps.cpu.amd { epyc_7702p_catalog }
-import extdeps.cooling.dynatron {
-  dynatron_w1_catalog, dynatron_a26_resistance_curve, dynatron_a38_resistance_curve, dynatron_a50_resistance_curve,
-}
-import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
-import product.node_power_envelope {
-  CpuDesignWorstCaseAtClockCeiling, CpuPowerDerived, CpuPowerScaledToClock, CpuRatedUsageAtClockCeiling, CpuUsageEvidenceForeign, cpu_power,
-}
-import product.cooler_heat_rejection {
-  BeyondConductionFloor, CoolerLawEstablished, CoolerLawRefused, CoolerLawResult, ExceedsFanMaximum,
-  RequiredCoolerFanSpeed, RequiredFanSpeed, SatisfiedAtFanFloor, TargetAllowsNoRise,
-  law_from_curve, law_from_rated_power, required_fan_speed,
-}
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_021171, operator_host_e2d4b7,
-}
-import gunbc.fleet.fleet_cpu_heat_rejection {
-  CoolerNotRated, CpuPackagePowerAtCeilingReading, HeatFromCatalogPower, HeatMeasuredAtCeiling,
-  HostCpuHeatRejection, HostHeatRejectionDerived, HostHeatRejectionUnresolved, HostCpuCoolingSubject, ProcessorKnown, ProcessorNotRead,
-  epyc_two_u_cooler_candidates, fleet_cpu_heat_rejection_target, host_heat_rejection, host_heat_rejection_on,
-  w1_law_source, CoolerInstalled, cpu_heat_at_clock,
-  CpuPackagePowerAtPartialLoadReading, cpu_package_power_at_partial_load_readings, partial_load_package_power, partial_load_readings_on,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn floor_is(r: CpuPackagePowerAtPartialLoadReading?, watts: Nat) -> Bool {
+fn floor_is(r: gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtPartialLoadReading?, watts: std.nat.Nat) -> Bool {
   match r {
-    Present { value: x } => watt_count(w: partial_load_package_power(r: x)) == watts
-    Absent => false
+    std.optional.Present { value: x } => std.measure.watt_count(w: gunbc.fleet.fleet_cpu_heat_rejection.partial_load_package_power(r: x)) == watts
+    std.optional.Absent => false
   }
 }
 
 test fn the_partial_load_readings_floor_loaded_power_on_the_package_rails() -> Bool {
-  let readings = cpu_package_power_at_partial_load_readings
-  let srv1 = partial_load_readings_on(host: operator_host_srv1, readings: readings)
-  let butch = partial_load_readings_on(host: operator_host_3598aa, readings: readings)
+  let readings = gunbc.fleet.fleet_cpu_heat_rejection.cpu_package_power_at_partial_load_readings
+  let srv1 = gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, readings: readings)
+  let butch = gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, readings: readings)
   readings.length() == 15
     && srv1.length() == 3
-    && partial_load_readings_on(host: operator_host_srv2, readings: readings).length() == 3
-    && partial_load_readings_on(host: operator_host_srv3, readings: readings).length() == 3
-    && partial_load_readings_on(host: operator_host_srv4, readings: readings).length() == 3
+    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, readings: readings).length() == 3
+    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, readings: readings).length() == 3
+    && gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, readings: readings).length() == 3
     && butch.length() == 3
     && floor_is(r: srv1.first(), watts: 37)
     && floor_is(r: srv1.last(), watts: 42)
-    && floor_is(r: partial_load_readings_on(host: operator_host_srv2, readings: readings).last(), watts: 32)
+    && floor_is(r: gunbc.fleet.fleet_cpu_heat_rejection.partial_load_readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, readings: readings).last(), watts: 32)
     && floor_is(r: butch.first(), watts: 28)
     && floor_is(r: butch.last(), watts: 26)
 }
 
 test fn the_m128_30_at_two_gigahertz_is_bounded_at_192_and_expected_at_101() -> Bool {
-  match cpu_power(cpu: altra_max_m12830_catalog, load: CpuDesignWorstCaseAtClockCeiling { ceiling: hertz(count: 2000000000) }, cap: Absent) {
-    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
-      watt_count(w: b) == 192 && watt_count(w: x) == 101
+  match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog, load: (product.node_power_envelope.CpuDesignWorstCaseAtClockCeiling { ceiling: std.measure.hertz(count: 2000000000) }), cap: std.optional.Absent) {
+    product.node_power_envelope.CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
+      std.measure.watt_count(w: b) == 192 && std.measure.watt_count(w: x) == 101
     _ => false
   }
 }
 
 test fn the_heat_anchor_is_usage_power_and_the_supply_anchor_is_design_power() -> Bool {
-  match cpu_power(cpu: altra_max_m12830_catalog, load: CpuRatedUsageAtClockCeiling { usage: altra_max_m12830_usage_power, ceiling: hertz(count: 2000000000) }, cap: Absent) {
-    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
-      watt_count(w: b) == 141 && watt_count(w: x) == 74
+  match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog, load: (product.node_power_envelope.CpuRatedUsageAtClockCeiling { usage: extdeps.cpu.ampere.altra_max_m12830_usage_power, ceiling: std.measure.hertz(count: 2000000000) }), cap: std.optional.Absent) {
+    product.node_power_envelope.CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
+      std.measure.watt_count(w: b) == 141 && std.measure.watt_count(w: x) == 74
     _ => false
-  } && match cpu_power(cpu: epyc_7702p_catalog, load: CpuRatedUsageAtClockCeiling { usage: altra_max_m12830_usage_power, ceiling: hertz(count: 1500000000) }, cap: Absent) {
-    CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => true
+  } && match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.amd.epyc_7702p_catalog, load: (product.node_power_envelope.CpuRatedUsageAtClockCeiling { usage: extdeps.cpu.ampere.altra_max_m12830_usage_power, ceiling: std.measure.hertz(count: 1500000000) }), cap: std.optional.Absent) {
+    product.node_power_envelope.CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => true
     _ => false
-  } && match cpu_heat_at_clock(cpu: epyc_7702p_catalog, ceiling: hertz(count: 1500000000)) {
-    CpuPowerScaledToClock { bound: _, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } => watt_count(w: x) == 102
+  } && match gunbc.fleet.fleet_cpu_heat_rejection.cpu_heat_at_clock(cpu: extdeps.cpu.amd.epyc_7702p_catalog, ceiling: std.measure.hertz(count: 1500000000)) {
+    product.node_power_envelope.CpuPowerScaledToClock { bound: _, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } => std.measure.watt_count(w: x) == 102
     _ => false
   }
 }
 
 test fn a_ceiling_at_the_nominal_clock_is_the_design_power() -> Bool {
-  match cpu_power(cpu: altra_max_m12830_catalog, load: CpuDesignWorstCaseAtClockCeiling { ceiling: hertz(count: 3000000000) }, cap: Absent) {
-    CpuPowerDerived { watts: w, standing: _ } => watt_count(w: w) == 250
+  match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog, load: (product.node_power_envelope.CpuDesignWorstCaseAtClockCeiling { ceiling: std.measure.hertz(count: 3000000000) }), cap: std.optional.Absent) {
+    product.node_power_envelope.CpuPowerDerived { watts: w, standing: _ } => std.measure.watt_count(w: w) == 250
     _ => false
   }
 }
 
-fn law_floor(result: CoolerLawResult) -> Int {
+fn law_floor(result: product.cooler_heat_rejection.CoolerLawResult) -> Int {
   match result {
-    CoolerLawEstablished { law: l } => millikelvin_per_watt_count(r: l.conduction_floor)
-    CoolerLawRefused { cause: _ } => 0 - 1
+    product.cooler_heat_rejection.CoolerLawEstablished { law: l } => std.measure.millikelvin_per_watt_count(r: l.conduction_floor)
+    product.cooler_heat_rejection.CoolerLawRefused { cause: _ } => 0 - 1
   }
 }
 
-fn law_coefficient(result: CoolerLawResult) -> Int {
+fn law_coefficient(result: product.cooler_heat_rejection.CoolerLawResult) -> Int {
   match result {
-    CoolerLawEstablished { law: l } => l.convective_coefficient
-    CoolerLawRefused { cause: _ } => 0 - 1
+    product.cooler_heat_rejection.CoolerLawEstablished { law: l } => l.convective_coefficient
+    product.cooler_heat_rejection.CoolerLawRefused { cause: _ } => 0 - 1
   }
 }
 
 test fn every_fitted_law_is_raised_to_its_highest_published_point() -> Bool {
-  law_coefficient(result: law_from_curve(curve: dynatron_a38_resistance_curve)) == 616000
-    && law_floor(result: law_from_curve(curve: dynatron_a38_resistance_curve)) == 90
-    && law_coefficient(result: law_from_curve(curve: dynatron_a26_resistance_curve)) == 744000
-    && law_floor(result: law_from_curve(curve: dynatron_a26_resistance_curve)) == 76
-    && law_coefficient(result: law_from_curve(curve: dynatron_a50_resistance_curve)) == 384000
-    && law_floor(result: law_from_curve(curve: dynatron_a50_resistance_curve)) == 79
+  law_coefficient(result: product.cooler_heat_rejection.law_from_curve(curve: extdeps.cooling.dynatron.dynatron_a38_resistance_curve)) == 616000
+    && law_floor(result: product.cooler_heat_rejection.law_from_curve(curve: extdeps.cooling.dynatron.dynatron_a38_resistance_curve)) == 90
+    && law_coefficient(result: product.cooler_heat_rejection.law_from_curve(curve: extdeps.cooling.dynatron.dynatron_a26_resistance_curve)) == 744000
+    && law_floor(result: product.cooler_heat_rejection.law_from_curve(curve: extdeps.cooling.dynatron.dynatron_a26_resistance_curve)) == 76
+    && law_coefficient(result: product.cooler_heat_rejection.law_from_curve(curve: extdeps.cooling.dynatron.dynatron_a50_resistance_curve)) == 384000
+    && law_floor(result: product.cooler_heat_rejection.law_from_curve(curve: extdeps.cooling.dynatron.dynatron_a50_resistance_curve)) == 79
 }
 
 test fn a_rated_power_only_cooler_is_all_convective() -> Bool {
-  let r = law_from_rated_power(cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog)
+  let r = product.cooler_heat_rejection.law_from_rated_power(cooler: extdeps.cooling.dynatron.dynatron_w1_catalog, fan: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog)
   law_coefficient(result: r) == 2860000 && law_floor(result: r) == 0
 }
 
-fn speed_of(r: RequiredCoolerFanSpeed) -> Int {
+fn speed_of(r: product.cooler_heat_rejection.RequiredCoolerFanSpeed) -> Int {
   match r {
-    RequiredFanSpeed { speed: s } => rpm_count(s)
-    SatisfiedAtFanFloor { floor: f, required: _ } => 0 - rpm_count(f)
-    ExceedsFanMaximum { required: _, maximum: _ } => 0 - 1
-    BeyondConductionFloor { allowed: _, conduction_floor: _ } => 0 - 2
-    TargetAllowsNoRise { inlet: _, held_at: _ } => 0 - 3
+    product.cooler_heat_rejection.RequiredFanSpeed { speed: s } => std.measure.rpm_count(s)
+    product.cooler_heat_rejection.SatisfiedAtFanFloor { floor: f, required: _ } => 0 - std.measure.rpm_count(f)
+    product.cooler_heat_rejection.ExceedsFanMaximum { required: _, maximum: _ } => 0 - 1
+    product.cooler_heat_rejection.BeyondConductionFloor { allowed: _, conduction_floor: _ } => 0 - 2
+    product.cooler_heat_rejection.TargetAllowsNoRise { inlet: _, held_at: _ } => 0 - 3
   }
 }
 
 fn w1_speed_for(heat: Int) -> Int {
-  match law_from_rated_power(cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog) {
-    CoolerLawEstablished { law: l } => speed_of(r: required_fan_speed(law: l, heat: watt(count: heat), target: fleet_cpu_heat_rejection_target))
-    CoolerLawRefused { cause: _ } => 0 - 9
+  match product.cooler_heat_rejection.law_from_rated_power(cooler: extdeps.cooling.dynatron.dynatron_w1_catalog, fan: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog) {
+    product.cooler_heat_rejection.CoolerLawEstablished { law: l } => speed_of(r: product.cooler_heat_rejection.required_fan_speed(law: l, heat: std.measure.watt(count: heat), target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target))
+    product.cooler_heat_rejection.CoolerLawRefused { cause: _ } => 0 - 9
   }
 }
 
@@ -134,67 +105,67 @@ test fn the_w1_needs_5258_rpm_for_101_watts_and_cannot_carry_300() -> Bool {
   w1_speed_for(heat: 101) == 5258 && w1_speed_for(heat: 300) == 0 - 1
 }
 
-fn derived_speeds_are(r: HostCpuHeatRejection, bound: Int, expected: Int) -> Bool {
+fn derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.HostCpuHeatRejection, bound: Int, expected: Int) -> Bool {
   match r {
-    HostHeatRejectionDerived { host: _, heat: _, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
+    gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: _, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
       speed_of(r: b) == bound && speed_of(r: x) == expected
-    HostHeatRejectionUnresolved { host: _, gap: _ } => false
+    gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: _ } => false
   }
 }
 
 test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
-  let subject = HostCpuCoolingSubject {
-    host: operator_host_e2d4b7,
-    processor: ProcessorKnown { cpu: epyc_7702p_catalog },
-    cooler: epyc_two_u_cooler_candidates,
-    bound_on: "supplied" as NonEmptyStr,
+  let subject = gunbc.fleet.fleet_cpu_heat_rejection.HostCpuCoolingSubject {
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    processor: gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog },
+    cooler: gunbc.fleet.fleet_cpu_heat_rejection.epyc_two_u_cooler_candidates,
+    bound_on: "supplied" as std.types.NonEmptyStr,
   }
-  derived_speeds_are(r: host_heat_rejection(subject: subject, readings: [], target: fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
+  derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
 }
 
 test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
-  let subject = HostCpuCoolingSubject {
-    host: operator_host_srv3,
-    processor: ProcessorKnown { cpu: altra_max_m12830_catalog },
-    cooler: CoolerInstalled { source: w1_law_source },
-    bound_on: "supplied" as NonEmptyStr,
+  let subject = gunbc.fleet.fleet_cpu_heat_rejection.HostCpuCoolingSubject {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    processor: gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog },
+    cooler: gunbc.fleet.fleet_cpu_heat_rejection.CoolerInstalled { source: gunbc.fleet.fleet_cpu_heat_rejection.w1_law_source },
+    bound_on: "supplied" as std.types.NonEmptyStr,
   }
-  let reading = CpuPackagePowerAtCeilingReading {
-    host: operator_host_srv3,
-    ceiling: hertz(count: 2000000000),
-    package_power: watt(count: 80),
-    observed_on: "supplied for this claim" as NonEmptyStr,
+  let reading = gunbc.fleet.fleet_cpu_heat_rejection.CpuPackagePowerAtCeilingReading {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    ceiling: std.measure.hertz(count: 2000000000),
+    package_power: std.measure.watt(count: 80),
+    observed_on: "supplied for this claim" as std.types.NonEmptyStr,
   }
-  match host_heat_rejection(subject: subject, readings: [reading], target: fleet_cpu_heat_rejection_target) {
-    HostHeatRejectionDerived { host: _, heat: HeatMeasuredAtCeiling { reading: _ }, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [reading], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
+    gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatMeasuredAtCeiling { reading: _ }, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
       speed_of(r: b) == 4164 && speed_of(r: x) == 4164
     _ => false
   }
 }
 
 test fn srv3_is_answered_through_its_ceiling_the_usage_anchor_and_the_w1_law() -> Bool {
-  match host_heat_rejection_on(host: operator_host_srv3) {
-    Present { value: HostHeatRejectionDerived { host: _, heat: HeatFromCatalogPower { power: CpuPowerScaledToClock { bound: pb, expected: px, ceiling: _, anchor_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
-      watt_count(w: pb) == 119 && watt_count(w: px) == 47
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatFromCatalogPower { power: product.node_power_envelope.CpuPowerScaledToClock { bound: pb, expected: px, ceiling: _, anchor_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
+      std.measure.watt_count(w: pb) == 119 && std.measure.watt_count(w: px) == 47
         && speed_of(r: b) == 6191 && speed_of(r: x) == 2445 && n == 1
     _ => false
   }
 }
 
 test fn an_unrated_cooler_and_an_unread_processor_refuse() -> Bool {
-  (match host_heat_rejection_on(host: operator_host_srv1) {
-    Present { value: HostHeatRejectionUnresolved { host: _, gap: CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
+  (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
     _ => false
   })
-    && (match host_heat_rejection_on(host: operator_host_021171) {
-      Present { value: HostHeatRejectionUnresolved { host: _, gap: ProcessorNotRead { read_obligation: _ } } } => true
+    && (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+      std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.ProcessorNotRead { read_obligation: _ } } } => true
       _ => false
     })
 }
 
 test fn butch_at_its_1600_megahertz_cap_asks_the_w1_for_5675_and_2341_rpm() -> Bool {
-  match host_heat_rejection_on(host: operator_host_3598aa) {
-    Present { value: r } => derived_speeds_are(r: r, bound: 5675, expected: 2341)
-    Absent => false
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Present { value: r } => derived_speeds_are(r: r, bound: 5675, expected: 2341)
+    std.optional.Absent => false
   }
 }

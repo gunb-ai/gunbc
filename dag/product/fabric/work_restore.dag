@@ -1,35 +1,7 @@
 module product.fabric.work_restore
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.algebra { skip, list_at_optional }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.judgment_contract { length_prefixed_encode, length_prefixed_decode }
-import std.content_hash { serialize_content_hash, parse_content_hash }
-import std.measure { hardware_thread_count, hardware_thread_count_value, byte_size, byte_size_count }
-import extdeps.toolchain.types {
-  Architecture, X86_64, X86, Aarch64, Arm, Armv7, Mips, Mipsel, Mips64, Mips64el, Riscv64, Wasm32,
-  architecture_diagnostic_name,
-}
-import product.fabric.envelope { ResourceEnvelope, CpuRequirement, MemoryRequirement }
-import product.fabric.isolation {
-  IsolationGuarantee, IsolationProfile, isolation_guarantee_label,
-  FreshWritableRoot, PrivateProcessNamespace, PrivateNetworkNamespace, PrivateUserNamespace,
-  AttemptScopedSecrets, DefaultDenyEgress, DedicatedKernel, DedicatedDevice,
-}
-import product.fabric.identity { WorkKey }
-import product.fabric.work {
-  Work, WorkContract, WorkExecution, MaterializedProgram, OfferedService, WorkStep, ResumabilityTier,
-  ReceiptSatisfiable, IdempotentUnderKey, OpaqueEffects, ProgramRef, ArtifactManifestRef, EffectContractRef,
-  OutputContractRef, SourceManifestRef, ServiceInterfaceRef, DeclaredOutputObligations, OutputObligation,
-  OutputObligationKind, OutputArtifactObligation, TerminalResultObligation, OutputObligationId,
-  output_obligation_kind_material, ExecutionRequirements, CapacityClass, ControlPlaneCapacity,
-  CustomerExecutableCapacity, capacity_class_wire, CapabilityManifestRef, TrustDomainRef, Shape,
-  HardRequirements, RevocationStanding, RevocationAccepted, WarmResidencyRequired, revocation_standing_wire,
-  work_for,
-}
 
-data work_restore_schema_tag: NonEmptyStr = "gunbc.work_restore/1"
+data work_restore_schema_tag: std.types.NonEmptyStr = "gunbc.work_restore/1"
 
 type UnsupportedAxis = GpuAxis | StorageAxis | NetworkAxis
 
@@ -37,77 +9,77 @@ type WorkRestoreRefusal
   = RestoreTruncated
   | RestoreNotCanonical { field_index: Int }
   | RestoreSchemaUnknown { found: String }
-  | RestoreFieldInvalid { field: NonEmptyStr }
+  | RestoreFieldInvalid { field: std.types.NonEmptyStr }
   | RestoreTrailingFields { count: Int }
-  | RestoreUnsupportedAxes { axes: List<UnsupportedAxis> }
+  | RestoreUnsupportedAxes { axes: std.types.List<UnsupportedAxis> }
   | RestorePrincipalMismatch { stored: String }
-  | RestoreKeyMismatch { stored: String, derived: WorkKey }
+  | RestoreKeyMismatch { stored: String, derived: product.fabric.identity.WorkKey }
 
 type WorkRestoration
-  = WorkRestored { work: Work<NonEmptyStr> }
+  = WorkRestored { work: product.fabric.work.Work<std.types.NonEmptyStr> }
   | WorkRestoreRefused { cause: WorkRestoreRefusal }
 
 type WorkPersistence
   = WorkPersisted { wire: String }
-  | WorkPersistRefused { axes: List<UnsupportedAxis> }
+  | WorkPersistRefused { axes: std.types.List<UnsupportedAxis> }
 
-fn enc_nonempty(s: NonEmptyStr) -> String {
-  length_prefixed_encode(s: s as String)
+fn enc_nonempty(s: std.types.NonEmptyStr) -> String {
+  std.judgment_contract.length_prefixed_encode(s: s as String)
 }
 
 fn flag_wire(b: Bool) -> String {
   if b { "1" } else { "0" }
 }
 
-fn present_axis(present: Bool, axis: UnsupportedAxis) -> List<UnsupportedAxis> {
+fn present_axis(present: Bool, axis: UnsupportedAxis) -> std.types.List<UnsupportedAxis> {
   if present { [axis] } else { [] }
 }
 
-fn envelope_unsupported_axes(e: ResourceEnvelope) -> List<UnsupportedAxis> {
+fn envelope_unsupported_axes(e: product.fabric.envelope.ResourceEnvelope) -> std.types.List<UnsupportedAxis> {
   present_axis(present: match e.gpu { Present { value: _ } => true  Absent => false }, axis: GpuAxis {})
     + present_axis(present: match e.storage { Present { value: _ } => true  Absent => false }, axis: StorageAxis {})
     + present_axis(present: match e.network { Present { value: _ } => true  Absent => false }, axis: NetworkAxis {})
 }
 
-fn execution_fields(x: WorkExecution) -> List<String> {
+fn execution_fields(x: product.fabric.work.WorkExecution) -> std.types.List<String> {
   match x {
-    MaterializedProgram { program, source, runtime_closure } =>
+    product.fabric.work.MaterializedProgram { program, source, runtime_closure } =>
       ["program", program as String, source as String, runtime_closure as String]
-    OfferedService { interface } => ["service", interface as String]
+    product.fabric.work.OfferedService { interface } => ["service", interface as String]
   }
 }
 
-fn step_fields(s: WorkStep) -> List<String> {
+fn step_fields(s: product.fabric.work.WorkStep) -> std.types.List<String> {
   concat([s.step_id as String], match s.resumability {
-    ReceiptSatisfiable => ["receipt"]
-    IdempotentUnderKey { idempotency_key: k } => ["idempotent", serialize_content_hash(hash: k) as String]
-    OpaqueEffects { reason } => ["opaque", reason as String]
+    product.fabric.work.ReceiptSatisfiable => ["receipt"]
+    product.fabric.work.IdempotentUnderKey { idempotency_key: k } => ["idempotent", std.content_hash.serialize_content_hash(hash: k) as String]
+    product.fabric.work.OpaqueEffects { reason } => ["opaque", reason as String]
   })
 }
 
-fn obligation_fields(o: OutputObligation) -> List<String> {
-  [o.id as String, output_obligation_kind_material(kind: o.kind) as String]
+fn obligation_fields(o: product.fabric.work.OutputObligation) -> std.types.List<String> {
+  [o.id as String, product.fabric.work.output_obligation_kind_material(kind: o.kind) as String]
 }
 
-fn cpu_fields(c: CpuRequirement?) -> List<String> {
+fn cpu_fields(c: product.fabric.envelope.CpuRequirement?) -> std.types.List<String> {
   match c {
     Absent => ["0"]
     Present { value: cpu } =>
-      concat(["1", to_string(hardware_thread_count_value(t: cpu.min_threads))], match cpu.architecture {
+      concat(["1", to_string(std.measure.hardware_thread_count_value(t: cpu.min_threads))], match cpu.architecture {
         Absent => ["0"]
-        Present { value: a } => ["1", architecture_diagnostic_name(arch: a) as String]
+        Present { value: a } => ["1", extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String]
       })
   }
 }
 
-fn memory_fields(m: MemoryRequirement?) -> List<String> {
+fn memory_fields(m: product.fabric.envelope.MemoryRequirement?) -> std.types.List<String> {
   match m {
     Absent => ["0"]
-    Present { value: mem } => ["1", to_string(byte_size_count(b: mem.min_bytes))]
+    Present { value: mem } => ["1", to_string(std.measure.byte_size_count(b: mem.min_bytes))]
   }
 }
 
-fn work_wire_fields(work: Work<NonEmptyStr>) -> List<String> {
+fn work_wire_fields(work: product.fabric.work.Work<std.types.NonEmptyStr>) -> std.types.List<String> {
   let c = work.contract
   let r = work.requirements
   concat(
@@ -118,38 +90,38 @@ fn work_wire_fields(work: Work<NonEmptyStr>) -> List<String> {
     [c.inputs as String, c.effect_contract as String, c.output_contract as String],
     [to_string(c.output_obligations.required |> count())],
     c.output_obligations.required |> flat_map(o => obligation_fields(o: o)),
-    [capacity_class_wire(c: r.capacity_class) as String, r.capabilities as String, r.trust_domain as String],
+    [product.fabric.work.capacity_class_wire(c: r.capacity_class) as String, r.capabilities as String, r.trust_domain as String],
     [to_string(r.isolation.guarantees |> count())],
-    r.isolation.guarantees |> map(g => isolation_guarantee_label(g: g)),
-    [revocation_standing_wire(s: r.revocation) as String],
-    [to_string(hardware_thread_count_value(t: r.shape.hard.threads))],
+    r.isolation.guarantees |> map(g => product.fabric.isolation.isolation_guarantee_label(g: g)),
+    [product.fabric.work.revocation_standing_wire(s: r.revocation) as String],
+    [to_string(std.measure.hardware_thread_count_value(t: r.shape.hard.threads))],
     cpu_fields(c: r.shape.envelope.cpu),
     memory_fields(m: r.shape.envelope.memory),
     ["0", "0", "0"]
   )
 }
 
-fn work_persist(work: Work<NonEmptyStr>) -> WorkPersistence {
+fn work_persist(work: product.fabric.work.Work<std.types.NonEmptyStr>) -> WorkPersistence {
   let axes = envelope_unsupported_axes(e: work.requirements.shape.envelope)
   if (axes |> count()) > 0 {
     WorkPersistRefused { axes: axes }
   } else {
-    WorkPersisted { wire: join(work_wire_fields(work: work) |> map(f => length_prefixed_encode(s: f)), "") }
+    WorkPersisted { wire: join(work_wire_fields(work: work) |> map(f => std.judgment_contract.length_prefixed_encode(s: f)), "") }
   }
 }
 
 type Tokenized
-  = TokenizedOk { fields: List<String> }
+  = TokenizedOk { fields: std.types.List<String> }
   | TokenizedRefused { cause: WorkRestoreRefusal }
 
 fn tokenize(text: String, index: Int) -> Tokenized {
   if text == "" {
     TokenizedOk { fields: [] }
   } else {
-    match length_prefixed_decode(s: text) {
+    match std.judgment_contract.length_prefixed_decode(s: text) {
       Absent => TokenizedRefused { cause: RestoreTruncated {} }
       Present { value: f } =>
-        if join([length_prefixed_encode(s: f.value), f.rest], "") != text {
+        if join([std.judgment_contract.length_prefixed_encode(s: f.value), f.rest], "") != text {
           TokenizedRefused { cause: RestoreNotCanonical { field_index: index } }
         } else {
           match tokenize(text: f.rest, index: index + 1) {
@@ -162,34 +134,34 @@ fn tokenize(text: String, index: Int) -> Tokenized {
 }
 
 type Decoded<T>
-  = DecodedOk { value: T, rest: List<String> }
+  = DecodedOk { value: T, rest: std.types.List<String> }
   | DecodedRefused { cause: WorkRestoreRefusal }
 
-fn decoded_then<A, B>(d: Decoded<A>, f: fn(A, List<String>) -> Decoded<B>) -> Decoded<B> {
+fn decoded_then<A, B>(d: Decoded<A>, f: fn(A, std.types.List<String>) -> Decoded<B>) -> Decoded<B> {
   match d {
     DecodedRefused { cause } => DecodedRefused { cause: cause }
     DecodedOk { value, rest } => f(value, rest)
   }
 }
 
-fn rd_text(fields: List<String>) -> Decoded<String> {
-  match list_at_optional(xs: fields, index: 0) {
+fn rd_text(fields: std.types.List<String>) -> Decoded<String> {
+  match std.algebra.list_at_optional(xs: fields, index: 0) {
     Absent => DecodedRefused { cause: RestoreTruncated {} }
     Present { value: v } => DecodedOk { value: v, rest: fields |> skip(n: 1) }
   }
 }
 
-fn rd_named(fields: List<String>, field: NonEmptyStr) -> Decoded<NonEmptyStr> {
+fn rd_named(fields: std.types.List<String>, field: std.types.NonEmptyStr) -> Decoded<std.types.NonEmptyStr> {
   decoded_then(rd_text(fields: fields), fn(t, rest) {
     if t == "" {
       DecodedRefused { cause: RestoreFieldInvalid { field: field } }
     } else {
-      DecodedOk { value: t as NonEmptyStr, rest: rest }
+      DecodedOk { value: t as std.types.NonEmptyStr, rest: rest }
     }
   })
 }
 
-fn find_wire<T>(candidates: List<T>, wire: fn(T) -> String, text: String) -> T? {
+fn find_wire<T>(candidates: std.types.List<T>, wire: fn(T) -> String, text: String) -> T? {
   fold(candidates, init: none, f: fn(acc, c) {
     match acc {
       Present { value: _ } => acc
@@ -198,7 +170,7 @@ fn find_wire<T>(candidates: List<T>, wire: fn(T) -> String, text: String) -> T? 
   })
 }
 
-fn rd_tagged<T>(fields: List<String>, field: NonEmptyStr, candidates: List<T>, wire: fn(T) -> String) -> Decoded<T> {
+fn rd_tagged<T>(fields: std.types.List<String>, field: std.types.NonEmptyStr, candidates: std.types.List<T>, wire: fn(T) -> String) -> Decoded<T> {
   decoded_then(rd_text(fields: fields), fn(t, rest) {
     match find_wire(candidates: candidates, wire: wire, text: t) {
       Absent => DecodedRefused { cause: RestoreFieldInvalid { field: field } }
@@ -207,7 +179,7 @@ fn rd_tagged<T>(fields: List<String>, field: NonEmptyStr, candidates: List<T>, w
   })
 }
 
-fn rd_nat(fields: List<String>, field: NonEmptyStr) -> Decoded<Nat> {
+fn rd_nat(fields: std.types.List<String>, field: std.types.NonEmptyStr) -> Decoded<std.nat.Nat> {
   decoded_then(rd_text(fields: fields), fn(t, rest) {
     match parse_int(s: t) {
       Absent => DecodedRefused { cause: RestoreFieldInvalid { field: field } }
@@ -215,7 +187,7 @@ fn rd_nat(fields: List<String>, field: NonEmptyStr) -> Decoded<Nat> {
         if to_string(n) != t {
           DecodedRefused { cause: RestoreFieldInvalid { field: field } }
         } else {
-          match checked_int_to_nat(n: n) {
+          match std.checked_arithmetic.checked_int_to_nat(n: n) {
             Absent => DecodedRefused { cause: RestoreFieldInvalid { field: field } }
             Present { value: k } => DecodedOk { value: k, rest: rest }
           }
@@ -224,7 +196,7 @@ fn rd_nat(fields: List<String>, field: NonEmptyStr) -> Decoded<Nat> {
   })
 }
 
-fn rd_count(fields: List<String>, field: NonEmptyStr) -> Decoded<Int> {
+fn rd_count(fields: std.types.List<String>, field: std.types.NonEmptyStr) -> Decoded<Int> {
   decoded_then(rd_text(fields: fields), fn(t, rest) {
     match parse_int(s: t) {
       Absent => DecodedRefused { cause: RestoreFieldInvalid { field: field } }
@@ -238,7 +210,7 @@ fn rd_count(fields: List<String>, field: NonEmptyStr) -> Decoded<Int> {
   })
 }
 
-fn rd_flag(fields: List<String>, field: NonEmptyStr) -> Decoded<Bool> {
+fn rd_flag(fields: std.types.List<String>, field: std.types.NonEmptyStr) -> Decoded<Bool> {
   decoded_then(rd_text(fields: fields), fn(t, rest) {
     if t == "0" {
       DecodedOk { value: false, rest: rest }
@@ -250,7 +222,7 @@ fn rd_flag(fields: List<String>, field: NonEmptyStr) -> Decoded<Bool> {
   })
 }
 
-fn rd_list<T>(fields: List<String>, n: Int, item: fn(List<String>) -> Decoded<T>) -> Decoded<List<T>> {
+fn rd_list<T>(fields: std.types.List<String>, n: Int, item: fn(std.types.List<String>) -> Decoded<T>) -> Decoded<std.types.List<T>> {
   if n == 0 {
     DecodedOk { value: [], rest: fields }
   } else {
@@ -262,23 +234,23 @@ fn rd_list<T>(fields: List<String>, n: Int, item: fn(List<String>) -> Decoded<T>
   }
 }
 
-data all_capacity_classes: List<CapacityClass> = [ControlPlaneCapacity {}, CustomerExecutableCapacity {}]
-data all_revocation_standings: List<RevocationStanding> = [RevocationAccepted {}, WarmResidencyRequired {}]
-data all_obligation_kinds: List<OutputObligationKind> = [OutputArtifactObligation {}, TerminalResultObligation {}]
-data all_isolation_guarantees: List<IsolationGuarantee> = [
-  FreshWritableRoot {}, PrivateProcessNamespace {}, PrivateNetworkNamespace {}, PrivateUserNamespace {},
-  AttemptScopedSecrets {}, DefaultDenyEgress {}, DedicatedKernel {}, DedicatedDevice {},
+data all_capacity_classes: std.types.List<product.fabric.work.CapacityClass> = [product.fabric.work.ControlPlaneCapacity {}, product.fabric.work.CustomerExecutableCapacity {}]
+data all_revocation_standings: std.types.List<product.fabric.work.RevocationStanding> = [product.fabric.work.RevocationAccepted {}, product.fabric.work.WarmResidencyRequired {}]
+data all_obligation_kinds: std.types.List<product.fabric.work.OutputObligationKind> = [product.fabric.work.OutputArtifactObligation {}, product.fabric.work.TerminalResultObligation {}]
+data all_isolation_guarantees: std.types.List<product.fabric.isolation.IsolationGuarantee> = [
+  product.fabric.isolation.FreshWritableRoot {}, product.fabric.isolation.PrivateProcessNamespace {}, product.fabric.isolation.PrivateNetworkNamespace {}, product.fabric.isolation.PrivateUserNamespace {},
+  product.fabric.isolation.AttemptScopedSecrets {}, product.fabric.isolation.DefaultDenyEgress {}, product.fabric.isolation.DedicatedKernel {}, product.fabric.isolation.DedicatedDevice {},
 ]
-data all_architectures: List<Architecture> = [X86_64 {}, X86 {}, Aarch64 {}, Arm {}, Armv7 {}, Mips {}, Mipsel {}, Mips64 {}, Mips64el {}, Riscv64 {}, Wasm32 {}]
+data all_architectures: std.types.List<extdeps.toolchain.types.Architecture> = [extdeps.toolchain.types.X86_64 {}, extdeps.toolchain.types.X86 {}, extdeps.toolchain.types.Aarch64 {}, extdeps.toolchain.types.Arm {}, extdeps.toolchain.types.Armv7 {}, extdeps.toolchain.types.Mips {}, extdeps.toolchain.types.Mipsel {}, extdeps.toolchain.types.Mips64 {}, extdeps.toolchain.types.Mips64el {}, extdeps.toolchain.types.Riscv64 {}, extdeps.toolchain.types.Wasm32 {}]
 
-fn rd_execution(fields: List<String>) -> Decoded<WorkExecution> {
+fn rd_execution(fields: std.types.List<String>) -> Decoded<product.fabric.work.WorkExecution> {
   decoded_then(rd_text(fields: fields), fn(tag, r0) {
     if tag == "program" {
       decoded_then(rd_named(fields: r0, field: "program"), fn(program, r1) {
         decoded_then(rd_named(fields: r1, field: "source"), fn(source, r2) {
           decoded_then(rd_named(fields: r2, field: "runtime_closure"), fn(closure, r3) {
             DecodedOk {
-              value: MaterializedProgram { program: program as ProgramRef, source: source as SourceManifestRef, runtime_closure: closure as ArtifactManifestRef },
+              value: product.fabric.work.MaterializedProgram { program: program as product.fabric.work.ProgramRef, source: source as product.fabric.work.SourceManifestRef, runtime_closure: closure as product.fabric.work.ArtifactManifestRef },
               rest: r3,
             }
           })
@@ -286,7 +258,7 @@ fn rd_execution(fields: List<String>) -> Decoded<WorkExecution> {
       })
     } else if tag == "service" {
       decoded_then(rd_named(fields: r0, field: "interface"), fn(iface, r1) {
-        DecodedOk { value: OfferedService { interface: iface as ServiceInterfaceRef }, rest: r1 }
+        DecodedOk { value: product.fabric.work.OfferedService { interface: iface as product.fabric.work.ServiceInterfaceRef }, rest: r1 }
       })
     } else {
       DecodedRefused { cause: RestoreFieldInvalid { field: "execution" } }
@@ -294,21 +266,21 @@ fn rd_execution(fields: List<String>) -> Decoded<WorkExecution> {
   })
 }
 
-fn rd_step(fields: List<String>) -> Decoded<WorkStep> {
+fn rd_step(fields: std.types.List<String>) -> Decoded<product.fabric.work.WorkStep> {
   decoded_then(rd_named(fields: fields, field: "step_id"), fn(id, r0) {
     decoded_then(rd_text(fields: r0), fn(tag, r1) {
       if tag == "receipt" {
-        DecodedOk { value: WorkStep { step_id: id, resumability: ReceiptSatisfiable {} }, rest: r1 }
+        DecodedOk { value: product.fabric.work.WorkStep { step_id: id, resumability: product.fabric.work.ReceiptSatisfiable {} }, rest: r1 }
       } else if tag == "idempotent" {
         decoded_then(rd_text(fields: r1), fn(k, r2) {
-          match parse_content_hash(wire: k) {
+          match std.content_hash.parse_content_hash(wire: k) {
             Absent => DecodedRefused { cause: RestoreFieldInvalid { field: "idempotency_key" } }
-            Present { value: h } => DecodedOk { value: WorkStep { step_id: id, resumability: IdempotentUnderKey { idempotency_key: h } }, rest: r2 }
+            Present { value: h } => DecodedOk { value: product.fabric.work.WorkStep { step_id: id, resumability: product.fabric.work.IdempotentUnderKey { idempotency_key: h } }, rest: r2 }
           }
         })
       } else if tag == "opaque" {
         decoded_then(rd_named(fields: r1, field: "opaque_reason"), fn(reason, r2) {
-          DecodedOk { value: WorkStep { step_id: id, resumability: OpaqueEffects { reason: reason } }, rest: r2 }
+          DecodedOk { value: product.fabric.work.WorkStep { step_id: id, resumability: product.fabric.work.OpaqueEffects { reason: reason } }, rest: r2 }
         })
       } else {
         DecodedRefused { cause: RestoreFieldInvalid { field: "resumability" } }
@@ -317,29 +289,29 @@ fn rd_step(fields: List<String>) -> Decoded<WorkStep> {
   })
 }
 
-fn rd_obligation(fields: List<String>) -> Decoded<OutputObligation> {
+fn rd_obligation(fields: std.types.List<String>) -> Decoded<product.fabric.work.OutputObligation> {
   decoded_then(rd_named(fields: fields, field: "obligation_id"), fn(id, r0) {
-    decoded_then(rd_tagged(fields: r0, field: "obligation_kind", candidates: all_obligation_kinds, wire: k => output_obligation_kind_material(kind: k) as String), fn(kind, r1) {
-      DecodedOk { value: OutputObligation { id: id as OutputObligationId, kind: kind }, rest: r1 }
+    decoded_then(rd_tagged(fields: r0, field: "obligation_kind", candidates: all_obligation_kinds, wire: k => product.fabric.work.output_obligation_kind_material(kind: k) as String), fn(kind, r1) {
+      DecodedOk { value: product.fabric.work.OutputObligation { id: id as product.fabric.work.OutputObligationId, kind: kind }, rest: r1 }
     })
   })
 }
 
-fn rd_isolation(fields: List<String>) -> Decoded<IsolationGuarantee> {
-  rd_tagged(fields: fields, field: "isolation_guarantee", candidates: all_isolation_guarantees, wire: g => isolation_guarantee_label(g: g))
+fn rd_isolation(fields: std.types.List<String>) -> Decoded<product.fabric.isolation.IsolationGuarantee> {
+  rd_tagged(fields: fields, field: "isolation_guarantee", candidates: all_isolation_guarantees, wire: g => product.fabric.isolation.isolation_guarantee_label(g: g))
 }
 
-fn rd_cpu(fields: List<String>) -> Decoded<CpuRequirement?> {
+fn rd_cpu(fields: std.types.List<String>) -> Decoded<product.fabric.envelope.CpuRequirement?> {
   decoded_then(rd_flag(fields: fields, field: "cpu"), fn(has, r0) {
     if has {
       decoded_then(rd_nat(fields: r0, field: "cpu_min_threads"), fn(threads, r1) {
         decoded_then(rd_flag(fields: r1, field: "cpu_architecture"), fn(has_arch, r2) {
           if has_arch {
-            decoded_then(rd_tagged(fields: r2, field: "architecture", candidates: all_architectures, wire: a => architecture_diagnostic_name(arch: a) as String), fn(arch, r3) {
-              DecodedOk { value: Present { value: CpuRequirement { min_threads: hardware_thread_count(count: threads), architecture: Present { value: arch } } }, rest: r3 }
+            decoded_then(rd_tagged(fields: r2, field: "architecture", candidates: all_architectures, wire: a => extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String), fn(arch, r3) {
+              DecodedOk { value: Present { value: product.fabric.envelope.CpuRequirement { min_threads: std.measure.hardware_thread_count(count: threads), architecture: Present { value: arch } } }, rest: r3 }
             })
           } else {
-            DecodedOk { value: Present { value: CpuRequirement { min_threads: hardware_thread_count(count: threads), architecture: none } }, rest: r2 }
+            DecodedOk { value: Present { value: product.fabric.envelope.CpuRequirement { min_threads: std.measure.hardware_thread_count(count: threads), architecture: none } }, rest: r2 }
           }
         })
       })
@@ -349,11 +321,11 @@ fn rd_cpu(fields: List<String>) -> Decoded<CpuRequirement?> {
   })
 }
 
-fn rd_memory(fields: List<String>) -> Decoded<MemoryRequirement?> {
+fn rd_memory(fields: std.types.List<String>) -> Decoded<product.fabric.envelope.MemoryRequirement?> {
   decoded_then(rd_flag(fields: fields, field: "memory"), fn(has, r0) {
     if has {
       decoded_then(rd_nat(fields: r0, field: "memory_min_bytes"), fn(bytes, r1) {
-        DecodedOk { value: Present { value: MemoryRequirement { min_bytes: byte_size(count: bytes) } }, rest: r1 }
+        DecodedOk { value: Present { value: product.fabric.envelope.MemoryRequirement { min_bytes: std.measure.byte_size(count: bytes) } }, rest: r1 }
       })
     } else {
       DecodedOk { value: none, rest: r0 }
@@ -362,17 +334,17 @@ fn rd_memory(fields: List<String>) -> Decoded<MemoryRequirement?> {
 }
 
 type DecodedRequirements {
-  requirements: ExecutionRequirements
-  axes: List<UnsupportedAxis>
+  requirements: product.fabric.work.ExecutionRequirements
+  axes: std.types.List<UnsupportedAxis>
 }
 
-fn rd_requirements(fields: List<String>) -> Decoded<DecodedRequirements> {
-  decoded_then(rd_tagged(fields: fields, field: "capacity_class", candidates: all_capacity_classes, wire: c => capacity_class_wire(c: c) as String), fn(capacity, r0) {
+fn rd_requirements(fields: std.types.List<String>) -> Decoded<DecodedRequirements> {
+  decoded_then(rd_tagged(fields: fields, field: "capacity_class", candidates: all_capacity_classes, wire: c => product.fabric.work.capacity_class_wire(c: c) as String), fn(capacity, r0) {
     decoded_then(rd_named(fields: r0, field: "capabilities"), fn(capabilities, r1) {
       decoded_then(rd_named(fields: r1, field: "trust_domain"), fn(trust, r2) {
         decoded_then(rd_count(fields: r2, field: "isolation_count"), fn(n_iso, r3) {
           decoded_then(rd_list(fields: r3, n: n_iso, item: rd_isolation), fn(guarantees, r4) {
-            decoded_then(rd_tagged(fields: r4, field: "revocation", candidates: all_revocation_standings, wire: s => revocation_standing_wire(s: s) as String), fn(revocation, r5) {
+            decoded_then(rd_tagged(fields: r4, field: "revocation", candidates: all_revocation_standings, wire: s => product.fabric.work.revocation_standing_wire(s: s) as String), fn(revocation, r5) {
               decoded_then(rd_nat(fields: r5, field: "threads"), fn(threads, r6) {
                 decoded_then(rd_cpu(fields: r6), fn(cpu, r7) {
                   decoded_then(rd_memory(fields: r7), fn(memory, r8) {
@@ -381,15 +353,15 @@ fn rd_requirements(fields: List<String>) -> Decoded<DecodedRequirements> {
                         decoded_then(rd_flag(fields: r10, field: "network"), fn(network, r11) {
                           DecodedOk {
                             value: DecodedRequirements {
-                              requirements: ExecutionRequirements {
+                              requirements: product.fabric.work.ExecutionRequirements {
                                 capacity_class: capacity,
-                                shape: Shape {
-                                  hard: HardRequirements { threads: hardware_thread_count(count: threads) },
-                                  envelope: ResourceEnvelope { cpu: cpu, gpu: none, memory: memory, storage: none, network: none },
+                                shape: product.fabric.work.Shape {
+                                  hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: threads) },
+                                  envelope: product.fabric.envelope.ResourceEnvelope { cpu: cpu, gpu: none, memory: memory, storage: none, network: none },
                                 },
-                                capabilities: capabilities as CapabilityManifestRef,
-                                trust_domain: trust as TrustDomainRef,
-                                isolation: IsolationProfile { guarantees: guarantees },
+                                capabilities: capabilities as product.fabric.work.CapabilityManifestRef,
+                                trust_domain: trust as product.fabric.work.TrustDomainRef,
+                                isolation: product.fabric.isolation.IsolationProfile { guarantees: guarantees },
                                 revocation: revocation,
                               },
                               axes: present_axis(present: gpu, axis: GpuAxis {}) + present_axis(present: storage, axis: StorageAxis {}) + present_axis(present: network, axis: NetworkAxis {}),
@@ -413,11 +385,11 @@ fn rd_requirements(fields: List<String>) -> Decoded<DecodedRequirements> {
 type DecodedWork {
   stored_principal: String
   stored_key: String
-  contract: WorkContract
+  contract: product.fabric.work.WorkContract
   decoded: DecodedRequirements
 }
 
-fn rd_work(fields: List<String>) -> Decoded<DecodedWork> {
+fn rd_work(fields: std.types.List<String>) -> Decoded<DecodedWork> {
   decoded_then(rd_text(fields: fields), fn(schema, s0) {
     if schema != (work_restore_schema_tag as String) {
       DecodedRefused { cause: RestoreSchemaUnknown { found: schema } }
@@ -437,13 +409,13 @@ fn rd_work(fields: List<String>) -> Decoded<DecodedWork> {
                               value: DecodedWork {
                                 stored_principal: principal,
                                 stored_key: key,
-                                contract: WorkContract {
+                                contract: product.fabric.work.WorkContract {
                                   execution: execution,
                                   steps: steps,
-                                  inputs: inputs as ArtifactManifestRef,
-                                  effect_contract: effect as EffectContractRef,
-                                  output_contract: output_ref as OutputContractRef,
-                                  output_obligations: DeclaredOutputObligations { required: obligations },
+                                  inputs: inputs as product.fabric.work.ArtifactManifestRef,
+                                  effect_contract: effect as product.fabric.work.EffectContractRef,
+                                  output_contract: output_ref as product.fabric.work.OutputContractRef,
+                                  output_obligations: product.fabric.work.DeclaredOutputObligations { required: obligations },
                                 },
                                 decoded: decoded,
                               },
@@ -464,13 +436,13 @@ fn rd_work(fields: List<String>) -> Decoded<DecodedWork> {
   })
 }
 
-fn work_restore_decoded(w: DecodedWork, expected_principal: NonEmptyStr) -> WorkRestoration {
+fn work_restore_decoded(w: DecodedWork, expected_principal: std.types.NonEmptyStr) -> WorkRestoration {
   if (w.decoded.axes |> count()) > 0 {
     WorkRestoreRefused { cause: RestoreUnsupportedAxes { axes: w.decoded.axes } }
   } else if w.stored_principal != (expected_principal as String) {
     WorkRestoreRefused { cause: RestorePrincipalMismatch { stored: w.stored_principal } }
   } else {
-    let derived = work_for(principal: expected_principal, contract: w.contract, requirements: w.decoded.requirements)
+    let derived = product.fabric.work.work_for(principal: expected_principal, contract: w.contract, requirements: w.decoded.requirements)
     if (derived.id.key as String) != w.stored_key {
       WorkRestoreRefused { cause: RestoreKeyMismatch { stored: w.stored_key, derived: derived.id.key } }
     } else {
@@ -479,7 +451,7 @@ fn work_restore_decoded(w: DecodedWork, expected_principal: NonEmptyStr) -> Work
   }
 }
 
-fn work_restore(wire: String, expected_principal: NonEmptyStr) -> WorkRestoration {
+fn work_restore(wire: String, expected_principal: std.types.NonEmptyStr) -> WorkRestoration {
   match tokenize(text: wire, index: 0) {
     TokenizedRefused { cause } => WorkRestoreRefused { cause: cause }
     TokenizedOk { fields } =>

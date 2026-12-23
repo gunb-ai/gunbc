@@ -1,39 +1,20 @@
 module gunbc.stage0.stage0_rust_host_observation
 
-import std.algebra { trim, list_snoc_item, fold_list, length, list_map }
 
-import extdeps.git
-import gunbc.output_policy { ExpectSuccess }
-import gunbc.repo.repo_identity { gunbc_merge_target_ref }
-import gunbc.stage0.stage0_emitted_population_manifest {
-  emitted_population_manifest_basename,
-  emitted_population_paths_from_manifest
-}
-import gunbc.stage0.stage0_cargo_manifest {
-  CargoManifestBinParse,
-  CargoManifestBinsParsed,
-  CargoManifestBinsParseRefused,
-  parse_stage0_cargo_manifest_bins,
-  stage0_cargo_toml_repo_path,
-  stage0_package_root,
-  stage0_source_dir_relative_to_package
-}
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import std.types { CommitSha, GitRef, String, List }
 
 data stage0_rust_observation_repository_path: String = "."
 
 type EmitPopulationEvidence
-  = EmitPopulationConfirmed { emitted_stage0_repo_paths: List<String> }
+  = EmitPopulationConfirmed { emitted_stage0_repo_paths: std.types.List<String> }
   | EmitPopulationUnobserved { detail: String }
 
 type RustSourceHostObservation
   = RustManifestObserved {
-      repository_revision: CommitSha,
-      manifest_content_identity: Fnv1a64Structural,
-      tracked_rust_repo_paths: List<String>,
-      prior_tracked_rust_repo_paths: List<String>,
-      cargo_bin_repo_paths: List<String>,
+      repository_revision: std.types.CommitSha,
+      manifest_content_identity: std.content_hash.Fnv1a64Structural,
+      tracked_rust_repo_paths: std.types.List<String>,
+      prior_tracked_rust_repo_paths: std.types.List<String>,
+      cargo_bin_repo_paths: std.types.List<String>,
       emit_population_evidence: EmitPopulationEvidence
     }
   | RustManifestReadRefused { detail: String }
@@ -45,11 +26,11 @@ type CargoBinRepoPathProjection
   | CargoBinRepoPathProjectionRefused { authored_path: String, detail: String }
 
 type CargoBinRepoPathsProjection
-  = CargoBinRepoPathsProjected { paths: List<String> }
+  = CargoBinRepoPathsProjected { paths: std.types.List<String> }
   | CargoBinRepoPathsProjectionRefused { authored_path: String, detail: String }
 
 fn git_refusal_detail(operation: String, stderr: String) -> String {
-  let detail = trim(stderr)
+  let detail = std.algebra.trim(stderr)
   if detail == "" {
     concat(operation, " refused without stderr")
   } else {
@@ -57,7 +38,7 @@ fn git_refusal_detail(operation: String, stderr: String) -> String {
   }
 }
 
-fn rust_paths_from_nul(raw: String) -> List<String> {
+fn rust_paths_from_nul(raw: String) -> std.types.List<String> {
   filter(
     xs: split(s: raw, delimiter: "\u{0}"),
     predicate: fn(path) {
@@ -103,9 +84,9 @@ fn normalize_cargo_bin_repo_path(package_root: String, authored_path: String) ->
 
 fn normalize_cargo_bin_repo_paths(
   package_root: String,
-  authored_paths: List<String>
+  authored_paths: std.types.List<String>
 ) -> CargoBinRepoPathsProjection {
-  fold_list(
+  std.algebra.fold_list(
     xs: authored_paths,
     empty: CargoBinRepoPathsProjected { paths: [] },
     cons: fn(acc, authored_path) {
@@ -120,7 +101,7 @@ fn normalize_cargo_bin_repo_paths(
             CargoBinRepoPathProjectionRefused { authored_path: refused, detail: detail } =>
               CargoBinRepoPathsProjectionRefused { authored_path: refused, detail: detail }
             CargoBinRepoPathProjected { path: path } =>
-              CargoBinRepoPathsProjected { paths: list_snoc_item(xs: paths, item: path) }
+              CargoBinRepoPathsProjected { paths: std.algebra.list_snoc_item(xs: paths, item: path) }
           }
       }
     }
@@ -128,22 +109,22 @@ fn normalize_cargo_bin_repo_paths(
 }
 
 data emitted_population_manifest_repo_path: String = concat(
-  stage0_package_root,
-  concat(stage0_source_dir_relative_to_package, emitted_population_manifest_basename)
+  gunbc.stage0.stage0_cargo_manifest.stage0_package_root,
+  concat(gunbc.stage0.stage0_cargo_manifest.stage0_source_dir_relative_to_package, gunbc.stage0.stage0_emitted_population_manifest.emitted_population_manifest_basename)
 )
 
-fn emitted_population_repo_paths(content: String) -> List<String> {
-  list_map(
-    xs: emitted_population_paths_from_manifest(content: content),
-    f: fn(target_relative) { concat(stage0_package_root, target_relative) }
+fn emitted_population_repo_paths(content: String) -> std.types.List<String> {
+  std.algebra.list_map(
+    xs: gunbc.stage0.stage0_emitted_population_manifest.emitted_population_paths_from_manifest(content: content),
+    f: fn(target_relative) { concat(gunbc.stage0.stage0_cargo_manifest.stage0_package_root, target_relative) }
   )
 }
 
-fn observe_emit_population_evidence(revision: CommitSha) -> EmitPopulationEvidence {
-  let manifest = git.Core.Show(
-    ref: revision as GitRef,
+fn observe_emit_population_evidence(revision: std.types.CommitSha) -> EmitPopulationEvidence {
+  let manifest = extdeps.git.git.Core.Show(
+    ref: revision as std.types.GitRef,
     path: emitted_population_manifest_repo_path,
-    expect: ExpectSuccess
+    expect: gunbc.output_policy.ExpectSuccess
   )
   if !manifest.success {
     EmitPopulationUnobserved {
@@ -154,7 +135,7 @@ fn observe_emit_population_evidence(revision: CommitSha) -> EmitPopulationEviden
     }
   } else {
     let paths = emitted_population_repo_paths(content: manifest.content)
-    if length(xs: paths) == 0 {
+    if std.algebra.length(xs: paths) == 0 {
       EmitPopulationUnobserved {
         detail: concat(
           emitted_population_manifest_repo_path,
@@ -172,25 +153,25 @@ fn observe_stage0_rust_sources(
   package_root: String,
   base_ref: String
 ) -> RustSourceHostObservation {
-  let head = git.Inspect.HeadCommit(expect: ExpectSuccess)
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
   if !head.success || (head.sha as String) == "" {
     GitObservationRefused { detail: "git.Inspect.HeadCommit refused or returned an empty revision" }
   } else {
     let revision = head.sha as String
-    let baseline = git.Inspect.MergeBase(
+    let baseline = extdeps.git.inspect.git.Inspect.MergeBase(
       repository_path: stage0_rust_observation_repository_path,
-      left: revision as GitRef,
-      right: base_ref as GitRef,
-      expect: ExpectSuccess
+      left: revision as std.types.GitRef,
+      right: base_ref as std.types.GitRef,
+      expect: gunbc.output_policy.ExpectSuccess
     )
     if !baseline.success || (baseline.sha as String) == "" {
       GitObservationRefused {
         detail: git_refusal_detail(operation: "git.Inspect.MergeBase", stderr: baseline.stderr)
       }
     } else {
-      let current_tree = git.Inspect.ListTreePathsAtRevision(
-        ref: revision as GitRef,
-        expect: ExpectSuccess
+      let current_tree = extdeps.git.inspect.git.Inspect.ListTreePathsAtRevision(
+        ref: revision as std.types.GitRef,
+        expect: gunbc.output_policy.ExpectSuccess
       )
       if !current_tree.success {
         GitObservationRefused {
@@ -200,9 +181,9 @@ fn observe_stage0_rust_sources(
           )
         }
       } else {
-        let prior_tree = git.Inspect.ListTreePathsAtRevision(
-          ref: baseline.sha as GitRef,
-          expect: ExpectSuccess
+        let prior_tree = extdeps.git.inspect.git.Inspect.ListTreePathsAtRevision(
+          ref: baseline.sha as std.types.GitRef,
+          expect: gunbc.output_policy.ExpectSuccess
         )
         if !prior_tree.success {
           GitObservationRefused {
@@ -212,20 +193,20 @@ fn observe_stage0_rust_sources(
             )
           }
         } else {
-          let manifest = git.Core.Show(
-            ref: revision as GitRef,
+          let manifest = extdeps.git.git.Core.Show(
+            ref: revision as std.types.GitRef,
             path: manifest_repo_path,
-            expect: ExpectSuccess
+            expect: gunbc.output_policy.ExpectSuccess
           )
           if !manifest.success {
             RustManifestReadRefused {
               detail: git_refusal_detail(operation: "git.Core.Show(manifest)", stderr: manifest.stderr)
             }
           } else {
-            match parse_stage0_cargo_manifest_bins(manifest: manifest.content) {
-              CargoManifestBinsParseRefused { detail: detail } =>
+            match gunbc.stage0.stage0_cargo_manifest.parse_stage0_cargo_manifest_bins(manifest: manifest.content) {
+              gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParseRefused { detail: detail } =>
                 RustManifestParseRefused { detail: detail }
-              CargoManifestBinsParsed { authored_relative_paths: authored_paths } =>
+              gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParsed { authored_relative_paths: authored_paths } =>
                 match normalize_cargo_bin_repo_paths(
                   package_root: package_root,
                   authored_paths: authored_paths
@@ -240,7 +221,7 @@ fn observe_stage0_rust_sources(
                   CargoBinRepoPathsProjected { paths: cargo_bin_repo_paths } =>
                     RustManifestObserved {
                       repository_revision: revision,
-                      manifest_content_identity: content_hash_atom(value: manifest.content),
+                      manifest_content_identity: std.content_hash.content_hash_atom(value: manifest.content),
                       tracked_rust_repo_paths: rust_paths_from_nul(raw: current_tree.paths_nul),
                       prior_tracked_rust_repo_paths: rust_paths_from_nul(raw: prior_tree.paths_nul),
                       cargo_bin_repo_paths: cargo_bin_repo_paths,
@@ -257,8 +238,8 @@ fn observe_stage0_rust_sources(
 
 fn current_stage0_rust_source_observation() -> RustSourceHostObservation {
   observe_stage0_rust_sources(
-    manifest_repo_path: stage0_cargo_toml_repo_path,
-    package_root: stage0_package_root,
-    base_ref: gunbc_merge_target_ref as String
+    manifest_repo_path: gunbc.stage0.stage0_cargo_manifest.stage0_cargo_toml_repo_path,
+    package_root: gunbc.stage0.stage0_cargo_manifest.stage0_package_root,
+    base_ref: gunbc.repo.repo_identity.gunbc_merge_target_ref as String
   )
 }

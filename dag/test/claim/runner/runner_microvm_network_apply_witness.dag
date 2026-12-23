@@ -1,105 +1,91 @@
 module test.claim.runner.runner_microvm_network_apply_witness
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.runner.runner_microvm_network_converge { runner_microvm_staging_dir }
-import gunbc.runner.runner_microvm_network_apply {
-  MicrovmNetworkApplyAdmission, MicrovmNetworkApplyAdmitted, MicrovmNetworkApplyRefused,
-  microvm_network_apply_admission, microvm_network_local_admission, staging_ancestor_paths,
-  path_metadata_ok,
-  OperationResult, ApplyLeg, ApplyLegRan, ApplyLegRefused, operation_result_ok,
-  runner_microvm_root_only_probe_argv,
-  RulesetReadback, RulesetListed, RulesetNotListed,
-}
-import gunbc.runner.runner_host_file_converge { classify_root_only_paths, PathsRootOnly, PathsNotRootOnly, PathsUnobservable, PathsNotApplicable, fleet_host_path_ancestors, fleet_host_file_scope }
-import gunbc.file_access { path_ancestor_prefixes }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data a_revision: String = "0123456789abcdef0123456789abcdef01234567"
 
 data another_revision: String = "89abcdef0123456789abcdef0123456789abcdef"
 
-fn admitted(a: MicrovmNetworkApplyAdmission) -> Bool {
+fn admitted(a: gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmission) -> Bool {
   match a {
-    MicrovmNetworkApplyAdmitted { subject: _ } => true
-    MicrovmNetworkApplyRefused { cause: _ } => false
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: _ } => true
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: _ } => false
   }
 }
 
-fn refusal_cause(a: MicrovmNetworkApplyAdmission) -> String {
+fn refusal_cause(a: gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmission) -> String {
   match a {
-    MicrovmNetworkApplyAdmitted { subject: _ } => ""
-    MicrovmNetworkApplyRefused { cause: c } => c
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: _ } => ""
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: c } => c
   }
 }
 
 test fn a_dispatched_revision_that_is_not_the_checked_out_tree_is_refused() -> Bool {
-  !admitted(a: microvm_network_apply_admission(
-    host: operator_host_srv1 as String,
+  !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
     expected_revision: a_revision,
     checked_out_revision: another_revision,
   ))
     && string_contains(
-         s: refusal_cause(a: microvm_network_apply_admission(
-           host: operator_host_srv1 as String,
+         s: refusal_cause(a: gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(
+           host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
            expected_revision: a_revision,
            checked_out_revision: another_revision,
          )),
          pattern: another_revision,
        )
-    && admitted(a: microvm_network_apply_admission(
-         host: operator_host_srv1 as String,
+    && admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(
+         host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
          expected_revision: a_revision,
          checked_out_revision: a_revision,
        ))
 }
 
 test fn an_unnamed_host_or_revision_refuses_before_anything_is_reached() -> Bool {
-  !admitted(a: microvm_network_apply_admission(host: "", expected_revision: a_revision, checked_out_revision: a_revision))
-    && !admitted(a: microvm_network_apply_admission(host: operator_host_srv1 as String, expected_revision: "", checked_out_revision: a_revision))
-    && !admitted(a: microvm_network_apply_admission(host: operator_host_srv1 as String, expected_revision: a_revision, checked_out_revision: ""))
+  !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(host: "", expected_revision: a_revision, checked_out_revision: a_revision))
+    && !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, expected_revision: "", checked_out_revision: a_revision))
+    && !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, expected_revision: a_revision, checked_out_revision: ""))
 }
 
 test fn the_staging_ancestor_check_enumerates_every_prefix_and_not_only_the_leaf() -> Bool {
-  staging_ancestor_paths() == ["/var", "/var/lib", runner_microvm_staging_dir as String]
-    && length(staging_ancestor_paths()) > 1
+  gunbc.runner.runner_microvm_network_apply.staging_ancestor_paths() == ["/var", "/var/lib", gunbc.runner.runner_microvm_network_converge.runner_microvm_staging_dir as String]
+    && length(gunbc.runner.runner_microvm_network_apply.staging_ancestor_paths()) > 1
 }
 
 test fn the_staging_root_is_not_under_the_job_user_owned_converge_state_directory() -> Bool {
-  !string_contains(s: runner_microvm_staging_dir as String, pattern: "/var/lib/gunbc/fleet-converge")
+  !string_contains(s: gunbc.runner.runner_microvm_network_converge.runner_microvm_staging_dir as String, pattern: "/var/lib/gunbc/fleet-converge")
 }
 
 test fn an_unread_or_inapplicable_path_metadata_is_not_treated_as_root_only() -> Bool {
-  path_metadata_ok(m: PathsRootOnly)
-    && !path_metadata_ok(m: PathsNotApplicable)
-    && !path_metadata_ok(m: PathsUnobservable { reason: "the find leg did not run" })
-    && !path_metadata_ok(m: PathsNotRootOnly { paths: ["/var/lib/gunbc-microvm-network-stage"], detail: "owned by the job user" })
+  gunbc.runner.runner_microvm_network_apply.path_metadata_ok(m: gunbc.runner.runner_host_file_converge.PathsRootOnly)
+    && !gunbc.runner.runner_microvm_network_apply.path_metadata_ok(m: gunbc.runner.runner_host_file_converge.PathsNotApplicable)
+    && !gunbc.runner.runner_microvm_network_apply.path_metadata_ok(m: gunbc.runner.runner_host_file_converge.PathsUnobservable { reason: "the find leg did not run" })
+    && !gunbc.runner.runner_microvm_network_apply.path_metadata_ok(m: gunbc.runner.runner_host_file_converge.PathsNotRootOnly { paths: ["/var/lib/gunbc-microvm-network-stage"], detail: "owned by the job user" })
 }
 
 test fn an_operation_succeeds_only_on_a_leg_that_ran_and_exited_zero() -> Bool {
-  operation_result_ok(r: OperationResult { argv: ["sudo", "-n", "true"], leg: ApplyLegRan { exit_code: 0, stdout: "", stderr: "" } })
-    && !operation_result_ok(r: OperationResult { argv: ["sudo", "-n", "false"], leg: ApplyLegRan { exit_code: 1, stdout: "", stderr: "" } })
-    && !operation_result_ok(r: OperationResult { argv: ["sudo", "-n", "true"], leg: ApplyLegRefused { reason: "the remote words are not portable" } })
+  gunbc.runner.runner_microvm_network_apply.operation_result_ok(r: gunbc.runner.runner_microvm_network_apply.OperationResult { argv: ["sudo", "-n", "true"], leg: gunbc.runner.runner_microvm_network_apply.ApplyLegRan { exit_code: 0, stdout: "", stderr: "" } })
+    && !gunbc.runner.runner_microvm_network_apply.operation_result_ok(r: gunbc.runner.runner_microvm_network_apply.OperationResult { argv: ["sudo", "-n", "false"], leg: gunbc.runner.runner_microvm_network_apply.ApplyLegRan { exit_code: 1, stdout: "", stderr: "" } })
+    && !gunbc.runner.runner_microvm_network_apply.operation_result_ok(r: gunbc.runner.runner_microvm_network_apply.OperationResult { argv: ["sudo", "-n", "true"], leg: gunbc.runner.runner_microvm_network_apply.ApplyLegRefused { reason: "the remote words are not portable" } })
 }
 
 test fn the_shared_prefix_fold_excludes_the_leaf_and_applies_no_scope() -> Bool {
-  path_ancestor_prefixes(path: "/var/lib/gunbc-microvm-network-stage")
+  gunbc.file_access.path_ancestor_prefixes(path: "/var/lib/gunbc-microvm-network-stage")
     == ["/var", "/var/lib"]
-    && path_ancestor_prefixes(path: "/etc/systemd/system/unit.service")
+    && gunbc.file_access.path_ancestor_prefixes(path: "/etc/systemd/system/unit.service")
          == ["/etc", "/etc/systemd", "/etc/systemd/system"]
 }
 
 test fn the_etc_caller_keeps_its_scope_filter_after_the_fold_moved() -> Bool {
-  fleet_host_path_ancestors(scope: fleet_host_file_scope, path: "/etc/systemd/system/unit.service")
+  gunbc.runner.runner_host_file_converge.fleet_host_path_ancestors(scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope, path: "/etc/systemd/system/unit.service")
     == ["/etc", "/etc/systemd", "/etc/systemd/system"]
-    && fleet_host_path_ancestors(scope: fleet_host_file_scope, path: "/var/lib/elsewhere/file") == []
+    && gunbc.runner.runner_host_file_converge.fleet_host_path_ancestors(scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope, path: "/var/lib/elsewhere/file") == []
 }
 
 
 test fn the_root_only_probe_is_elevated_and_keeps_its_predicate() -> Bool {
-  let argv = runner_microvm_root_only_probe_argv(paths: ["/var/lib/gunbc-microvm-network-stage/microvm.nft"], kind: "f")
+  let argv = gunbc.runner.runner_microvm_network_apply.runner_microvm_root_only_probe_argv(paths: ["/var/lib/gunbc-microvm-network-stage/microvm.nft"], kind: "f")
   argv == [
     "/usr/bin/sudo", "-n",
     "find", "/var/lib/gunbc-microvm-network-stage/microvm.nft",
@@ -109,21 +95,21 @@ test fn the_root_only_probe_is_elevated_and_keeps_its_predicate() -> Bool {
 
 
 test fn local_network_apply_requires_root_on_the_selected_host() -> Bool {
-  admitted(a: microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "0",
+  admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "0",
     expected_revision: a_revision, checked_out_revision: a_revision))
-    && !admitted(a: microvm_network_local_admission(host: "srv1", observed_host: "srv2", effective_uid: "0",
+    && !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(host: "srv1", observed_host: "srv2", effective_uid: "0",
       expected_revision: a_revision, checked_out_revision: a_revision))
-    && !admitted(a: microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "999",
+    && !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "999",
       expected_revision: a_revision, checked_out_revision: a_revision))
-    && !admitted(a: microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "",
+    && !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "",
       expected_revision: a_revision, checked_out_revision: a_revision))
-    && !admitted(a: microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "0",
+    && !admitted(a: gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(host: "srv1", observed_host: "srv1", effective_uid: "0",
       expected_revision: a_revision, checked_out_revision: another_revision))
 }
 
 test fn a_failed_root_only_find_does_not_authorise_the_install() -> Bool {
   let p = "/var/lib/gunbc-microvm-network-stage/microvm.nft"
-  !path_metadata_ok(m: classify_root_only_paths(requested: [p], exit_code: 1, stdout: concat(p, "\n"), stderr: "find: warning"))
-    && !path_metadata_ok(m: classify_root_only_paths(requested: [p], exit_code: 1, stdout: "", stderr: "Permission denied"))
-    && path_metadata_ok(m: classify_root_only_paths(requested: [p], exit_code: 0, stdout: concat(p, "\n"), stderr: ""))
+  !gunbc.runner.runner_microvm_network_apply.path_metadata_ok(m: gunbc.runner.runner_host_file_converge.classify_root_only_paths(requested: [p], exit_code: 1, stdout: concat(p, "\n"), stderr: "find: warning"))
+    && !gunbc.runner.runner_microvm_network_apply.path_metadata_ok(m: gunbc.runner.runner_host_file_converge.classify_root_only_paths(requested: [p], exit_code: 1, stdout: "", stderr: "Permission denied"))
+    && gunbc.runner.runner_microvm_network_apply.path_metadata_ok(m: gunbc.runner.runner_host_file_converge.classify_root_only_paths(requested: [p], exit_code: 0, stdout: concat(p, "\n"), stderr: ""))
 }

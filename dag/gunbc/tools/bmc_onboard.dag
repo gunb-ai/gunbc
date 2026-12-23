@@ -1,109 +1,31 @@
 module gunbc.tools.bmc_onboard
 
-import extdeps.bmc.http
-import extdeps.entropy
-import extdeps.cloud.gcp.secret_manager {
-  sm_resolved_version_id,
-  SmResolvedVersionIdentity,
-  SmVersionIdProjected,
-  SmVersionIdNotAVersionResource,
-  decode_sm_access_version_payload_wire,
-  decode_sm_resolved_version_identity_wire,
-  encode_sm_access_version_payload_wire,
-  SmAccessVersionPayloadDecoded,
-  SmAccessVersionPayloadDecodeRefused,
-  SmResolvedVersionIdentityDecoded,
-  SmResolvedVersionIdentityDecodeRefused,
-}
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.bmc.bmc_custody_read {
-  CustodyCredentialAbsent,
-  CustodyCredentialHeld,
-  CustodyCredentialUnreadable,
-  bmc_custody_credential,
-}
-import std.delivery { Answered, ProvenNotSent, Uncertain }
-import gunbc.secret_provision_actuator {
-  SecretContainerAbsent,
-  SecretContainerCreated,
-  SecretContainerCreateRejected,
-  SecretContainerObserved,
-  SecretObservationRefused,
-  create_secret_container,
-  observe_secret_container,
-}
-import gunbc.auth.private_secret_file {
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import gunbc.auth.netrc_binding { netrc_binding_path, with_private_netrc_binding }
-import extdeps.bmc.redfish {
-  redfish_password_change_verdict, RedfishPasswordChangeRequired, RedfishPasswordChangeNotIndicated,
-  RedfishResponseBodyUnreadable,
-}
-import gunbc.bmc.bmc_onboarding {
-  BmcOnboardingPlan,
-  srv3_onboarding_plan,
-  BmcCredentialProbeResult,
-  FactoryCredentialActive,
-  RotatedCredentialActive,
-  CredentialAccessUpsertRequired,
-  CredentialEnsureRefused,
-  CredentialStateUnknown,
-}
-import gunbc.auth.access_token_source {
-  AccessTokenSource,
-  AccessTokenEnsureRefused,
-  AccessTokenReady,
-  AccessTokenUpsertRequired,
-  GcloudPrintToken,
-  ensure_access_token,
-}
-import std.types { NonEmptyStr, Secret, String }
-import std.optional { Absent, Present }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused,
-  RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable,
-  classify_rest_refusal, RestMutationExchange,
-  RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable,
-}
-import std.bytes { utf8_encode_bytes }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.languages.json.emit {
-  serialize_json,
-  json_object,
-  json_kv,
-  json_string,
-}
 
 
-data bmc_credential_length_chars_unit_debt: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data bmc_credential_length_chars_unit_debt: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "std.measure",
     decl_name: "Measure",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 data bmc_credential_length_chars: Int = 16
 
 fn boot_override_body(target: String, enabled: String, mode: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "Boot", value: json_object(members: [
-      json_kv(key: "BootSourceOverrideTarget", value: json_string(s: target)),
-      json_kv(key: "BootSourceOverrideEnabled", value: json_string(s: enabled)),
-      json_kv(key: "BootSourceOverrideMode", value: json_string(s: mode)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "Boot", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideTarget", value: extdeps.languages.json.emit.json_string(s: target)),
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideEnabled", value: extdeps.languages.json.emit.json_string(s: enabled)),
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideMode", value: extdeps.languages.json.emit.json_string(s: mode)),
     ])),
   ]))
 }
 
 fn reset_body(reset_type: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "ResetType", value: json_string(s: reset_type)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "ResetType", value: extdeps.languages.json.emit.json_string(s: reset_type)),
   ]))
 }
 
@@ -111,12 +33,12 @@ fn gcp_secret_full_name(project: String, secret_id: String) -> String {
   concat("projects/", concat(project, concat("/secrets/", secret_id)))
 }
 
-fn onboarding_secret_id(plan: BmcOnboardingPlan) -> NonEmptyStr? {
+fn onboarding_secret_id(plan: gunbc.bmc.bmc_onboarding.BmcOnboardingPlan) -> std.types.NonEmptyStr? {
   plan.secret_name
 }
 
 fn mint_bmc_credential() -> Secret {
-  Urandom.ReadPassword(count: bmc_credential_length_chars).password as Secret
+  extdeps.entropy.Urandom.ReadPassword(count: bmc_credential_length_chars).password as Secret
 }
 
 type BmcRedfishReply {
@@ -124,9 +46,9 @@ type BmcRedfishReply {
   body: String
 }
 
-fn bmc_redfish_get_system(host: NonEmptyStr, netrc: NonEmptyStr) -> BmcRedfishReply
+fn bmc_redfish_get_system(host: std.types.NonEmptyStr, netrc: std.types.NonEmptyStr) -> BmcRedfishReply
 {
-  r = redfish.Http.GetSystem(bmc_host: host, netrc_file: netrc)
+  r = extdeps.bmc.http.redfish.Http.GetSystem(bmc_host: host, netrc_file: netrc)
   return BmcRedfishReply { success: r.success, body: r.body }
 }
 
@@ -139,26 +61,26 @@ fn bmc_answer_word(reply: BmcRedfishReply) -> String {
 }
 
 fn bmc_authenticated_call(
-  stage: NonEmptyStr,
-  host: NonEmptyStr,
-  account: NonEmptyStr,
+  stage: std.types.NonEmptyStr,
+  host: std.types.NonEmptyStr,
+  account: std.types.NonEmptyStr,
   password: Secret,
 ) -> BmcAuthenticatedCall
 {
-  match with_private_netrc_binding(
+  match gunbc.auth.netrc_binding.with_private_netrc_binding(
     machine: host,
     login: account,
     password: password,
-    use: fn(binding) { bmc_redfish_get_system(host: host, netrc: netrc_binding_path(binding: binding) as NonEmptyStr) },
+    use: fn(binding) { bmc_redfish_get_system(host: host, netrc: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding) as std.types.NonEmptyStr) },
   ) {
-    PrivateSecretFileCompleted { value: reply } => BmcCallAnswered { reply: reply }
-    PrivateSecretFileCompletedResidueRemains { value: reply } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: reply } => BmcCallAnswered { reply: reply }
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: reply } =>
       BmcCallRefused {
         reason: join([stage as String, ": the BMC call ", bmc_answer_word(reply: reply), " but the per-run netrc could not be removed, so credential material may remain on disk and requires cleanup before retry"], ""),
       }
-    PrivateSecretFileNotEntered { cause: c } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
       BmcCallRefused { reason: join([stage as String, ": the per-run netrc could not be placed, so the BMC was not called: ", c as String], "") }
-    PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
       BmcCallRefused { reason: join([stage as String, ": the per-run netrc could not be placed AND credential material may remain on disk, requiring cleanup before retry: ", c as String], "") }
   }
 }
@@ -178,18 +100,18 @@ fn bmc_call_failure_reason(outcome: BmcAuthenticatedCall, rejected_prefix: Strin
 }
 
 type BmcReadbackTarget
-  = BmcReadbackAddressed { identity: SmResolvedVersionIdentity, version: NonEmptyStr }
+  = BmcReadbackAddressed { identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity, version: std.types.NonEmptyStr }
   | BmcReadbackUnaddressable { supplied: String }
 
 fn bmc_readback_target(stored_name: String) -> BmcReadbackTarget {
-  match decode_sm_resolved_version_identity_wire(name: stored_name) {
-    SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
+  match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: stored_name) {
+    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
       BmcReadbackUnaddressable { supplied: stored_name }
-    SmResolvedVersionIdentityDecoded { identity: identity } =>
-      match sm_resolved_version_id(identity: identity) {
-        SmVersionIdNotAVersionResource { supplied: supplied } =>
+    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: identity } =>
+      match extdeps.cloud.gcp.secret_manager.sm_resolved_version_id(identity: identity) {
+        extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: supplied } =>
           BmcReadbackUnaddressable { supplied: supplied }
-        SmVersionIdProjected { version: v } =>
+        extdeps.cloud.gcp.secret_manager.SmVersionIdProjected { version: v } =>
           BmcReadbackAddressed { identity: identity, version: v }
       }
   }
@@ -199,86 +121,86 @@ type BmcCustodyContainer
   = BmcCustodyEstablished
   | BmcCustodyRefused { reason: String }
 
-fn bmc_establish_custody_container(secret_id: NonEmptyStr, token: Secret) -> BmcCustodyContainer
+fn bmc_establish_custody_container(secret_id: std.types.NonEmptyStr, token: Secret) -> BmcCustodyContainer
 {
-  match observe_secret_container(project: fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
-    SecretContainerObserved { container: _ } => BmcCustodyEstablished
-    SecretObservationRefused { cause: c } =>
+  match gunbc.secret_provision_actuator.observe_secret_container(project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
+    gunbc.secret_provision_actuator.SecretContainerObserved { container: _ } => BmcCustodyEstablished
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: c } =>
       BmcCustodyRefused { reason: concat("custody: the credential container could not be read: ", c as String) }
-    SecretContainerAbsent { project: _, secret_id: _ } =>
-      match create_secret_container(project: fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
-        Answered { answer: SecretContainerCreated { container: _ }, running: _ } => BmcCustodyEstablished
-        Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
+    gunbc.secret_provision_actuator.SecretContainerAbsent { project: _, secret_id: _ } =>
+      match gunbc.secret_provision_actuator.create_secret_container(project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
+        std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreated { container: _ }, running: _ } => BmcCustodyEstablished
+        std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: c }, running: _ } =>
           BmcCustodyRefused { reason: concat("custody: the credential container is absent and the service refused to create it: ", c as String) }
-        ProvenNotSent { cause: c } =>
+        std.delivery.ProvenNotSent { cause: c } =>
           BmcCustodyRefused { reason: concat("custody: the container create never reached the service and may be re-run: ", c as String) }
-        Uncertain { cause: c } =>
+        std.delivery.Uncertain { cause: c } =>
           BmcCustodyRefused { reason: concat("custody: CreateSecret outcome UNKNOWN -- do not re-run; confirm by hand whether the container exists: ", c as String) }
       }
   }
 }
 
-fn bmc_add_version_refusal_reason(refusal: RestRefusal) -> String {
-  match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-    RestExchangeStatusRefused { status, body } =>
+fn bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestRefusal) -> String {
+  match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+    extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
       concat("store: Secret Manager refused to add the credential version; nothing was sent to the BMC: HTTP ", to_string(status), ": ", body)
-    RestExchangeCommitAmbiguous { detail } =>
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
       concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", detail as String)
-    RestExchangeUnreached { cause } =>
+    extdeps.transports.rest.RestExchangeUnreached { cause } =>
       concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", cause as String)
-    RestExchangeUndecodable { status: _, cause } =>
+    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause } =>
       concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", cause as String)
   }
 }
 
-fn bmc_read_back_refusal_text(refusal: RestRefusal) -> String {
+fn bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestRefusal) -> String {
   match refusal {
-    RestStatusRefused { status, body } => concat("HTTP ", to_string(status), ": ", body)
-    RestTransportRefused { cause } => cause as String
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestStatusRefused { status, body } => concat("HTTP ", to_string(status), ": ", body)
+    extdeps.transports.rest.RestTransportRefused { cause } => cause as String
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       cause as String
     }
-    RestBodyUndecodable { status, cause } => concat("HTTP ", to_string(status), " with an undecodable body: ", cause as String)
+    extdeps.transports.rest.RestBodyUndecodable { status, cause } => concat("HTTP ", to_string(status), " with an undecodable body: ", cause as String)
   }
 }
 
-fn bmc_store_credential_verified(secret_id: NonEmptyStr, token: Secret, credential: Secret, host_label: String) -> BmcCustodyContainer
+fn bmc_store_credential_verified(secret_id: std.types.NonEmptyStr, token: Secret, credential: Secret, host_label: String) -> BmcCustodyContainer
 {
   match bmc_establish_custody_container(secret_id: secret_id, token: token) {
     BmcCustodyRefused { reason: r } => return BmcCustodyRefused { reason: r }
     BmcCustodyEstablished => {
-      match gcp.SecretManager.AddVersion(
+      match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AddVersion(
         access_token: token,
-        secret_name: gcp_secret_full_name(project: fleet_secrets_gcp_project, secret_id: secret_id),
-        payload_b64: encode_sm_access_version_payload_wire(credential: credential)
+        secret_name: gcp_secret_full_name(project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, secret_id: secret_id),
+        payload_b64: extdeps.cloud.gcp.secret_manager.encode_sm_access_version_payload_wire(credential: credential)
       ) {
-        RestRefused { refusal } =>
+        extdeps.transports.rest.RestRefused { refusal } =>
           return BmcCustodyRefused { reason: bmc_add_version_refusal_reason(refusal: refusal) }
-        RestAnswered { answer: stored } =>
+        extdeps.transports.rest.RestAnswered { answer: stored } =>
           match bmc_readback_target(stored_name: stored.name as String) {
             BmcReadbackUnaddressable { supplied: supplied } =>
               return BmcCustodyRefused { reason: concat("store: AddVersion returned a name this run cannot address a read-back against: ", supplied) }
             BmcReadbackAddressed { identity: stored_identity, version: stored_version } =>
-              match gcp.SecretManager.AccessVersion(
+              match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AccessVersion(
                 access_token: token,
-                project_id: fleet_secrets_gcp_project,
+                project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
                 secret: secret_id,
                 version: stored_version
               ) {
-                RestRefused { refusal } =>
+                extdeps.transports.rest.RestRefused { refusal } =>
                   return BmcCustodyRefused { reason: concat("store: the version was added but its read-back was refused, so custody has not proven it holds these bytes -- refusing to use the credential on ", host_label, "; stored version ", stored_identity as String, ": ", bmc_read_back_refusal_text(refusal: refusal)) }
-                RestAnswered { answer: readback } => {
-                  let expected_payload = utf8_encode_bytes(s: credential as String)
-                  let readback_ok = match decode_sm_access_version_payload_wire(data_b64: readback.data_b64) {
-                    SmAccessVersionPayloadDecoded { payload: stored_payload } =>
+                extdeps.transports.rest.RestAnswered { answer: readback } => {
+                  let expected_payload = std.bytes.utf8_encode_bytes(s: credential as String)
+                  let readback_ok = match extdeps.cloud.gcp.secret_manager.decode_sm_access_version_payload_wire(data_b64: readback.data_b64) {
+                    extdeps.cloud.gcp.secret_manager.SmAccessVersionPayloadDecoded { payload: stored_payload } =>
                       stored_payload == expected_payload
-                    SmAccessVersionPayloadDecodeRefused { cause: _ } => false
+                    extdeps.cloud.gcp.secret_manager.SmAccessVersionPayloadDecodeRefused { cause: _ } => false
                   }
-                  match decode_sm_resolved_version_identity_wire(name: readback.name as String) {
-                    SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
+                  match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: readback.name as String) {
+                    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
                       return BmcCustodyRefused { reason: "store: GCP read-back resolved version identity refused by wire decoder" }
-                    SmResolvedVersionIdentityDecoded { identity: readback_identity } =>
+                    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: readback_identity } =>
                       return if !readback_ok || stored_identity != readback_identity {
                         BmcCustodyRefused { reason: concat("store: GCP durability read-back mismatch -- refusing to use the credential on ", host_label, "; stored version ", stored_identity as String) }
                       } else {
@@ -294,10 +216,10 @@ fn bmc_store_credential_verified(secret_id: NonEmptyStr, token: Secret, credenti
 }
 
 fn factory_login_accepted(succeeded: Bool, body: String) -> Bool {
-  succeeded || (match redfish_password_change_verdict(body: body) {
-    RedfishPasswordChangeRequired { message_id: _ } => true
-    RedfishPasswordChangeNotIndicated => false
-    RedfishResponseBodyUnreadable { cause: _ } => false
+  succeeded || (match extdeps.bmc.redfish.redfish_password_change_verdict(body: body) {
+    extdeps.bmc.redfish.RedfishPasswordChangeRequired { message_id: _ } => true
+    extdeps.bmc.redfish.RedfishPasswordChangeNotIndicated => false
+    extdeps.bmc.redfish.RedfishResponseBodyUnreadable { cause: _ } => false
   })
 }
 
@@ -308,40 +230,40 @@ fn bmc_factory_login_accepted(outcome: BmcAuthenticatedCall) -> Bool {
   }
 }
 
-fn bmc_probe_credential_phase(plan: BmcOnboardingPlan, token_source: AccessTokenSource) -> BmcCredentialProbeResult
+fn bmc_probe_credential_phase(plan: gunbc.bmc.bmc_onboarding.BmcOnboardingPlan, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> gunbc.bmc.bmc_onboarding.BmcCredentialProbeResult
 {
   let host = plan.bmc.host
   let account = plan.factory_login.username
 
   let factory_check = bmc_authenticated_call(stage: "factory credential probe", host: host, account: account, password: plan.factory_login.published_password as Secret)
   match factory_check {
-    BmcCallRefused { reason: r } => return CredentialStateUnknown { reason: r }
+    BmcCallRefused { reason: r } => return gunbc.bmc.bmc_onboarding.CredentialStateUnknown { reason: r }
     BmcCallAnswered { reply: _ } => {}
   }
   if bmc_factory_login_accepted(outcome: factory_check) {
-    return FactoryCredentialActive
+    return gunbc.bmc.bmc_onboarding.FactoryCredentialActive
   }
 
-  match ensure_access_token(source: token_source) {
-    AccessTokenUpsertRequired { plan: upsert_plan } =>
-      return CredentialAccessUpsertRequired { plan: upsert_plan }
-    AccessTokenEnsureRefused { reason: reason } =>
-      return CredentialEnsureRefused { reason: reason }
-    AccessTokenReady { token: token } => match onboarding_secret_id(plan: plan) {
-      Absent => return CredentialStateUnknown { reason: "the onboarding host has no machine in the hostname registry, so its admin secret id cannot be derived" }
-      Present { value: onboarding_secret } => match bmc_custody_credential(secret_id: onboarding_secret, token: token) {
-        CustodyCredentialAbsent =>
-          return CredentialStateUnknown { reason: "the factory credential was refused and custody holds no stored credential (404)" }
-        CustodyCredentialUnreadable { cause: c } =>
-          return CredentialStateUnknown { reason: concat("the factory credential was refused and the stored credential could not be read from custody: ", c) }
-        CustodyCredentialHeld { password: password } => {
+  match gunbc.auth.access_token_source.ensure_access_token(source: token_source) {
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: upsert_plan } =>
+      return gunbc.bmc.bmc_onboarding.CredentialAccessUpsertRequired { plan: upsert_plan }
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: reason } =>
+      return gunbc.bmc.bmc_onboarding.CredentialEnsureRefused { reason: reason }
+    gunbc.auth.access_token_source.AccessTokenReady { token: token } => match onboarding_secret_id(plan: plan) {
+      std.optional.Absent => return gunbc.bmc.bmc_onboarding.CredentialStateUnknown { reason: "the onboarding host has no machine in the hostname registry, so its admin secret id cannot be derived" }
+      std.optional.Present { value: onboarding_secret } => match gunbc.bmc.bmc_custody_read.bmc_custody_credential(secret_id: onboarding_secret, token: token) {
+        gunbc.bmc.bmc_custody_read.CustodyCredentialAbsent =>
+          return gunbc.bmc.bmc_onboarding.CredentialStateUnknown { reason: "the factory credential was refused and custody holds no stored credential (404)" }
+        gunbc.bmc.bmc_custody_read.CustodyCredentialUnreadable { cause: c } =>
+          return gunbc.bmc.bmc_onboarding.CredentialStateUnknown { reason: concat("the factory credential was refused and the stored credential could not be read from custody: ", c) }
+        gunbc.bmc.bmc_custody_read.CustodyCredentialHeld { password: password } => {
           return match bmc_authenticated_call(stage: "stored credential probe", host: host, account: account, password: password as Secret) {
-            BmcCallRefused { reason: r } => CredentialStateUnknown { reason: r }
+            BmcCallRefused { reason: r } => gunbc.bmc.bmc_onboarding.CredentialStateUnknown { reason: r }
             BmcCallAnswered { reply: rotated_verify } =>
               if rotated_verify.success {
-                RotatedCredentialActive
+                gunbc.bmc.bmc_onboarding.RotatedCredentialActive
               } else {
-                CredentialStateUnknown { reason: "stored credential rejected by BMC" }
+                gunbc.bmc.bmc_onboarding.CredentialStateUnknown { reason: "stored credential rejected by BMC" }
               }
           }
         }
@@ -350,7 +272,7 @@ fn bmc_probe_credential_phase(plan: BmcOnboardingPlan, token_source: AccessToken
   }
 }
 
-fn srv3_probe_credential_phase() -> BmcCredentialProbeResult
+fn srv3_probe_credential_phase() -> gunbc.bmc.bmc_onboarding.BmcCredentialProbeResult
 {
-  bmc_probe_credential_phase(plan: srv3_onboarding_plan, token_source: GcloudPrintToken)
+  bmc_probe_credential_phase(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan, token_source: gunbc.auth.access_token_source.GcloudPrintToken)
 }

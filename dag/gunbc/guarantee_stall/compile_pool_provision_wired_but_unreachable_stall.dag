@@ -1,22 +1,19 @@
 module gunbc.guarantee_stall.compile_pool_provision_wired_but_unreachable_stall
 
-import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyGuaranteed }
-import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-data compile_pool_provision_wired_but_unreachable_stall: GuaranteeStall = GuaranteeStall {
+data compile_pool_provision_wired_but_unreachable_stall: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "The compile-pool provision lane (provision_compile_pool -> host_toolchain_EnsureCompilePoolSlice -> realize_ensure_compile_pool_slice -> compile_pool_slice_install_step) is fully wired and hermetically witnessed at every decision, but has zero callers and no executing route: no workflow, instrument or wet-schedule row dispatches it, and no control fails if a real host stops converging through it, because none ever did.",
-  current: MechanicallyPreventable,
-  ceiling: StructurallyGuaranteed,
-  blocker: AwaitsOneGrounding {
-    grounding: GroundingUndeclared,
+  current: gunbc.guarantee_rung.MechanicallyPreventable,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.AwaitsOneGrounding {
+    grounding: gunbc.rung_climb.GroundingUndeclared,
   },
-  population: BoundedPopulation { members: [
+  population: gunbc.guarantee_stall.BoundedPopulation { members: [
     "gunbc.host.host_compile_pool_provision.provision_compile_pool",
     "gunbc.host.host_toolchain_ensure CompilePool arm",
     "gunbc.host.host_effect_realize.realize_ensure_compile_pool_slice",
     "gunbc.host.host_effect_realize.compile_pool_slice_install_step",
     "gunbc.ci.ci_runner_placement CompilePoolInRunnerSlots refusal to emit a quota",
   ] },
-  next_rung_trigger: climbs_when(capability: "compile-pool capacity is admitted as a fabric capacity class and charged in the host allocation, at which point provision_compile_pool either gains that admission as its caller or is deleted."),
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "compile-pool capacity is admitted as a fabric capacity class and charged in the host allocation, at which point provision_compile_pool either gains that admission as its caller or is deleted."),
 }

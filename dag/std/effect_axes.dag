@@ -1,11 +1,5 @@
 module std.effect_axes
 
-import std.types { Bool, List, String }
-import std.effect_grant {
-  NamespacePosition, filesystem_position, position_under,
-  Grant, Envelope, Read, Write, verb_eq,
-  RealTransport, Replay, ModeledRealization,
-}
 
 type EffectRegion
   = SubstrateClosure
@@ -13,27 +7,27 @@ type EffectRegion
   | FrameScratch
   | UnclassifiedRegion
 
-data region_substrate_closure_root: NamespacePosition = filesystem_position(path: ["closure"])
-data region_repo_root: NamespacePosition = filesystem_position(path: ["repo"])
-data region_frame_scratch_root: NamespacePosition = filesystem_position(path: ["scratch"])
+data region_substrate_closure_root: std.effect_grant.NamespacePosition = std.effect_grant.filesystem_position(path: ["closure"])
+data region_repo_root: std.effect_grant.NamespacePosition = std.effect_grant.filesystem_position(path: ["repo"])
+data region_frame_scratch_root: std.effect_grant.NamespacePosition = std.effect_grant.filesystem_position(path: ["scratch"])
 
-fn classify_region(root: NamespacePosition) -> EffectRegion {
-  if position_under(target: root, root: region_substrate_closure_root) {
+fn classify_region(root: std.effect_grant.NamespacePosition) -> EffectRegion {
+  if std.effect_grant.position_under(target: root, root: region_substrate_closure_root) {
     SubstrateClosure
-  } else if position_under(target: root, root: region_repo_root) {
+  } else if std.effect_grant.position_under(target: root, root: region_repo_root) {
     RepoTree
-  } else if position_under(target: root, root: region_frame_scratch_root) {
+  } else if std.effect_grant.position_under(target: root, root: region_frame_scratch_root) {
     FrameScratch
   } else {
     UnclassifiedRegion
   }
 }
 
-fn read_grant_replayable(g: Grant) -> Bool {
+fn read_grant_replayable(g: std.effect_grant.Grant) -> Bool {
   match g.binding {
-    Replay { fixture_store: s } => true
-    ModeledRealization { realization: r } => true
-    RealTransport =>
+    std.effect_grant.Replay { fixture_store: s } => true
+    std.effect_grant.ModeledRealization { realization: r } => true
+    std.effect_grant.RealTransport =>
       match classify_region(root: g.root) {
         SubstrateClosure => true
         RepoTree => false
@@ -43,7 +37,7 @@ fn read_grant_replayable(g: Grant) -> Bool {
   }
 }
 
-fn write_grant_isolated(g: Grant) -> Bool {
+fn write_grant_isolated(g: std.effect_grant.Grant) -> Bool {
   match classify_region(root: g.root) {
     FrameScratch => true
     SubstrateClosure => false
@@ -52,11 +46,11 @@ fn write_grant_isolated(g: Grant) -> Bool {
   }
 }
 
-fn read_grant_intersects_live_tree(g: Grant) -> Bool {
+fn read_grant_intersects_live_tree(g: std.effect_grant.Grant) -> Bool {
   match g.binding {
-    Replay { fixture_store: s } => false
-    ModeledRealization { realization: r } => false
-    RealTransport =>
+    std.effect_grant.Replay { fixture_store: s } => false
+    std.effect_grant.ModeledRealization { realization: r } => false
+    std.effect_grant.RealTransport =>
       match classify_region(root: g.root) {
         RepoTree => true
         UnclassifiedRegion => true
@@ -66,26 +60,26 @@ fn read_grant_intersects_live_tree(g: Grant) -> Bool {
   }
 }
 
-fn grants_all_read_replayable(grants: List<Grant>) -> Bool {
-  all(grants, g => !verb_eq(a: g.verb, b: Read) || read_grant_replayable(g: g))
+fn grants_all_read_replayable(grants: std.types.List<std.effect_grant.Grant>) -> Bool {
+  all(grants, g => !std.effect_grant.verb_eq(a: g.verb, b: std.effect_grant.Read) || read_grant_replayable(g: g))
 }
 
-fn grants_all_write_isolated(grants: List<Grant>) -> Bool {
-  all(grants, g => !verb_eq(a: g.verb, b: Write) || write_grant_isolated(g: g))
+fn grants_all_write_isolated(grants: std.types.List<std.effect_grant.Grant>) -> Bool {
+  all(grants, g => !std.effect_grant.verb_eq(a: g.verb, b: std.effect_grant.Write) || write_grant_isolated(g: g))
 }
 
-fn grants_any_read_intersects_live_tree(grants: List<Grant>) -> Bool {
-  !all(grants, g => !(verb_eq(a: g.verb, b: Read) && read_grant_intersects_live_tree(g: g)))
+fn grants_any_read_intersects_live_tree(grants: std.types.List<std.effect_grant.Grant>) -> Bool {
+  !all(grants, g => !(std.effect_grant.verb_eq(a: g.verb, b: std.effect_grant.Read) && read_grant_intersects_live_tree(g: g)))
 }
 
-fn envelope_replayable(env: Envelope) -> Bool {
+fn envelope_replayable(env: std.effect_grant.Envelope) -> Bool {
   grants_all_read_replayable(grants: env.grants)
 }
 
-fn envelope_isolated(env: Envelope) -> Bool {
+fn envelope_isolated(env: std.effect_grant.Envelope) -> Bool {
   grants_all_write_isolated(grants: env.grants)
 }
 
-fn envelope_live_tree_intersects(env: Envelope) -> Bool {
+fn envelope_live_tree_intersects(env: std.effect_grant.Envelope) -> Bool {
   grants_any_read_intersects_live_tree(grants: env.grants)
 }

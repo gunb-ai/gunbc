@@ -1,196 +1,130 @@
 module test.claim.runner.runner_microvm_slot_reserve_witness
 
-import test.fixture.runner_slot_storage { fixture_srv1_storage }
-import gunbc.runner.runner_host_deploy { runner_host_spec_of }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import std.types { String, NonEmptyStr, Bool, List }
-import std.process { ProcessExit }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore }
-import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run }
-import std.measure { second, MoneyOnce, MoneyPerSecond, money_amount_micro }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.durable_compare_and_set { cas_generation_first, CasGeneration }
-import std.durable_exclusive_hold {
-  DurableHoldHeld, HoldSlotAbsent, HoldSlotHeld, HoldAcquireEligible, HoldAcquireRefused,
-  HoldAcquireOccupied, durable_hold_acquire_assess, durable_hold_owner_equal, DurableHoldOwnerRef,
-}
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, ExecStart, ServiceUser, NotInstallable, serialize_systemd_unit_file,
-}
-import product.fabric.identity { FabricIdentity, DemandKey }
-import product.fabric.selection {
-  CandidateOffer, DispatchInputs, bind_candidate, CandidateBound,
-  AvailableIndefinitely, PayAsYouGo, StartCostMeasured, NoTransitionRequired, OperatingCostMeasured,
-  NoFeasibleAlternativeUse,
-}
-import product.fabric.supply { SupplierOffer }
-import extdeps.currency.currency { Usd }
-import test.claim.fabric.provider_use_fixture { fixture_route, fixture_admitted_for_offer, fixture_demand_for, fixture_work_for }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.durable_exclusive_hold_file_store { HoldPayloadDecoded, HoldPayloadUndecodable, decode_hold_slot_payload, hold_slot_payload }
-import gunbc.fabric.fabric_control_plane {
-  CellReserved, ReservationLost, NoCellAdmissible, fabric_hold_owner, fabric_money_reservation_ref,
-}
-import gunbc.executor_privileged_operation { SystemdStartUnit, executor_privileged_operation_sudoers_command }
-import gunbc.runner.runner_host_deploy { RunnerHostDeploy, gunbc_ci_github_app }
-import gunbc.runner.runner_host_grants { microvm_slot_reserve_start_operations }
-import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot }
-import gunbc.runner.runner_microvm_shakedown { microvm_shakedown_demand, microvm_shakedown_offer, microvm_shakedown_account, microvm_shakedown_attempt_id }
-import gunbc.runner.runner_microvm_slot_unit {
-  microvm_slot_reserve_unit_file, microvm_slot_reserve_unit_name, microvm_slot_reserve_entry_function,
-  microvm_controller_owner,
-}
-import gunbc.runner.runner_microvm_slot_start {
-  SlotStartCompleted, SlotStartRefused, UnitPropertyRead, ControllerReceiptRead, ControllerReceiptUnreadable,
-}
-import gunbc.runner.runner_microvm_slot_reserve {
-  ShakedownRosterBound, ShakedownOfferIsNotTheCell, bind_shakedown_roster,
-  microvm_slot_reserve_admitted, cell_reservation_text, shakedown_broker_subject_text,
-  microvm_shakedown_candidate_field, microvm_shakedown_route_facts, microvm_shakedown_sanctions,
-  microvm_shakedown_scope, microvm_shakedown_broker_decide, ShakedownBrokerDecided,
-}
-import gunbc.fabric.fabric_cell_grant { CellGrantNotSelected, cell_grant_lease,
-}
-import gunbc.fabric.fabric_required_build_cell {
-  judge_cell_holder, ExpectGrantHolder, HolderMatches, HolderPreCutover, HolderMismatch, HeldByGrant, HeldByReservation,
-}
-import product.fabric.grant_issue { derive_grant_key }
-import gunbc.fabric.fabric_executor_class { CapacityClassRefused }
-import product.fabric.work { ControlPlaneCapacity, CustomerExecutableCapacity }
-import std.decl_ref { declaration_ref_eq }
-import std.content_hash { as_content_hash_structural, content_hash_atom }
-import product.fabric.provider_route { CompliancePostureRevision, PermittedJurisdictionsEnumerated }
-import product.fabric.provider_admission {
-  ProviderUseAdmitted, ProviderUseDenied, PostureRevisionStale, TransferOrLocationUnresolved,
-  admit_provider_use,
-}
-import gunbc.runner.runner_fleet_ci_posture { fleet_ci_posture, fleet_ci_posture_ref, fleet_ci_github_terms_ref }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn slot() -> RunnerSlotIdentity {
-  srv1_microvm_shakedown_slot()
+fn slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot()
 }
 
-fn shakedown_owner() -> NonEmptyStr {
-  fabric_hold_owner(reservation: fabric_money_reservation_ref(
-    demand: microvm_shakedown_demand(slot: slot()).id,
-    offer: microvm_shakedown_offer(slot: slot()).id,
-  )) as NonEmptyStr
+fn shakedown_owner() -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_control_plane.fabric_hold_owner(reservation: gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(
+    demand: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id,
+    offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id,
+  )) as std.types.NonEmptyStr
 }
 
-fn shakedown_grant_owner(generation: CasGeneration) -> DurableHoldOwnerRef {
-  (derive_grant_key(
-    work: microvm_shakedown_demand(slot: slot()).work,
-    attempt: microvm_shakedown_attempt_id(slot: slot()),
-    offer: microvm_shakedown_offer(slot: slot()).id,
-    lease: cell_grant_lease(slot_key: fixture_srv1_storage(index: 13), generation: generation),
-  ) as String) as DurableHoldOwnerRef
+fn shakedown_grant_owner(generation: std.durable_compare_and_set.CasGeneration) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  (product.fabric.grant_issue.derive_grant_key(
+    work: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).work,
+    attempt: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_attempt_id(slot: slot()),
+    offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id,
+    lease: gunbc.fabric.fabric_cell_grant.cell_grant_lease(slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13), generation: generation),
+  ) as String) as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn shakedown_holder_judgement(held: DurableHoldOwnerRef, generation: CasGeneration) -> String {
-  match judge_cell_holder(
+fn shakedown_holder_judgement(held: std.durable_exclusive_hold.DurableHoldOwnerRef, generation: std.durable_compare_and_set.CasGeneration) -> String {
+  match gunbc.fabric.fabric_required_build_cell.judge_cell_holder(
     held: held,
-    expected: ExpectGrantHolder { attempt: microvm_shakedown_attempt_id(slot: slot()) },
-    work: microvm_shakedown_demand(slot: slot()).work,
-    demand: microvm_shakedown_demand(slot: slot()).id,
-    offer: microvm_shakedown_offer(slot: slot()).id,
-    slot_key: fixture_srv1_storage(index: 13),
+    expected: (gunbc.fabric.fabric_required_build_cell.ExpectGrantHolder { attempt: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_attempt_id(slot: slot()) }),
+    work: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).work,
+    demand: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id,
+    offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id,
+    slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13),
     generation: generation,
   ) {
-    HolderMatches { holder: HeldByGrant { attempt: _, grant: _ } } => "grant"
-    HolderMatches { holder: HeldByReservation } => "reservation"
-    HolderPreCutover => "pre-cutover"
-    HolderMismatch => "mismatch"
+    gunbc.fabric.fabric_required_build_cell.HolderMatches { holder: gunbc.fabric.fabric_required_build_cell.HeldByGrant { attempt: _, grant: _ } } => "grant"
+    gunbc.fabric.fabric_required_build_cell.HolderMatches { holder: gunbc.fabric.fabric_required_build_cell.HeldByReservation } => "reservation"
+    gunbc.fabric.fabric_required_build_cell.HolderPreCutover => "pre-cutover"
+    gunbc.fabric.fabric_required_build_cell.HolderMismatch => "mismatch"
   }
 }
 
 test fn the_committed_hold_is_the_shakedown_grant_and_a_pre_cutover_hold_is_not_planned_over() -> Bool {
-  let g1 = cas_generation_first()
+  let g1 = std.durable_compare_and_set.cas_generation_first()
   shakedown_holder_judgement(held: shakedown_grant_owner(generation: g1), generation: g1) == "grant"
-    && shakedown_holder_judgement(held: shakedown_owner() as DurableHoldOwnerRef, generation: g1) == "pre-cutover"
+    && shakedown_holder_judgement(held: shakedown_owner() as std.durable_exclusive_hold.DurableHoldOwnerRef, generation: g1) == "pre-cutover"
     && shakedown_holder_judgement(held: shakedown_grant_owner(generation: 2), generation: g1) == "mismatch"
-    && shakedown_holder_judgement(held: "some-other-holder" as DurableHoldOwnerRef, generation: g1) == "mismatch"
+    && shakedown_holder_judgement(held: "some-other-holder" as std.durable_exclusive_hold.DurableHoldOwnerRef, generation: g1) == "mismatch"
 }
 
 test fn a_second_reserve_of_the_held_shakedown_cell_refuses() -> Bool {
-  let held = durable_hold_acquire_assess(observed: HoldSlotHeld {
-    generation: cas_generation_first(),
-    owner: fabric_hold_owner(reservation: fabric_money_reservation_ref(
-      demand: microvm_shakedown_demand(slot: slot()).id,
-      offer: microvm_shakedown_offer(slot: slot()).id,
+  let held = std.durable_exclusive_hold.durable_hold_acquire_assess(observed: std.durable_exclusive_hold.HoldSlotHeld {
+    generation: std.durable_compare_and_set.cas_generation_first(),
+    owner: gunbc.fabric.fabric_control_plane.fabric_hold_owner(reservation: gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(
+      demand: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id,
+      offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id,
     )),
   })
-  let absent = durable_hold_acquire_assess(observed: HoldSlotAbsent)
+  let absent = std.durable_exclusive_hold.durable_hold_acquire_assess(observed: std.durable_exclusive_hold.HoldSlotAbsent)
   let held_refuses = match held {
-    HoldAcquireRefused { refusal: HoldAcquireOccupied { generation: _, holder: _ } } => true
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireOccupied { generation: _, holder: _ } } => true
     _ => false
   }
   let absent_admits = match absent {
-    HoldAcquireEligible { expected: _ } => true
+    std.durable_exclusive_hold.HoldAcquireEligible { expected: _ } => true
     _ => false
   }
   held_refuses && absent_admits
 }
 
-fn candidate_executed_by(executor: NonEmptyStr) -> List<CandidateOffer<NonEmptyStr>> {
-  let base = microvm_shakedown_offer(slot: slot())
-  let offer = SupplierOffer {
-    id: base.id, executor: executor, route: fixture_route(), shape: base.shape,
+fn candidate_executed_by(executor: std.types.NonEmptyStr) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
+  let base = gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot())
+  let offer = product.fabric.supply.SupplierOffer {
+    id: base.id, executor: executor, route: test.claim.fabric.provider_use_fixture.fixture_route(), shape: base.shape,
     capabilities: base.capabilities, trust_domain: base.trust_domain, isolation: base.isolation,
     quantity_bound: base.quantity_bound, ready_at: base.ready_at, quote: base.quote,
     billing_quantum: base.billing_quantum, evidence: base.evidence,
   }
-  match bind_candidate(
+  match product.fabric.selection.bind_candidate(
     offer: offer,
-    admission: fixture_admitted_for_offer(route: offer.route, offer: offer.id),
-    demand: fixture_demand_for(offer: offer.id),
-    work: fixture_work_for(offer: offer.id),
-    dispatch: DispatchInputs {
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(route: offer.route, offer: offer.id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: offer.id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: offer.id),
+    dispatch: (product.fabric.selection.DispatchInputs {
       offer: offer.id,
-      availability: AvailableIndefinitely { delay: second(count: 0), receipt: "gunbc.observation.availability-1" },
-      commitment: PayAsYouGo,
-      start: StartCostMeasured { amount: MoneyOnce { amount: money_amount_micro(count: 0), currency: Usd }, receipt: "gunbc.observation.start-1" },
-      transition: NoTransitionRequired,
-      operating: OperatingCostMeasured { rate: MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd }, receipt: "gunbc.observation.power-1" },
-      opportunity: NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" },
-    },
+      availability: (product.fabric.selection.AvailableIndefinitely { delay: std.measure.second(count: 0), receipt: "gunbc.observation.availability-1" }),
+      commitment: product.fabric.selection.PayAsYouGo,
+      start: (product.fabric.selection.StartCostMeasured { amount: (std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }), receipt: "gunbc.observation.start-1" }),
+      transition: product.fabric.selection.NoTransitionRequired,
+      operating: (product.fabric.selection.OperatingCostMeasured { rate: (std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }), receipt: "gunbc.observation.power-1" }),
+      opportunity: (product.fabric.selection.NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" }),
+    }),
   ) {
-    CandidateBound { candidate: c } => [c]
+    product.fabric.selection.CandidateBound { candidate: c } => [c]
     _ => []
   }
 }
 
 test fn the_roster_binding_refuses_an_offer_that_is_not_the_cell() -> Bool {
-  let own = candidate_executed_by(executor: fixture_srv1_storage(index: 13))
-  let neighbour = candidate_executed_by(executor: fixture_srv1_storage(index: 12))
-  let bound = match bind_shakedown_roster(slot: slot(), admitted: own) {
-    ShakedownRosterBound { roster: r } => r.length() == 1
-    ShakedownOfferIsNotTheCell { slot_key: _, executor: _ } => false
+  let own = candidate_executed_by(executor: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13))
+  let neighbour = candidate_executed_by(executor: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 12))
+  let bound = match gunbc.runner.runner_microvm_slot_reserve.bind_shakedown_roster(slot: slot(), admitted: own) {
+    gunbc.runner.runner_microvm_slot_reserve.ShakedownRosterBound { roster: r } => r.length() == 1
+    gunbc.runner.runner_microvm_slot_reserve.ShakedownOfferIsNotTheCell { slot_key: _, executor: _ } => false
   }
-  let refused = match bind_shakedown_roster(slot: slot(), admitted: own + neighbour) {
-    ShakedownRosterBound { roster: _ } => false
-    ShakedownOfferIsNotTheCell { slot_key: k, executor: e } => (k as String) == "srv1-13" && (e as String) == "srv1-12"
+  let refused = match gunbc.runner.runner_microvm_slot_reserve.bind_shakedown_roster(slot: slot(), admitted: own + neighbour) {
+    gunbc.runner.runner_microvm_slot_reserve.ShakedownRosterBound { roster: _ } => false
+    gunbc.runner.runner_microvm_slot_reserve.ShakedownOfferIsNotTheCell { slot_key: k, executor: e } => (k as String) == "srv1-13" && (e as String) == "srv1-12"
   }
   own.length() == 1 && neighbour.length() == 1 && bound && refused
 }
 
 test fn the_broker_receipt_names_the_demand_and_the_holder() -> Bool {
-  let subject = shakedown_broker_subject_text(slot: slot())
-  subject.contains(pattern: join(["demand=", microvm_shakedown_demand(slot: slot()).id.principal as String, "/", microvm_shakedown_demand(slot: slot()).id.key as String], ""))
-    && subject.contains(pattern: join(["attempt=", microvm_shakedown_attempt_id(slot: slot()).key as String], ""))
-    && cell_reservation_text(r: CellReserved { offer: microvm_shakedown_offer(slot: slot()).id, slot_key: fixture_srv1_storage(index: 13), generation: 1, account: microvm_shakedown_account() }).starts_with("reservation=committed ")
-    && cell_reservation_text(r: ReservationLost { slot_key: fixture_srv1_storage(index: 13) }).starts_with("reservation=lost ")
+  let subject = gunbc.runner.runner_microvm_slot_reserve.shakedown_broker_subject_text(slot: slot())
+  subject.contains(pattern: join(["demand=", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id.principal as String, "/", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id.key as String], ""))
+    && subject.contains(pattern: join(["attempt=", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_attempt_id(slot: slot()).key as String], ""))
+    && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.CellReserved { offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id, slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13), generation: 1, account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account() }).starts_with("reservation=committed ")
+    && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.ReservationLost { slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13) }).starts_with("reservation=lost ")
 }
 
-data u: NonEmptyStr = "gunbc-microvm-slot-reserve.service" as NonEmptyStr
-data inv: NonEmptyStr = "0123abcd" as NonEmptyStr
+data u: std.types.NonEmptyStr = "gunbc-microvm-slot-reserve.service" as std.types.NonEmptyStr
+data inv: std.types.NonEmptyStr = "0123abcd" as std.types.NonEmptyStr
 
 fn completed_with(text: String) -> Bool {
-  microvm_slot_reserve_admitted(run: SlotStartCompleted {
-    unit: u, invocation_id: inv, exec_main_status: UnitPropertyRead { value: "0" },
-    controller_receipt: ControllerReceiptRead { path: "/p", text: text },
+  gunbc.runner.runner_microvm_slot_reserve.microvm_slot_reserve_admitted(run: gunbc.runner.runner_microvm_slot_start.SlotStartCompleted {
+    unit: u, invocation_id: inv, exec_main_status: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "0" },
+    controller_receipt: gunbc.runner.runner_microvm_slot_start.ControllerReceiptRead { path: "/p", text: text },
   })
 }
 
@@ -198,107 +132,107 @@ test fn the_reserve_step_admits_only_a_committed_reservation() -> Bool {
   completed_with(text: "broker slot=srv1-13 demand=gunbc/x\nreservation=committed slot=srv1-13 generation=1 offer=o")
     && !completed_with(text: "broker slot=srv1-13 demand=gunbc/x\nreservation=lost slot=srv1-13 -- held")
     && !completed_with(text: "broker slot=srv1-13 demand=gunbc/x\nreservation=store-unavailable slot=srv1-13 cause=cas-read-refused")
-    && !microvm_slot_reserve_admitted(run: SlotStartCompleted {
-      unit: u, invocation_id: inv, exec_main_status: UnitPropertyRead { value: "0" },
-      controller_receipt: ControllerReceiptUnreadable { path: "/p", detail: "EACCES" },
+    && !gunbc.runner.runner_microvm_slot_reserve.microvm_slot_reserve_admitted(run: gunbc.runner.runner_microvm_slot_start.SlotStartCompleted {
+      unit: u, invocation_id: inv, exec_main_status: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "0" },
+      controller_receipt: gunbc.runner.runner_microvm_slot_start.ControllerReceiptUnreadable { path: "/p", detail: "EACCES" },
     })
-    && !microvm_slot_reserve_admitted(run: SlotStartRefused { unit: u, detail: "x" })
+    && !gunbc.runner.runner_microvm_slot_reserve.microvm_slot_reserve_admitted(run: gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: u, detail: "x" })
 }
 
 test fn the_broker_unit_is_fixed_root_and_not_installable() -> Bool {
-  let file = microvm_slot_reserve_unit_file(release_dir: "/opt/gunbc/microvm-controller/releases/abc")
-  let text = serialize_systemd_unit_file(file: file)
+  let file = gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_file(release_dir: "/opt/gunbc/microvm-controller/releases/abc")
+  let text = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)
   let shaped = match file {
-    ServiceUnitFile { unit: _, service: directives, install: NotInstallable } =>
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: directives, install: extdeps.systemd.unit_file.NotInstallable } =>
       fold(directives, init: false, f: (acc, d) => acc || match d {
-        ServiceUser { name: n } => (n as String) == (microvm_controller_owner as String)
+        extdeps.systemd.unit_file.ServiceUser { name: n } => (n as String) == (gunbc.runner.runner_microvm_slot_unit.microvm_controller_owner as String)
         _ => false
       })
         && fold(directives, init: false, f: (acc, d) => acc || match d {
-          ExecStart { command: c } => (c as String).contains(pattern: join(["--function ", microvm_slot_reserve_entry_function], ""))
+          extdeps.systemd.unit_file.ExecStart { command: c } => (c as String).contains(pattern: join(["--function ", gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_entry_function], ""))
           _ => false
         })
     _ => false
   }
-  shaped && !text.contains(pattern: "%i") && !(microvm_slot_reserve_unit_name as String).contains(pattern: "@")
+  shaped && !text.contains(pattern: "%i") && !(gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name as String).contains(pattern: "@")
 }
 
-fn deploy_on(host: HostIdentity) -> RunnerHostDeploy {
-  RunnerHostDeploy {
+fn deploy_on(host: product.host_identity.HostIdentity) -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: host,
     ssh_target: "x@invalid.example",
     runner_user: "r",
     unit_user: "r",
     job_user: "ghrunner",
-    app: gunbc_ci_github_app,
+    app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
     runner_count: 1,
   }
 }
 
 test fn the_broker_start_grant_is_exact_and_on_the_shakedown_host_only() -> Bool {
-  let on_srv1 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: srv1_microvm_shakedown_slot().host)))
-  let on_srv3 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: operator_host_srv3)))
+  let on_srv1 = gunbc.runner.runner_host_grants.microvm_slot_reserve_start_operations(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: deploy_on(host: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot().host)))
+  let on_srv3 = gunbc.runner.runner_host_grants.microvm_slot_reserve_start_operations(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: deploy_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)))
   on_srv1.length() == 1
     && on_srv3.length() == 0
-    && (executor_privileged_operation_sudoers_command(op: SystemdStartUnit { unit: microvm_slot_reserve_unit_name }) as String)
+    && (gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: gunbc.executor_privileged_operation.SystemdStartUnit { unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name }) as String)
       == "/usr/bin/systemctl start gunbc-microvm-slot-reserve.service"
 }
 
 test fn the_production_field_admits_exactly_the_shakedown_offer() -> Bool {
-  let field = microvm_shakedown_candidate_field(slot: slot())
+  let field = gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_candidate_field(slot: slot())
   count(field.admitted) == 1
     && count(field.excluded) == 0
-    && match bind_shakedown_roster(slot: slot(), admitted: field.admitted) {
-      ShakedownRosterBound { roster: r } => count(r) == 1
-      ShakedownOfferIsNotTheCell { slot_key: _, executor: _ } => false
+    && match gunbc.runner.runner_microvm_slot_reserve.bind_shakedown_roster(slot: slot(), admitted: field.admitted) {
+      gunbc.runner.runner_microvm_slot_reserve.ShakedownRosterBound { roster: r } => count(r) == 1
+      gunbc.runner.runner_microvm_slot_reserve.ShakedownOfferIsNotTheCell { slot_key: _, executor: _ } => false
     }
 }
 
 test fn github_egress_is_admitted_only_because_the_posture_names_it() -> Bool {
-  let facts = microvm_shakedown_route_facts()
-  let offer = microvm_shakedown_offer(slot: slot()).id
-  let receipt = fleet_ci_posture_ref()
-  let host_only = CompliancePostureRevision {
-    authority: fleet_ci_posture.authority,
-    revision: fleet_ci_posture.revision,
-    permitted_jurisdictions: PermittedJurisdictionsEnumerated { first: fleet_ci_posture_ref(), further: [] },
+  let facts = gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_route_facts()
+  let offer = gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id
+  let receipt = gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture_ref()
+  let host_only = product.fabric.provider_route.CompliancePostureRevision {
+    authority: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture.authority,
+    revision: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture.revision,
+    permitted_jurisdictions: product.fabric.provider_route.PermittedJurisdictionsEnumerated { first: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture_ref(), further: [] },
     jurisdiction_drop_enrollments: [],
   }
-  let approved = match admit_provider_use(roster: microvm_shakedown_sanctions(), facts: facts, active: fleet_ci_posture, scope: microvm_shakedown_scope(slot: slot()), offer: offer, decision_receipt: receipt) {
-    ProviderUseAdmitted { permit: _ } => true
-    ProviderUseDenied { decision: _, cause: _ } => false
+  let approved = match product.fabric.provider_admission.admit_provider_use(roster: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_sanctions(), facts: facts, active: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture, scope: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_scope(slot: slot()), offer: offer, decision_receipt: receipt) {
+    product.fabric.provider_admission.ProviderUseAdmitted { permit: _ } => true
+    product.fabric.provider_admission.ProviderUseDenied { decision: _, cause: _ } => false
   }
-  let narrowed = match admit_provider_use(roster: microvm_shakedown_sanctions(), facts: facts, active: host_only, scope: microvm_shakedown_scope(slot: slot()), offer: offer, decision_receipt: receipt) {
-    ProviderUseDenied { decision: _, cause: TransferOrLocationUnresolved { route: _, jurisdiction: j } } => declaration_ref_eq(a: j, b: fleet_ci_github_terms_ref())
+  let narrowed = match product.fabric.provider_admission.admit_provider_use(roster: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_sanctions(), facts: facts, active: host_only, scope: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_scope(slot: slot()), offer: offer, decision_receipt: receipt) {
+    product.fabric.provider_admission.ProviderUseDenied { decision: _, cause: product.fabric.provider_admission.TransferOrLocationUnresolved { route: _, jurisdiction: j } } => std.decl_ref.declaration_ref_eq(a: j, b: gunbc.runner.runner_fleet_ci_posture.fleet_ci_github_terms_ref())
     _ => false
   }
   approved && narrowed
 }
 
 test fn a_superseding_posture_revision_leaves_the_shakedown_sanction_stale() -> Bool {
-  let superseding = CompliancePostureRevision {
-    authority: fleet_ci_posture.authority,
-    revision: as_content_hash_structural(structural: content_hash_atom(value: "gunbc.fleet-ci.first-party-self-use.superseding" as NonEmptyStr)),
-    permitted_jurisdictions: fleet_ci_posture.permitted_jurisdictions,
+  let superseding = product.fabric.provider_route.CompliancePostureRevision {
+    authority: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture.authority,
+    revision: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "gunbc.fleet-ci.first-party-self-use.superseding" as std.types.NonEmptyStr)),
+    permitted_jurisdictions: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture.permitted_jurisdictions,
     jurisdiction_drop_enrollments: [],
   }
-  match admit_provider_use(roster: microvm_shakedown_sanctions(), facts: microvm_shakedown_route_facts(), active: superseding, scope: microvm_shakedown_scope(slot: slot()), offer: microvm_shakedown_offer(slot: slot()).id, decision_receipt: fleet_ci_posture_ref()) {
-    ProviderUseDenied { decision: _, cause: PostureRevisionStale { evaluated: _, active: _ } } => true
+  match product.fabric.provider_admission.admit_provider_use(roster: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_sanctions(), facts: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_route_facts(), active: superseding, scope: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_scope(slot: slot()), offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id, decision_receipt: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture_ref()) {
+    product.fabric.provider_admission.ProviderUseDenied { decision: _, cause: product.fabric.provider_admission.PostureRevisionStale { evaluated: _, active: _ } } => true
     _ => false
   }
 }
 
-test fn workspace_transfer_blocks_the_production_ci_broker_before_reservation() -> ProcessExit {
+test fn workspace_transfer_blocks_the_production_ci_broker_before_reservation() -> std.process.ProcessExit {
   rs_run(claim: "workspace_transfer_blocks_the_production_ci_broker_before_reservation", body: fn(dir, store) {
     let selected = slot()
-    let field = microvm_shakedown_candidate_field(slot: selected)
-    field.admitted.count() == 1 && match microvm_shakedown_broker_decide(
+    let field = gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_candidate_field(slot: selected)
+    field.admitted.count() == 1 && match gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_broker_decide(
       store: store,
       slot: selected, field: field, issued_at: "2026-10-15T00:00:00Z",
     ) {
-      ShakedownBrokerDecided { decision: CellGrantNotSelected { refusal: NoCellAdmissible { considered: _, refused: refusals } } } =>
+      gunbc.runner.runner_microvm_slot_reserve.ShakedownBrokerDecided { decision: gunbc.fabric.fabric_cell_grant.CellGrantNotSelected { refusal: gunbc.fabric.fabric_control_plane.NoCellAdmissible { considered: _, refused: refusals } } } =>
         refusals.count() == 1 && match refusals.first() {
-          Present { value: CapacityClassRefused { executor: cell, required: ControlPlaneCapacity, sanctioned: CustomerExecutableCapacity } } =>
+          Present { value: gunbc.fabric.fabric_executor_class.CapacityClassRefused { executor: cell, required: product.fabric.work.ControlPlaneCapacity, sanctioned: product.fabric.work.CustomerExecutableCapacity } } =>
             (cell as String) == "srv1-13"
           _ => false
         }
@@ -307,6 +241,6 @@ test fn workspace_transfer_blocks_the_production_ci_broker_before_reservation() 
   })
 }
 
-fn rs_run(claim: String, body: fn(NonEmptyStr, FabricAllocationStore) -> Bool) -> ProcessExit {
-  allocation_witness_run(template: "/tmp/gunbc_slot_reserve.XXXXXX", claim: claim, body: body)
+fn rs_run(claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool) -> std.process.ProcessExit {
+  test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run(template: "/tmp/gunbc_slot_reserve.XXXXXX", claim: claim, body: body)
 }

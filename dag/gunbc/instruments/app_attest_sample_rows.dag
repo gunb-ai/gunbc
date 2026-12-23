@@ -1,33 +1,11 @@
 module gunbc.instruments.app_attest_sample_rows
 
-import std.types { Int, List, String, Bool, NonEmptyStr }
-import std.primitives { tag_of, same_arm }
-import extdeps.apple.app_attest {
-  AttestKeyId, AppIdPrefix, AppAttestDevelopment, app_attest_app_id,
-  AttestationExpectation, AttestationDecoded, AssertionExpectation, base64_of,
-  AttestationRefusal, AttestationFormatUnexpected, AttestationChainUntrusted, AttestationNonceMismatch,
-  AttestationKeyIdMismatch, AttestationAppIdMismatch, AttestationCounterNonZero, AttestationEnvironmentUnexpected,
-  AttestationCredentialIdMismatch, AttestationValidationCategoryAbsent, AttestationUndecodable,
-  AttestationValidationCategoryRefused, AttestationBundleVersionAbsent, AttestationBundleVersionUnexpected,
-  AttestationVerification, AttestationVerified, AttestationRefused,
-  AssertionRefusal, AssertionAppIdMismatch, AssertionValidationCategoryAbsent, AssertionSignatureInvalid,
-  AssertionValidationCategoryRefused, AssertionBundleVersionAbsent, AssertionBundleVersionUnexpected, AssertionUndecodable,
-  AssertionVerification, AssertionAuthentic, AssertionRefused,
-}
-import gunbc.instruments.app_attest_operator_device_ios_26_6_2 {
-  operator_device_attestation_octets, operator_device_key_id_b64, operator_device_client_data,
-  operator_device_team_identifier, operator_device_bundle_identifier, operator_device_observed_at,
-}
-import extdeps.apple.app_attest_sample_ios_14_4 {
-  sample_attestation_octets, sample_assertion_octets, sample_key_id_b64, sample_client_data,
-  sample_team_identifier, sample_bundle_identifier, sample_assertion_counter,
-}
 
 type AppAttestSample {
   name: String
-  attestation: List<Int>
-  assertion: List<Int>?
-  expectation: AttestationExpectation
+  attestation: std.types.List<Int>
+  assertion: std.types.List<Int>?
+  expectation: extdeps.apple.app_attest.AttestationExpectation
   owed_attestation: OwedAttestationVerdict
   owed_assertion: OwedAssertionVerdict
   published_assertion_counter: Int
@@ -35,45 +13,45 @@ type AppAttestSample {
 
 type OwedAttestationVerdict
   = OwesAttestationVerified
-  | OwesAttestationRefusedWith { refusal: AttestationRefusal }
+  | OwesAttestationRefusedWith { refusal: extdeps.apple.app_attest.AttestationRefusal }
 
 type OwedAssertionVerdict
   = OwesAssertionAuthentic
-  | OwesAssertionRefusedWith { refusal: AssertionRefusal }
+  | OwesAssertionRefusedWith { refusal: extdeps.apple.app_attest.AssertionRefusal }
 
 fn ios_14_4_sample() -> AppAttestSample {
   AppAttestSample {
     name: "ios_14_4",
-    attestation: sample_attestation_octets,
-    assertion: assertion_present(octets: sample_assertion_octets),
+    attestation: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets,
+    assertion: assertion_present(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets),
     expectation: sample_expectation(),
     owed_attestation: OwesAttestationVerified,
     owed_assertion: OwesAssertionAuthentic,
-    published_assertion_counter: sample_assertion_counter,
+    published_assertion_counter: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_counter,
   }
 }
 
-fn assertion_present(octets: List<Int>) -> List<Int>? {
+fn assertion_present(octets: std.types.List<Int>) -> std.types.List<Int>? {
   Present { value: octets }
 }
 
-fn no_assertion() -> List<Int>? {
+fn no_assertion() -> std.types.List<Int>? {
   Absent
 }
 
 fn operator_device_ios_26_6_2_sample() -> AppAttestSample {
   AppAttestSample {
     name: "operator_device_ios_26_6_2",
-    attestation: operator_device_attestation_octets,
+    attestation: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_attestation_octets,
     assertion: no_assertion(),
-    expectation: AttestationExpectation {
-      key_id: operator_device_key_id_b64 as AttestKeyId,
-      client_data: operator_device_client_data,
-      app_id: app_attest_app_id(prefix: operator_device_team_identifier as AppIdPrefix, bundle_id: operator_device_bundle_identifier),
-      environment: AppAttestDevelopment,
-      observed_at: operator_device_observed_at as String,
+    expectation: extdeps.apple.app_attest.AttestationExpectation {
+      key_id: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_key_id_b64 as extdeps.apple.app_attest.AttestKeyId,
+      client_data: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_client_data,
+      app_id: extdeps.apple.app_attest.app_attest_app_id(prefix: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_team_identifier as extdeps.apple.app_attest.AppIdPrefix, bundle_id: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_bundle_identifier),
+      environment: extdeps.apple.app_attest.AppAttestDevelopment,
+      observed_at: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_observed_at as String,
       admitted_validation_categories: [2, 3, 4],
-      expected_bundle_version: "1" as NonEmptyStr,
+      expected_bundle_version: "1" as std.types.NonEmptyStr,
     },
     owed_attestation: OwesAttestationVerified,
     owed_assertion: OwesAssertionAuthentic,
@@ -81,28 +59,28 @@ fn operator_device_ios_26_6_2_sample() -> AppAttestSample {
   }
 }
 
-fn sample_app_id() -> NonEmptyStr {
-  app_attest_app_id(prefix: sample_team_identifier as AppIdPrefix, bundle_id: sample_bundle_identifier)
+fn sample_app_id() -> std.types.NonEmptyStr {
+  extdeps.apple.app_attest.app_attest_app_id(prefix: extdeps.apple.app_attest_sample_ios_14_4.sample_team_identifier as extdeps.apple.app_attest.AppIdPrefix, bundle_id: extdeps.apple.app_attest_sample_ios_14_4.sample_bundle_identifier)
 }
 
-fn sample_expectation() -> AttestationExpectation {
-  AttestationExpectation {
-    key_id: sample_key_id_b64 as AttestKeyId,
-    client_data: sample_client_data,
+fn sample_expectation() -> extdeps.apple.app_attest.AttestationExpectation {
+  extdeps.apple.app_attest.AttestationExpectation {
+    key_id: extdeps.apple.app_attest_sample_ios_14_4.sample_key_id_b64 as extdeps.apple.app_attest.AttestKeyId,
+    client_data: extdeps.apple.app_attest_sample_ios_14_4.sample_client_data,
     app_id: sample_app_id(),
-    environment: AppAttestDevelopment,
+    environment: extdeps.apple.app_attest.AppAttestDevelopment,
     observed_at: "2021-01-23T12:13:35Z",
     admitted_validation_categories: [2, 3, 4],
-    expected_bundle_version: "1" as NonEmptyStr,
+    expected_bundle_version: "1" as std.types.NonEmptyStr,
   }
 }
 
-fn assertion_expectation(s: AppAttestSample, d: AttestationDecoded) -> AssertionExpectation? {
-  match base64_of(octets: d.leaf.tbs.spki_public_key, url_safe: true) {
+fn assertion_expectation(s: AppAttestSample, d: extdeps.apple.app_attest.AttestationDecoded) -> extdeps.apple.app_attest.AssertionExpectation? {
+  match extdeps.apple.app_attest.base64_of(octets: d.leaf.tbs.spki_public_key, url_safe: true) {
     Absent => no_assertion_expectation()
-    Present { value: point } => assertion_expectation_of(e: AssertionExpectation {
+    Present { value: point } => assertion_expectation_of(e: extdeps.apple.app_attest.AssertionExpectation {
       key_id: s.expectation.key_id,
-      public_key_point_b64url: point as NonEmptyStr,
+      public_key_point_b64url: point as std.types.NonEmptyStr,
       client_data: s.expectation.client_data,
       app_id: s.expectation.app_id,
       admitted_validation_categories: s.expectation.admitted_validation_categories,
@@ -111,53 +89,53 @@ fn assertion_expectation(s: AppAttestSample, d: AttestationDecoded) -> Assertion
   }
 }
 
-fn assertion_expectation_of(e: AssertionExpectation) -> AssertionExpectation? {
+fn assertion_expectation_of(e: extdeps.apple.app_attest.AssertionExpectation) -> extdeps.apple.app_attest.AssertionExpectation? {
   Present { value: e }
 }
 
-fn no_assertion_expectation() -> AssertionExpectation? {
+fn no_assertion_expectation() -> extdeps.apple.app_attest.AssertionExpectation? {
   Absent
 }
 
-fn attestation_refusal_of(v: AttestationVerification) -> AttestationRefusal? {
+fn attestation_refusal_of(v: extdeps.apple.app_attest.AttestationVerification) -> extdeps.apple.app_attest.AttestationRefusal? {
   match v {
-    AttestationVerified { verified: _ } => no_attestation_refusal()
-    AttestationRefused { cause: c } => attestation_refusal_present(c: c)
+    extdeps.apple.app_attest.AttestationVerified { verified: _ } => no_attestation_refusal()
+    extdeps.apple.app_attest.AttestationRefused { cause: c } => attestation_refusal_present(c: c)
   }
 }
 
-fn attestation_refusal_present(c: AttestationRefusal) -> AttestationRefusal? {
+fn attestation_refusal_present(c: extdeps.apple.app_attest.AttestationRefusal) -> extdeps.apple.app_attest.AttestationRefusal? {
   Present { value: c }
 }
 
-fn no_attestation_refusal() -> AttestationRefusal? {
+fn no_attestation_refusal() -> extdeps.apple.app_attest.AttestationRefusal? {
   Absent
 }
 
-fn refused_with(owed: AttestationRefusal, got: AttestationRefusal?) -> Bool {
+fn refused_with(owed: extdeps.apple.app_attest.AttestationRefusal, got: extdeps.apple.app_attest.AttestationRefusal?) -> Bool {
   match got {
     Absent => false
-    Present { value: g } => same_arm(tag: tag_of(v: owed), v: g)
+    Present { value: g } => std.primitives.same_arm(tag: std.primitives.tag_of(v: owed), v: g)
   }
 }
 
-fn owed_attestation_holds(owed: OwedAttestationVerdict, v: AttestationVerification) -> Bool {
+fn owed_attestation_holds(owed: OwedAttestationVerdict, v: extdeps.apple.app_attest.AttestationVerification) -> Bool {
   match owed {
-    OwesAttestationVerified => match v { AttestationVerified { verified: _ } => true  AttestationRefused { cause: _ } => false }
+    OwesAttestationVerified => match v { extdeps.apple.app_attest.AttestationVerified { verified: _ } => true  extdeps.apple.app_attest.AttestationRefused { cause: _ } => false }
     OwesAttestationRefusedWith { refusal: r } => refused_with(owed: r, got: attestation_refusal_of(v: v))
   }
 }
 
-fn assertion_refused_with(owed: AssertionRefusal, v: AssertionVerification) -> Bool {
+fn assertion_refused_with(owed: extdeps.apple.app_attest.AssertionRefusal, v: extdeps.apple.app_attest.AssertionVerification) -> Bool {
   match v {
-    AssertionAuthentic { authentic: _ } => false
-    AssertionRefused { cause: c } => same_arm(tag: tag_of(v: owed), v: c)
+    extdeps.apple.app_attest.AssertionAuthentic { authentic: _ } => false
+    extdeps.apple.app_attest.AssertionRefused { cause: c } => std.primitives.same_arm(tag: std.primitives.tag_of(v: owed), v: c)
   }
 }
 
-fn owed_assertion_holds(owed: OwedAssertionVerdict, v: AssertionVerification) -> Bool {
+fn owed_assertion_holds(owed: OwedAssertionVerdict, v: extdeps.apple.app_attest.AssertionVerification) -> Bool {
   match owed {
-    OwesAssertionAuthentic => match v { AssertionAuthentic { authentic: _ } => true  AssertionRefused { cause: _ } => false }
+    OwesAssertionAuthentic => match v { extdeps.apple.app_attest.AssertionAuthentic { authentic: _ } => true  extdeps.apple.app_attest.AssertionRefused { cause: _ } => false }
     OwesAssertionRefusedWith { refusal: r } => assertion_refused_with(owed: r, v: v)
   }
 }

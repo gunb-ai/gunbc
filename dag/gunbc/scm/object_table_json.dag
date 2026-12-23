@@ -5,146 +5,6 @@ module gunbc.scm.object_table_json
 
 
 
-import std.types {
-  String,
-  Bool,
-  Int,
-  List,
-  Map
-}
-import gunbc.scm.object_store {
-  ObjectId,
-  ObjectRecord,
-  ObjectStore,
-  ScmObject,
-  SemanticNodeObject,
-  AuthoredSourceObject,
-  CorpusManifestObject,
-  CorpusManifestEntry,
-  authored_source_target_locator,
-  AuthoredSourceContent,
-  AuthoredSourceEmpty,
-  AuthoredSourceText,
-  StoredEdge,
-  SemanticNodeTarget,
-  node_target_locator,
-  ScmObjectRef,
-  SemanticNodeRef,
-  AuthoredSourceRef,
-  CorpusManifestRef,
-  StoreOutcome,
-  Stored,
-  LocatorCollision,
-  insert_from_structure,
-  object_id_eq,
-  scm_object_identity,
-  scm_object_ref,
-  authored_source_object,
-  derived_node_object,
-  CorpusManifestObjectBuilt,
-  CorpusManifestObjectDuplicatePath,
-  corpus_manifest_object,
-  StoreAdmission,
-  empty_store_admission,
-  store_admission_admit,
-  store_admission_store,
-  store_records_in_dependency_order,
-  authored_source_target_of,
-  node_target_of,
-}
-import gunbc.scm.target_reference {
-  TargetReferenceRefusal,
-  TargetReference,
-  TargetContainedAt,
-  TargetUncontained,
-  TargetReferenceRefused,
-  TargetReferenceMemberReadRefused,
-  TargetReferenceUnexpectedMember,
-  TargetReferenceNotOneArm,
-  TargetReferenceUncontainedDigestInvalid,
-  decode_target_reference,
-  target_reference_load_standing,
-}
-import gunbc.scm.json_member {
-  MemberReadRefusal,
-  MemberReadSubjectNotObject,
-  MemberReadMissing,
-  MemberReadDuplicated,
-  MemberReadWrongShape,
-  MemberString,
-  MemberArray,
-  MemberObject,
-  MemberFailed,
-  read_member,
-  read_string_member,
-  unexpected_member_key,
-}
-import gunbc.scm.load_standing {
-  LoadStanding,
-  LoadDocumentMalformed,
-  LoadIdentityCollision,
-  LoadComplete,
-  LoadPartial,
-  LoadRequirementAtWrongKind,
-  LoadUnsupportedProtocol,
-}
-import std.content_hash {
-  fnv1a64_structural_hex_digest,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonString,
-  JsonArray,
-  JsonObject,
-  JsonKeyValue,
-  json_kv,
-  json_array,
-  json_object,
-  json_string,
-}
-import extdeps.languages.json.grammar {
-  JsonNumberLexeme,
-  json_int_lexeme,
-}
-import extdeps.languages.json.parse {
-  JsonMemberLookup,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_object_unique_member,
-}
-import v2.std.node {
-  EdgeLabel,
-  Authored, StructuralLabel, CoreMarker, ProductionEdge, core_edge_label_canonical_symbol,
-  Positional,
-  NodeKind,
-  TypeNode,
-  ComputationNode,
-  Connective,
-  Atom,
-  Conj,
-  Disj,
-  Arrow,
-  Instantiation,
-  Behavior,
-  Value,
-  Transform,
-  Branch,
-  Loop,
-  Bind,
-  Match,
-  Symbol,
-  symbol_intern_lexeme,
-  symbol_lexeme,
-  core_edge_label,
-  core_edge_labels,
-  production_edge_label,
-}
-import std.algebra { empty_map, map_insert, map_lookup }
 
 type NodeEntryMemberContext
   = NodeEntrySemanticNodeMembers
@@ -157,8 +17,8 @@ type NodeEntryMemberContext
   | NodeEntryPositionalEdgeMembers
 
 type NodeEntryDecodeRefusal
-  = NodeEntryMemberReadRefused { cause: MemberReadRefusal }
-  | NodeEntryTargetReferenceRefused { cause: TargetReferenceRefusal }
+  = NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadRefusal }
+  | NodeEntryTargetReferenceRefused { cause: gunbc.scm.target_reference.TargetReferenceRefusal }
   | NodeEntryUnexpectedMember { context: NodeEntryMemberContext, key: String }
   | NodeEntryUnknownKindTag { found: String }
   | NodeEntryUnknownConnectiveTag { found: String }
@@ -168,7 +28,7 @@ type NodeEntryDecodeRefusal
 type NodeTableDecodeRefusal
   = NodeTableEntryRefused { cause: NodeEntryDecodeRefusal }
   | NodeTableEdgeTargetUnresolved { reference: String }
-  | NodeTableObjectCollision { identity: ObjectId }
+  | NodeTableObjectCollision { identity: gunbc.scm.object_store.ObjectId }
 
 type ObjectTableMemberContext
   = ObjectTableAuthoredSourceMembers
@@ -177,7 +37,7 @@ type ObjectTableMemberContext
 
 type ObjectTableDecodeRefusal
   = ObjectTableEntryRefused { cause: NodeEntryDecodeRefusal }
-  | ObjectTableMemberReadRefused { cause: MemberReadRefusal }
+  | ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadRefusal }
   | ObjectTableUnexpectedMember { context: ObjectTableMemberContext, key: String }
   | ObjectTableEdgeTargetUnresolved { reference: String }
   | ObjectTableEdgeTargetIsAuthoredSource { reference: String }
@@ -187,56 +47,56 @@ type ObjectTableDecodeRefusal
   | ObjectTableManifestSourceUnresolved { reference: String }
   | ObjectTableManifestSourceIsSemanticNode { reference: String }
   | ObjectTableManifestSourceIsCorpusManifest { reference: String }
-  | ObjectTableTargetReferenceRefused { cause: TargetReferenceRefusal }
-  | ObjectTableObjectCollision { identity: ObjectId }
+  | ObjectTableTargetReferenceRefused { cause: gunbc.scm.target_reference.TargetReferenceRefusal }
+  | ObjectTableObjectCollision { identity: gunbc.scm.object_store.ObjectId }
 
-fn node_entry_load_standing(cause: NodeEntryDecodeRefusal) -> LoadStanding {
+fn node_entry_load_standing(cause: NodeEntryDecodeRefusal) -> gunbc.scm.load_standing.LoadStanding {
   match cause {
     NodeEntryMemberReadRefused { cause: c } =>
       match c {
-        MemberReadSubjectNotObject => LoadDocumentMalformed
-        MemberReadMissing { key: _ } => LoadDocumentMalformed
-        MemberReadDuplicated { key: _ } => LoadDocumentMalformed
-        MemberReadWrongShape { key: _ } => LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadSubjectNotObject => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadMissing { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadDuplicated { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadWrongShape { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
       }
-    NodeEntryUnexpectedMember { context: _, key: _ } => LoadDocumentMalformed
-    NodeEntryTargetReferenceRefused { cause: c } => target_reference_load_standing(cause: c)
-    NodeEntryUnknownKindTag { found: _ } => LoadDocumentMalformed
-    NodeEntryUnknownConnectiveTag { found: _ } => LoadDocumentMalformed
-    NodeEntryUnknownBehaviorTag { found: _ } => LoadDocumentMalformed
-    NodeEntryUnknownLabelTag { found: _ } => LoadDocumentMalformed
+    NodeEntryUnexpectedMember { context: _, key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    NodeEntryTargetReferenceRefused { cause: c } => gunbc.scm.target_reference.target_reference_load_standing(cause: c)
+    NodeEntryUnknownKindTag { found: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    NodeEntryUnknownConnectiveTag { found: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    NodeEntryUnknownBehaviorTag { found: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    NodeEntryUnknownLabelTag { found: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
   }
 }
 
-fn node_table_load_standing(cause: NodeTableDecodeRefusal) -> LoadStanding {
+fn node_table_load_standing(cause: NodeTableDecodeRefusal) -> gunbc.scm.load_standing.LoadStanding {
   match cause {
-    NodeTableObjectCollision { identity: _ } => LoadIdentityCollision
+    NodeTableObjectCollision { identity: _ } => gunbc.scm.load_standing.LoadIdentityCollision
     NodeTableEntryRefused { cause: c } => node_entry_load_standing(cause: c)
-    NodeTableEdgeTargetUnresolved { reference: _ } => LoadDocumentMalformed
+    NodeTableEdgeTargetUnresolved { reference: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
   }
 }
 
-fn object_table_load_standing(cause: ObjectTableDecodeRefusal) -> LoadStanding {
+fn object_table_load_standing(cause: ObjectTableDecodeRefusal) -> gunbc.scm.load_standing.LoadStanding {
   match cause {
-    ObjectTableObjectCollision { identity: _ } => LoadIdentityCollision
+    ObjectTableObjectCollision { identity: _ } => gunbc.scm.load_standing.LoadIdentityCollision
     ObjectTableEntryRefused { cause: c } => node_entry_load_standing(cause: c)
     ObjectTableMemberReadRefused { cause: c } =>
       match c {
-        MemberReadSubjectNotObject => LoadDocumentMalformed
-        MemberReadMissing { key: _ } => LoadDocumentMalformed
-        MemberReadDuplicated { key: _ } => LoadDocumentMalformed
-        MemberReadWrongShape { key: _ } => LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadSubjectNotObject => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadMissing { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadDuplicated { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadWrongShape { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
       }
-    ObjectTableUnexpectedMember { context: _, key: _ } => LoadDocumentMalformed
-    ObjectTableTargetReferenceRefused { cause: c } => target_reference_load_standing(cause: c)
-    ObjectTableEdgeTargetUnresolved { reference: _ } => LoadDocumentMalformed
-    ObjectTableEdgeTargetIsAuthoredSource { reference: _ } => LoadRequirementAtWrongKind
-    ObjectTableEdgeTargetIsCorpusManifest { reference: _ } => LoadRequirementAtWrongKind
-    ObjectTableManifestPathEmpty => LoadDocumentMalformed
-    ObjectTableManifestDuplicatePath { path: _ } => LoadDocumentMalformed
-    ObjectTableManifestSourceUnresolved { reference: _ } => LoadDocumentMalformed
-    ObjectTableManifestSourceIsSemanticNode { reference: _ } => LoadRequirementAtWrongKind
-    ObjectTableManifestSourceIsCorpusManifest { reference: _ } => LoadRequirementAtWrongKind
+    ObjectTableUnexpectedMember { context: _, key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    ObjectTableTargetReferenceRefused { cause: c } => gunbc.scm.target_reference.target_reference_load_standing(cause: c)
+    ObjectTableEdgeTargetUnresolved { reference: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    ObjectTableEdgeTargetIsAuthoredSource { reference: _ } => gunbc.scm.load_standing.LoadRequirementAtWrongKind
+    ObjectTableEdgeTargetIsCorpusManifest { reference: _ } => gunbc.scm.load_standing.LoadRequirementAtWrongKind
+    ObjectTableManifestPathEmpty => gunbc.scm.load_standing.LoadDocumentMalformed
+    ObjectTableManifestDuplicatePath { path: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    ObjectTableManifestSourceUnresolved { reference: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    ObjectTableManifestSourceIsSemanticNode { reference: _ } => gunbc.scm.load_standing.LoadRequirementAtWrongKind
+    ObjectTableManifestSourceIsCorpusManifest { reference: _ } => gunbc.scm.load_standing.LoadRequirementAtWrongKind
   }
 }
 
@@ -254,159 +114,159 @@ fn object_table_load_standing(cause: ObjectTableDecodeRefusal) -> LoadStanding {
 
 
 fn table_member_set_refusal(
-  v: JsonValue,
-  allowed: List<String>,
+  v: extdeps.languages.json.emit.JsonValue,
+  allowed: std.types.List<String>,
   context: ObjectTableMemberContext
 ) -> ObjectTableDecodeRefusal? {
-  match unexpected_member_key(v: v, allowed: allowed) {
+  match gunbc.scm.json_member.unexpected_member_key(v: v, allowed: allowed) {
     Absent => none
     Present { value: key } => Present { value: ObjectTableUnexpectedMember { context: context, key: key } }
   }
 }
 
 fn node_entry_member_set_refusal(
-  v: JsonValue,
-  allowed: List<String>,
+  v: extdeps.languages.json.emit.JsonValue,
+  allowed: std.types.List<String>,
   context: NodeEntryMemberContext
 ) -> NodeEntryDecodeRefusal? {
-  match unexpected_member_key(v: v, allowed: allowed) {
+  match gunbc.scm.json_member.unexpected_member_key(v: v, allowed: allowed) {
     Absent => none
     Present { value: key } => Present { value: NodeEntryUnexpectedMember { context: context, key: key } }
   }
 }
 
-fn connective_tag(c: Connective) -> String {
+fn connective_tag(c: v2.std.node.Connective) -> String {
   match c {
-    Atom { identity: _ } => "atom"
-    Conj => "conj"
-    Disj => "disj"
-    Arrow => "arrow"
-    Instantiation => "instantiation"
+    v2.std.node.Atom { identity: _ } => "atom"
+    v2.std.node.Conj => "conj"
+    v2.std.node.Disj => "disj"
+    v2.std.node.Arrow => "arrow"
+    v2.std.node.Instantiation => "instantiation"
   }
 }
 
-fn behavior_tag(b: Behavior) -> String {
+fn behavior_tag(b: v2.std.node.Behavior) -> String {
   match b {
-    Value => "value"
-    Transform => "transform"
-    Branch => "branch"
-    Loop => "loop"
-    Bind => "bind"
-    Match => "match"
+    v2.std.node.Value => "value"
+    v2.std.node.Transform => "transform"
+    v2.std.node.Branch => "branch"
+    v2.std.node.Loop => "loop"
+    v2.std.node.Bind => "bind"
+    v2.std.node.Match => "match"
   }
 }
 
-fn encode_connective(c: Connective) -> List<JsonKeyValue> {
+fn encode_connective(c: v2.std.node.Connective) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match c {
-    Atom { identity: id } =>
+    v2.std.node.Atom { identity: id } =>
       [
-        json_kv(key: "connective", value: json_string(s: connective_tag(c: c))),
-        json_kv(key: "identity", value: json_string(s: symbol_lexeme(sym: id))),
+        extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: connective_tag(c: c))),
+        extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: v2.std.node.symbol_lexeme(sym: id))),
       ]
-    Conj => [json_kv(key: "connective", value: json_string(s: connective_tag(c: c)))]
-    Disj => [json_kv(key: "connective", value: json_string(s: connective_tag(c: c)))]
-    Arrow => [json_kv(key: "connective", value: json_string(s: connective_tag(c: c)))]
-    Instantiation => [json_kv(key: "connective", value: json_string(s: connective_tag(c: c)))]
+    v2.std.node.Conj => [extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: connective_tag(c: c)))]
+    v2.std.node.Disj => [extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: connective_tag(c: c)))]
+    v2.std.node.Arrow => [extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: connective_tag(c: c)))]
+    v2.std.node.Instantiation => [extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: connective_tag(c: c)))]
   }
 }
 
-fn encode_kind(k: NodeKind) -> JsonValue {
+fn encode_kind(k: v2.std.node.NodeKind) -> extdeps.languages.json.emit.JsonValue {
   match k {
-    TypeNode { connective: c } =>
-      json_object(
+    v2.std.node.TypeNode { connective: c } =>
+      extdeps.languages.json.emit.json_object(
         members: concat(
-          [json_kv(key: "kind", value: json_string(s: "type"))],
+          [extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type"))],
           encode_connective(c: c)
         )
       )
-    ComputationNode { behavior: b } =>
-      json_object(
+    v2.std.node.ComputationNode { behavior: b } =>
+      extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "kind", value: json_string(s: "computation")),
-          json_kv(key: "behavior", value: json_string(s: behavior_tag(b: b))),
+          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "computation")),
+          extdeps.languages.json.emit.json_kv(key: "behavior", value: extdeps.languages.json.emit.json_string(s: behavior_tag(b: b))),
         ]
       )
   }
 }
 
-fn encode_label(l: EdgeLabel) -> List<JsonKeyValue> {
+fn encode_label(l: v2.std.node.EdgeLabel) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match l {
-    Authored { name: n } =>
+    v2.std.node.Authored { name: n } =>
       [
-        json_kv(key: "label", value: json_string(s: "named")),
-        json_kv(key: "name", value: json_string(s: symbol_lexeme(sym: n))),
+        extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "named")),
+        extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: v2.std.node.symbol_lexeme(sym: n))),
       ]
-    StructuralLabel { label: CoreMarker { marker: m } } =>
+    v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: m } } =>
       [
-        json_kv(key: "label", value: json_string(s: "structural_core")),
-        json_kv(key: "marker", value: json_string(s: symbol_lexeme(sym: core_edge_label_canonical_symbol(marker: m)))),
+        extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "structural_core")),
+        extdeps.languages.json.emit.json_kv(key: "marker", value: extdeps.languages.json.emit.json_string(s: v2.std.node.symbol_lexeme(sym: v2.std.node.core_edge_label_canonical_symbol(marker: m)))),
       ]
-    StructuralLabel { label: ProductionEdge { language: lang, edge: p } } =>
+    v2.std.node.StructuralLabel { label: v2.std.node.ProductionEdge { language: lang, edge: p } } =>
       [
-        json_kv(key: "label", value: json_string(s: "structural_production")),
-        json_kv(key: "language", value: json_string(s: symbol_lexeme(sym: lang))),
-        json_kv(key: "edge", value: json_string(s: symbol_lexeme(sym: p))),
+        extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "structural_production")),
+        extdeps.languages.json.emit.json_kv(key: "language", value: extdeps.languages.json.emit.json_string(s: v2.std.node.symbol_lexeme(sym: lang))),
+        extdeps.languages.json.emit.json_kv(key: "edge", value: extdeps.languages.json.emit.json_string(s: v2.std.node.symbol_lexeme(sym: p))),
       ]
-    Positional => [json_kv(key: "label", value: json_string(s: "positional"))]
+    v2.std.node.Positional => [extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "positional"))]
   }
 }
 
 type EncodePositions {
-  nodes_by_identity: Map<String, String>
-  sources_by_identity: Map<String, String>
-  manifests_by_identity: Map<String, String>
+  nodes_by_identity: std.types.Map<String, String>
+  sources_by_identity: std.types.Map<String, String>
+  manifests_by_identity: std.types.Map<String, String>
   next: Int
 }
 
 fn position_reference(n: Int) -> String {
-  json_int_lexeme(n: n) as String
+  extdeps.languages.json.grammar.json_int_lexeme(n: n) as String
 }
 
-fn object_id_key(identity: ObjectId) -> String {
+fn object_id_key(identity: gunbc.scm.object_store.ObjectId) -> String {
   identity.digest as String
 }
 
-fn source_position_of(positions: EncodePositions, identity: ObjectId) -> String? {
-  map_lookup(m: positions.sources_by_identity, key: object_id_key(identity: identity))
+fn source_position_of(positions: EncodePositions, identity: gunbc.scm.object_store.ObjectId) -> String? {
+  std.algebra.map_lookup(m: positions.sources_by_identity, key: object_id_key(identity: identity))
 }
 
-fn manifest_position_of(positions: EncodePositions, identity: ObjectId) -> String? {
-  map_lookup(m: positions.manifests_by_identity, key: object_id_key(identity: identity))
+fn manifest_position_of(positions: EncodePositions, identity: gunbc.scm.object_store.ObjectId) -> String? {
+  std.algebra.map_lookup(m: positions.manifests_by_identity, key: object_id_key(identity: identity))
 }
 
-fn node_position_of(positions: EncodePositions, identity: ObjectId) -> String? {
-  map_lookup(m: positions.nodes_by_identity, key: object_id_key(identity: identity))
+fn node_position_of(positions: EncodePositions, identity: gunbc.scm.object_store.ObjectId) -> String? {
+  std.algebra.map_lookup(m: positions.nodes_by_identity, key: object_id_key(identity: identity))
 }
 
-fn encode_target(positions: EncodePositions, target: ObjectId) -> JsonValue {
+fn encode_target(positions: EncodePositions, target: gunbc.scm.object_store.ObjectId) -> extdeps.languages.json.emit.JsonValue {
   match node_position_of(positions: positions, identity: target) {
-    Present { value: r } => json_object(members: [json_kv(key: "at", value: json_string(s: r))])
+    Present { value: r } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: r))])
     Absent =>
-      json_object(
-        members: [json_kv(key: "uncontained", value: json_string(s: object_id_key(identity: target)))]
+      extdeps.languages.json.emit.json_object(
+        members: [extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: object_id_key(identity: target)))]
       )
   }
 }
 
-fn encode_edge(positions: EncodePositions, e: StoredEdge) -> JsonValue {
-  json_object(
+fn encode_edge(positions: EncodePositions, e: gunbc.scm.object_store.StoredEdge) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: concat(
       encode_label(l: e.label),
-      [json_kv(
+      [extdeps.languages.json.emit.json_kv(
         key: "target",
-        value: encode_target(positions: positions, target: node_target_locator(target: e.target)),
+        value: encode_target(positions: positions, target: gunbc.scm.object_store.node_target_locator(target: e.target)),
       )]
     )
   )
 }
 
-fn encode_record(positions: EncodePositions, record: ObjectRecord) -> JsonValue {
-  json_object(
+fn encode_record(positions: EncodePositions, record: gunbc.scm.object_store.ObjectRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "kind", value: encode_kind(k: record.kind)),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "kind", value: encode_kind(k: record.kind)),
+      extdeps.languages.json.emit.json_kv(
         key: "children",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: map(record.children, e => encode_edge(positions: positions, e: e))
         )
       ),
@@ -414,53 +274,53 @@ fn encode_record(positions: EncodePositions, record: ObjectRecord) -> JsonValue 
   )
 }
 
-fn encode_authored_source_content(content: AuthoredSourceContent) -> JsonValue {
+fn encode_authored_source_content(content: gunbc.scm.object_store.AuthoredSourceContent) -> extdeps.languages.json.emit.JsonValue {
   match content {
-    AuthoredSourceEmpty => json_string(s: "")
-    AuthoredSourceText(text) => json_string(s: text as String)
+    gunbc.scm.object_store.AuthoredSourceEmpty => extdeps.languages.json.emit.json_string(s: "")
+    gunbc.scm.object_store.AuthoredSourceText(text) => extdeps.languages.json.emit.json_string(s: text as String)
   }
 }
 
-fn encode_source_target(positions: EncodePositions, target: ObjectId) -> JsonValue {
+fn encode_source_target(positions: EncodePositions, target: gunbc.scm.object_store.ObjectId) -> extdeps.languages.json.emit.JsonValue {
   match source_position_of(positions: positions, identity: target) {
-    Present { value: r } => json_object(members: [json_kv(key: "at", value: json_string(s: r))])
+    Present { value: r } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: r))])
     Absent =>
-      json_object(
-        members: [json_kv(key: "uncontained", value: json_string(s: object_id_key(identity: target)))]
+      extdeps.languages.json.emit.json_object(
+        members: [extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: object_id_key(identity: target)))]
       )
   }
 }
 
-fn encode_manifest_entry(positions: EncodePositions, entry: CorpusManifestEntry) -> JsonValue {
-  json_object(
+fn encode_manifest_entry(positions: EncodePositions, entry: gunbc.scm.object_store.CorpusManifestEntry) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "path", value: json_string(s: entry.path as String)),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: entry.path as String)),
+      extdeps.languages.json.emit.json_kv(
         key: "source",
         value: encode_source_target(
           positions: positions,
-          target: authored_source_target_locator(target: entry.source),
+          target: gunbc.scm.object_store.authored_source_target_locator(target: entry.source),
         ),
       ),
     ]
   )
 }
 
-fn encode_object(positions: EncodePositions, object: ScmObject) -> JsonValue {
+fn encode_object(positions: EncodePositions, object: gunbc.scm.object_store.ScmObject) -> extdeps.languages.json.emit.JsonValue {
   match object {
-    SemanticNodeObject(record) => encode_record(positions: positions, record: record)
-    AuthoredSourceObject(record) =>
-      json_object(
+    gunbc.scm.object_store.SemanticNodeObject(record) => encode_record(positions: positions, record: record)
+    gunbc.scm.object_store.AuthoredSourceObject(record) =>
+      extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "source", value: encode_authored_source_content(content: record.content)),
+          extdeps.languages.json.emit.json_kv(key: "source", value: encode_authored_source_content(content: record.content)),
         ]
       )
-    CorpusManifestObject(record) =>
-      json_object(
+    gunbc.scm.object_store.CorpusManifestObject(record) =>
+      extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(
+          extdeps.languages.json.emit.json_kv(
             key: "manifest",
-            value: json_array(
+            value: extdeps.languages.json.emit.json_array(
               elements: map(record.entries, e => encode_manifest_entry(positions: positions, entry: e))
             ),
           ),
@@ -471,31 +331,31 @@ fn encode_object(positions: EncodePositions, object: ScmObject) -> JsonValue {
 
 type EncodeAcc {
   positions: EncodePositions
-  objects: List<JsonValue>
+  objects: std.types.List<extdeps.languages.json.emit.JsonValue>
 }
 
-fn encode_step(acc: EncodeAcc, object: ScmObject) -> EncodeAcc {
-  let key = object_id_key(identity: scm_object_identity(object: object))
+fn encode_step(acc: EncodeAcc, object: gunbc.scm.object_store.ScmObject) -> EncodeAcc {
+  let key = object_id_key(identity: gunbc.scm.object_store.scm_object_identity(object: object))
   let reference = position_reference(n: acc.positions.next)
   EncodeAcc {
     positions: EncodePositions {
       nodes_by_identity: match object {
-        SemanticNodeObject(_) =>
-          map_insert(m: acc.positions.nodes_by_identity, key: key, value: reference)
-        AuthoredSourceObject(_) => acc.positions.nodes_by_identity
-        CorpusManifestObject(_) => acc.positions.nodes_by_identity
+        gunbc.scm.object_store.SemanticNodeObject(_) =>
+          std.algebra.map_insert(m: acc.positions.nodes_by_identity, key: key, value: reference)
+        gunbc.scm.object_store.AuthoredSourceObject(_) => acc.positions.nodes_by_identity
+        gunbc.scm.object_store.CorpusManifestObject(_) => acc.positions.nodes_by_identity
       },
       sources_by_identity: match object {
-        SemanticNodeObject(_) => acc.positions.sources_by_identity
-        AuthoredSourceObject(_) =>
-          map_insert(m: acc.positions.sources_by_identity, key: key, value: reference)
-        CorpusManifestObject(_) => acc.positions.sources_by_identity
+        gunbc.scm.object_store.SemanticNodeObject(_) => acc.positions.sources_by_identity
+        gunbc.scm.object_store.AuthoredSourceObject(_) =>
+          std.algebra.map_insert(m: acc.positions.sources_by_identity, key: key, value: reference)
+        gunbc.scm.object_store.CorpusManifestObject(_) => acc.positions.sources_by_identity
       },
       manifests_by_identity: match object {
-        SemanticNodeObject(_) => acc.positions.manifests_by_identity
-        AuthoredSourceObject(_) => acc.positions.manifests_by_identity
-        CorpusManifestObject(_) =>
-          map_insert(m: acc.positions.manifests_by_identity, key: key, value: reference)
+        gunbc.scm.object_store.SemanticNodeObject(_) => acc.positions.manifests_by_identity
+        gunbc.scm.object_store.AuthoredSourceObject(_) => acc.positions.manifests_by_identity
+        gunbc.scm.object_store.CorpusManifestObject(_) =>
+          std.algebra.map_insert(m: acc.positions.manifests_by_identity, key: key, value: reference)
       },
       next: acc.positions.next + 1,
     },
@@ -503,14 +363,14 @@ fn encode_step(acc: EncodeAcc, object: ScmObject) -> EncodeAcc {
   }
 }
 
-fn encode_object_table(store: ObjectStore) -> EncodeAcc {
+fn encode_object_table(store: gunbc.scm.object_store.ObjectStore) -> EncodeAcc {
   match fold(
-    store_records_in_dependency_order(store: store),
+    gunbc.scm.object_store.store_records_in_dependency_order(store: store),
     init: EncodeAcc {
       positions: EncodePositions {
-        nodes_by_identity: empty_map(),
-        sources_by_identity: empty_map(),
-        manifests_by_identity: empty_map(),
+        nodes_by_identity: std.algebra.empty_map(),
+        sources_by_identity: std.algebra.empty_map(),
+        manifests_by_identity: std.algebra.empty_map(),
         next: 0,
       },
       objects: [],
@@ -523,44 +383,44 @@ fn encode_object_table(store: ObjectStore) -> EncodeAcc {
 }
 
 type ConnectiveDecode
-  = ConnectiveDecoded { connective: Connective }
+  = ConnectiveDecoded { connective: v2.std.node.Connective }
   | ConnectiveDecodeFailed { cause: NodeEntryDecodeRefusal }
 
-fn decode_connective(kind_value: JsonValue, tag: String) -> ConnectiveDecode {
+fn decode_connective(kind_value: extdeps.languages.json.emit.JsonValue, tag: String) -> ConnectiveDecode {
   if tag == "atom" {
-    match read_string_member(v: kind_value, key: "identity") {
-      MemberString { value: lexeme } =>
-        ConnectiveDecoded { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } }
-      MemberFailed { cause: c } => ConnectiveDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-      MemberArray { elements: _ } => ConnectiveDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "identity" } } }
-      MemberObject { value: _ } => ConnectiveDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "identity" } } }
+    match gunbc.scm.json_member.read_string_member(v: kind_value, key: "identity") {
+      gunbc.scm.json_member.MemberString { value: lexeme } =>
+        ConnectiveDecoded { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: lexeme) } }
+      gunbc.scm.json_member.MemberFailed { cause: c } => ConnectiveDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+      gunbc.scm.json_member.MemberArray { elements: _ } => ConnectiveDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "identity" } } }
+      gunbc.scm.json_member.MemberObject { value: _ } => ConnectiveDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "identity" } } }
     }
-  } else if tag == "conj" { ConnectiveDecoded { connective: Conj } }
-  else if tag == "disj" { ConnectiveDecoded { connective: Disj } }
-  else if tag == "arrow" { ConnectiveDecoded { connective: Arrow } }
-  else if tag == "instantiation" { ConnectiveDecoded { connective: Instantiation } }
+  } else if tag == "conj" { ConnectiveDecoded { connective: v2.std.node.Conj } }
+  else if tag == "disj" { ConnectiveDecoded { connective: v2.std.node.Disj } }
+  else if tag == "arrow" { ConnectiveDecoded { connective: v2.std.node.Arrow } }
+  else if tag == "instantiation" { ConnectiveDecoded { connective: v2.std.node.Instantiation } }
   else { ConnectiveDecodeFailed { cause: NodeEntryUnknownConnectiveTag { found: tag } } }
 }
 
 type BehaviorDecode
-  = BehaviorDecoded { behavior: Behavior }
+  = BehaviorDecoded { behavior: v2.std.node.Behavior }
   | BehaviorDecodeFailed { cause: NodeEntryDecodeRefusal }
 
 fn decode_behavior(tag: String) -> BehaviorDecode {
-  if tag == "value" { BehaviorDecoded { behavior: Value } }
-  else if tag == "transform" { BehaviorDecoded { behavior: Transform } }
-  else if tag == "branch" { BehaviorDecoded { behavior: Branch } }
-  else if tag == "loop" { BehaviorDecoded { behavior: Loop } }
-  else if tag == "bind" { BehaviorDecoded { behavior: Bind } }
-  else if tag == "match" { BehaviorDecoded { behavior: Match } }
+  if tag == "value" { BehaviorDecoded { behavior: v2.std.node.Value } }
+  else if tag == "transform" { BehaviorDecoded { behavior: v2.std.node.Transform } }
+  else if tag == "branch" { BehaviorDecoded { behavior: v2.std.node.Branch } }
+  else if tag == "loop" { BehaviorDecoded { behavior: v2.std.node.Loop } }
+  else if tag == "bind" { BehaviorDecoded { behavior: v2.std.node.Bind } }
+  else if tag == "match" { BehaviorDecoded { behavior: v2.std.node.Match } }
   else { BehaviorDecodeFailed { cause: NodeEntryUnknownBehaviorTag { found: tag } } }
 }
 
 type KindDecode
-  = KindDecoded { kind: NodeKind }
+  = KindDecoded { kind: v2.std.node.NodeKind }
   | KindDecodeFailed { cause: NodeEntryDecodeRefusal }
 
-fn decode_type_kind(kind_value: JsonValue, ctag: String) -> KindDecode {
+fn decode_type_kind(kind_value: extdeps.languages.json.emit.JsonValue, ctag: String) -> KindDecode {
   match node_entry_member_set_refusal(
     v: kind_value,
     allowed: if ctag == "atom" { ["kind", "connective", "identity"] } else { ["kind", "connective"] },
@@ -570,12 +430,12 @@ fn decode_type_kind(kind_value: JsonValue, ctag: String) -> KindDecode {
     Absent =>
       match decode_connective(kind_value: kind_value, tag: ctag) {
         ConnectiveDecodeFailed { cause: c } => KindDecodeFailed { cause: c }
-        ConnectiveDecoded { connective: c } => KindDecoded { kind: TypeNode { connective: c } }
+        ConnectiveDecoded { connective: c } => KindDecoded { kind: v2.std.node.TypeNode { connective: c } }
       }
   }
 }
 
-fn decode_computation_kind(kind_value: JsonValue, btag: String) -> KindDecode {
+fn decode_computation_kind(kind_value: extdeps.languages.json.emit.JsonValue, btag: String) -> KindDecode {
   match node_entry_member_set_refusal(
     v: kind_value,
     allowed: ["kind", "behavior"],
@@ -585,48 +445,48 @@ fn decode_computation_kind(kind_value: JsonValue, btag: String) -> KindDecode {
     Absent =>
       match decode_behavior(tag: btag) {
         BehaviorDecodeFailed { cause: c } => KindDecodeFailed { cause: c }
-        BehaviorDecoded { behavior: b } => KindDecoded { kind: ComputationNode { behavior: b } }
+        BehaviorDecoded { behavior: b } => KindDecoded { kind: v2.std.node.ComputationNode { behavior: b } }
       }
   }
 }
 
-fn decode_kind(kind_value: JsonValue) -> KindDecode {
-  match read_string_member(v: kind_value, key: "kind") {
-    MemberFailed { cause: c } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-    MemberString { value: tag } =>
+fn decode_kind(kind_value: extdeps.languages.json.emit.JsonValue) -> KindDecode {
+  match gunbc.scm.json_member.read_string_member(v: kind_value, key: "kind") {
+    gunbc.scm.json_member.MemberFailed { cause: c } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+    gunbc.scm.json_member.MemberString { value: tag } =>
       if tag == "type" {
-        match read_string_member(v: kind_value, key: "connective") {
-          MemberFailed { cause: c } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-          MemberString { value: ctag } => decode_type_kind(kind_value: kind_value, ctag: ctag)
-          MemberArray { elements: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "connective" } } }
-          MemberObject { value: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "connective" } } }
+        match gunbc.scm.json_member.read_string_member(v: kind_value, key: "connective") {
+          gunbc.scm.json_member.MemberFailed { cause: c } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+          gunbc.scm.json_member.MemberString { value: ctag } => decode_type_kind(kind_value: kind_value, ctag: ctag)
+          gunbc.scm.json_member.MemberArray { elements: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "connective" } } }
+          gunbc.scm.json_member.MemberObject { value: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "connective" } } }
         }
       } else if tag == "computation" {
-        match read_string_member(v: kind_value, key: "behavior") {
-          MemberFailed { cause: c } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-          MemberString { value: btag } => decode_computation_kind(kind_value: kind_value, btag: btag)
-          MemberArray { elements: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "behavior" } } }
-          MemberObject { value: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "behavior" } } }
+        match gunbc.scm.json_member.read_string_member(v: kind_value, key: "behavior") {
+          gunbc.scm.json_member.MemberFailed { cause: c } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+          gunbc.scm.json_member.MemberString { value: btag } => decode_computation_kind(kind_value: kind_value, btag: btag)
+          gunbc.scm.json_member.MemberArray { elements: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "behavior" } } }
+          gunbc.scm.json_member.MemberObject { value: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "behavior" } } }
         }
       } else {
         KindDecodeFailed { cause: NodeEntryUnknownKindTag { found: tag } }
       }
-    MemberArray { elements: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "kind" } } }
-    MemberObject { value: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "kind" } } }
+    gunbc.scm.json_member.MemberArray { elements: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "kind" } } }
+    gunbc.scm.json_member.MemberObject { value: _ } => KindDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "kind" } } }
   }
 }
 
-type DecodePositions = Map<String, ScmObjectRef>
+type DecodePositions = std.types.Map<String, gunbc.scm.object_store.ScmObjectRef>
 
-fn resolve_reference(positions: DecodePositions, reference: String) -> ScmObjectRef? {
-  map_lookup(m: positions, key: reference)
+fn resolve_reference(positions: DecodePositions, reference: String) -> gunbc.scm.object_store.ScmObjectRef? {
+  std.algebra.map_lookup(m: positions, key: reference)
 }
 
 type LabelDecode
-  = LabelDecoded { label: EdgeLabel }
+  = LabelDecoded { label: v2.std.node.EdgeLabel }
   | LabelDecodeFailed { cause: NodeEntryDecodeRefusal }
 
-fn decode_named_label(edge_value: JsonValue) -> LabelDecode {
+fn decode_named_label(edge_value: extdeps.languages.json.emit.JsonValue) -> LabelDecode {
   match node_entry_member_set_refusal(
     v: edge_value,
     allowed: ["label", "name", "target"],
@@ -634,17 +494,17 @@ fn decode_named_label(edge_value: JsonValue) -> LabelDecode {
   ) {
     Present { value: c } => LabelDecodeFailed { cause: c }
     Absent =>
-      match read_string_member(v: edge_value, key: "name") {
-        MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-        MemberString { value: lexeme } =>
-          LabelDecoded { label: Authored { name: symbol_intern_lexeme(lexeme: lexeme) } }
-        MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "name" } } }
-        MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "name" } } }
+      match gunbc.scm.json_member.read_string_member(v: edge_value, key: "name") {
+        gunbc.scm.json_member.MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+        gunbc.scm.json_member.MemberString { value: lexeme } =>
+          LabelDecoded { label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: lexeme) } }
+        gunbc.scm.json_member.MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "name" } } }
+        gunbc.scm.json_member.MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "name" } } }
       }
   }
 }
 
-fn decode_core_marker_label(edge_value: JsonValue) -> LabelDecode {
+fn decode_core_marker_label(edge_value: extdeps.languages.json.emit.JsonValue) -> LabelDecode {
   match node_entry_member_set_refusal(
     v: edge_value,
     allowed: ["label", "marker", "target"],
@@ -652,21 +512,21 @@ fn decode_core_marker_label(edge_value: JsonValue) -> LabelDecode {
   ) {
     Present { value: c } => LabelDecodeFailed { cause: c }
     Absent =>
-      match read_string_member(v: edge_value, key: "marker") {
-        MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-        MemberString { value: lexeme } => {
-          let sym = symbol_intern_lexeme(lexeme: lexeme)
-          fold(core_edge_labels(), init: LabelDecodeFailed { cause: NodeEntryUnknownLabelTag { found: lexeme } }, f: fn(acc, m) {
-            if core_edge_label_canonical_symbol(marker: m) == sym { LabelDecoded { label: core_edge_label(marker: m) } } else { acc }
+      match gunbc.scm.json_member.read_string_member(v: edge_value, key: "marker") {
+        gunbc.scm.json_member.MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+        gunbc.scm.json_member.MemberString { value: lexeme } => {
+          let sym = v2.std.node.symbol_intern_lexeme(lexeme: lexeme)
+          fold(v2.std.node.core_edge_labels(), init: LabelDecodeFailed { cause: NodeEntryUnknownLabelTag { found: lexeme } }, f: fn(acc, m) {
+            if v2.std.node.core_edge_label_canonical_symbol(marker: m) == sym { LabelDecoded { label: v2.std.node.core_edge_label(marker: m) } } else { acc }
           })
         }
-        MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "marker" } } }
-        MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "marker" } } }
+        gunbc.scm.json_member.MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "marker" } } }
+        gunbc.scm.json_member.MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "marker" } } }
       }
   }
 }
 
-fn decode_production_label(edge_value: JsonValue) -> LabelDecode {
+fn decode_production_label(edge_value: extdeps.languages.json.emit.JsonValue) -> LabelDecode {
   match node_entry_member_set_refusal(
     v: edge_value,
     allowed: ["label", "language", "edge", "target"],
@@ -674,42 +534,42 @@ fn decode_production_label(edge_value: JsonValue) -> LabelDecode {
   ) {
     Present { value: c } => LabelDecodeFailed { cause: c }
     Absent =>
-      match read_string_member(v: edge_value, key: "language") {
-        MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-        MemberString { value: language } =>
-          match read_string_member(v: edge_value, key: "edge") {
-            MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-            MemberString { value: edge } =>
+      match gunbc.scm.json_member.read_string_member(v: edge_value, key: "language") {
+        gunbc.scm.json_member.MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+        gunbc.scm.json_member.MemberString { value: language } =>
+          match gunbc.scm.json_member.read_string_member(v: edge_value, key: "edge") {
+            gunbc.scm.json_member.MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+            gunbc.scm.json_member.MemberString { value: edge } =>
               LabelDecoded {
-                label: production_edge_label(
-                  language: symbol_intern_lexeme(lexeme: language),
-                  edge: symbol_intern_lexeme(lexeme: edge)
+                label: v2.std.node.production_edge_label(
+                  language: v2.std.node.symbol_intern_lexeme(lexeme: language),
+                  edge: v2.std.node.symbol_intern_lexeme(lexeme: edge)
                 )
               }
-            MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "edge" } } }
-            MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "edge" } } }
+            gunbc.scm.json_member.MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "edge" } } }
+            gunbc.scm.json_member.MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "edge" } } }
           }
-        MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "language" } } }
-        MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "language" } } }
+        gunbc.scm.json_member.MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "language" } } }
+        gunbc.scm.json_member.MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "language" } } }
       }
   }
 }
 
-fn decode_positional_label(edge_value: JsonValue) -> LabelDecode {
+fn decode_positional_label(edge_value: extdeps.languages.json.emit.JsonValue) -> LabelDecode {
   match node_entry_member_set_refusal(
     v: edge_value,
     allowed: ["label", "target"],
     context: NodeEntryPositionalEdgeMembers
   ) {
     Present { value: c } => LabelDecodeFailed { cause: c }
-    Absent => LabelDecoded { label: Positional }
+    Absent => LabelDecoded { label: v2.std.node.Positional }
   }
 }
 
-fn decode_label(edge_value: JsonValue) -> LabelDecode {
-  match read_string_member(v: edge_value, key: "label") {
-    MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
-    MemberString { value: tag } =>
+fn decode_label(edge_value: extdeps.languages.json.emit.JsonValue) -> LabelDecode {
+  match gunbc.scm.json_member.read_string_member(v: edge_value, key: "label") {
+    gunbc.scm.json_member.MemberFailed { cause: c } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: c } }
+    gunbc.scm.json_member.MemberString { value: tag } =>
       if tag == "named" {
         decode_named_label(edge_value: edge_value)
       } else if tag == "structural_core" {
@@ -721,32 +581,32 @@ fn decode_label(edge_value: JsonValue) -> LabelDecode {
       } else {
         LabelDecodeFailed { cause: NodeEntryUnknownLabelTag { found: tag } }
       }
-    MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "label" } } }
-    MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "label" } } }
+    gunbc.scm.json_member.MemberArray { elements: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "label" } } }
+    gunbc.scm.json_member.MemberObject { value: _ } => LabelDecodeFailed { cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "label" } } }
   }
 }
 
 type ObjectTableEdgeAcc {
-  edges: List<StoredEdge>
+  edges: std.types.List<gunbc.scm.object_store.StoredEdge>
   refusal: ObjectTableDecodeRefusal?
 }
 
 type NodeTableEdgeAcc {
-  edges: List<StoredEdge>
+  edges: std.types.List<gunbc.scm.object_store.StoredEdge>
   refusal: NodeTableDecodeRefusal?
 }
 
 type PendingEdge {
-  label: EdgeLabel
-  target: TargetReference
+  label: v2.std.node.EdgeLabel
+  target: gunbc.scm.target_reference.TargetReference
 }
 
 type PendingEdgeAcc {
-  edges: List<PendingEdge>
+  edges: std.types.List<PendingEdge>
   refusal: NodeEntryDecodeRefusal?
 }
 
-fn decode_pending_edge(acc: PendingEdgeAcc, edge_value: JsonValue) -> PendingEdgeAcc {
+fn decode_pending_edge(acc: PendingEdgeAcc, edge_value: extdeps.languages.json.emit.JsonValue) -> PendingEdgeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
@@ -754,42 +614,42 @@ fn decode_pending_edge(acc: PendingEdgeAcc, edge_value: JsonValue) -> PendingEdg
         LabelDecodeFailed { cause: c } =>
           PendingEdgeAcc { edges: acc.edges, refusal: Present { value: c } }
         LabelDecoded { label: label } =>
-          match read_member(v: edge_value, key: "target") {
-            MemberFailed { cause: c } =>
+          match gunbc.scm.json_member.read_member(v: edge_value, key: "target") {
+            gunbc.scm.json_member.MemberFailed { cause: c } =>
               PendingEdgeAcc {
                 edges: acc.edges,
                 refusal: Present { value: NodeEntryMemberReadRefused { cause: c } },
               }
-            MemberObject { value: target_value } =>
-              match decode_target_reference(target_value: target_value) {
-                TargetReferenceRefused { cause: c } =>
+            gunbc.scm.json_member.MemberObject { value: target_value } =>
+              match gunbc.scm.target_reference.decode_target_reference(target_value: target_value) {
+                gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
                   PendingEdgeAcc {
                     edges: acc.edges,
                     refusal: Present { value: NodeEntryTargetReferenceRefused { cause: c } },
                   }
-                TargetContainedAt { reference: r } =>
+                gunbc.scm.target_reference.TargetContainedAt { reference: r } =>
                   PendingEdgeAcc {
-                    edges: concat([PendingEdge { label: label, target: TargetContainedAt { reference: r } }], acc.edges),
+                    edges: concat([PendingEdge { label: label, target: gunbc.scm.target_reference.TargetContainedAt { reference: r } }], acc.edges),
                     refusal: acc.refusal,
                   }
-                TargetUncontained { digest: d } =>
+                gunbc.scm.target_reference.TargetUncontained { digest: d } =>
                   PendingEdgeAcc {
-                    edges: concat([PendingEdge { label: label, target: TargetUncontained { digest: d } }], acc.edges),
+                    edges: concat([PendingEdge { label: label, target: gunbc.scm.target_reference.TargetUncontained { digest: d } }], acc.edges),
                     refusal: acc.refusal,
                   }
               }
-            MemberString { value: _ } =>
+            gunbc.scm.json_member.MemberString { value: _ } =>
               PendingEdgeAcc {
                 edges: acc.edges,
                 refusal: Present {
-                  value: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "target" } }
+                  value: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "target" } }
                 },
               }
-            MemberArray { elements: _ } =>
+            gunbc.scm.json_member.MemberArray { elements: _ } =>
               PendingEdgeAcc {
                 edges: acc.edges,
                 refusal: Present {
-                  value: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "target" } }
+                  value: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "target" } }
                 },
               }
           }
@@ -806,30 +666,30 @@ fn resolve_edge_in_object_table(
     Present { value: _ } => acc
     Absent =>
       match pending.target {
-        TargetUncontained { digest: identity } =>
+        gunbc.scm.target_reference.TargetUncontained { digest: identity } =>
           ObjectTableEdgeAcc {
             edges: concat(
-              [StoredEdge { label: pending.label, target: SemanticNodeTarget { locator: identity } }],
+              [gunbc.scm.object_store.StoredEdge { label: pending.label, target: gunbc.scm.object_store.SemanticNodeTarget { locator: identity } }],
               acc.edges,
             ),
             refusal: acc.refusal,
           }
-        TargetContainedAt { reference: reference } =>
+        gunbc.scm.target_reference.TargetContainedAt { reference: reference } =>
           match resolve_reference(positions: positions, reference: reference) {
-            Present { value: SemanticNodeRef(node) } =>
+            Present { value: gunbc.scm.object_store.SemanticNodeRef(node) } =>
               ObjectTableEdgeAcc {
                 edges: concat(
-                  [StoredEdge { label: pending.label, target: node_target_of(reference: node) }],
+                  [gunbc.scm.object_store.StoredEdge { label: pending.label, target: gunbc.scm.object_store.node_target_of(reference: node) }],
                   acc.edges,
                 ),
                 refusal: acc.refusal,
               }
-            Present { value: AuthoredSourceRef(_) } =>
+            Present { value: gunbc.scm.object_store.AuthoredSourceRef(_) } =>
               ObjectTableEdgeAcc {
                 edges: acc.edges,
                 refusal: Present { value: ObjectTableEdgeTargetIsAuthoredSource { reference: reference } },
               }
-            Present { value: CorpusManifestRef(_) } =>
+            Present { value: gunbc.scm.object_store.CorpusManifestRef(_) } =>
               ObjectTableEdgeAcc {
                 edges: acc.edges,
                 refusal: Present { value: ObjectTableEdgeTargetIsCorpusManifest { reference: reference } },
@@ -840,7 +700,7 @@ fn resolve_edge_in_object_table(
                 refusal: Present { value: ObjectTableEdgeTargetUnresolved { reference: reference } },
               }
           }
-        TargetReferenceRefused { cause: c } =>
+        gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
           ObjectTableEdgeAcc {
             edges: acc.edges,
             refusal: Present { value: ObjectTableTargetReferenceRefused { cause: c } },
@@ -858,20 +718,20 @@ fn resolve_edge_in_node_table(
     Present { value: _ } => acc
     Absent =>
       match pending.target {
-        TargetUncontained { digest: identity } =>
+        gunbc.scm.target_reference.TargetUncontained { digest: identity } =>
           NodeTableEdgeAcc {
             edges: concat(
-              [StoredEdge { label: pending.label, target: SemanticNodeTarget { locator: identity } }],
+              [gunbc.scm.object_store.StoredEdge { label: pending.label, target: gunbc.scm.object_store.SemanticNodeTarget { locator: identity } }],
               acc.edges,
             ),
             refusal: acc.refusal,
           }
-        TargetContainedAt { reference: reference } =>
-          match map_lookup(m: positions, key: reference) {
+        gunbc.scm.target_reference.TargetContainedAt { reference: reference } =>
+          match std.algebra.map_lookup(m: positions, key: reference) {
             Present { value: node } =>
               NodeTableEdgeAcc {
                 edges: concat(
-                  [StoredEdge { label: pending.label, target: node_target_of(reference: node) }],
+                  [gunbc.scm.object_store.StoredEdge { label: pending.label, target: gunbc.scm.object_store.node_target_of(reference: node) }],
                   acc.edges,
                 ),
                 refusal: acc.refusal,
@@ -882,7 +742,7 @@ fn resolve_edge_in_node_table(
                 refusal: Present { value: NodeTableEdgeTargetUnresolved { reference: reference } },
               }
           }
-        TargetReferenceRefused { cause: c } =>
+        gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
           NodeTableEdgeAcc {
             edges: acc.edges,
             refusal: Present { value: NodeTableEntryRefused { cause: NodeEntryTargetReferenceRefused { cause: c } } },
@@ -892,7 +752,7 @@ fn resolve_edge_in_node_table(
 }
 
 type DecodeAcc {
-  admission: StoreAdmission
+  admission: gunbc.scm.object_store.StoreAdmission
   positions: DecodePositions
   next: Int
   refusal: ObjectTableDecodeRefusal?
@@ -907,12 +767,12 @@ fn decode_acc_refused(acc: DecodeAcc, cause: ObjectTableDecodeRefusal) -> Decode
   }
 }
 
-fn decode_object_step(acc: DecodeAcc, object_value: JsonValue) -> DecodeAcc {
+fn decode_object_step(acc: DecodeAcc, object_value: extdeps.languages.json.emit.JsonValue) -> DecodeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
-      match read_member(v: object_value, key: "manifest") {
-        MemberArray { elements: entry_values } =>
+      match gunbc.scm.json_member.read_member(v: object_value, key: "manifest") {
+        gunbc.scm.json_member.MemberArray { elements: entry_values } =>
           match table_member_set_refusal(
             v: object_value,
             allowed: ["manifest"],
@@ -921,46 +781,46 @@ fn decode_object_step(acc: DecodeAcc, object_value: JsonValue) -> DecodeAcc {
             Present { value: c } => decode_acc_refused(acc: acc, cause: c)
             Absent => decode_corpus_manifest(acc: acc, entry_values: entry_values)
           }
-        MemberString { value: _ } =>
+        gunbc.scm.json_member.MemberString { value: _ } =>
           decode_acc_refused(
             acc: acc,
-            cause: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: "manifest" } }
+            cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "manifest" } }
           )
-        MemberObject { value: _ } =>
+        gunbc.scm.json_member.MemberObject { value: _ } =>
           decode_acc_refused(
             acc: acc,
-            cause: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: "manifest" } }
+            cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "manifest" } }
           )
-        MemberFailed { cause: manifest_cause } =>
+        gunbc.scm.json_member.MemberFailed { cause: manifest_cause } =>
           match manifest_cause {
-            MemberReadMissing { key: _ } =>
+            gunbc.scm.json_member.MemberReadMissing { key: _ } =>
               decode_object_or_source_step(acc: acc, object_value: object_value)
-            MemberReadDuplicated { key: k } =>
+            gunbc.scm.json_member.MemberReadDuplicated { key: k } =>
               decode_acc_refused(
                 acc: acc,
-                cause: ObjectTableMemberReadRefused { cause: MemberReadDuplicated { key: k } }
+                cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadDuplicated { key: k } }
               )
-            MemberReadWrongShape { key: k } =>
+            gunbc.scm.json_member.MemberReadWrongShape { key: k } =>
               decode_acc_refused(
                 acc: acc,
-                cause: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: k } }
+                cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: k } }
               )
-            MemberReadSubjectNotObject =>
+            gunbc.scm.json_member.MemberReadSubjectNotObject =>
               decode_acc_refused(
                 acc: acc,
-                cause: ObjectTableMemberReadRefused { cause: MemberReadSubjectNotObject }
+                cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadSubjectNotObject }
               )
           }
       }
   }
 }
 
-fn decode_object_or_source_step(acc: DecodeAcc, object_value: JsonValue) -> DecodeAcc {
+fn decode_object_or_source_step(acc: DecodeAcc, object_value: extdeps.languages.json.emit.JsonValue) -> DecodeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
-      match read_member(v: object_value, key: "source") {
-        MemberString { value: text } =>
+      match gunbc.scm.json_member.read_member(v: object_value, key: "source") {
+        gunbc.scm.json_member.MemberString { value: text } =>
           match table_member_set_refusal(
             v: object_value,
             allowed: ["source"],
@@ -969,19 +829,19 @@ fn decode_object_or_source_step(acc: DecodeAcc, object_value: JsonValue) -> Deco
             Present { value: c } => decode_acc_refused(acc: acc, cause: c)
             Absent => decode_authored_source(acc: acc, text: text)
           }
-        MemberArray { elements: _ } =>
+        gunbc.scm.json_member.MemberArray { elements: _ } =>
           decode_acc_refused(
             acc: acc,
-            cause: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: "source" } }
+            cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "source" } }
           )
-        MemberObject { value: _ } =>
+        gunbc.scm.json_member.MemberObject { value: _ } =>
           decode_acc_refused(
             acc: acc,
-            cause: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: "source" } }
+            cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "source" } }
           )
-        MemberFailed { cause: c } =>
+        gunbc.scm.json_member.MemberFailed { cause: c } =>
           match c {
-            MemberReadMissing { key: _ } =>
+            gunbc.scm.json_member.MemberReadMissing { key: _ } =>
               match node_entry_member_set_refusal(
                 v: object_value,
                 allowed: ["kind", "children"],
@@ -991,20 +851,20 @@ fn decode_object_or_source_step(acc: DecodeAcc, object_value: JsonValue) -> Deco
                   decode_acc_refused(acc: acc, cause: ObjectTableEntryRefused { cause: set_cause })
                 Absent => decode_object_members(acc: acc, object_value: object_value)
               }
-            MemberReadDuplicated { key: k } =>
+            gunbc.scm.json_member.MemberReadDuplicated { key: k } =>
               decode_acc_refused(
                 acc: acc,
-                cause: ObjectTableMemberReadRefused { cause: MemberReadDuplicated { key: k } }
+                cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadDuplicated { key: k } }
               )
-            MemberReadWrongShape { key: k } =>
+            gunbc.scm.json_member.MemberReadWrongShape { key: k } =>
               decode_acc_refused(
                 acc: acc,
-                cause: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: k } }
+                cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: k } }
               )
-            MemberReadSubjectNotObject =>
+            gunbc.scm.json_member.MemberReadSubjectNotObject =>
               decode_acc_refused(
                 acc: acc,
-                cause: ObjectTableMemberReadRefused { cause: MemberReadSubjectNotObject }
+                cause: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadSubjectNotObject }
               )
           }
       }
@@ -1012,7 +872,7 @@ fn decode_object_or_source_step(acc: DecodeAcc, object_value: JsonValue) -> Deco
 }
 
 type ManifestEntryAcc {
-  entries: List<CorpusManifestEntry>
+  entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>
   refusal: ObjectTableDecodeRefusal?
 }
 
@@ -1029,7 +889,7 @@ fn manifest_entry_with(
   source: AuthoredSourceTarget
 ) -> ManifestEntryAcc {
   ManifestEntryAcc {
-    entries: concat([CorpusManifestEntry { path: path, source: source }], acc.entries),
+    entries: concat([gunbc.scm.object_store.CorpusManifestEntry { path: path, source: source }], acc.entries),
     refusal: acc.refusal,
   }
 }
@@ -1038,30 +898,30 @@ fn decode_manifest_source(
   positions: DecodePositions,
   acc: ManifestEntryAcc,
   path: NonEmptyStr,
-  source_value: JsonValue
+  source_value: extdeps.languages.json.emit.JsonValue
 ) -> ManifestEntryAcc {
-  match decode_target_reference(target_value: source_value) {
-    TargetReferenceRefused { cause: c } =>
+  match gunbc.scm.target_reference.decode_target_reference(target_value: source_value) {
+    gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
       ManifestEntryAcc {
         entries: acc.entries,
         refusal: Present { value: ObjectTableTargetReferenceRefused { cause: c } },
       }
-    TargetUncontained { digest: identity } =>
+    gunbc.scm.target_reference.TargetUncontained { digest: identity } =>
       manifest_entry_with(acc: acc, path: path, source: AuthoredSourceTarget { locator: identity })
-    TargetContainedAt { reference: reference } =>
+    gunbc.scm.target_reference.TargetContainedAt { reference: reference } =>
       match resolve_reference(positions: positions, reference: reference) {
-        Present { value: AuthoredSourceRef(source) } =>
+        Present { value: gunbc.scm.object_store.AuthoredSourceRef(source) } =>
           manifest_entry_with(
             acc: acc,
             path: path,
-            source: authored_source_target_of(reference: source),
+            source: gunbc.scm.object_store.authored_source_target_of(reference: source),
           )
-        Present { value: SemanticNodeRef(_) } =>
+        Present { value: gunbc.scm.object_store.SemanticNodeRef(_) } =>
           manifest_entry_refused(
             acc: acc,
             cause: ObjectTableManifestSourceIsSemanticNode { reference: reference },
           )
-        Present { value: CorpusManifestRef(_) } =>
+        Present { value: gunbc.scm.object_store.CorpusManifestRef(_) } =>
           manifest_entry_refused(
             acc: acc,
             cause: ObjectTableManifestSourceIsCorpusManifest { reference: reference },
@@ -1078,7 +938,7 @@ fn decode_manifest_source(
 fn decode_manifest_entry(
   positions: DecodePositions,
   acc: ManifestEntryAcc,
-  entry_value: JsonValue
+  entry_value: extdeps.languages.json.emit.JsonValue
 ) -> ManifestEntryAcc {
   match acc.refusal {
     Present { value: _ } => acc
@@ -1091,61 +951,61 @@ fn decode_manifest_entry(
         Present { value: c } =>
           ManifestEntryAcc { entries: acc.entries, refusal: Present { value: c } }
         Absent =>
-          match read_string_member(v: entry_value, key: "path") {
-            MemberFailed { cause: c } =>
+          match gunbc.scm.json_member.read_string_member(v: entry_value, key: "path") {
+            gunbc.scm.json_member.MemberFailed { cause: c } =>
               ManifestEntryAcc {
                 entries: acc.entries,
                 refusal: Present { value: ObjectTableMemberReadRefused { cause: c } },
               }
-            MemberString { value: path } =>
+            gunbc.scm.json_member.MemberString { value: path } =>
               if path == "" {
                 manifest_entry_refused(acc: acc, cause: ObjectTableManifestPathEmpty)
               } else {
-                match read_member(v: entry_value, key: "source") {
-                  MemberFailed { cause: c } =>
+                match gunbc.scm.json_member.read_member(v: entry_value, key: "source") {
+                  gunbc.scm.json_member.MemberFailed { cause: c } =>
                     ManifestEntryAcc {
                       entries: acc.entries,
                       refusal: Present { value: ObjectTableMemberReadRefused { cause: c } },
                     }
-                  MemberObject { value: source_value } =>
+                  gunbc.scm.json_member.MemberObject { value: source_value } =>
                     decode_manifest_source(
                       positions: positions,
                       acc: acc,
                       path: path as NonEmptyStr,
                       source_value: source_value,
                     )
-                  MemberString { value: _ } =>
+                  gunbc.scm.json_member.MemberString { value: _ } =>
                     ManifestEntryAcc {
                       entries: acc.entries,
                       refusal: Present {
                         value: ObjectTableMemberReadRefused {
-                          cause: MemberReadWrongShape { key: "source" }
+                          cause: gunbc.scm.json_member.MemberReadWrongShape { key: "source" }
                         }
                       },
                     }
-                  MemberArray { elements: _ } =>
+                  gunbc.scm.json_member.MemberArray { elements: _ } =>
                     ManifestEntryAcc {
                       entries: acc.entries,
                       refusal: Present {
                         value: ObjectTableMemberReadRefused {
-                          cause: MemberReadWrongShape { key: "source" }
+                          cause: gunbc.scm.json_member.MemberReadWrongShape { key: "source" }
                         }
                       },
                     }
                 }
               }
-            MemberArray { elements: _ } =>
+            gunbc.scm.json_member.MemberArray { elements: _ } =>
               ManifestEntryAcc {
                 entries: acc.entries,
                 refusal: Present {
-                  value: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: "path" } }
+                  value: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "path" } }
                 },
               }
-            MemberObject { value: _ } =>
+            gunbc.scm.json_member.MemberObject { value: _ } =>
               ManifestEntryAcc {
                 entries: acc.entries,
                 refusal: Present {
-                  value: ObjectTableMemberReadRefused { cause: MemberReadWrongShape { key: "path" } }
+                  value: ObjectTableMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "path" } }
                 },
               }
           }
@@ -1153,7 +1013,7 @@ fn decode_manifest_entry(
   }
 }
 
-fn decode_corpus_manifest(acc: DecodeAcc, entry_values: List<JsonValue>) -> DecodeAcc {
+fn decode_corpus_manifest(acc: DecodeAcc, entry_values: std.types.List<extdeps.languages.json.emit.JsonValue>) -> DecodeAcc {
   match fold(
     entry_values,
     init: ManifestEntryAcc { entries: [], refusal: none },
@@ -1165,14 +1025,14 @@ fn decode_corpus_manifest(acc: DecodeAcc, entry_values: List<JsonValue>) -> Deco
       match refusal {
         Present { value: c } => decode_acc_refused(acc: acc, cause: c)
         Absent =>
-          match corpus_manifest_object(entries: reverse(reversed_entries)) {
-            CorpusManifestObjectDuplicatePath { path: path } =>
+          match gunbc.scm.object_store.corpus_manifest_object(entries: reverse(reversed_entries)) {
+            gunbc.scm.object_store.CorpusManifestObjectDuplicatePath { path: path } =>
               decode_acc_refused(
                 acc: acc,
                 cause: ObjectTableManifestDuplicatePath { path: path as String },
               )
-            CorpusManifestObjectBuilt { object: object, reference: reference } =>
-              match store_admission_admit(admission: acc.admission, object: object) {
+            gunbc.scm.object_store.CorpusManifestObjectBuilt { object: object, reference: reference } =>
+              match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
                 StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
                   decode_acc_refused(
                     acc: acc,
@@ -1181,10 +1041,10 @@ fn decode_corpus_manifest(acc: DecodeAcc, entry_values: List<JsonValue>) -> Deco
                 StoreAdmissionAdmitted { admission: next_admission } =>
                   DecodeAcc {
                     admission: next_admission,
-                    positions: map_insert(
+                    positions: std.algebra.map_insert(
                       m: acc.positions,
                       key: position_reference(n: acc.next),
-                      value: CorpusManifestRef(reference),
+                      value: gunbc.scm.object_store.CorpusManifestRef(reference),
                     ),
                     next: acc.next + 1,
                     refusal: acc.refusal,
@@ -1196,17 +1056,17 @@ fn decode_corpus_manifest(acc: DecodeAcc, entry_values: List<JsonValue>) -> Deco
 }
 
 fn decode_authored_source(acc: DecodeAcc, text: String) -> DecodeAcc {
-  let object = authored_source_object(text: text)
-  match store_admission_admit(admission: acc.admission, object: object) {
+  let object = gunbc.scm.object_store.authored_source_object(text: text)
+  match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
     StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
       decode_acc_refused(acc: acc, cause: ObjectTableObjectCollision { identity: i })
     StoreAdmissionAdmitted { admission: next_admission } =>
       DecodeAcc {
         admission: next_admission,
-        positions: map_insert(
+        positions: std.algebra.map_insert(
           m: acc.positions,
           key: position_reference(n: acc.next),
-          value: scm_object_ref(object: object),
+          value: gunbc.scm.object_store.scm_object_ref(object: object),
         ),
         next: acc.next + 1,
         refusal: acc.refusal,
@@ -1216,20 +1076,20 @@ fn decode_authored_source(acc: DecodeAcc, text: String) -> DecodeAcc {
 
 type NodeEntryShape
   = NodeEntryShapeRefused { cause: NodeEntryDecodeRefusal }
-  | NodeEntryShapeDecoded { kind: NodeKind, edges: List<PendingEdge> }
+  | NodeEntryShapeDecoded { kind: v2.std.node.NodeKind, edges: std.types.List<PendingEdge> }
 
-fn decode_node_entry_shape(object_value: JsonValue) -> NodeEntryShape {
-  match read_member(v: object_value, key: "kind") {
-    MemberFailed { cause: c } =>
+fn decode_node_entry_shape(object_value: extdeps.languages.json.emit.JsonValue) -> NodeEntryShape {
+  match gunbc.scm.json_member.read_member(v: object_value, key: "kind") {
+    gunbc.scm.json_member.MemberFailed { cause: c } =>
       NodeEntryShapeRefused { cause: NodeEntryMemberReadRefused { cause: c } }
-    MemberObject { value: kind_value } =>
+    gunbc.scm.json_member.MemberObject { value: kind_value } =>
       match decode_kind(kind_value: kind_value) {
         KindDecodeFailed { cause: c } => NodeEntryShapeRefused { cause: c }
         KindDecoded { kind: kind } =>
-          match read_member(v: object_value, key: "children") {
-            MemberFailed { cause: c } =>
+          match gunbc.scm.json_member.read_member(v: object_value, key: "children") {
+            gunbc.scm.json_member.MemberFailed { cause: c } =>
               NodeEntryShapeRefused { cause: NodeEntryMemberReadRefused { cause: c } }
-            MemberArray { elements: child_values } =>
+            gunbc.scm.json_member.MemberArray { elements: child_values } =>
               match fold(
                 child_values,
                 init: PendingEdgeAcc { edges: [], refusal: none },
@@ -1244,28 +1104,28 @@ fn decode_node_entry_shape(object_value: JsonValue) -> NodeEntryShape {
                       NodeEntryShapeDecoded { kind: kind, edges: reverse(reversed_edges) }
                   }
               }
-            MemberString { value: _ } =>
+            gunbc.scm.json_member.MemberString { value: _ } =>
               NodeEntryShapeRefused {
-                cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "children" } }
+                cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "children" } }
               }
-            MemberObject { value: _ } =>
+            gunbc.scm.json_member.MemberObject { value: _ } =>
               NodeEntryShapeRefused {
-                cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "children" } }
+                cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "children" } }
               }
           }
       }
-    MemberString { value: _ } =>
+    gunbc.scm.json_member.MemberString { value: _ } =>
       NodeEntryShapeRefused {
-        cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "kind" } }
+        cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "kind" } }
       }
-    MemberArray { elements: _ } =>
+    gunbc.scm.json_member.MemberArray { elements: _ } =>
       NodeEntryShapeRefused {
-        cause: NodeEntryMemberReadRefused { cause: MemberReadWrongShape { key: "kind" } }
+        cause: NodeEntryMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "kind" } }
       }
   }
 }
 
-fn decode_object_members(acc: DecodeAcc, object_value: JsonValue) -> DecodeAcc {
+fn decode_object_members(acc: DecodeAcc, object_value: extdeps.languages.json.emit.JsonValue) -> DecodeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
@@ -1284,17 +1144,17 @@ fn decode_object_members(acc: DecodeAcc, object_value: JsonValue) -> DecodeAcc {
               match edge_refusal {
                 Present { value: c } => decode_acc_refused(acc: acc, cause: c)
                 Absent => {
-                  let object = derived_node_object(kind: kind, children: reverse(reversed_edges))
-                  match store_admission_admit(admission: acc.admission, object: object) {
+                  let object = gunbc.scm.object_store.derived_node_object(kind: kind, children: reverse(reversed_edges))
+                  match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
                     StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
                       decode_acc_refused(acc: acc, cause: ObjectTableObjectCollision { identity: i })
                     StoreAdmissionAdmitted { admission: next_admission } =>
                       DecodeAcc {
                         admission: next_admission,
-                        positions: map_insert(
+                        positions: std.algebra.map_insert(
                           m: acc.positions,
                           key: position_reference(n: acc.next),
-                          value: scm_object_ref(object: object),
+                          value: gunbc.scm.object_store.scm_object_ref(object: object),
                         ),
                         next: acc.next + 1,
                         refusal: acc.refusal,
@@ -1307,10 +1167,10 @@ fn decode_object_members(acc: DecodeAcc, object_value: JsonValue) -> DecodeAcc {
   }
 }
 
-type NodeDecodePositions = Map<String, SemanticNodeObjectRef>
+type NodeDecodePositions = std.types.Map<String, SemanticNodeObjectRef>
 
 type NodeDecodeAcc {
-  store: ObjectStore
+  store: gunbc.scm.object_store.ObjectStore
   positions: NodeDecodePositions
   next: Int
   refusal: NodeTableDecodeRefusal?
@@ -1325,7 +1185,7 @@ fn node_decode_acc_refused(acc: NodeDecodeAcc, cause: NodeTableDecodeRefusal) ->
   }
 }
 
-fn decode_node_entry_into_node_table(acc: NodeDecodeAcc, object_value: JsonValue) -> NodeDecodeAcc {
+fn decode_node_entry_into_node_table(acc: NodeDecodeAcc, object_value: extdeps.languages.json.emit.JsonValue) -> NodeDecodeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
@@ -1344,13 +1204,13 @@ fn decode_node_entry_into_node_table(acc: NodeDecodeAcc, object_value: JsonValue
               match edge_refusal {
                 Present { value: c } => node_decode_acc_refused(acc: acc, cause: c)
                 Absent =>
-                  match insert_from_structure(store: acc.store, kind: kind, children: reverse(reversed_edges)) {
-                    LocatorCollision { identity: i, existing: _, incoming: _ } =>
+                  match gunbc.scm.object_store.insert_from_structure(store: acc.store, kind: kind, children: reverse(reversed_edges)) {
+                    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
                       node_decode_acc_refused(acc: acc, cause: NodeTableObjectCollision { identity: i })
-                    Stored { store: next_store, node: node } =>
+                    gunbc.scm.object_store.Stored { store: next_store, node: node } =>
                       NodeDecodeAcc {
                         store: next_store,
-                        positions: map_insert(
+                        positions: std.algebra.map_insert(
                           m: acc.positions,
                           key: position_reference(n: acc.next),
                           value: node,
@@ -1365,10 +1225,10 @@ fn decode_node_entry_into_node_table(acc: NodeDecodeAcc, object_value: JsonValue
   }
 }
 
-fn decode_object_table(object_values: List<JsonValue>) -> DecodeAcc {
+fn decode_object_table(object_values: std.types.List<extdeps.languages.json.emit.JsonValue>) -> DecodeAcc {
   fold(
     object_values,
-    init: DecodeAcc { admission: empty_store_admission(), positions: empty_map(), next: 0, refusal: none },
+    init: DecodeAcc { admission: gunbc.scm.object_store.empty_store_admission(), positions: std.algebra.empty_map(), next: 0, refusal: none },
     f: fn(acc, object_value) { decode_object_step(acc: acc, object_value: object_value) }
   )
 }

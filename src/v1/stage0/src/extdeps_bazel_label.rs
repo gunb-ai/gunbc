@@ -7,13 +7,9 @@ use self::LabelParse::*;
 use self::LabelRefusal::*;
 use self::PackageName::*;
 use self::PackageSegmentsParse::*;
-pub use crate::extdeps_bazel_bazel::bazel_subject;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_types::{Bool, NonEmptyStr};
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -24,8 +20,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "bazel.build/concepts/labels".to_string(),
     }),
@@ -38,7 +34,7 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
         subject: crate::extdeps_bazel_bazel::bazel_subject(),
         first_citation: crate::extdeps_bazel_label::extdeps_external_authority_anchor(),
         further_citations: Rc::new(vec![]),
@@ -52,10 +48,12 @@ pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
 #[serde(tag = "_variant")]
 pub enum PackageName {
     RootPackage,
-    PackagePath { segments: Rc<Vec<NonEmptyStr>> },
+    PackagePath {
+        segments: Rc<Vec<crate::std_types::NonEmptyStr>>,
+    },
 }
 impl PackageName {
-    pub fn segments(&self) -> Rc<Vec<NonEmptyStr>> {
+    pub fn segments(&self) -> Rc<Vec<crate::std_types::NonEmptyStr>> {
         match self {
             PackageName::RootPackage => panic!("no segments on unit variant"),
             PackageName::PackagePath {
@@ -67,7 +65,7 @@ impl PackageName {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TargetName {
-    pub name: NonEmptyStr,
+    pub name: crate::std_types::NonEmptyStr,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -134,8 +132,12 @@ pub fn target_name_is_pattern(s: String) -> bool {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum PackageSegmentsParse {
-    PackageSegmentsOk { segments: Rc<Vec<NonEmptyStr>> },
-    PackageSegmentsRefused { cause: Rc<LabelRefusal> },
+    PackageSegmentsOk {
+        segments: Rc<Vec<crate::std_types::NonEmptyStr>>,
+    },
+    PackageSegmentsRefused {
+        cause: Rc<LabelRefusal>,
+    },
 }
 
 pub fn parse_package_segments(package_text: String) -> Rc<PackageSegmentsParse> {

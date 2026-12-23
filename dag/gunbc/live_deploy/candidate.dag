@@ -1,27 +1,13 @@
 module gunbc.live_deploy.candidate
 
-import gunbc.live_deploy.candidate_identity { CandidateRelease }
-import extdeps.git
-import gunbc.output_policy { ExpectSuccess }
-import std.types { Bool, CommitSha, String, List, Int }
-import std.algebra { list_append }
-import gunbc.live_deploy.deployed_tree_scope { path_is_deployed }
-import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
-import gunbc.roadmap.roadmap_site_surface_types { RoadmapSiteSurfaceBundle }
-import gunbc.running_release_identity {
-  RunningReleaseIdentity,
-  release_revision_text_valid,
-  running_release_revision_equals,
-  running_release_surface_equals,
-}
 
 type CandidateCheckoutObservation
   = CandidateCheckoutClean
   | CandidateCheckoutDirty {
-      tracked_changes: List<String>,
-      staged_changes: List<String>,
-      untracked_deployed_paths: List<String>,
-      ignored_deployed_paths: List<String>,
+      tracked_changes: std.types.List<String>,
+      staged_changes: std.types.List<String>,
+      untracked_deployed_paths: std.types.List<String>,
+      ignored_deployed_paths: std.types.List<String>,
     }
   | CandidateCheckoutUnobservable { detail: String }
 
@@ -30,21 +16,21 @@ type CandidateUnobservableCause
   | CandidateRevisionEmpty
   | CandidateRevisionMalformed { text: String }
   | CandidateCheckoutNotClean {
-      tracked_changes: List<String>,
-      staged_changes: List<String>,
-      untracked_deployed_paths: List<String>,
-      ignored_deployed_paths: List<String>,
+      tracked_changes: std.types.List<String>,
+      staged_changes: std.types.List<String>,
+      untracked_deployed_paths: std.types.List<String>,
+      ignored_deployed_paths: std.types.List<String>,
     }
   | CandidateCheckoutStatusRefused { detail: String }
 
 type CandidateObservation
-  = CandidateObserved { candidate: CandidateRelease }
+  = CandidateObserved { candidate: gunbc.live_deploy.candidate_identity.CandidateRelease }
   | CandidateUnobservable { cause: CandidateUnobservableCause }
 
 type CheckoutStatusScan {
-  staged: List<String>
-  tracked: List<String>
-  untracked: List<String>
+  staged: std.types.List<String>
+  tracked: std.types.List<String>
+  untracked: std.types.List<String>
   expect_rename_source: Bool
   malformed: Bool
 }
@@ -76,8 +62,8 @@ fn scan_checkout_status_field(acc: CheckoutStatusScan, field: String) -> Checkou
       CheckoutStatusScan {
         staged: acc.staged,
         tracked: acc.tracked,
-        untracked: if path_is_deployed(path: path) {
-          list_append(acc.untracked, [path])
+        untracked: if gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: path) {
+          std.algebra.list_append(acc.untracked, [path])
         } else {
           acc.untracked
         },
@@ -86,8 +72,8 @@ fn scan_checkout_status_field(acc: CheckoutStatusScan, field: String) -> Checkou
       }
     } else {
       CheckoutStatusScan {
-        staged: if x != " " { list_append(acc.staged, [path]) } else { acc.staged },
-        tracked: if y != " " { list_append(acc.tracked, [path]) } else { acc.tracked },
+        staged: if x != " " { std.algebra.list_append(acc.staged, [path]) } else { acc.staged },
+        tracked: if y != " " { std.algebra.list_append(acc.tracked, [path]) } else { acc.tracked },
         untracked: acc.untracked,
         expect_rename_source: x == "R" || x == "C",
         malformed: acc.malformed,
@@ -110,18 +96,18 @@ fn scan_checkout_status(entries_nul: String) -> CheckoutStatusScan {
   )
 }
 
-fn scan_ignored_deployed_paths(paths_nul: String) -> List<String> {
+fn scan_ignored_deployed_paths(paths_nul: String) -> std.types.List<String> {
   fold(
     split(s: paths_nul, delimiter: "\u{0}"),
     init: [],
     f: (acc, path) =>
-      if path != "" && path_is_deployed(path: path) { list_append(acc, [path]) } else { acc },
+      if path != "" && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: path) { std.algebra.list_append(acc, [path]) } else { acc },
   )
 }
 
 fn observe_candidate_checkout() -> CandidateCheckoutObservation {
-  let status = git.Inspect.WorkingTreeStatus(repository_path: git.Inspect.Toplevel().path as String, expect: ExpectSuccess)
-  let ignored = git.Inspect.IgnoredFiles(expect: ExpectSuccess)
+  let status = git.Inspect.WorkingTreeStatus(repository_path: git.Inspect.Toplevel().path as String, expect: gunbc.output_policy.ExpectSuccess)
+  let ignored = git.Inspect.IgnoredFiles(expect: gunbc.output_policy.ExpectSuccess)
   if !status.success {
     CandidateCheckoutUnobservable {
       detail: join(["git status did not answer for the deploying checkout: ", status.stderr], ""),
@@ -158,12 +144,12 @@ fn observe_candidate_checkout() -> CandidateCheckoutObservation {
 }
 
 fn observe_candidate_release() -> CandidateObservation {
-  let head = git.Inspect.HeadCommit(expect: ExpectSuccess)
+  let head = git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
   if !head.success {
     CandidateUnobservable { cause: CandidateHeadCommitRefused }
   } else if (head.sha as String) == "" {
     CandidateUnobservable { cause: CandidateRevisionEmpty }
-  } else if !release_revision_text_valid(text: head.sha as String) {
+  } else if !gunbc.running_release_identity.release_revision_text_valid(text: head.sha as String) {
     CandidateUnobservable { cause: CandidateRevisionMalformed { text: head.sha as String } }
   } else {
     match observe_candidate_checkout() {
@@ -189,16 +175,16 @@ fn observe_candidate_release() -> CandidateObservation {
   }
 }
 
-fn candidate_release_of_tree_surface(revision: CommitSha, bundle: RoadmapSiteSurfaceBundle) -> CandidateRelease {
-  CandidateRelease {
+fn candidate_release_of_tree_surface(revision: std.types.CommitSha, bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle) -> gunbc.live_deploy.candidate_identity.CandidateRelease {
+  gunbc.live_deploy.candidate_identity.CandidateRelease {
     revision: revision,
     expected_surface_identity: bundle.bundle_identity,
   }
 }
 
-fn candidate_observed_from_checkout_revision(revision: CommitSha) -> CandidateObservation {
+fn candidate_observed_from_checkout_revision(revision: std.types.CommitSha) -> CandidateObservation {
   CandidateObserved {
-    candidate: candidate_release_of_tree_surface(revision: revision, bundle: roadmap_site_tree_surface_bundle()),
+    candidate: candidate_release_of_tree_surface(revision: revision, bundle: gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()),
   }
 }
 
@@ -229,14 +215,14 @@ fn candidate_unobservable_detail(cause: CandidateUnobservableCause) -> String {
   }
 }
 
-fn render_candidate_paths(paths: List<String>) -> String {
+fn render_candidate_paths(paths: std.types.List<String>) -> String {
   if length(paths) == 0 { "(none)" } else { join(paths, ", ") }
 }
 
 fn candidate_release_matches_identity(
-  candidate: CandidateRelease,
-  identity: RunningReleaseIdentity,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  identity: gunbc.running_release_identity.RunningReleaseIdentity,
 ) -> Bool {
-  running_release_revision_equals(identity: identity, expected: candidate.revision)
-    && running_release_surface_equals(identity: identity, expected: candidate.expected_surface_identity)
+  gunbc.running_release_identity.running_release_revision_equals(identity: identity, expected: candidate.revision)
+    && gunbc.running_release_identity.running_release_surface_equals(identity: identity, expected: candidate.expected_surface_identity)
 }

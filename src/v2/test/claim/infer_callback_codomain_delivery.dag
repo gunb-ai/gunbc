@@ -1,152 +1,129 @@
 module v2.test.claim.infer_callback_codomain_delivery
 
-import std.types { Bool, Int, List }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.algebra { Cons, Empty, length, list_reverse }
-import v2.std.node {
-  ComputationNode, Node, Symbol, Transform, node_subtree_nodes, positional_child_target_nodes, symbol_lexeme,
-  Arrow, Instantiation, TypeNode
-}
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.diagnostic {
-  Accepted, NonEmptyDiagnostics, NodeLocus, Outcome, Rejected, diagnostics_fatal, diagnostics_fatal_reason
-}
-import v2.compiler.infer { infer, inferred_facts_resolved_type_optional, infer_node_is_function_value }
-import v2.compiler.inferred_tree {
-  ConstructTypeAbsentCause, DerivedGrounding, GroundingNoValue, GroundingNotDerived, ObligatedInferredTree,
-  InstanceMissing, NotDerivedSite, ObligationsUndecided
-}
-import v2.test.claim.infer_construct_cause_regimes {
-  CrgConstructionReading, CrgResolved, crg_args_repr, crg_construct_site_causes, crg_derived_instance_reprs,
-  crg_inferred, crg_missing_instance_of, crg_node_repr, crg_no_readings, crg_pack_fixture, crg_prelude, crg_readings_with_tag,
-  crg_resolved_parts, crg_settled_as, crg_site_missing, crg_stray_cause_count, lookup_derived_type
-}
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
 
-data cbcd_concrete_codomain: String = crg_prelude
+data cbcd_concrete_codomain: String = v2.test.claim.infer_construct_cause_regimes.crg_prelude
   + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
 
-fn cbcd_callable_arrow_nodes(t: ObligatedInferredTree) -> List<Node> {
+fn cbcd_callable_arrow_nodes(t: v2.compiler.inferred_tree.ObligatedInferredTree) -> std.types.List<v2.std.node.Node> {
   fold(
-    node_subtree_nodes(root: t.root),
+    v2.std.node.node_subtree_nodes(root: t.root),
     init: [],
     f: fn(acc, n) {
-      match lookup_derived_type(t: t, n: n) {
-        Absent => acc
-        Present { value: ty } =>
-          if ty.kind == TypeNode { connective: Arrow } && infer_node_is_function_value(n: n) { Cons { head: n, tail: acc } } else { acc }
+      match v2.test.claim.infer_construct_cause_regimes.lookup_derived_type(t: t, n: n) {
+        std.optional.Absent => acc
+        std.optional.Present { value: ty } =>
+          if ty.kind == (v2.std.node.TypeNode { connective: v2.std.node.Arrow }) && v2.compiler.infer.infer_node_is_function_value(n: n) { std.algebra.Cons { head: n, tail: acc } } else { acc }
       }
     }
   )
 }
 
-fn cbcd_is_call_to(n: Node, callee_repr: String) -> Bool {
-  let kids = positional_child_target_nodes(node: n)
-  n.kind == ComputationNode { behavior: Transform } && length(xs: kids) == 1 && crg_args_repr(xs: kids) == callee_repr
+fn cbcd_is_call_to(n: v2.std.node.Node, callee_repr: String) -> Bool {
+  let kids = v2.std.node.positional_child_target_nodes(node: n)
+  n.kind == v2.std.node.ComputationNode { behavior: v2.std.node.Transform } && std.algebra.length(xs: kids) == 1 && v2.test.claim.infer_construct_cause_regimes.crg_args_repr(xs: kids) == callee_repr
 }
 
-fn cbcd_call_nodes(t: ObligatedInferredTree, callee_repr: String) -> List<Node> {
-  fold(node_subtree_nodes(root: t.root), init: [], f: fn(acc, n) {
-    if cbcd_is_call_to(n: n, callee_repr: callee_repr) { Cons { head: n, tail: acc } } else { acc }
+fn cbcd_call_nodes(t: v2.compiler.inferred_tree.ObligatedInferredTree, callee_repr: String) -> std.types.List<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: t.root), init: [], f: fn(acc, n) {
+    if cbcd_is_call_to(n: n, callee_repr: callee_repr) { std.algebra.Cons { head: n, tail: acc } } else { acc }
   })
 }
 
-fn cbcd_refusal_located_at_call(d: NonEmptyDiagnostics, callee_repr: String) -> Bool {
-  symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) == ^application_argument_does_not_inhabit
-    && match diagnostics_fatal(d: d).at {
-         NodeLocus { anchor: a } => cbcd_is_call_to(n: a.at.node, callee_repr: callee_repr)
+fn cbcd_refusal_located_at_call(d: v2.std.diagnostic.NonEmptyDiagnostics, callee_repr: String) -> Bool {
+  v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)) == ^application_argument_does_not_inhabit
+    && match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+         v2.std.diagnostic.NodeLocus { anchor: a } => cbcd_is_call_to(n: a.at.node, callee_repr: callee_repr)
          _ => false
        }
 }
 
-fn cbcd_arrow_codomain_parts(t: ObligatedInferredTree, n: Node) -> CrgResolved {
-  match lookup_derived_type(t: t, n: n) {
-    Absent => CrgResolved { head: "", args: "" }
-    Present { value: ty } =>
-      match positional_child_target_nodes(node: ty) {
-        Cons { head: _, tail: rest } =>
+fn cbcd_arrow_codomain_parts(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> v2.test.claim.infer_construct_cause_regimes.CrgResolved {
+  match v2.test.claim.infer_construct_cause_regimes.lookup_derived_type(t: t, n: n) {
+    std.optional.Absent => v2.test.claim.infer_construct_cause_regimes.CrgResolved { head: "", args: "" }
+    std.optional.Present { value: ty } =>
+      match v2.std.node.positional_child_target_nodes(node: ty) {
+        std.algebra.Cons { head: _, tail: rest } =>
           match rest {
-            Cons { head: codomain, tail: _ } => cbcd_type_node_parts(t: t, n: codomain)
-            Empty => CrgResolved { head: "", args: "" }
+            std.algebra.Cons { head: codomain, tail: _ } => cbcd_type_node_parts(t: t, n: codomain)
+            std.algebra.Empty => v2.test.claim.infer_construct_cause_regimes.CrgResolved { head: "", args: "" }
           }
-        Empty => CrgResolved { head: "", args: "" }
+        std.algebra.Empty => v2.test.claim.infer_construct_cause_regimes.CrgResolved { head: "", args: "" }
       }
   }
 }
 
-fn cbcd_arrow_domain_repr(t: ObligatedInferredTree, n: Node) -> String {
-  match lookup_derived_type(t: t, n: n) {
-    Absent => "no-derived-type"
-    Present { value: ty } =>
-      match positional_child_target_nodes(node: ty) {
-        Cons { head: domain, tail: _ } => crg_node_repr(n: domain)
-        Empty => "arrow-without-children"
+fn cbcd_arrow_domain_repr(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> String {
+  match v2.test.claim.infer_construct_cause_regimes.lookup_derived_type(t: t, n: n) {
+    std.optional.Absent => "no-derived-type"
+    std.optional.Present { value: ty } =>
+      match v2.std.node.positional_child_target_nodes(node: ty) {
+        std.algebra.Cons { head: domain, tail: _ } => v2.test.claim.infer_construct_cause_regimes.crg_node_repr(n: domain)
+        std.algebra.Empty => "arrow-without-children"
       }
   }
 }
 
-fn cbcd_type_node_parts(t: ObligatedInferredTree, n: Node) -> CrgResolved {
-  if n.kind == TypeNode { connective: Instantiation } {
-    match positional_child_target_nodes(node: n) {
-      Cons { head: nominal, tail: args } => CrgResolved { head: crg_node_repr(n: nominal), args: cbcd_repr_join(xs: args) }
-      Empty => CrgResolved { head: "", args: "" }
+fn cbcd_type_node_parts(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> v2.test.claim.infer_construct_cause_regimes.CrgResolved {
+  if n.kind == (v2.std.node.TypeNode { connective: v2.std.node.Instantiation }) {
+    match v2.std.node.positional_child_target_nodes(node: n) {
+      std.algebra.Cons { head: nominal, tail: args } => v2.test.claim.infer_construct_cause_regimes.CrgResolved { head: v2.test.claim.infer_construct_cause_regimes.crg_node_repr(n: nominal), args: cbcd_repr_join(xs: args) }
+      std.algebra.Empty => v2.test.claim.infer_construct_cause_regimes.CrgResolved { head: "", args: "" }
     }
   } else {
-    crg_resolved_parts(t: t, n: n)
+    v2.test.claim.infer_construct_cause_regimes.crg_resolved_parts(t: t, n: n)
   }
 }
 
-fn cbcd_repr_join(xs: List<Node>) -> String {
+fn cbcd_repr_join(xs: std.types.List<v2.std.node.Node>) -> String {
   fold(xs, init: "", f: fn(acc, n) {
-    if acc == "" { crg_node_repr(n: n) } else { acc + "," + crg_node_repr(n: n) }
+    if acc == "" { v2.test.claim.infer_construct_cause_regimes.crg_node_repr(n: n) } else { acc + "," + v2.test.claim.infer_construct_cause_regimes.crg_node_repr(n: n) }
   })
 }
 
-fn cbcd_all_constructions_settled(t: ObligatedInferredTree, tag: String, head: String, instance: String) -> Bool {
+fn cbcd_all_constructions_settled(t: v2.compiler.inferred_tree.ObligatedInferredTree, tag: String, head: String, instance: String) -> Bool {
   let judged = fold(
-    crg_readings_with_tag(t: t, tag: tag),
-    init: crg_no_readings,
-    f: fn(acc, r) { if r.grounding == "no-facts" { acc } else { Cons { head: r, tail: acc } } }
+    v2.test.claim.infer_construct_cause_regimes.crg_readings_with_tag(t: t, tag: tag),
+    init: v2.test.claim.infer_construct_cause_regimes.crg_no_readings,
+    f: fn(acc, r) { if r.grounding == "no-facts" { acc } else { std.algebra.Cons { head: r, tail: acc } } }
   )
-  length(xs: judged) >= 1
+  std.algebra.length(xs: judged) >= 1
     && fold(judged, init: true, f: fn(acc, r) {
          acc && (r.grounding == "D" && r.head == head && r.args == instance)
        })
-    && crg_stray_cause_count(t: t) == 0
-    && length(xs: crg_construct_site_causes(t: t)) == 0
+    && v2.test.claim.infer_construct_cause_regimes.crg_stray_cause_count(t: t) == 0
+    && std.algebra.length(xs: v2.test.claim.infer_construct_cause_regimes.crg_construct_site_causes(t: t)) == 0
 }
 
 test fn cbcd_a_concrete_callback_codomain_settles_the_bodies_construction() -> Bool {
-  crg_settled_as(src: cbcd_concrete_codomain, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+  v2.test.claim.infer_construct_cause_regimes.crg_settled_as(src: cbcd_concrete_codomain, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
 }
 
 test fn cbcd_b_concrete_callback_codomain_types_the_callable() -> Bool {
-  match crg_inferred(src: cbcd_concrete_codomain) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+  match v2.test.claim.infer_construct_cause_regimes.crg_inferred(src: cbcd_concrete_codomain) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cbcd_callable_arrow_nodes(t: t) {
-        Cons { head: only, tail: rest } =>
-          length(xs: rest) == 0
+        std.algebra.Cons { head: only, tail: rest } =>
+          std.algebra.length(xs: rest) == 0
             && match cbcd_arrow_codomain_parts(t: t, n: only) {
                  parts => parts.head == "p.Outcome" && parts.args == "#dag_binding_type_int"
                }
-        Empty => false
+        std.algebra.Empty => false
       }
   }
 }
 
-data cbcd_payload_names_parameter: String = crg_prelude
+data cbcd_payload_names_parameter: String = v2.test.claim.infer_construct_cause_regimes.crg_prelude
   + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => Accepted { value: t } )\n}\n"
 
 test fn cbcd_c_context_and_payload_evidence_agree() -> Bool {
-  crg_settled_as(src: cbcd_payload_names_parameter, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
-    && crg_settled_as(src: cbcd_concrete_codomain, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+  v2.test.claim.infer_construct_cause_regimes.crg_settled_as(src: cbcd_payload_names_parameter, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && v2.test.claim.infer_construct_cause_regimes.crg_settled_as(src: cbcd_concrete_codomain, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
 }
 
 test fn cbcd_e_unconstrained_generic_gets_no_fabricated_instance() -> Bool {
-  crg_missing_instance_of(
-    src: crg_prelude + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n",
+  v2.test.claim.infer_construct_cause_regimes.crg_missing_instance_of(
+    src: v2.test.claim.infer_construct_cause_regimes.crg_prelude + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n",
     tag: "p.Outcome.Rejected",
     head: "p.Outcome",
     binder: "T"
@@ -154,28 +131,28 @@ test fn cbcd_e_unconstrained_generic_gets_no_fabricated_instance() -> Bool {
 }
 
 test fn cbcd_d_incompatible_payload_with_available_context_refuses() -> Bool {
-  match crg_inferred(src: crg_prelude
+  match v2.test.claim.infer_construct_cause_regimes.crg_inferred(src: v2.test.claim.infer_construct_cause_regimes.crg_prelude
     + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => Diagnostic { code: t } )\n}\n") {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       cbcd_refusal_located_at_call(d: d, callee_repr: "p.pass_ann")
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cbcd_callable_arrow_nodes(t: t) {
-        Empty => length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
-        Cons { head: _, tail: _ } => false
+        std.algebra.Empty => std.algebra.length(xs: v2.test.claim.infer_construct_cause_regimes.crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
+        std.algebra.Cons { head: _, tail: _ } => false
       }
   }
 }
 
-data cbcd_arms_accepted_first: String = crg_prelude
+data cbcd_arms_accepted_first: String = v2.test.claim.infer_construct_cause_regimes.crg_prelude
   + "fn ok(v: Int) -> Outcome<Int> {\n  Accepted { value: v }\n}\n\nfn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => match ok(v: t) {\n    Accepted { value: n } => Rejected { diagnostics: Diagnostic { code: n } }\n    Rejected { diagnostics: r } => Rejected { diagnostics: Diagnostic { code: x } }\n  })\n}\n"
 
-data cbcd_arms_rejected_first: String = crg_prelude
+data cbcd_arms_rejected_first: String = v2.test.claim.infer_construct_cause_regimes.crg_prelude
   + "fn ok(v: Int) -> Outcome<Int> {\n  Accepted { value: v }\n}\n\nfn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => match ok(v: t) {\n    Rejected { diagnostics: r } => Rejected { diagnostics: Diagnostic { code: x } }\n    Accepted { value: n } => Rejected { diagnostics: Diagnostic { code: n } }\n  })\n}\n"
 
 fn cbcd_every_construction_settles(src: String) -> Bool {
-  match crg_inferred(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } => cbcd_all_constructions_settled(t: t, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+  match v2.test.claim.infer_construct_cause_regimes.crg_inferred(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => cbcd_all_constructions_settled(t: t, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
   }
 }
 
@@ -185,7 +162,7 @@ test fn cbcd_f_match_arm_order_does_not_change_the_judgment() -> Bool {
 }
 
 fn cbcd_probe_unannotated() -> String {
-  crg_pack_fixture(src: cbcd_concrete_codomain)
+  v2.test.claim.infer_construct_cause_regimes.crg_pack_fixture(src: cbcd_concrete_codomain)
 }
 
 fn cbcd_probe_arms_accepted_first() -> String {
@@ -197,11 +174,11 @@ fn cbcd_probe_arms_rejected_first() -> String {
 }
 
 fn cbcd_probe_arms(src: String) -> String {
-  match crg_inferred(src: src) {
-    Rejected { diagnostics: _ } => "refused-before-facts"
-    Accepted { value: t, diagnostics: _ } =>
+  match v2.test.claim.infer_construct_cause_regimes.crg_inferred(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused-before-facts"
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       fold(
-        crg_readings_with_tag(t: t, tag: "p.Outcome.Rejected"),
+        v2.test.claim.infer_construct_cause_regimes.crg_readings_with_tag(t: t, tag: "p.Outcome.Rejected"),
         init: "",
         f: fn(acc, r) {
           acc + " G=" + r.grounding + " HEAD=" + r.head + " ARGS=" + r.args + " || "
@@ -215,9 +192,9 @@ fn cbcd_probe_callables() -> String {
 }
 
 fn cbcd_probe_callables_src(src: String) -> String {
-  match crg_inferred(src: src) {
-    Rejected { diagnostics: _ } => "refused-before-facts"
-    Accepted { value: t, diagnostics: _ } =>
+  match v2.test.claim.infer_construct_cause_regimes.crg_inferred(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused-before-facts"
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       fold(
         cbcd_callable_arrow_nodes(t: t),
         init: "",
@@ -229,7 +206,7 @@ fn cbcd_probe_callables_src(src: String) -> String {
   }
 }
 
-data cbcd_body_judgment_prelude: String = crg_prelude
+data cbcd_body_judgment_prelude: String = v2.test.claim.infer_construct_cause_regimes.crg_prelude
   + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\n"
   + "type Box {\n  n: Int\n}\n\n"
   + "fn make_box(x: Int) -> Box {\n  Box { n: x }\n}\n\n"
@@ -242,26 +219,26 @@ data cbcd_body_differs: String = cbcd_body_judgment_prelude
   + "fn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => make_box(x: t))\n}\n"
 
 test fn cbcd_g_the_callbacks_derived_signature_follows_the_bodys_judgment() -> Bool {
-  (match crg_inferred(src: cbcd_body_agrees) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+  (match v2.test.claim.infer_construct_cause_regimes.crg_inferred(src: cbcd_body_agrees) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cbcd_callable_arrow_nodes(t: t) {
-        Cons { head: callback, tail: _ } =>
+        std.algebra.Cons { head: callback, tail: _ } =>
           let sig = cbcd_arrow_codomain_parts(t: t, n: callback)
           match cbcd_call_nodes(t: t, callee_repr: "p.wrap") {
-            Cons { head: tail_call, tail: _ } =>
-              let body = crg_resolved_parts(t: t, n: tail_call)
+            std.algebra.Cons { head: tail_call, tail: _ } =>
+              let body = v2.test.claim.infer_construct_cause_regimes.crg_resolved_parts(t: t, n: tail_call)
               sig.head == body.head
                 && sig.args == body.args
                 && sig.head == "p.Outcome"
                 && sig.args == "#dag_binding_type_int"
             _ => false
           }
-        Empty => false
+        std.algebra.Empty => false
       }
   })
-    && (match crg_inferred(src: cbcd_body_differs) {
-          Rejected { diagnostics: d } => cbcd_refusal_located_at_call(d: d, callee_repr: "p.pass_ann")
-          Accepted { value: _, diagnostics: _ } => false
+    && (match v2.test.claim.infer_construct_cause_regimes.crg_inferred(src: cbcd_body_differs) {
+          v2.std.diagnostic.Rejected { diagnostics: d } => cbcd_refusal_located_at_call(d: d, callee_repr: "p.pass_ann")
+          v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
         })
 }

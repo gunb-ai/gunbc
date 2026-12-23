@@ -1,279 +1,152 @@
 module test.claim.spark.spark_oobe_execution_placement_witness
 
-import std.types { Bool, List, Int, NonEmptyStr }
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.access.posix { PosixLoginName }
-import extdeps.network.endpoint { NetworkHost, HostByName, HostByAddress, render_network_host }
-import extdeps.toolchain.types { Architecture, Aarch64 }
-import extdeps.automation.playwright { PlaywrightBuild, playwright_1_62_1 }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA }
-import extdeps.ssh.openssh_port_forwarding {
-  ForwardingAdmission,
-  ForwardingAdmitted,
-  ForwardingAdministrativelyProhibited,
-  ForwardingAdmissionUnobserved,
-  SshLoginPrincipal,
-  SshCertificatePrincipal,
-  ForwardDirection,
-  LocalForward,
-  RemoteForward,
-  forward_flag,
-  exit_on_forward_failure_option,
-  batch_mode_option,
-}
-import extdeps.ssh.client_options {
-  SshClientOption,
-  BatchMode,
-  ExitOnForwardFailure,
-  serialize_ssh_client_option,
-}
-import gunbc.spark.oobe_screen_observation {
-  ObservedUnitAccessPointSsid,
-  OobeWalkTermination,
-  WalkHaltedAwaitingOperatorAuthority,
-  WalkReachedFlowCompletion,
-}
-import gunbc.spark.oobe_execution_placement {
-  ObservedMachineIdentity,
-  FleetAllocatedMachine,
-  UnallocatedMachineObservation,
-  RendererObservation,
-  RendererRuntimeObservation,
-  NodeRuntimePresent,
-  NodeRuntimeAbsent,
-  NodeRuntimeUnobserved,
-  NodeRuntimeVersion,
-  RendererPackageObservation,
-  PlaywrightPackagePresent,
-  PlaywrightPackageAbsent,
-  PlaywrightPackageUnobserved,
-  RendererBrowserObservation,
-  PlaywrightBrowserPresent,
-  PlaywrightBrowserAbsent,
-  PlaywrightBrowserUnobserved,
-  PlaywrightBrowserCacheEntry,
-  ProvisionedBrowser,
-  RendererBrowserBuildIdentity,
-  ChromiumBuildIdentified,
-  ChromiumBuildUnidentified,
-  RendererAssessment,
-  RendererMeetsRequirements,
-  RendererAssessmentDeclined,
-  RendererRefusalCause,
-  RendererIdentityUnallocated,
-  RendererAxisUnobserved,
-  RendererHasNoNodeRuntime,
-  RendererHasNoPlaywrightPackage,
-  RendererHasNoProvisionedBrowser,
-  RadioRelayObservation,
-  RadioAssociated,
-  RelayHasNoRadioInterface,
-  RelayRadioNotAssociated,
-  RadioInterfaceName,
-  RelayAssessment,
-  RelayMeetsRequirements,
-  RelayAssessmentDeclined,
-  RelayRefusalCause,
-  RelayIdentityUnallocated,
-  RelayCarriesNoRadio,
-  RelayRadioUnassociated,
-  ObservedLegUse,
-  ForwardingPayloadStanding,
-  PayloadObservedInUse,
-  PayloadRefusedInUse,
-  ForwardingAdmissionSubject,
-  measured_leg_use,
-  ForwardingPayloadClass,
-  ObservationPayload,
-  SecretBearingPayload,
-  ForwarderLocus,
-  FleetHostForwarder,
-  EphemeralAttemptForwarder,
-  ParticipantGap,
-  NoRendererHasCompleteEvidence,
-  NoRelayHasCompleteEvidence,
-  ParticipantEvidenceCompleteRouteUnbuilt,
-  current_oobe_participant_gaps,
-  renderers_with_complete_evidence,
-  relays_with_complete_evidence,
-  renderer_assessment,
-  renderer_assessments,
-  relay_assessments,
-  participant_gaps_over,
-  NeitherParticipantHasCompleteEvidence,
-  RendererBrowserBuildUnidentified,
-  ChromiumBuild,
-  chromium_151_0_7922_34,
-  relay_assessment,
-  use_decision_for,
-  ForwardingUseSelection,
-  ForwardingUseDecisionMissing,
-  ForwardingUseDecisionUnique,
-  ForwardingUseDecisionAmbiguous,
-  RendererObservationAxis,
-  RuntimeAxis,
-  PackageAxis,
-  BrowserAxis,
-  observed_renderers,
-  observed_relays,
-  machine_pi1,
-  pi1_local_forward_to_unit_admission,
-  pi1_local_forward_to_unit_subject,
-  machine_srv4,
-  relay_pi1,
-  renderer_srv1_briansrls,
-  renderer_srv4_briansrls,
-}
 
-data disposition: LiveTreeDisposition = SubstrateInputsOnly
+data disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_the_participant_gap_is_the_unratified_relay_identity() -> Bool {
-  match current_oobe_participant_gaps() {
-    ParticipantEvidenceCompleteRouteUnbuilt { renderers: _, relays: _ } => false
-    NoRendererHasCompleteEvidence { causes: _ } => false
-    NeitherParticipantHasCompleteEvidence { renderer_causes: _, relay_causes: _ } => false
-    NoRelayHasCompleteEvidence { causes: cs } =>
+  match gunbc.spark.oobe_execution_placement.current_oobe_participant_gaps() {
+    gunbc.spark.oobe_execution_placement.ParticipantEvidenceCompleteRouteUnbuilt { renderers: _, relays: _ } => false
+    gunbc.spark.oobe_execution_placement.NoRendererHasCompleteEvidence { causes: _ } => false
+    gunbc.spark.oobe_execution_placement.NeitherParticipantHasCompleteEvidence { renderer_causes: _, relay_causes: _ } => false
+    gunbc.spark.oobe_execution_placement.NoRelayHasCompleteEvidence { causes: cs } =>
       fold(cs, init: false, f: (acc, rcause) => acc || match rcause {
-        RelayIdentityUnallocated { observed_label: l } => l == "pi1"
-        RelayCarriesNoRadio { machine: _ } => false
-        RelayRadioUnassociated { machine: _, radio_interface: _ } => false
+        gunbc.spark.oobe_execution_placement.RelayIdentityUnallocated { observed_label: l } => l == "pi1"
+        gunbc.spark.oobe_execution_placement.RelayCarriesNoRadio { machine: _ } => false
+        gunbc.spark.oobe_execution_placement.RelayRadioUnassociated { machine: _, radio_interface: _ } => false
       })
   }
 }
 
 test fn w_the_same_relay_with_an_allocated_identity_has_complete_evidence() -> Bool {
-  match relay_assessment(obs: RadioAssociated {
-    machine: FleetAllocatedMachine { host: fixture_handle(key: SyntheticFixtureHostA) },
-    radio_interface: "wlan0" as RadioInterfaceName,
-    associated_ssid: "spark-f00d" as ObservedUnitAccessPointSsid,
-  }) {
-    RelayMeetsRequirements { host: h, radio_interface: _, associated_ssid: ssid } =>
-      h == fixture_handle(key: SyntheticFixtureHostA) && ssid == "spark-f00d"
-    RelayAssessmentDeclined { cause: _ } => false
+  match gunbc.spark.oobe_execution_placement.relay_assessment(obs: (gunbc.spark.oobe_execution_placement.RadioAssociated {
+    machine: (gunbc.spark.oobe_execution_placement.FleetAllocatedMachine { host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA) }),
+    radio_interface: "wlan0" as gunbc.spark.oobe_execution_placement.RadioInterfaceName,
+    associated_ssid: "spark-f00d" as gunbc.spark.oobe_screen_observation.ObservedUnitAccessPointSsid,
+  })) {
+    gunbc.spark.oobe_execution_placement.RelayMeetsRequirements { host: h, radio_interface: _, associated_ssid: ssid } =>
+      h == test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA) && ssid == "spark-f00d"
+    gunbc.spark.oobe_execution_placement.RelayAssessmentDeclined { cause: _ } => false
   }
 }
 
 test fn w_the_measured_pi1_relay_is_declined_for_identity_not_for_radio() -> Bool {
-  match relay_assessment(obs: relay_pi1) {
-    RelayMeetsRequirements { host: _, radio_interface: _, associated_ssid: _ } => false
-    RelayAssessmentDeclined { cause: c } => match c {
-      RelayIdentityUnallocated { observed_label: l } => l == "pi1"
-      RelayCarriesNoRadio { machine: _ } => false
-      RelayRadioUnassociated { machine: _, radio_interface: _ } => false
+  match gunbc.spark.oobe_execution_placement.relay_assessment(obs: gunbc.spark.oobe_execution_placement.relay_pi1) {
+    gunbc.spark.oobe_execution_placement.RelayMeetsRequirements { host: _, radio_interface: _, associated_ssid: _ } => false
+    gunbc.spark.oobe_execution_placement.RelayAssessmentDeclined { cause: c } => match c {
+      gunbc.spark.oobe_execution_placement.RelayIdentityUnallocated { observed_label: l } => l == "pi1"
+      gunbc.spark.oobe_execution_placement.RelayCarriesNoRadio { machine: _ } => false
+      gunbc.spark.oobe_execution_placement.RelayRadioUnassociated { machine: _, radio_interface: _ } => false
     }
   }
 }
 
 test fn w_an_unmeasured_axis_declines_as_unobserved_not_as_a_measured_absence() -> Bool {
-  match renderer_assessment(obs: renderer_srv1_briansrls) {
-    RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
-    RendererAssessmentDeclined { cause: c } => match c {
-      RendererAxisUnobserved { machine: _, account: a, axis: _ } => a == "briansrls"
-      RendererIdentityUnallocated { observed_label: _ } => false
-      RendererHasNoNodeRuntime { machine: _, account: _ } => false
-      RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
-      RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
-      RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: gunbc.spark.oobe_execution_placement.renderer_srv1_briansrls) {
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: c } => match c {
+      gunbc.spark.oobe_execution_placement.RendererAxisUnobserved { machine: _, account: a, axis: _ } => a == "briansrls"
+      gunbc.spark.oobe_execution_placement.RendererIdentityUnallocated { observed_label: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoNodeRuntime { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
     }
   }
 }
 
 test fn w_srv4_has_complete_evidence_and_carries_the_playwright_build_authority() -> Bool {
-  match renderer_assessment(obs: renderer_srv4_briansrls) {
-    RendererAssessmentDeclined { cause: _ } => false
-    RendererMeetsRequirements { host: h, account: a, architecture: _, node_runtime: nr, playwright: pw, browser: _ } =>
-      h == operator_host_srv4 && a == "briansrls" && pw == playwright_1_62_1 && nr == "v22.23.2"
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: gunbc.spark.oobe_execution_placement.renderer_srv4_briansrls) {
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: h, account: a, architecture: _, node_runtime: nr, playwright: pw, browser: _ } =>
+      h == gunbc.fleet.fleet_host_identity.operator_host_ab7230 && a == "briansrls" && pw == extdeps.automation.playwright.playwright_1_62_1 && nr == "v22.23.2"
   }
 }
 
 test fn w_a_measured_absent_runtime_declines_for_the_runtime() -> Bool {
-  match renderer_assessment(obs: RendererObservation {
-    machine: machine_srv4,
-    account: "briansrls" as PosixLoginName,
-    architecture: Aarch64,
-    runtime: NodeRuntimeAbsent,
-    package: PlaywrightPackagePresent { build: playwright_1_62_1 },
-    browser: PlaywrightBrowserPresent {
-      browser: ProvisionedBrowser {
-        cache_entry: "chromium-1234" as PlaywrightBrowserCacheEntry,
-        build_identity: ChromiumBuildUnidentified,
-      },
-    },
-  }) {
-    RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
-    RendererAssessmentDeclined { cause: c } => match c {
-      RendererHasNoNodeRuntime { machine: _, account: _ } => true
-      RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
-      RendererIdentityUnallocated { observed_label: _ } => false
-      RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
-      RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
-      RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: (gunbc.spark.oobe_execution_placement.RendererObservation {
+    machine: gunbc.spark.oobe_execution_placement.machine_srv4,
+    account: "briansrls" as extdeps.access.posix.PosixLoginName,
+    architecture: extdeps.toolchain.types.Aarch64,
+    runtime: gunbc.spark.oobe_execution_placement.NodeRuntimeAbsent,
+    package: (gunbc.spark.oobe_execution_placement.PlaywrightPackagePresent { build: extdeps.automation.playwright.playwright_1_62_1 }),
+    browser: (gunbc.spark.oobe_execution_placement.PlaywrightBrowserPresent {
+      browser: (gunbc.spark.oobe_execution_placement.ProvisionedBrowser {
+        cache_entry: "chromium-1234" as gunbc.spark.oobe_execution_placement.PlaywrightBrowserCacheEntry,
+        build_identity: gunbc.spark.oobe_execution_placement.ChromiumBuildUnidentified,
+      }),
+    }),
+  })) {
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: c } => match c {
+      gunbc.spark.oobe_execution_placement.RendererHasNoNodeRuntime { machine: _, account: _ } => true
+      gunbc.spark.oobe_execution_placement.RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererIdentityUnallocated { observed_label: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
     }
   }
 }
 
 test fn w_a_present_package_with_an_absent_browser_is_expressible_and_declines() -> Bool {
-  match renderer_assessment(obs: RendererObservation {
-    machine: machine_srv4,
-    account: "briansrls" as PosixLoginName,
-    architecture: Aarch64,
-    runtime: NodeRuntimePresent { version: "v22.23.2" as NodeRuntimeVersion },
-    package: PlaywrightPackagePresent { build: playwright_1_62_1 },
-    browser: PlaywrightBrowserAbsent,
-  }) {
-    RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
-    RendererAssessmentDeclined { cause: c } => match c {
-      RendererHasNoProvisionedBrowser { machine: _, account: _ } => true
-      RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
-      RendererHasNoNodeRuntime { machine: _, account: _ } => false
-      RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
-      RendererIdentityUnallocated { observed_label: _ } => false
-      RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: (gunbc.spark.oobe_execution_placement.RendererObservation {
+    machine: gunbc.spark.oobe_execution_placement.machine_srv4,
+    account: "briansrls" as extdeps.access.posix.PosixLoginName,
+    architecture: extdeps.toolchain.types.Aarch64,
+    runtime: (gunbc.spark.oobe_execution_placement.NodeRuntimePresent { version: "v22.23.2" as gunbc.spark.oobe_execution_placement.NodeRuntimeVersion }),
+    package: (gunbc.spark.oobe_execution_placement.PlaywrightPackagePresent { build: extdeps.automation.playwright.playwright_1_62_1 }),
+    browser: gunbc.spark.oobe_execution_placement.PlaywrightBrowserAbsent,
+  })) {
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: c } => match c {
+      gunbc.spark.oobe_execution_placement.RendererHasNoProvisionedBrowser { machine: _, account: _ } => true
+      gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoNodeRuntime { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererIdentityUnallocated { observed_label: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
     }
   }
 }
 
 test fn w_a_fully_provisioned_but_unallocated_machine_is_declined() -> Bool {
-  match renderer_assessment(obs: RendererObservation {
-    machine: UnallocatedMachineObservation { observed_label: "some-unnamed-box" as NonEmptyStr },
-    account: "briansrls" as PosixLoginName,
-    architecture: Aarch64,
-    runtime: NodeRuntimePresent { version: "v22.23.2" as NodeRuntimeVersion },
-    package: PlaywrightPackagePresent { build: playwright_1_62_1 },
-    browser: PlaywrightBrowserPresent {
-      browser: ProvisionedBrowser {
-        cache_entry: "chromium-1234" as PlaywrightBrowserCacheEntry,
-        build_identity: ChromiumBuildUnidentified,
-      },
-    },
-  }) {
-    RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
-    RendererAssessmentDeclined { cause: c } => match c {
-      RendererIdentityUnallocated { observed_label: l } => l == "some-unnamed-box"
-      RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
-      RendererHasNoNodeRuntime { machine: _, account: _ } => false
-      RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
-      RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
-      RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: (gunbc.spark.oobe_execution_placement.RendererObservation {
+    machine: (gunbc.spark.oobe_execution_placement.UnallocatedMachineObservation { observed_label: "some-unnamed-box" as std.types.NonEmptyStr }),
+    account: "briansrls" as extdeps.access.posix.PosixLoginName,
+    architecture: extdeps.toolchain.types.Aarch64,
+    runtime: (gunbc.spark.oobe_execution_placement.NodeRuntimePresent { version: "v22.23.2" as gunbc.spark.oobe_execution_placement.NodeRuntimeVersion }),
+    package: (gunbc.spark.oobe_execution_placement.PlaywrightPackagePresent { build: extdeps.automation.playwright.playwright_1_62_1 }),
+    browser: (gunbc.spark.oobe_execution_placement.PlaywrightBrowserPresent {
+      browser: (gunbc.spark.oobe_execution_placement.ProvisionedBrowser {
+        cache_entry: "chromium-1234" as gunbc.spark.oobe_execution_placement.PlaywrightBrowserCacheEntry,
+        build_identity: gunbc.spark.oobe_execution_placement.ChromiumBuildUnidentified,
+      }),
+    }),
+  })) {
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: c } => match c {
+      gunbc.spark.oobe_execution_placement.RendererIdentityUnallocated { observed_label: l } => l == "some-unnamed-box"
+      gunbc.spark.oobe_execution_placement.RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoNodeRuntime { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
     }
   }
 }
 
 test fn w_observation_was_observed_and_secrets_refused_on_the_same_leg() -> Bool {
-  match use_decision_for(want: ObservationPayload) {
-    ForwardingUseDecisionMissing { payload: _ } => false
-    ForwardingUseDecisionAmbiguous { payload: _, standings: _ } => false
-    ForwardingUseDecisionUnique { standing: obs } => match obs {
-      PayloadRefusedInUse { payload: _, cause: _ } => false
-      PayloadObservedInUse { payload: _ } => match use_decision_for(want: SecretBearingPayload) {
-        ForwardingUseDecisionMissing { payload: _ } => false
-        ForwardingUseDecisionAmbiguous { payload: _, standings: _ } => false
-        ForwardingUseDecisionUnique { standing: sec } => match sec {
-          PayloadObservedInUse { payload: _ } => false
-          PayloadRefusedInUse { payload: _, cause: c } => match c {
+  match gunbc.spark.oobe_execution_placement.use_decision_for(want: gunbc.spark.oobe_execution_placement.ObservationPayload) {
+    gunbc.spark.oobe_execution_placement.ForwardingUseDecisionMissing { payload: _ } => false
+    gunbc.spark.oobe_execution_placement.ForwardingUseDecisionAmbiguous { payload: _, standings: _ } => false
+    gunbc.spark.oobe_execution_placement.ForwardingUseDecisionUnique { standing: obs } => match obs {
+      gunbc.spark.oobe_execution_placement.PayloadRefusedInUse { payload: _, cause: _ } => false
+      gunbc.spark.oobe_execution_placement.PayloadObservedInUse { payload: _ } => match gunbc.spark.oobe_execution_placement.use_decision_for(want: gunbc.spark.oobe_execution_placement.SecretBearingPayload) {
+        gunbc.spark.oobe_execution_placement.ForwardingUseDecisionMissing { payload: _ } => false
+        gunbc.spark.oobe_execution_placement.ForwardingUseDecisionAmbiguous { payload: _, standings: _ } => false
+        gunbc.spark.oobe_execution_placement.ForwardingUseDecisionUnique { standing: sec } => match sec {
+          gunbc.spark.oobe_execution_placement.PayloadObservedInUse { payload: _ } => false
+          gunbc.spark.oobe_execution_placement.PayloadRefusedInUse { payload: _, cause: c } => match c {
             ProxyLocusNotAdmittedForCredentials { proxy_locus: _ } => true
             TransportNotConfidential { unit_endpoint: _ } => false
           }
@@ -284,215 +157,215 @@ test fn w_observation_was_observed_and_secrets_refused_on_the_same_leg() -> Bool
 }
 
 test fn w_exactly_one_renderer_and_no_relay_carry_complete_evidence() -> Bool {
-  renderers_with_complete_evidence() == 1 && relays_with_complete_evidence() == 0
+  gunbc.spark.oobe_execution_placement.renderers_with_complete_evidence() == 1 && gunbc.spark.oobe_execution_placement.relays_with_complete_evidence() == 0
 }
 
 test fn w_the_renderer_with_complete_evidence_is_srv4() -> Bool {
-  fold(renderer_assessments(), init: false, f: (acc, a) => acc || match a {
-    RendererAssessmentDeclined { cause: _ } => false
-    RendererMeetsRequirements { host: qh, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } =>
-      qh == operator_host_srv4
+  fold(gunbc.spark.oobe_execution_placement.renderer_assessments(), init: false, f: (acc, a) => acc || match a {
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: qh, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } =>
+      qh == gunbc.fleet.fleet_host_identity.operator_host_ab7230
   })
 }
 
 test fn w_no_single_machine_has_complete_renderer_and_relay_evidence() -> Bool {
-  !fold(observed_renderers, init: false, f: (acc, obs) => acc || match renderer_assessment(obs: obs) {
-    RendererAssessmentDeclined { cause: _ } => false
-    RendererMeetsRequirements { host: qh, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } =>
-      fold(observed_relays, init: false, f: (a2, rly) => a2 || match relay_assessment(obs: rly) {
-        RelayAssessmentDeclined { cause: _ } => false
-        RelayMeetsRequirements { host: rh, radio_interface: _, associated_ssid: _ } => rh == qh
+  !fold(gunbc.spark.oobe_execution_placement.observed_renderers, init: false, f: (acc, obs) => acc || match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: obs) {
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: qh, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } =>
+      fold(gunbc.spark.oobe_execution_placement.observed_relays, init: false, f: (a2, rly) => a2 || match gunbc.spark.oobe_execution_placement.relay_assessment(obs: rly) {
+        gunbc.spark.oobe_execution_placement.RelayAssessmentDeclined { cause: _ } => false
+        gunbc.spark.oobe_execution_placement.RelayMeetsRequirements { host: rh, radio_interface: _, associated_ssid: _ } => rh == qh
       })
   })
 }
 
 test fn w_the_use_lookup_returns_a_decision_about_the_class_that_was_asked() -> Bool {
-  match use_decision_for(want: SecretBearingPayload) {
-    ForwardingUseDecisionMissing { payload: _ } => false
-    ForwardingUseDecisionAmbiguous { payload: _, standings: _ } => false
-    ForwardingUseDecisionUnique { standing: d } => match d {
-      PayloadObservedInUse { payload: _ } => false
-      PayloadRefusedInUse { payload: p, cause: _ } => match p {
-        SecretBearingPayload => true
-        ObservationPayload => false
+  match gunbc.spark.oobe_execution_placement.use_decision_for(want: gunbc.spark.oobe_execution_placement.SecretBearingPayload) {
+    gunbc.spark.oobe_execution_placement.ForwardingUseDecisionMissing { payload: _ } => false
+    gunbc.spark.oobe_execution_placement.ForwardingUseDecisionAmbiguous { payload: _, standings: _ } => false
+    gunbc.spark.oobe_execution_placement.ForwardingUseDecisionUnique { standing: d } => match d {
+      gunbc.spark.oobe_execution_placement.PayloadObservedInUse { payload: _ } => false
+      gunbc.spark.oobe_execution_placement.PayloadRefusedInUse { payload: p, cause: _ } => match p {
+        gunbc.spark.oobe_execution_placement.SecretBearingPayload => true
+        gunbc.spark.oobe_execution_placement.ObservationPayload => false
       }
     }
   }
 }
 
 test fn w_an_unobserved_axis_decline_names_which_axis() -> Bool {
-  match renderer_assessment(obs: renderer_srv1_briansrls) {
-    RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
-    RendererAssessmentDeclined { cause: c } => match c {
-      RendererAxisUnobserved { machine: _, account: _, axis: ax } => match ax {
-        RuntimeAxis => true
-        PackageAxis => false
-        BrowserAxis => false
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: gunbc.spark.oobe_execution_placement.renderer_srv1_briansrls) {
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: c } => match c {
+      gunbc.spark.oobe_execution_placement.RendererAxisUnobserved { machine: _, account: _, axis: ax } => match ax {
+        gunbc.spark.oobe_execution_placement.RuntimeAxis => true
+        gunbc.spark.oobe_execution_placement.PackageAxis => false
+        gunbc.spark.oobe_execution_placement.BrowserAxis => false
       }
-      RendererIdentityUnallocated { observed_label: _ } => false
-      RendererHasNoNodeRuntime { machine: _, account: _ } => false
-      RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
-      RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
-      RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererIdentityUnallocated { observed_label: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoNodeRuntime { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
     }
   }
 }
 
 test fn w_forward_direction_maps_to_the_openssh_flag_that_means_it() -> Bool {
-  forward_flag(direction: LocalForward) == "-L" && forward_flag(direction: RemoteForward) == "-R"
+  extdeps.ssh.openssh_port_forwarding.forward_flag(direction: extdeps.ssh.openssh_port_forwarding.LocalForward) == "-L" && extdeps.ssh.openssh_port_forwarding.forward_flag(direction: extdeps.ssh.openssh_port_forwarding.RemoteForward) == "-R"
 }
 
 test fn w_the_typed_forwarding_options_serialize_to_their_wire_spelling() -> Bool {
-  serialize_ssh_client_option(option: exit_on_forward_failure_option) == ["-o", "ExitOnForwardFailure=yes"]
-  && serialize_ssh_client_option(option: batch_mode_option) == ["-o", "BatchMode=yes"]
+  extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.openssh_port_forwarding.exit_on_forward_failure_option) == ["-o", "ExitOnForwardFailure=yes"]
+  && extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.openssh_port_forwarding.batch_mode_option) == ["-o", "BatchMode=yes"]
 }
 
 test fn w_the_measured_admission_pins_the_principal_direction_and_target() -> Bool {
-  match pi1_local_forward_to_unit_admission {
-    ForwardingAdministrativelyProhibited { subject: _ } => false
-    ForwardingAdmissionUnobserved { subject: _ } => false
-    ForwardingAdmitted { subject: sub } =>
+  match gunbc.spark.oobe_execution_placement.pi1_local_forward_to_unit_admission {
+    extdeps.ssh.openssh_port_forwarding.ForwardingAdministrativelyProhibited { subject: _ } => false
+    extdeps.ssh.openssh_port_forwarding.ForwardingAdmissionUnobserved { subject: _ } => false
+    extdeps.ssh.openssh_port_forwarding.ForwardingAdmitted { subject: sub } =>
       match sub.principal {
-        SshLoginPrincipal { login: l } => l == "briansrls"
-        SshCertificatePrincipal { principal: _ } => false
+        extdeps.ssh.openssh_port_forwarding.SshLoginPrincipal { login: l } => l == "briansrls"
+        extdeps.ssh.openssh_port_forwarding.SshCertificatePrincipal { principal: _ } => false
       }
       && match sub.direction {
-        LocalForward => true
-        RemoteForward => false
+        extdeps.ssh.openssh_port_forwarding.LocalForward => true
+        extdeps.ssh.openssh_port_forwarding.RemoteForward => false
       }
       && sub.target.port == 80
   }
 }
 
 test fn w_a_cache_entry_alone_does_not_identify_a_chromium_build() -> Bool {
-  match renderer_srv1_briansrls.browser {
-    PlaywrightBrowserAbsent => false
-    PlaywrightBrowserUnobserved => false
-    PlaywrightBrowserPresent { browser: b } => match b.build_identity {
-      ChromiumBuildIdentified { build: _ } => false
-      ChromiumBuildUnidentified => true
+  match gunbc.spark.oobe_execution_placement.renderer_srv1_briansrls.browser {
+    gunbc.spark.oobe_execution_placement.PlaywrightBrowserAbsent => false
+    gunbc.spark.oobe_execution_placement.PlaywrightBrowserUnobserved => false
+    gunbc.spark.oobe_execution_placement.PlaywrightBrowserPresent { browser: b } => match b.build_identity {
+      gunbc.spark.oobe_execution_placement.ChromiumBuildIdentified { build: _ } => false
+      gunbc.spark.oobe_execution_placement.ChromiumBuildUnidentified => true
     }
   }
-  && match renderer_srv4_briansrls.browser {
-    PlaywrightBrowserAbsent => false
-    PlaywrightBrowserUnobserved => false
-    PlaywrightBrowserPresent { browser: b } => match b.build_identity {
-      ChromiumBuildIdentified { build: bd } => bd.version == "151.0.7922.34"
-      ChromiumBuildUnidentified => false
+  && match gunbc.spark.oobe_execution_placement.renderer_srv4_briansrls.browser {
+    gunbc.spark.oobe_execution_placement.PlaywrightBrowserAbsent => false
+    gunbc.spark.oobe_execution_placement.PlaywrightBrowserUnobserved => false
+    gunbc.spark.oobe_execution_placement.PlaywrightBrowserPresent { browser: b } => match b.build_identity {
+      gunbc.spark.oobe_execution_placement.ChromiumBuildIdentified { build: bd } => bd.version == "151.0.7922.34"
+      gunbc.spark.oobe_execution_placement.ChromiumBuildUnidentified => false
     }
   }
 }
 
-fn host_spelling(host: NetworkHost) -> String {
-  render_network_host(host: host) as String
+fn host_spelling(host: extdeps.network.endpoint.NetworkHost) -> String {
+  extdeps.network.endpoint.render_network_host(host: host) as String
 }
 
-fn leg_spelling(sub: ForwardingAdmissionSubject) -> String {
+fn leg_spelling(sub: extdeps.ssh.openssh_port_forwarding.ForwardingAdmissionSubject) -> String {
   (match sub.principal {
-    SshLoginPrincipal { login: l } => l as String
-    SshCertificatePrincipal { principal: p } => p as String
+    extdeps.ssh.openssh_port_forwarding.SshLoginPrincipal { login: l } => l as String
+    extdeps.ssh.openssh_port_forwarding.SshCertificatePrincipal { principal: p } => p as String
   })
   + "@"
   + host_spelling(host: sub.relay)
-  + (match sub.direction { LocalForward => " -L " RemoteForward => " -R " })
+  + (match sub.direction { extdeps.ssh.openssh_port_forwarding.LocalForward => " -L " extdeps.ssh.openssh_port_forwarding.RemoteForward => " -R " })
   + host_spelling(host: sub.target.host)
   + ":"
   + (sub.target.port as String)
 }
 
 test fn w_the_measured_leg_use_names_its_exact_leg_and_run() -> Bool {
-  leg_spelling(sub: measured_leg_use.forwarding_leg_subject) == "briansrls@pi1 -L 10.92.7.127:80"
-    && match measured_leg_use.attested_by.termination {
-      WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/account"
-      WalkReachedFlowCompletion => false
+  leg_spelling(sub: gunbc.spark.oobe_execution_placement.measured_leg_use.forwarding_leg_subject) == "briansrls@pi1 -L 10.92.7.127:80"
+    && match gunbc.spark.oobe_execution_placement.measured_leg_use.attested_by.termination {
+      gunbc.spark.oobe_screen_observation.WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/account"
+      gunbc.spark.oobe_screen_observation.WalkReachedFlowCompletion => false
     }
-    && length(measured_leg_use.standings) == 2
+    && length(gunbc.spark.oobe_execution_placement.measured_leg_use.standings) == 2
 }
 
 test fn w_an_unidentified_browser_build_is_not_complete_renderer_evidence() -> Bool {
-  match renderer_assessment(obs: RendererObservation {
-    machine: machine_srv4,
-    account: "briansrls" as PosixLoginName,
-    architecture: Aarch64,
-    runtime: NodeRuntimePresent { version: "v22.23.2" as NodeRuntimeVersion },
-    package: PlaywrightPackagePresent { build: playwright_1_62_1 },
-    browser: PlaywrightBrowserPresent {
-      browser: ProvisionedBrowser {
-        cache_entry: "chromium-1234" as PlaywrightBrowserCacheEntry,
-        build_identity: ChromiumBuildUnidentified,
-      },
-    },
-  }) {
-    RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _, chromium: _ } => false
-    RendererAssessmentDeclined { cause: c } => match c {
-      RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: e } =>
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: (gunbc.spark.oobe_execution_placement.RendererObservation {
+    machine: gunbc.spark.oobe_execution_placement.machine_srv4,
+    account: "briansrls" as extdeps.access.posix.PosixLoginName,
+    architecture: extdeps.toolchain.types.Aarch64,
+    runtime: (gunbc.spark.oobe_execution_placement.NodeRuntimePresent { version: "v22.23.2" as gunbc.spark.oobe_execution_placement.NodeRuntimeVersion }),
+    package: (gunbc.spark.oobe_execution_placement.PlaywrightPackagePresent { build: extdeps.automation.playwright.playwright_1_62_1 }),
+    browser: (gunbc.spark.oobe_execution_placement.PlaywrightBrowserPresent {
+      browser: (gunbc.spark.oobe_execution_placement.ProvisionedBrowser {
+        cache_entry: "chromium-1234" as gunbc.spark.oobe_execution_placement.PlaywrightBrowserCacheEntry,
+        build_identity: gunbc.spark.oobe_execution_placement.ChromiumBuildUnidentified,
+      }),
+    }),
+  })) {
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _, chromium: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: c } => match c {
+      gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: e } =>
         (e as String) == "chromium-1234"
-      RendererIdentityUnallocated { observed_label: _ } => false
-      RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
-      RendererHasNoNodeRuntime { machine: _, account: _ } => false
-      RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
-      RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
-      RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererIdentityUnallocated { observed_label: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoNodeRuntime { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
+      gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
     }
   }
 }
 
 test fn w_the_same_renderer_with_an_identified_build_is_complete() -> Bool {
-  match renderer_assessment(obs: RendererObservation {
-    machine: machine_srv4,
-    account: "briansrls" as PosixLoginName,
-    architecture: Aarch64,
-    runtime: NodeRuntimePresent { version: "v22.23.2" as NodeRuntimeVersion },
-    package: PlaywrightPackagePresent { build: playwright_1_62_1 },
-    browser: PlaywrightBrowserPresent {
-      browser: ProvisionedBrowser {
-        cache_entry: "chromium-1234" as PlaywrightBrowserCacheEntry,
-        build_identity: ChromiumBuildIdentified { build: chromium_151_0_7922_34 },
-      },
-    },
-  }) {
-    RendererAssessmentDeclined { cause: _ } => false
-    RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _, chromium: cb } =>
+  match gunbc.spark.oobe_execution_placement.renderer_assessment(obs: (gunbc.spark.oobe_execution_placement.RendererObservation {
+    machine: gunbc.spark.oobe_execution_placement.machine_srv4,
+    account: "briansrls" as extdeps.access.posix.PosixLoginName,
+    architecture: extdeps.toolchain.types.Aarch64,
+    runtime: (gunbc.spark.oobe_execution_placement.NodeRuntimePresent { version: "v22.23.2" as gunbc.spark.oobe_execution_placement.NodeRuntimeVersion }),
+    package: (gunbc.spark.oobe_execution_placement.PlaywrightPackagePresent { build: extdeps.automation.playwright.playwright_1_62_1 }),
+    browser: (gunbc.spark.oobe_execution_placement.PlaywrightBrowserPresent {
+      browser: (gunbc.spark.oobe_execution_placement.ProvisionedBrowser {
+        cache_entry: "chromium-1234" as gunbc.spark.oobe_execution_placement.PlaywrightBrowserCacheEntry,
+        build_identity: (gunbc.spark.oobe_execution_placement.ChromiumBuildIdentified { build: extdeps.browser.chromium.chromium_151_0_7922_34 }),
+      }),
+    }),
+  })) {
+    gunbc.spark.oobe_execution_placement.RendererAssessmentDeclined { cause: _ } => false
+    gunbc.spark.oobe_execution_placement.RendererMeetsRequirements { host: _, account: _, architecture: _, node_runtime: _, playwright: _, browser: _, chromium: cb } =>
       (cb.version as String) == "151.0.7922.34"
   }
 }
 
 test fn w_both_incomplete_populations_keep_both_sets_of_causes() -> Bool {
-  match participant_gaps_over(
-    renderers: [RendererObservation {
-      machine: machine_srv4,
-      account: "briansrls" as PosixLoginName,
-      architecture: Aarch64,
-      runtime: NodeRuntimeAbsent,
-      package: PlaywrightPackageAbsent,
-      browser: PlaywrightBrowserAbsent,
-    }],
-    relays: observed_relays,
+  match gunbc.spark.oobe_execution_placement.participant_gaps_over(
+    renderers: [(gunbc.spark.oobe_execution_placement.RendererObservation {
+      machine: gunbc.spark.oobe_execution_placement.machine_srv4,
+      account: "briansrls" as extdeps.access.posix.PosixLoginName,
+      architecture: extdeps.toolchain.types.Aarch64,
+      runtime: gunbc.spark.oobe_execution_placement.NodeRuntimeAbsent,
+      package: gunbc.spark.oobe_execution_placement.PlaywrightPackageAbsent,
+      browser: gunbc.spark.oobe_execution_placement.PlaywrightBrowserAbsent,
+    })],
+    relays: gunbc.spark.oobe_execution_placement.observed_relays,
   ) {
-    ParticipantEvidenceCompleteRouteUnbuilt { renderers: _, relays: _ } => false
-    NoRendererHasCompleteEvidence { causes: _ } => false
-    NoRelayHasCompleteEvidence { causes: _ } => false
-    NeitherParticipantHasCompleteEvidence { renderer_causes: rc, relay_causes: lc } =>
+    gunbc.spark.oobe_execution_placement.ParticipantEvidenceCompleteRouteUnbuilt { renderers: _, relays: _ } => false
+    gunbc.spark.oobe_execution_placement.NoRendererHasCompleteEvidence { causes: _ } => false
+    gunbc.spark.oobe_execution_placement.NoRelayHasCompleteEvidence { causes: _ } => false
+    gunbc.spark.oobe_execution_placement.NeitherParticipantHasCompleteEvidence { renderer_causes: rc, relay_causes: lc } =>
       fold(rc, init: false, f: (acc, c) => acc || match c {
-        RendererHasNoNodeRuntime { machine: _, account: _ } => true
-        RendererIdentityUnallocated { observed_label: _ } => false
-        RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
-        RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
-        RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
-        RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
+        gunbc.spark.oobe_execution_placement.RendererHasNoNodeRuntime { machine: _, account: _ } => true
+        gunbc.spark.oobe_execution_placement.RendererIdentityUnallocated { observed_label: _ } => false
+        gunbc.spark.oobe_execution_placement.RendererAxisUnobserved { machine: _, account: _, axis: _ } => false
+        gunbc.spark.oobe_execution_placement.RendererHasNoPlaywrightPackage { machine: _, account: _ } => false
+        gunbc.spark.oobe_execution_placement.RendererHasNoProvisionedBrowser { machine: _, account: _ } => false
+        gunbc.spark.oobe_execution_placement.RendererBrowserBuildUnidentified { machine: _, account: _, cache_entry: _ } => false
       })
       && fold(lc, init: false, f: (acc, c) => acc || match c {
-        RelayIdentityUnallocated { observed_label: l } => l == "pi1"
-        RelayCarriesNoRadio { machine: _ } => false
-        RelayRadioUnassociated { machine: _, radio_interface: _ } => false
+        gunbc.spark.oobe_execution_placement.RelayIdentityUnallocated { observed_label: l } => l == "pi1"
+        gunbc.spark.oobe_execution_placement.RelayCarriesNoRadio { machine: _ } => false
+        gunbc.spark.oobe_execution_placement.RelayRadioUnassociated { machine: _, radio_interface: _ } => false
       })
   }
 }
 
 test fn w_every_observed_relay_is_assessed_and_none_is_complete() -> Bool {
-  length(relay_assessments()) == length(observed_relays)
-    && fold(relay_assessments(), init: true, f: (acc, a) => acc && match a {
-      RelayMeetsRequirements { host: _, radio_interface: _, associated_ssid: _ } => false
-      RelayAssessmentDeclined { cause: _ } => true
+  length(gunbc.spark.oobe_execution_placement.relay_assessments()) == length(gunbc.spark.oobe_execution_placement.observed_relays)
+    && fold(gunbc.spark.oobe_execution_placement.relay_assessments(), init: true, f: (acc, a) => acc && match a {
+      gunbc.spark.oobe_execution_placement.RelayMeetsRequirements { host: _, radio_interface: _, associated_ssid: _ } => false
+      gunbc.spark.oobe_execution_placement.RelayAssessmentDeclined { cause: _ } => true
     })
 }

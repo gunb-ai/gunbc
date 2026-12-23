@@ -1,40 +1,13 @@
 module gunbc.approve_ios_project
 
-import std.types { String, List, NonEmptyStr, Port, Bool }
-import std.optional { Optional, Present, Absent }
-import extdeps.apple.property_list { PlistEntry, plist_entry, plist_string, PlistBoolean }
-import extdeps.apple.apns { apns_time_sensitive_entitlement_key }
-import extdeps.apple.info_plist {
-  LaunchScreen, system_default_launch_screen, BackgroundMode, RemoteNotificationMode,
-  launch_screen_entry, face_id_usage_entry, display_name_entry, background_modes_entry,
-  InterfaceOrientation, all_interface_orientations, supported_orientations_entry, url_scheme_entry
-}
-import extdeps.apple.build_settings {
-  BuildSetting, build_setting_bool,
-  SwiftVersion, SwiftStrictConcurrency, CodeSignStyle, ProductBundleIdentifier, AssetCatalogCompilerAppIconName,
-  EnableUserScriptSandboxing, StringCatalogGenerateSymbols, SwiftTreatWarningsAsErrors, GccTreatWarningsAsErrors, GenerateInfoPlistFile,
-  MarketingVersion, CurrentProjectVersion
-}
-import gunbc.auth.tracker_web_oauth_client { approve_ios_oauth_client }
-import gunbc.auth.approval_app_attest_config { approval_app_bundle_id, approval_app_bundle_version }
-import gunbc.auth.approval_broker_endpoint { approval_broker_public_port, ApprovalBrokerAddressResolved, ApprovalBrokerAddressRefused }
-import gunbc.auth.approval_broker_placement { approval_broker_public_host_from }
-import extdeps.apple.xcode { xcode_26_6 }
-import extdeps.xcodegen.project_spec {
-  ProjectSpec, ProjectOptions, ConfigFile, SwiftPackage, XcodeGenTarget, XcodeGenPlist, PlatformDeploymentTarget, DottedVersion,
-  IosPlatform, ApplicationProduct, UnitTestBundleProduct, SourcePath, ResourcePath, NoPlist, WritesPlist, project_spec_yaml
-}
 
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, yaml_emit_refusal_text }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { ApproveIosProjectYmlArtifact }
 
 type ApproveAppInfo {
-  launch_screen: LaunchScreen
+  launch_screen: extdeps.apple.info_plist.LaunchScreen
   face_id_purpose: String
   display_name: String
-  orientations: List<InterfaceOrientation>
-  background_modes: List<BackgroundMode>
+  orientations: std.types.List<extdeps.apple.info_plist.InterfaceOrientation>
+  background_modes: std.types.List<extdeps.apple.info_plist.BackgroundMode>
   server_host: String
   apns_environment: String
   google_redirect_scheme: String
@@ -42,93 +15,93 @@ type ApproveAppInfo {
   build_number: String
 }
 
-fn approve_app_info(server_host: NonEmptyStr, google_redirect_scheme: String) -> ApproveAppInfo {
+fn approve_app_info(server_host: std.types.NonEmptyStr, google_redirect_scheme: String) -> ApproveAppInfo {
   ApproveAppInfo {
-    launch_screen: system_default_launch_screen,
+    launch_screen: extdeps.apple.info_plist.system_default_launch_screen,
     face_id_purpose: "Approving a request signs it with a key that only unlocks with Face ID.",
     display_name: "Approve",
-    orientations: all_interface_orientations,
-    background_modes: [RemoteNotificationMode],
+    orientations: extdeps.apple.info_plist.all_interface_orientations,
+    background_modes: [extdeps.apple.info_plist.RemoteNotificationMode],
     server_host: server_host as String,
     apns_environment: "$(APNS_ENVIRONMENT)",
     google_redirect_scheme: google_redirect_scheme,
-    short_version: approval_app_bundle_version as String,
+    short_version: gunbc.auth.approval_app_attest_config.approval_app_bundle_version as String,
     build_number: approve_build_number,
   }
 }
 
-fn approve_info_properties(i: ApproveAppInfo) -> List<PlistEntry> {
+fn approve_info_properties(i: ApproveAppInfo) -> std.types.List<extdeps.apple.property_list.PlistEntry> {
   [
-    launch_screen_entry(s: i.launch_screen),
-    face_id_usage_entry(purpose: i.face_id_purpose),
-    display_name_entry(name: i.display_name),
-    supported_orientations_entry(orientations: i.orientations),
-    background_modes_entry(modes: i.background_modes),
-    plist_entry(key: "ApproveServerHost", value: plist_string(s: i.server_host)),
-    plist_entry(key: "ApproveApnsEnvironment", value: plist_string(s: i.apns_environment)),
-    url_scheme_entry(scheme: i.google_redirect_scheme),
-    plist_entry(key: "CFBundleShortVersionString", value: plist_string(s: i.short_version)),
-    plist_entry(key: "CFBundleVersion", value: plist_string(s: i.build_number))
+    extdeps.apple.info_plist.launch_screen_entry(s: i.launch_screen),
+    extdeps.apple.info_plist.face_id_usage_entry(purpose: i.face_id_purpose),
+    extdeps.apple.info_plist.display_name_entry(name: i.display_name),
+    extdeps.apple.info_plist.supported_orientations_entry(orientations: i.orientations),
+    extdeps.apple.info_plist.background_modes_entry(modes: i.background_modes),
+    extdeps.apple.property_list.plist_entry(key: "ApproveServerHost", value: extdeps.apple.property_list.plist_string(s: i.server_host)),
+    extdeps.apple.property_list.plist_entry(key: "ApproveApnsEnvironment", value: extdeps.apple.property_list.plist_string(s: i.apns_environment)),
+    extdeps.apple.info_plist.url_scheme_entry(scheme: i.google_redirect_scheme),
+    extdeps.apple.property_list.plist_entry(key: "CFBundleShortVersionString", value: extdeps.apple.property_list.plist_string(s: i.short_version)),
+    extdeps.apple.property_list.plist_entry(key: "CFBundleVersion", value: extdeps.apple.property_list.plist_string(s: i.build_number))
   ]
 }
 
-data approve_entitlements: List<PlistEntry> = [
-  plist_entry(key: "aps-environment", value: plist_string(s: "$(APNS_ENVIRONMENT)")),
-  plist_entry(key: "com.apple.developer.devicecheck.appattest-environment", value: plist_string(s: "$(APP_ATTEST_ENVIRONMENT)")),
-  plist_entry(key: apns_time_sensitive_entitlement_key as String, value: PlistBoolean { value: true })
+data approve_entitlements: std.types.List<extdeps.apple.property_list.PlistEntry> = [
+  extdeps.apple.property_list.plist_entry(key: "aps-environment", value: extdeps.apple.property_list.plist_string(s: "$(APNS_ENVIRONMENT)")),
+  extdeps.apple.property_list.plist_entry(key: "com.apple.developer.devicecheck.appattest-environment", value: extdeps.apple.property_list.plist_string(s: "$(APP_ATTEST_ENVIRONMENT)")),
+  extdeps.apple.property_list.plist_entry(key: extdeps.apple.apns.apns_time_sensitive_entitlement_key as String, value: extdeps.apple.property_list.PlistBoolean { value: true })
 ]
 
-data approve_project_options: ProjectOptions = ProjectOptions {
+data approve_project_options: extdeps.xcodegen.project_spec.ProjectOptions = extdeps.xcodegen.project_spec.ProjectOptions {
   bundle_id_prefix: "ai.gunb",
-  deployment_targets: [PlatformDeploymentTarget { platform: IosPlatform, version: DottedVersion { major: 17, minor: 0 } }],
-  xcode_version: xcode_26_6,
+  deployment_targets: [extdeps.xcodegen.project_spec.PlatformDeploymentTarget { platform: extdeps.xcodegen.project_spec.IosPlatform, version: extdeps.xcodegen.project_spec.DottedVersion { major: 17, minor: 0 } }],
+  xcode_version: extdeps.apple.xcode.xcode_26_6,
   create_intermediate_groups: true,
 }
 
-data approve_project_settings: List<BuildSetting> = [
-  BuildSetting { name: SwiftVersion, value: "5.10" },
-  BuildSetting { name: SwiftStrictConcurrency, value: "complete" },
-  BuildSetting { name: CodeSignStyle, value: "Automatic" },
-  build_setting_bool(name: EnableUserScriptSandboxing, on: true),
-  build_setting_bool(name: StringCatalogGenerateSymbols, on: true),
-  build_setting_bool(name: SwiftTreatWarningsAsErrors, on: true),
-  build_setting_bool(name: GccTreatWarningsAsErrors, on: true)
+data approve_project_settings: std.types.List<extdeps.apple.build_settings.BuildSetting> = [
+  extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.SwiftVersion, value: "5.10" },
+  extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.SwiftStrictConcurrency, value: "complete" },
+  extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.CodeSignStyle, value: "Automatic" },
+  extdeps.apple.build_settings.build_setting_bool(name: extdeps.apple.build_settings.EnableUserScriptSandboxing, on: true),
+  extdeps.apple.build_settings.build_setting_bool(name: extdeps.apple.build_settings.StringCatalogGenerateSymbols, on: true),
+  extdeps.apple.build_settings.build_setting_bool(name: extdeps.apple.build_settings.SwiftTreatWarningsAsErrors, on: true),
+  extdeps.apple.build_settings.build_setting_bool(name: extdeps.apple.build_settings.GccTreatWarningsAsErrors, on: true)
 ]
 
 data approve_build_number: String = "1"
 
-fn approve_app_target(server_host: NonEmptyStr, google_redirect_scheme: String) -> XcodeGenTarget {
-  XcodeGenTarget {
+fn approve_app_target(server_host: std.types.NonEmptyStr, google_redirect_scheme: String) -> extdeps.xcodegen.project_spec.XcodeGenTarget {
+  extdeps.xcodegen.project_spec.XcodeGenTarget {
     name: "Approve",
-    product_type: ApplicationProduct,
-    platform: IosPlatform,
-    sources: [SourcePath { path: "Approve" }],
+    product_type: extdeps.xcodegen.project_spec.ApplicationProduct,
+    platform: extdeps.xcodegen.project_spec.IosPlatform,
+    sources: [extdeps.xcodegen.project_spec.SourcePath { path: "Approve" }],
     settings: [
-      BuildSetting { name: ProductBundleIdentifier, value: approval_app_bundle_id },
-      BuildSetting { name: MarketingVersion, value: approval_app_bundle_version },
-      BuildSetting { name: CurrentProjectVersion, value: approve_build_number },
-      BuildSetting { name: AssetCatalogCompilerAppIconName, value: "AppIcon" }
+      extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.ProductBundleIdentifier, value: gunbc.auth.approval_app_attest_config.approval_app_bundle_id },
+      extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.MarketingVersion, value: gunbc.auth.approval_app_attest_config.approval_app_bundle_version },
+      extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.CurrentProjectVersion, value: approve_build_number },
+      extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.AssetCatalogCompilerAppIconName, value: "AppIcon" }
     ],
-    info: WritesPlist { plist: XcodeGenPlist { path: "Approve/Info.plist", properties: approve_info_properties(i: approve_app_info(server_host: server_host, google_redirect_scheme: google_redirect_scheme)) } },
-    entitlements: WritesPlist { plist: XcodeGenPlist { path: "Approve/Approve.entitlements", properties: approve_entitlements } },
+    info: extdeps.xcodegen.project_spec.WritesPlist { plist: extdeps.xcodegen.project_spec.XcodeGenPlist { path: "Approve/Info.plist", properties: approve_info_properties(i: approve_app_info(server_host: server_host, google_redirect_scheme: google_redirect_scheme)) } },
+    entitlements: extdeps.xcodegen.project_spec.WritesPlist { plist: extdeps.xcodegen.project_spec.XcodeGenPlist { path: "Approve/Approve.entitlements", properties: approve_entitlements } },
     dependencies: [],
     package_dependencies: [google_sign_in_package.name],
   }
 }
 
-data approve_tests_target: XcodeGenTarget = XcodeGenTarget {
+data approve_tests_target: extdeps.xcodegen.project_spec.XcodeGenTarget = extdeps.xcodegen.project_spec.XcodeGenTarget {
   name: "ApproveTests",
-  product_type: UnitTestBundleProduct,
-  platform: IosPlatform,
-  sources: [SourcePath { path: "ApproveTests" }, ResourcePath { path: "../../dag/test/fixture/approval_device_redemption/vectors.json" }],
-  settings: [build_setting_bool(name: GenerateInfoPlistFile, on: true)],
-  info: NoPlist,
-  entitlements: NoPlist,
+  product_type: extdeps.xcodegen.project_spec.UnitTestBundleProduct,
+  platform: extdeps.xcodegen.project_spec.IosPlatform,
+  sources: [extdeps.xcodegen.project_spec.SourcePath { path: "ApproveTests" }, extdeps.xcodegen.project_spec.ResourcePath { path: "../../dag/test/fixture/approval_device_redemption/vectors.json" }],
+  settings: [extdeps.apple.build_settings.build_setting_bool(name: extdeps.apple.build_settings.GenerateInfoPlistFile, on: true)],
+  info: extdeps.xcodegen.project_spec.NoPlist,
+  entitlements: extdeps.xcodegen.project_spec.NoPlist,
   dependencies: ["Approve"],
   package_dependencies: [],
 }
 
-data google_sign_in_package: SwiftPackage = SwiftPackage {
+data google_sign_in_package: extdeps.xcodegen.project_spec.SwiftPackage = extdeps.xcodegen.project_spec.SwiftPackage {
   name: "GoogleSignIn",
   url: "https://github.com/google/GoogleSignIn-iOS",
   from: "9.0.0",
@@ -139,15 +112,15 @@ data google_redirect_scheme_prefix: String = "com.googleusercontent.apps."
 
 fn google_redirect_scheme(client_id: String) -> String? {
   if client_id.ends_with(suffix: google_client_id_suffix) {
-    Present { value: join([google_redirect_scheme_prefix, substring(s: client_id, start: 0, end: string_length(s: client_id) - string_length(s: google_client_id_suffix))], "") }
+    std.optional.Present { value: join([google_redirect_scheme_prefix, substring(s: client_id, start: 0, end: string_length(s: client_id) - string_length(s: google_client_id_suffix))], "") }
   } else { none }
 }
 
-fn approve_ios_project_spec(server_host: NonEmptyStr, google_redirect_scheme: String) -> ProjectSpec {
-  ProjectSpec {
+fn approve_ios_project_spec(server_host: std.types.NonEmptyStr, google_redirect_scheme: String) -> extdeps.xcodegen.project_spec.ProjectSpec {
+  extdeps.xcodegen.project_spec.ProjectSpec {
     name: "Approve",
     options: approve_project_options,
-    config_files: [ConfigFile { configuration: "Debug", path: "Config/Team.xcconfig" }, ConfigFile { configuration: "Release", path: "Config/Team.xcconfig" }],
+    config_files: [extdeps.xcodegen.project_spec.ConfigFile { configuration: "Debug", path: "Config/Team.xcconfig" }, extdeps.xcodegen.project_spec.ConfigFile { configuration: "Release", path: "Config/Team.xcconfig" }],
     settings: approve_project_settings,
     packages: [google_sign_in_package],
     targets: [approve_app_target(server_host: server_host, google_redirect_scheme: google_redirect_scheme), approve_tests_target],
@@ -165,19 +138,19 @@ data approve_ios_project_header: String = join([
   ""
 ], "\n")
 
-fn approve_ios_project_yml_from(port: Port?) -> ApproveIosProjectGeneration {
+fn approve_ios_project_yml_from(port: std.types.Port?) -> ApproveIosProjectGeneration {
   match port {
-    Present { value: p } => ApproveIosProjectRefused { reason: join([
+    std.optional.Present { value: p } => ApproveIosProjectRefused { reason: join([
       "gunbc.approve_ios_project: approval_broker_public_port is ", to_string(p),
       " and the app's ServerConfig carries no port; project it (an ApproveServerPort Info.plist key read by gunbc.approve_ios_swift_wire ServerConfig) before publishing the broker off the default TLS listener"
     ], "") }
-    Absent => match approval_broker_public_host_from() {
-      ApprovalBrokerAddressRefused { detail } => ApproveIosProjectRefused { reason: join(["gunbc.approve_ios_project: ", detail as String], "") }
-      ApprovalBrokerAddressResolved { value: host } => match google_redirect_scheme(client_id: approve_ios_oauth_client.client_id as String) {
-        Absent => ApproveIosProjectRefused { reason: "gunbc.approve_ios_project: approve_ios_oauth_client does not end in .apps.googleusercontent.com, so it has no reversed-client-id redirect scheme" }
-        Present { value: scheme } => match emit_yaml(v: project_spec_yaml(p: approve_ios_project_spec(server_host: host, google_redirect_scheme: scheme))) {
-          EmittedYaml { text: t } => ApproveIosProjectGenerated { content: concat(approve_ios_project_header, t) }
-          YamlEmitRefused { path: p, reason: r } => ApproveIosProjectRefused { reason: yaml_emit_refusal_text(module_path: "gunbc.approve_ios_project", path: p, reason: r) }
+    std.optional.Absent => match gunbc.auth.approval_broker_placement.approval_broker_public_host_from() {
+      gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressRefused { detail } => ApproveIosProjectRefused { reason: join(["gunbc.approve_ios_project: ", detail as String], "") }
+      gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressResolved { value: host } => match google_redirect_scheme(client_id: gunbc.auth.tracker_web_oauth_client.approve_ios_oauth_client.client_id as String) {
+        std.optional.Absent => ApproveIosProjectRefused { reason: "gunbc.approve_ios_project: approve_ios_oauth_client does not end in .apps.googleusercontent.com, so it has no reversed-client-id redirect scheme" }
+        std.optional.Present { value: scheme } => match extdeps.languages.yaml.emit.emit_yaml(v: extdeps.xcodegen.project_spec.project_spec_yaml(p: approve_ios_project_spec(server_host: host, google_redirect_scheme: scheme))) {
+          extdeps.languages.yaml.emit.EmittedYaml { text: t } => ApproveIosProjectGenerated { content: concat(approve_ios_project_header, t) }
+          extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } => ApproveIosProjectRefused { reason: extdeps.languages.yaml.emit.yaml_emit_refusal_text(module_path: "gunbc.approve_ios_project", path: p, reason: r) }
         }
       }
     }
@@ -185,19 +158,19 @@ fn approve_ios_project_yml_from(port: Port?) -> ApproveIosProjectGeneration {
 }
 
 fn expected_approve_ios_project_yml() -> ApproveIosProjectGeneration {
-  approve_ios_project_yml_from(port: approval_broker_public_port)
+  approve_ios_project_yml_from(port: gunbc.auth.approval_broker_endpoint.approval_broker_public_port)
 }
 
-fn approve_ios_project_yml_artifact_generated() -> ArtifactGenerationOutcome {
+fn approve_ios_project_yml_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_approve_ios_project_yml() {
-      ApproveIosProjectGenerated { content } => ArtifactGenerated { content: content }
-      ApproveIosProjectRefused { reason } => ArtifactGenerationRefused { reason: reason }
+      ApproveIosProjectGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      ApproveIosProjectRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-data approve_ios_project_yml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: ApproveIosProjectYmlArtifact,
+data approve_ios_project_yml_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.ApproveIosProjectYmlArtifact,
   generate: approve_ios_project_yml_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

@@ -1,8 +1,5 @@
 module product.compute_board.contact_population
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.nat { Nat }
 
 type ContactPopulationKind
   = AllPackageLeads
@@ -17,7 +14,7 @@ type ContactPopulationKind
   | ReturnContacts
   | NoConnectContacts
 
-fn population_kind_name(k: ContactPopulationKind) -> NonEmptyStr {
+fn population_kind_name(k: ContactPopulationKind) -> std.types.NonEmptyStr {
   match k {
     AllPackageLeads => "all package leads"
     VendorGeneralPurposeIo => "vendor general-purpose I/O"
@@ -53,7 +50,7 @@ fn population_kinds_equal(a: ContactPopulationKind, b: ContactPopulationKind) ->
   population_kind_tag(k: a) == population_kind_tag(k: b)
 }
 
-data all_contact_population_kinds: List<ContactPopulationKind> = [
+data all_contact_population_kinds: std.types.List<ContactPopulationKind> = [
   AllPackageLeads,
   VendorGeneralPurposeIo,
   VendorGeneralPurposeSingleEndedIo,
@@ -69,13 +66,13 @@ data all_contact_population_kinds: List<ContactPopulationKind> = [
 
 type ContactPopulation {
   kind: ContactPopulationKind
-  count: Nat
-  authority: NonEmptyStr
+  count: std.nat.Nat
+  authority: std.types.NonEmptyStr
 }
 
 type PopulationComparison
-  = PopulationsAgree { kind: ContactPopulationKind, count: Nat }
-  | PopulationsDisagree { kind: ContactPopulationKind, left: Nat, right: Nat }
+  = PopulationsAgree { kind: ContactPopulationKind, count: std.nat.Nat }
+  | PopulationsDisagree { kind: ContactPopulationKind, left: std.nat.Nat, right: std.nat.Nat }
   | PopulationsNotComparable { left: ContactPopulationKind, right: ContactPopulationKind }
 
 fn compare_populations(a: ContactPopulation, b: ContactPopulation) -> PopulationComparison {
@@ -92,11 +89,11 @@ fn compare_populations(a: ContactPopulation, b: ContactPopulation) -> Population
 
 type PopulationProjection {
   target: ContactPopulationKind
-  from_kinds: List<ContactPopulationKind>
-  rationale: NonEmptyStr
+  from_kinds: std.types.List<ContactPopulationKind>
+  rationale: std.types.NonEmptyStr
 }
 
-fn project_population(p: PopulationProjection, parts: List<ContactPopulation>) -> ContactPopulation? {
+fn project_population(p: PopulationProjection, parts: std.types.List<ContactPopulation>) -> ContactPopulation? {
   let all_admitted = fold(parts, init: true, f: fn(acc, part) {
     acc && fold(p.from_kinds, init: false, f: fn(found, k) { found || population_kinds_equal(a: k, b: part.kind) })
   })
@@ -120,13 +117,13 @@ data placeable_from_vendor_categories: PopulationProjection = PopulationProjecti
 }
 
 type CitationCurrency
-  = CitedRevisionCurrent { revision: NonEmptyStr }
-  | CitedRevisionSuperseded { cited: NonEmptyStr, current: NonEmptyStr }
+  = CitedRevisionCurrent { revision: std.types.NonEmptyStr }
+  | CitedRevisionSuperseded { cited: std.types.NonEmptyStr, current: std.types.NonEmptyStr }
 
 type PopulationGap {
-  subject: NonEmptyStr
-  reconciled: List<ContactPopulation>
-  unreconciled: List<ContactPopulation>
+  subject: std.types.NonEmptyStr
+  reconciled: std.types.List<ContactPopulation>
+  unreconciled: std.types.List<ContactPopulation>
   citation_currency: CitationCurrency
 }
 

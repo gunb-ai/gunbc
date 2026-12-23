@@ -1,155 +1,122 @@
 module v2.test.claim.provenance.loaded_carrier_receipts
 
-import std.types { List }
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.normalized_tree { NormalizedTree, no_import_bindings, normalized_tree_record_declarations, normalized_tree_resource_declarations }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
-import v2.extdeps.languages.dag {
-  dag_language_model,
-  qualified_name_from_module_node
-}
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Edge, Authored, Node, NodeFold, Positional, Symbol, TypeNode, fold_node, StructuralLabel }
-import std.optional { Absent, Present }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
-import v2.lens.module_graph { LocatedModuleRoot, located_roots_from_source_root_ingest }
-import v2.std.namespace_alias { ModuleBindingSource }
-import v2.std.symbol_index {
-  DeclaredPayloadKind,
-  GlobalBareHit,
-  RecordTypePayload,
-  VariantArmPayload,
-  GlobalBareLookupAmbiguous,
-  GlobalBareLookupUnbound,
-  SymbolIndex,
-  empty_symbol_index,
-  symbol_index_declared_payload_at,
-  symbol_index_global_unique_lookup,
-  symbol_index_lookup
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data lcr_producer_text: String = "module lcr.producer\ntype CrossFileMarker { x: Int }\nfn producer_anchor() -> Int {\n  1\n}\n"
 
 data lcr_consumer_text: String = "module lcr.consumer\nimport lcr.producer { CrossFileMarker, producer_anchor }\nfn use_it(m: CrossFileMarker) -> Int {\n  producer_anchor()\n}\n"
 
-data lcr_producer_qn: FreeMonoid<Symbol> = qualified_name_from_dotted_string(dotted: "lcr.producer")
+data lcr_producer_qn: std.algebra.FreeMonoid<v2.std.node.Symbol> = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "lcr.producer")
 
-data lcr_consumer_qn: FreeMonoid<Symbol> = qualified_name_from_dotted_string(dotted: "lcr.consumer")
+data lcr_consumer_qn: std.algebra.FreeMonoid<v2.std.node.Symbol> = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "lcr.consumer")
 
-fn lcr_read(text: String, path: String, unit: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: text, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: unit, file_path: path },
+fn lcr_read(text: String, path: String, unit: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: text, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: unit, file_path: path },
     compilation_unit: unit,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-data lcr_ingest: SourceRootIngest = Cons {
+data lcr_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: lcr_read(text: lcr_producer_text, path: "src/v2/test/fixture/provenance/lcr_producer.dag", unit: ^lcr_producer_unit),
-  tail: Cons {
+  tail: std.algebra.Cons {
     head: lcr_read(text: lcr_consumer_text, path: "src/v2/test/fixture/provenance/lcr_consumer.dag", unit: ^lcr_consumer_unit),
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
-fn lcr_loaded_roots() -> FreeMonoid<NormalizedTree> {
-  match module_roots_from_source_root_ingest(ingest: lcr_ingest, lm: dag_language_model()) {
-    Accepted { value: roots, diagnostics: _ } => roots
-    Rejected { diagnostics: _ } => Empty
+fn lcr_loaded_roots() -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
+  match v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: lcr_ingest, lm: v2.extdeps.languages.dag.dag_language_model()) {
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } => roots
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
-fn lcr_root_nodes_step(acc: FreeMonoid<Node>, tree: NormalizedTree) -> FreeMonoid<Node> {
-  list_snoc_item(xs: acc, item: tree.root)
+fn lcr_root_nodes_step(acc: std.algebra.FreeMonoid<v2.std.node.Node>, tree: v2.compiler.normalized_tree.NormalizedTree) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.list_snoc_item(xs: acc, item: tree.root)
 }
 
-fn lcr_root_nodes() -> FreeMonoid<Node> {
-  fold_list(
+fn lcr_root_nodes() -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: lcr_loaded_roots(),
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, tree) { lcr_root_nodes_step(acc: acc, tree: tree) }
   )
 }
 
 fn lcr_declaration_source_step(
-  acc: FreeMonoid<ModuleBindingSource>,
-  tree: NormalizedTree
-) -> FreeMonoid<ModuleBindingSource> {
-  list_snoc_item(
+  acc: std.algebra.FreeMonoid<v2.std.namespace_alias.ModuleBindingSource>,
+  tree: v2.compiler.normalized_tree.NormalizedTree
+) -> std.algebra.FreeMonoid<v2.std.namespace_alias.ModuleBindingSource> {
+  std.algebra.list_snoc_item(
     xs: acc,
-    item: ModuleBindingSource {
+    item: v2.std.namespace_alias.ModuleBindingSource {
       root: tree.root,
-      import_bindings: no_import_bindings(),
-      record_declarations: normalized_tree_record_declarations(t: tree),
-      resource_declarations: normalized_tree_resource_declarations(t: tree)
+      import_bindings: v2.compiler.normalized_tree.no_import_bindings(),
+      record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: tree),
+      resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: tree)
     }
   )
 }
 
-fn lcr_index() -> SymbolIndex {
-  symbol_index_fill_module_roots(
-    index: empty_symbol_index(),
-    roots: fold_list(
+fn lcr_index() -> v2.std.symbol_index.SymbolIndex {
+  v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+    index: v2.std.symbol_index.empty_symbol_index(),
+    roots: std.algebra.fold_list(
       xs: lcr_loaded_roots(),
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, tree) { lcr_declaration_source_step(acc: acc, tree: tree) }
     )
   )
 }
 
-fn lcr_root_named_step(acc: FreeMonoid<Node>, root: Node, wanted: QualifiedName) -> FreeMonoid<Node> {
-  match qualified_name_from_module_node(root: root) {
-    Accepted { value: qn, diagnostics: _ } =>
-      if qn == wanted { list_snoc_item(xs: acc, item: root) } else { acc }
-    Rejected { diagnostics: _ } => acc
+fn lcr_root_named_step(acc: std.algebra.FreeMonoid<v2.std.node.Node>, root: v2.std.node.Node, wanted: v2.std.qualified_name.QualifiedName) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+    v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+      if qn == wanted { std.algebra.list_snoc_item(xs: acc, item: root) } else { acc }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
   }
 }
 
-fn lcr_root_named(wanted: QualifiedName) -> FreeMonoid<Node> {
-  fold_list(
+fn lcr_root_named(wanted: v2.std.qualified_name.QualifiedName) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: lcr_root_nodes(),
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, root) { lcr_root_named_step(acc: acc, root: root, wanted: wanted) }
   )
 }
 
 fn lcr_indexed(dotted: String) -> Bool {
-  match symbol_index_lookup(index: lcr_index(), qualified_path: qualified_name_from_dotted_string(dotted: dotted)) {
-    Present { value: _ } => true
-    Absent => false
+  match v2.std.symbol_index.symbol_index_lookup(index: lcr_index(), qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn lcr_globally_bound(name: Symbol) -> Bool {
-  match symbol_index_global_unique_lookup(index: lcr_index(), name: name) {
-    GlobalBareHit { node: _, path: _ } => true
-    GlobalBareLookupAmbiguous { paths: _ } => false
-    GlobalBareLookupUnbound => false
+fn lcr_globally_bound(name: v2.std.node.Symbol) -> Bool {
+  match v2.std.symbol_index.symbol_index_global_unique_lookup(index: lcr_index(), name: name) {
+    v2.std.symbol_index.GlobalBareHit { node: _, path: _ } => true
+    v2.std.symbol_index.GlobalBareLookupAmbiguous { paths: _ } => false
+    v2.std.symbol_index.GlobalBareLookupUnbound => false
   }
 }
 
-fn lcr_atom_seed(self: Node, wanted: Symbol) -> Int {
+fn lcr_atom_seed(self: v2.std.node.Node, wanted: v2.std.node.Symbol) -> Int {
   match self.kind {
-    TypeNode { connective: Atom { identity: sym } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } =>
       if sym == wanted { 1 } else { 0 }
     _ => 0
   }
 }
 
-fn lcr_edge_seed(edge: Edge, wanted: Symbol) -> Int {
+fn lcr_edge_seed(edge: v2.std.node.Edge, wanted: v2.std.node.Symbol) -> Int {
   match edge.label {
-    StructuralLabel { label: _ } => 0
-    Authored { name: sym } => if sym == wanted { 1 } else { 0 }
-    Positional => 0
+    v2.std.node.StructuralLabel { label: _ } => 0
+    v2.std.node.Authored { name: sym } => if sym == wanted { 1 } else { 0 }
+    v2.std.node.Positional => 0
   }
 }
 
@@ -157,20 +124,20 @@ fn lcr_sum_step(acc: Int, sub: Int) -> Int {
   acc + sub
 }
 
-fn lcr_atom_count(node: Node, wanted: Symbol) -> Int {
-  fold_node(
+fn lcr_atom_count(node: v2.std.node.Node, wanted: v2.std.node.Symbol) -> Int {
+  v2.std.node.fold_node(
     n: node,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(self) { lcr_atom_seed(self: self, wanted: wanted) },
       step: fn(acc, _edge, sub) { lcr_sum_step(acc: acc, sub: sub) }
     }
   )
 }
 
-fn lcr_named_edge_count(node: Node, wanted: Symbol) -> Int {
-  fold_node(
+fn lcr_named_edge_count(node: v2.std.node.Node, wanted: v2.std.node.Symbol) -> Int {
+  v2.std.node.fold_node(
     n: node,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(_self) { 0 },
       step: fn(acc, edge, sub) {
         lcr_sum_step(acc: acc + lcr_edge_seed(edge: edge, wanted: wanted), sub: sub)
@@ -179,16 +146,16 @@ fn lcr_named_edge_count(node: Node, wanted: Symbol) -> Int {
   )
 }
 
-fn lcr_named_edges_in(module_qn: QualifiedName, wanted: Symbol) -> Int {
-  fold_list(
+fn lcr_named_edges_in(module_qn: v2.std.qualified_name.QualifiedName, wanted: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(
     xs: lcr_root_named(wanted: module_qn),
     empty: 0,
     cons: fn(acc, root) { acc + lcr_named_edge_count(node: root, wanted: wanted) }
   )
 }
 
-fn lcr_atoms_in(module_qn: QualifiedName, wanted: Symbol) -> Int {
-  fold_list(
+fn lcr_atoms_in(module_qn: v2.std.qualified_name.QualifiedName, wanted: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(
     xs: lcr_root_named(wanted: module_qn),
     empty: 0,
     cons: fn(acc, root) { acc + lcr_atom_count(node: root, wanted: wanted) }
@@ -196,7 +163,7 @@ fn lcr_atoms_in(module_qn: QualifiedName, wanted: Symbol) -> Int {
 }
 
 test fn a_real_loaded_compilation_is_reachable_without_reading_the_live_tree_holds() -> Bool {
-  length(xs: lcr_root_nodes()) == 2
+  std.algebra.length(xs: lcr_root_nodes()) == 2
 }
 
 test fn a_record_type_declaration_reaches_the_index_as_a_fn_does_holds() -> Bool {
@@ -214,28 +181,28 @@ test fn function_bodies_are_lowered_in_the_normalized_carrier_holds() -> Bool {
   no_raw_token_survives && the_callee_is_a_node && the_callee_is_indexed
 }
 
-fn lcr_is_record_payload(index: SymbolIndex) -> Bool {
-  match symbol_index_declared_payload_at(
+fn lcr_is_record_payload(index: v2.std.symbol_index.SymbolIndex) -> Bool {
+  match v2.std.symbol_index.symbol_index_declared_payload_at(
     index: index,
-    qualified_path: qualified_name_from_dotted_string(dotted: "lcr.producer.CrossFileMarker")
+    qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "lcr.producer.CrossFileMarker")
   ) {
-    Present { value: kind } =>
+    std.optional.Present { value: kind } =>
       match kind {
-        RecordTypePayload => true
-        VariantArmPayload => false
+        v2.std.symbol_index.RecordTypePayload => true
+        v2.std.symbol_index.VariantArmPayload => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn lcr_located_roots() -> Outcome<List<LocatedModuleRoot>> {
-  located_roots_from_source_root_ingest(ingest: lcr_ingest)
+fn lcr_located_roots() -> v2.std.diagnostic.Outcome<std.types.List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: lcr_ingest)
 }
 
-fn lcr_single_root_fill_index(items: List<LocatedModuleRoot>) -> SymbolIndex {
-  fold_list(
+fn lcr_single_root_fill_index(items: std.types.List<v2.lens.module_graph.LocatedModuleRoot>) -> v2.std.symbol_index.SymbolIndex {
+  std.algebra.fold_list(
     xs: items,
-    empty: empty_symbol_index(),
+    empty: v2.std.symbol_index.empty_symbol_index(),
     cons: fn(acc, item) {
       v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
         index: acc,
@@ -249,8 +216,8 @@ fn lcr_single_root_fill_index(items: List<LocatedModuleRoot>) -> SymbolIndex {
 
 test fn a_record_through_the_single_root_fill_is_a_declared_payload_holds() -> Bool {
   match lcr_located_roots() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: items, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
       lcr_is_record_payload(index: lcr_single_root_fill_index(items: items))
   }
 }

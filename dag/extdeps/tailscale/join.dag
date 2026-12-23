@@ -1,61 +1,32 @@
 module extdeps.tailscale.join
 
-import extdeps.dns.domain_name { DnsLabel }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.languages.json.parse {
-  FieldAbsent,
-  FieldMalformed,
-  FieldRead,
-  JsonDocumentMalformedAt,
-  JsonDocumentParsed,
-  JsonDocumentTrailingContentAt,
-  JsonDocumentUnreadable,
-  JsonValue,
-  json_field,
-  json_field_string,
-  json_field_string_list,
-  parse_json_document,
-}
-import extdeps.tailscale.serve { tailscale_program }
-import extdeps.uri { Https, Uri }
-import std.measure { Second, second_count, seconds_per_day }
-import extdeps.units.iso8601_calendar {
-  Iso8601CivilDate,
-  iso8601_days_from_civil,
-  iso8601_utc_instant_parts_are_valid,
-}
-import std.list { list_member }
-import std.optional { Absent, Optional, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String, string_non_empty }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "tailscale.com/kb/1085/auth-keys" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/kb/1085/auth-keys" }
 }
 
-data extdeps_cli_reference_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "tailscale.com/kb/1080/cli" }
+data extdeps_cli_reference_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/kb/1080/cli" }
 }
 
-data extdeps_cli_source_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "github.com/tailscale/tailscale/blob/main/cmd/tailscale/cli/up.go" }
+data extdeps_cli_source_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/main/cmd/tailscale/cli/up.go" }
 }
 
-data extdeps_ping_source_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "github.com/tailscale/tailscale/blob/main/cmd/tailscale/cli/ping.go" }
+data extdeps_ping_source_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/main/cmd/tailscale/cli/ping.go" }
 }
 
-data extdeps_status_source_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "github.com/tailscale/tailscale/blob/main/ipn/ipnstate/ipnstate.go" }
+data extdeps_status_source_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/main/ipn/ipnstate/ipnstate.go" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tailscale.join",
       decl_name: "TailscaleUpJoinSpec",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     }
   }
   first_citation: extdeps_external_authority_anchor
@@ -69,9 +40,9 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 fn tailscale_auth_key_policy_of(
   kind: TailscaleAuthKeyKind,
-  approval: Optional<TailscaleAuthKeyApproval>,
-  key_tags: List<NonEmptyStr>,
-  expires_after: Second,
+  approval: std.optional.Optional<TailscaleAuthKeyApproval>,
+  key_tags: std.types.List<std.types.NonEmptyStr>,
+  expires_after: std.measure.Second,
 ) -> TailscaleAuthKeyPolicy {
   TailscaleAuthKeyPolicy {
     kind: kind,
@@ -100,16 +71,16 @@ fn tailscale_auth_key_approval_wire(approval: TailscaleAuthKeyApproval) -> Strin
   }
 }
 
-fn tailscale_auth_key_expiry_window_is_upstream(expires_after: Second) -> Bool {
-  let days = second_count(expires_after)
-  seconds_per_day() <= days && days <= 90 * seconds_per_day()
+fn tailscale_auth_key_expiry_window_is_upstream(expires_after: std.measure.Second) -> Bool {
+  let days = std.measure.second_count(expires_after)
+  std.measure.seconds_per_day() <= days && days <= 90 * std.measure.seconds_per_day()
 }
 
 type TailscaleAuthKeyPolicy sole_constructor {
   kind: TailscaleAuthKeyKind,
-  approval: Optional<TailscaleAuthKeyApproval>,
-  key_tags: List<NonEmptyStr>,
-  expires_after: Second,
+  approval: std.optional.Optional<TailscaleAuthKeyApproval>,
+  key_tags: std.types.List<std.types.NonEmptyStr>,
+  expires_after: std.measure.Second,
 }
 
 type TailscaleAuthKeyPolicyVerdict = AuthKeyPolicyAccepted | AuthKeyPolicyRefused { cause: String }
@@ -129,22 +100,22 @@ fn tailscale_auth_key_policy_admit(policy: TailscaleAuthKeyPolicy) -> TailscaleA
 }
 
 type TailscaleAuthKeyExpiryVerdict =
-    AuthKeyExpiredOn { on: Iso8601CivilDate }
+    AuthKeyExpiredOn { on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | AuthKeyStillValid
   | AuthKeyExpiryUnverifiable { detail: String }
 
 fn tailscale_auth_key_expiry_verdict(
-  expires_on: Iso8601CivilDate,
-  today: Iso8601CivilDate,
+  expires_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  today: extdeps.units.iso8601_calendar.Iso8601CivilDate,
 ) -> TailscaleAuthKeyExpiryVerdict {
-  let parts_ok = iso8601_utc_instant_parts_are_valid(
+  let parts_ok = extdeps.units.iso8601_calendar.iso8601_utc_instant_parts_are_valid(
     year: expires_on.year,
     month: expires_on.month,
     day: expires_on.day,
     hour: 0,
     minute: 0,
     second: 0,
-  ) && iso8601_utc_instant_parts_are_valid(
+  ) && extdeps.units.iso8601_calendar.iso8601_utc_instant_parts_are_valid(
     year: today.year,
     month: today.month,
     day: today.day,
@@ -152,8 +123,8 @@ fn tailscale_auth_key_expiry_verdict(
     minute: 0,
     second: 0,
   )
-  let expires_days = iso8601_days_from_civil(y: expires_on.year, m: expires_on.month, d: expires_on.day)
-  let today_days = iso8601_days_from_civil(y: today.year, m: today.month, d: today.day)
+  let expires_days = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: expires_on.year, m: expires_on.month, d: expires_on.day)
+  let today_days = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: today.year, m: today.month, d: today.day)
   if parts_ok == false {
     AuthKeyExpiryUnverifiable {
       detail: join(
@@ -183,14 +154,14 @@ fn tailscale_auth_key_expiry_verdict(
 }
 
 type TailscaleAuthKeyFile sole_constructor {
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
 }
 
-fn tailscale_auth_key_file_at(path: NonEmptyStr) -> Optional<TailscaleAuthKeyFile> {
+fn tailscale_auth_key_file_at(path: std.types.NonEmptyStr) -> std.optional.Optional<TailscaleAuthKeyFile> {
   if 1 < (path as String).length() && starts_with(s: path as String, prefix: "/") {
-    Present { value: TailscaleAuthKeyFile { path: path } }
+    std.optional.Present { value: TailscaleAuthKeyFile { path: path } }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -199,17 +170,17 @@ fn tailscale_auth_key_file_argument(file: TailscaleAuthKeyFile) -> String {
 }
 
 type TailscaleUpJoinSpec sole_constructor {
-  key_file: Optional<TailscaleAuthKeyFile>,
-  hostname: DnsLabel,
-  advertise_tags: List<NonEmptyStr>,
-  timeout: Second,
+  key_file: std.optional.Optional<TailscaleAuthKeyFile>,
+  hostname: extdeps.dns.domain_name.DnsLabel,
+  advertise_tags: std.types.List<std.types.NonEmptyStr>,
+  timeout: std.measure.Second,
 }
 
 fn tailscale_up_join_spec_of(
-  key_file: Optional<TailscaleAuthKeyFile>,
-  hostname: DnsLabel,
-  advertise_tags: List<NonEmptyStr>,
-  timeout: Second,
+  key_file: std.optional.Optional<TailscaleAuthKeyFile>,
+  hostname: extdeps.dns.domain_name.DnsLabel,
+  advertise_tags: std.types.List<std.types.NonEmptyStr>,
+  timeout: std.measure.Second,
 ) -> TailscaleUpJoinSpec {
   TailscaleUpJoinSpec {
     key_file: key_file,
@@ -220,23 +191,23 @@ fn tailscale_up_join_spec_of(
 }
 
 type TailscaleUpJoinArgv
-  = TailscaleUpJoinArgvBuilt { argv: List<String> }
+  = TailscaleUpJoinArgvBuilt { argv: std.types.List<String> }
   | TailscaleUpJoinArgvRefused { cause: String }
 
 fn tailscale_up_join_argv(spec: TailscaleUpJoinSpec) -> TailscaleUpJoinArgv {
   match spec.key_file {
-    Absent =>
+    std.optional.Absent =>
       TailscaleUpJoinArgvRefused {
         cause: "the auth key file reference could not be constructed (the path must be absolute)",
       }
-    Present { value: file } =>
+    std.optional.Present { value: file } =>
       if spec.advertise_tags.count() == 0 {
         TailscaleUpJoinArgvRefused {
           cause: "a join with no advertised tag enrolls the node as the generating user, not as a role the ACL can address",
         }
-      } else if !string_non_empty(value: spec.hostname as String) {
+      } else if !std.types.string_non_empty(value: spec.hostname as String) {
         TailscaleUpJoinArgvRefused { cause: "the hostname the node should claim is empty" }
-      } else if second_count(spec.timeout) <= 0 {
+      } else if std.measure.second_count(spec.timeout) <= 0 {
         TailscaleUpJoinArgvRefused { cause: "a join with no timeout blocks forever when the control plane never answers" }
       } else {
         TailscaleUpJoinArgvBuilt {
@@ -245,7 +216,7 @@ fn tailscale_up_join_argv(spec: TailscaleUpJoinSpec) -> TailscaleUpJoinArgv {
             concat("--auth-key=", tailscale_auth_key_file_argument(file: file)),
             concat("--hostname=", spec.hostname as String),
             concat("--advertise-tags=", tailscale_tag_list_wire(tags: spec.advertise_tags)),
-            concat("--timeout=", to_string(second_count(spec.timeout)), "s"),
+            concat("--timeout=", to_string(std.measure.second_count(spec.timeout)), "s"),
           ]
         }
       }
@@ -253,20 +224,20 @@ fn tailscale_up_join_argv(spec: TailscaleUpJoinSpec) -> TailscaleUpJoinArgv {
 }
 
 type TailscaleUpJoinCommand
-  = TailscaleUpJoinCommandBuilt { command: ArgvCommand }
+  = TailscaleUpJoinCommandBuilt { command: extdeps.exec.command.ArgvCommand }
   | TailscaleUpJoinCommandRefused { cause: String }
 
 fn tailscale_up_join_command(spec: TailscaleUpJoinSpec) -> TailscaleUpJoinCommand {
   match tailscale_up_join_argv(spec: spec) {
     TailscaleUpJoinArgvBuilt { argv: argv } =>
-      TailscaleUpJoinCommandBuilt { command: argv_command(program: tailscale_program(), arguments: argv) }
+      TailscaleUpJoinCommandBuilt { command: extdeps.exec.command.argv_command(program: extdeps.tailscale.serve.tailscale_program(), arguments: argv) }
     TailscaleUpJoinArgvRefused { cause: cause } => TailscaleUpJoinCommandRefused { cause: cause }
   }
 }
 
 data tailscale_auth_key_material_prefix: String = "tskey-"
 
-fn tailscale_up_join_argv_carries_no_key_material(argv: List<String>) -> Bool {
+fn tailscale_up_join_argv_carries_no_key_material(argv: std.types.List<String>) -> Bool {
   match argv {
     Empty => true
     Cons { head: head, tail: tail } =>
@@ -275,7 +246,7 @@ fn tailscale_up_join_argv_carries_no_key_material(argv: List<String>) -> Bool {
   }
 }
 
-fn tailscale_tag_list_wire(tags: List<NonEmptyStr>) -> String {
+fn tailscale_tag_list_wire(tags: std.types.List<std.types.NonEmptyStr>) -> String {
   match tags {
     Empty => ""
     Cons { head: head, tail: Empty } => head as String
@@ -287,42 +258,42 @@ fn tailscale_tag_list_wire(tags: List<NonEmptyStr>) -> String {
 data tailscale_backend_state_running: String = "Running"
 
 type TailscaleJoinState
-  = JoinStateJoinedWithRequiredTag { self_tags: List<String> }
-  | JoinStateJoinedWithoutRequiredTag { self_tags: List<String> }
+  = JoinStateJoinedWithRequiredTag { self_tags: std.types.List<String> }
+  | JoinStateJoinedWithoutRequiredTag { self_tags: std.types.List<String> }
   | JoinStateNotJoined { state: String }
   | JoinStateUnreadable { cause: String }
 
 type TailscaleSelfTagReading
-  = SelfTagsCarried { tags: List<String> }
+  = SelfTagsCarried { tags: std.types.List<String> }
   | SelfTagsUnreadable { cause: String }
 
-fn tailscale_status_self_tags_of(document: JsonValue) -> TailscaleSelfTagReading {
-  match json_field(obj: document, key: "Self") {
-    FieldAbsent =>
+fn tailscale_status_self_tags_of(document: extdeps.languages.json.emit.JsonValue) -> TailscaleSelfTagReading {
+  match extdeps.languages.json.parse.json_field(obj: document, key: "Self") {
+    extdeps.languages.json.parse.FieldAbsent =>
       SelfTagsUnreadable { cause: "status JSON carries no Self member: the node's own identity is not in the document" }
-    FieldMalformed { cause: cause } => SelfTagsUnreadable { cause: cause }
-    FieldRead { value: subject } =>
-      match json_field_string_list(obj: subject, key: "Tags") {
-        FieldAbsent => SelfTagsCarried { tags: [] }
-        FieldMalformed { cause: cause } => SelfTagsUnreadable { cause: cause }
-        FieldRead { value: tags } => SelfTagsCarried { tags: tags }
+    extdeps.languages.json.parse.FieldMalformed { cause: cause } => SelfTagsUnreadable { cause: cause }
+    extdeps.languages.json.parse.FieldRead { value: subject } =>
+      match extdeps.languages.json.parse.json_field_string_list(obj: subject, key: "Tags") {
+        extdeps.languages.json.parse.FieldAbsent => SelfTagsCarried { tags: [] }
+        extdeps.languages.json.parse.FieldMalformed { cause: cause } => SelfTagsUnreadable { cause: cause }
+        extdeps.languages.json.parse.FieldRead { value: tags } => SelfTagsCarried { tags: tags }
       }
   }
 }
 
-fn tailscale_self_tags_include(tags: List<String>, tag: NonEmptyStr) -> Bool {
-  list_member(xs: tags, x: tag as String, eq: (a, b) => a == b)
+fn tailscale_self_tags_include(tags: std.types.List<String>, tag: std.types.NonEmptyStr) -> Bool {
+  std.list.list_member(xs: tags, x: tag as String, eq: (a, b) => a == b)
 }
 
-fn tailscale_up_join_state_of(status_json: String, required_tag: NonEmptyStr) -> TailscaleJoinState {
-  match parse_json_document(s: status_json) {
-    JsonDocumentUnreadable { gap: JsonDocumentMalformedAt { at: at } } =>
+fn tailscale_up_join_state_of(status_json: String, required_tag: std.types.NonEmptyStr) -> TailscaleJoinState {
+  match extdeps.languages.json.parse.parse_json_document(s: status_json) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: extdeps.languages.json.parse.JsonDocumentMalformedAt { at: at } } =>
       JoinStateUnreadable { cause: concat("status JSON malformed at offset ", to_string(at)) }
-    JsonDocumentUnreadable { gap: JsonDocumentTrailingContentAt { at: at } } =>
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: extdeps.languages.json.parse.JsonDocumentTrailingContentAt { at: at } } =>
       JoinStateUnreadable { cause: concat("status JSON has trailing content at offset ", to_string(at)) }
-    JsonDocumentParsed { value: document } =>
-      match json_field_string(obj: document, key: "BackendState") {
-        FieldRead { value: value } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value: document } =>
+      match extdeps.languages.json.parse.json_field_string(obj: document, key: "BackendState") {
+        extdeps.languages.json.parse.FieldRead { value: value } =>
           if value == tailscale_backend_state_running {
             match tailscale_status_self_tags_of(document: document) {
               SelfTagsUnreadable { cause: cause } => JoinStateUnreadable { cause: cause }
@@ -336,8 +307,8 @@ fn tailscale_up_join_state_of(status_json: String, required_tag: NonEmptyStr) ->
           } else {
             JoinStateNotJoined { state: value }
           }
-        FieldAbsent => JoinStateUnreadable { cause: "status JSON carries no BackendState member" }
-        FieldMalformed { cause: cause } => JoinStateUnreadable { cause: cause }
+        extdeps.languages.json.parse.FieldAbsent => JoinStateUnreadable { cause: "status JSON carries no BackendState member" }
+        extdeps.languages.json.parse.FieldMalformed { cause: cause } => JoinStateUnreadable { cause: cause }
       }
   }
 }
@@ -356,15 +327,15 @@ data tailscale_ping_pong_prefix: String = "pong from "
 data tailscale_ping_count_max: Int = 10
 
 type TailscalePingSpec sole_constructor {
-  destination: NonEmptyStr,
+  destination: std.types.NonEmptyStr,
   count: Int,
-  timeout: Second,
+  timeout: std.measure.Second,
 }
 
 fn tailscale_ping_spec_of(
-  destination: NonEmptyStr,
+  destination: std.types.NonEmptyStr,
   count: Int,
-  timeout: Second,
+  timeout: std.measure.Second,
 ) -> TailscalePingSpec {
   TailscalePingSpec {
     destination: destination,
@@ -374,22 +345,22 @@ fn tailscale_ping_spec_of(
 }
 
 type TailscalePingArgv
-  = TailscalePingArgvBuilt { argv: List<String> }
+  = TailscalePingArgvBuilt { argv: std.types.List<String> }
   | TailscalePingArgvRefused { cause: String }
 
 fn tailscale_ping_argv(spec: TailscalePingSpec) -> TailscalePingArgv {
-  if !string_non_empty(value: spec.destination as String) {
+  if !std.types.string_non_empty(value: spec.destination as String) {
     TailscalePingArgvRefused { cause: "ping needs a destination" }
   } else if spec.count < 1 || tailscale_ping_count_max < spec.count {
     TailscalePingArgvRefused { cause: "ping count must be 1..10 (upstream: \"-c, max number of pings to send\")" }
-  } else if second_count(spec.timeout) <= 0 {
+  } else if std.measure.second_count(spec.timeout) <= 0 {
     TailscalePingArgvRefused { cause: "a ping with no timeout waits on a peer that may never answer" }
   } else {
     TailscalePingArgvBuilt {
       argv: [
         "ping",
         concat("-c=", to_string(spec.count)),
-        concat("--timeout=", to_string(second_count(spec.timeout)), "s"),
+        concat("--timeout=", to_string(std.measure.second_count(spec.timeout)), "s"),
         spec.destination as String,
       ]
     }
@@ -397,13 +368,13 @@ fn tailscale_ping_argv(spec: TailscalePingSpec) -> TailscalePingArgv {
 }
 
 type TailscalePingCommand
-  = TailscalePingCommandBuilt { command: ArgvCommand }
+  = TailscalePingCommandBuilt { command: extdeps.exec.command.ArgvCommand }
   | TailscalePingCommandRefused { cause: String }
 
 fn tailscale_ping_command(spec: TailscalePingSpec) -> TailscalePingCommand {
   match tailscale_ping_argv(spec: spec) {
     TailscalePingArgvBuilt { argv: argv } =>
-      TailscalePingCommandBuilt { command: argv_command(program: tailscale_program(), arguments: argv) }
+      TailscalePingCommandBuilt { command: extdeps.exec.command.argv_command(program: extdeps.tailscale.serve.tailscale_program(), arguments: argv) }
     TailscalePingArgvRefused { cause: cause } => TailscalePingCommandRefused { cause: cause }
   }
 }
@@ -416,8 +387,8 @@ type TailscalePingVerdict
 fn tailscale_ping_verdict(exit_code: Int, stdout: String, stderr: String) -> TailscalePingVerdict {
   if exit_code == 0 && string_contains(s: stdout, pattern: tailscale_ping_pong_prefix) {
     match tailscale_ping_answer_name(stdout: stdout) {
-      Present { value: pair } => PingAnswered { node_name: pair, line: tailscale_first_line(text: stdout) }
-      Absent =>
+      std.optional.Present { value: pair } => PingAnswered { node_name: pair, line: tailscale_first_line(text: stdout) }
+      std.optional.Absent =>
         PingUnreadable { cause: concat("pong line carries no node name: ", tailscale_first_line(text: stdout)) }
     }
   } else if exit_code == 0 {
@@ -427,32 +398,32 @@ fn tailscale_ping_verdict(exit_code: Int, stdout: String, stderr: String) -> Tai
   }
 }
 
-fn tailscale_ping_answer_name(stdout: String) -> Optional<String> {
+fn tailscale_ping_answer_name(stdout: String) -> std.optional.Optional<String> {
   let line = tailscale_first_line(text: stdout)
   let prefix = tailscale_ping_pong_prefix
   let line_length = string_length(s: line)
   let prefix_length = string_length(s: prefix)
   if line_length <= prefix_length || !starts_with(s: line, prefix: prefix) {
-    Absent
+    std.optional.Absent
   } else {
     let rest = substring(s: line, start: prefix_length, end: line_length)
     let space = tailscale_index_of(s: rest, marker: " ")
     match space {
-      Present { value: index } =>
+      std.optional.Present { value: index } =>
         if index == 0 {
-          Absent
+          std.optional.Absent
         } else {
-          Present { value: substring(s: rest, start: 0, end: index) }
+          std.optional.Present { value: substring(s: rest, start: 0, end: index) }
         }
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     }
   }
 }
 
 fn tailscale_first_line(text: String) -> String {
   match tailscale_index_of(s: text, marker: "\n") {
-    Present { value: index } => substring(s: text, start: 0, end: index)
-    Absent => text
+    std.optional.Present { value: index } => substring(s: text, start: 0, end: index)
+    std.optional.Absent => text
   }
 }
 
@@ -467,21 +438,21 @@ fn tailscale_detail_of(exit_code: Int, stdout: String, stderr: String) -> String
   }
 }
 
-fn tailscale_index_of(s: String, marker: String) -> Optional<Int> {
+fn tailscale_index_of(s: String, marker: String) -> std.optional.Optional<Int> {
   let marker_length = string_length(s: marker)
   if marker_length == 0 {
-    Present { value: 0 }
+    std.optional.Present { value: 0 }
   } else {
     tailscale_index_of_from(s: s, marker: marker, marker_length: marker_length, index: 0)
   }
 }
 
-fn tailscale_index_of_from(s: String, marker: String, marker_length: Int, index: Int) -> Optional<Int> {
+fn tailscale_index_of_from(s: String, marker: String, marker_length: Int, index: Int) -> std.optional.Optional<Int> {
   let length = string_length(s: s)
   if length - index < marker_length {
-    Absent
+    std.optional.Absent
   } else if starts_with(s: substring(s: s, start: index, end: length), prefix: marker) {
-    Present { value: index }
+    std.optional.Present { value: index }
   } else {
     tailscale_index_of_from(s: s, marker: marker, marker_length: marker_length, index: index + 1)
   }

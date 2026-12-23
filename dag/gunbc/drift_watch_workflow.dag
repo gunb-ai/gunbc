@@ -1,62 +1,19 @@
 module gunbc.drift_watch_workflow
-import gunbc.ci.repository_ci_profile { gunbc_repository_ci_profile }
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.measure { minute_count }
-import std.optional { Present, Absent }
-import std.algebra { list_map }
-import extdeps.cron.schedule_model { CronSchedule, CronField, Wildcard, Exact }
-import extdeps.languages.yaml.types { yaml_string, yaml_int, yaml_bool, kv, YamlKeyValue }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, yaml_emit_refusal_text }
-import extdeps.languages.yaml.gha_workflow { project_workflow_to_yaml }
-import extdeps.github.actions {
-  Workflow, Job, Step, RunStep, UsesStep,
-  WorkflowTrigger, WorkflowDispatch, Schedule,
-  WorkflowPermissions, PermissionLevel, PermRead, PermWrite, PermNone,
-  ConcurrencySpec, ConcurrencyMappingQueueNotMax, CancelInProgressSpec, CancelInProgressBool
-}
-import gunbc.action_use_admission {
-  admit_workflow_checkout_refs, checkout_ref_entry, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason, checkout_action, upload_artifact_action, google_auth_action }
-import extdeps.github.action_release { ActionRelease, action_release_same_producer }
-import gunbc.roadmap.roadmap_execution_contract { CargoCapability, RustcCapability, RustfmtCapability, RustupCapability }
-import gunbc.workflow_capability_closure {
-  CapabilityAnnotatedStep, StepCapabilityRole, capability_neutral, provides_only, consumes_only,
-  workflow_job_capability_closure, capability_closure_is_closed
-}
-import gunbc.toolchain_home_standing {
-  admit_workflow_toolchain_homes, WorkflowToolchainHomesAdmitted, WorkflowToolchainHomeRefused, toolchain_home_refusal_reason
-}
-import gunbc.toolchain_workflow_steps { toolchain_home_isolation_step, toolchain_pin_rustup_default_step }
-import gunbc.witness.witness_floor_workflow { witness_floor_toolchain_step, witness_floor_build_step }
-import gunbc.ci.ci_runner_target { ci_runner_target_spec, gunbc_ci_selected_runner_spec }
-import gunbc.ci.repository_ci_profile {
-  ProjectionDrift, RepositoryCiProfile, repository_ci_profile_refusal
-}
-import gunbc.repo.repo_self_build { repo_self_build_command }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_script }
-import gunbc.ci.ci_yaml_validate { ci_yml_parses }
-import gunbc.generated_artifact { DriftWatchWorkflowYamlArtifact, artifact_path }
-import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
-import v2.std.diagnostic {
-  Outcome, StageDiagnosticPolicy, ShortCircuit,
-  bind_outcome, outcome_accepted, sequence_outcome, diagnostics_reason_lexemes
-}
 
-data drift_watch_required_bins: List<String> = ["gunbc"]
+data drift_watch_required_bins: std.types.List<String> = ["gunbc"]
 
 data drift_watch_build_step_name: String = "Build the checker this job runs against the default branch"
 
-fn drift_watch_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout the default branch" },
+fn drift_watch_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout the default branch" },
     id: none,
-    uses: checkout_action,
-    with: Present {
+    uses: gunbc.action_use_admission.checkout_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "fetch-depth", value: yaml_int(n: 1)),
-        kv(key: "persist-credentials", value: yaml_bool(b: false))
+        extdeps.languages.yaml.types.kv(key: "fetch-depth", value: extdeps.languages.yaml.types.yaml_int(n: 1)),
+        extdeps.languages.yaml.types.kv(key: "persist-credentials", value: extdeps.languages.yaml.types.yaml_bool(b: false))
       ]
     },
     env: none,
@@ -66,20 +23,20 @@ fn drift_watch_checkout_step() -> Step {
   }
 }
 
-fn drift_watch_check_step(row: ProjectionDrift) -> Outcome<Step> {
-  bind_outcome(
+fn drift_watch_check_step(row: gunbc.ci.repository_ci_profile.ProjectionDrift) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
     o: row.check,
     f: fn(check) {
-      bind_outcome(
-        o: gunbc_run_step_script(
-          source_roots: witness_layer_roots,
+      v2.std.diagnostic.bind_outcome(
+        o: v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script(
+          source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
           entry: check.entry as String,
           function: check.function as String,
           receipt_rel: none
         ),
         f: fn(script) {
-      outcome_accepted(value: RunStep {
-        name: Present { value: "Compare each Tier O artifact with its authority (read-only)" },
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: "Compare each Tier O artifact with its authority (read-only)" },
         id: none,
         run: script,
         shell: none,
@@ -96,49 +53,49 @@ fn drift_watch_check_step(row: ProjectionDrift) -> Outcome<Step> {
 }
 
 type DriftWatchBoundStep {
-  step: Outcome<Step>
-  role: StepCapabilityRole
+  step: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>
+  role: gunbc.workflow_capability_closure.StepCapabilityRole
   step_name: String
 }
 
-data drift_watch_short_circuit: StageDiagnosticPolicy = StageDiagnosticPolicy { accumulation: ShortCircuit }
+data drift_watch_short_circuit: v2.std.diagnostic.StageDiagnosticPolicy = v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }
 
-fn drift_watch_bound_steps(row: ProjectionDrift) -> List<DriftWatchBoundStep> {
+fn drift_watch_bound_steps(row: gunbc.ci.repository_ci_profile.ProjectionDrift) -> std.types.List<DriftWatchBoundStep> {
   [
-    DriftWatchBoundStep { step: outcome_accepted(value: drift_watch_checkout_step()), role: capability_neutral, step_name: "Checkout the default branch" },
-    DriftWatchBoundStep { step: toolchain_home_isolation_step(), role: capability_neutral, step_name: "Isolate toolchain homes" },
+    DriftWatchBoundStep { step: v2.std.diagnostic.outcome_accepted(value: drift_watch_checkout_step()), role: gunbc.workflow_capability_closure.capability_neutral, step_name: "Checkout the default branch" },
+    DriftWatchBoundStep { step: gunbc.toolchain_workflow_steps.toolchain_home_isolation_step(), role: gunbc.workflow_capability_closure.capability_neutral, step_name: "Isolate toolchain homes" },
     DriftWatchBoundStep {
-      step: outcome_accepted(value: witness_floor_toolchain_step()),
-      role: provides_only(capabilities: [CargoCapability, RustcCapability, RustfmtCapability, RustupCapability]),
+      step: v2.std.diagnostic.outcome_accepted(value: gunbc.witness.witness_floor_workflow.witness_floor_toolchain_step()),
+      role: gunbc.workflow_capability_closure.provides_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability, gunbc.roadmap.roadmap_execution_contract.RustcCapability, gunbc.roadmap.roadmap_execution_contract.RustfmtCapability, gunbc.roadmap.roadmap_execution_contract.RustupCapability]),
       step_name: "Install Rust toolchain",
     },
     DriftWatchBoundStep {
-      step: toolchain_pin_rustup_default_step(),
-      role: consumes_only(capabilities: [RustupCapability, CargoCapability]),
+      step: gunbc.toolchain_workflow_steps.toolchain_pin_rustup_default_step(),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustupCapability, gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
     },
     DriftWatchBoundStep {
-      step: outcome_accepted(value: witness_floor_build_step(step_name: drift_watch_build_step_name, build_script: repo_self_build_command(bins: drift_watch_required_bins))),
-      role: consumes_only(capabilities: [CargoCapability]),
+      step: v2.std.diagnostic.outcome_accepted(value: gunbc.witness.witness_floor_workflow.witness_floor_build_step(step_name: drift_watch_build_step_name, build_script: gunbc.repo.repo_self_build.repo_self_build_command(bins: drift_watch_required_bins))),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: drift_watch_build_step_name,
     },
-    DriftWatchBoundStep { step: drift_watch_check_step(row: row), role: capability_neutral, step_name: "Compare each Tier O artifact with its authority (read-only)" }
+    DriftWatchBoundStep { step: drift_watch_check_step(row: row), role: gunbc.workflow_capability_closure.capability_neutral, step_name: "Compare each Tier O artifact with its authority (read-only)" }
   ]
 }
 
-fn drift_watch_capability_closure_holds(row: ProjectionDrift) -> Bool {
-  capability_closure_is_closed(
-    v: workflow_job_capability_closure(
-      steps: list_map(
+fn drift_watch_capability_closure_holds(row: gunbc.ci.repository_ci_profile.ProjectionDrift) -> Bool {
+  gunbc.workflow_capability_closure.capability_closure_is_closed(
+    v: gunbc.workflow_capability_closure.workflow_job_capability_closure(
+      steps: std.algebra.list_map(
         xs: drift_watch_bound_steps(row: row),
-        f: fn(b) { CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } }
+        f: fn(b) { gunbc.workflow_capability_closure.CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } }
       )
     )
   )
 }
 
-data drift_watch_permissions: WorkflowPermissions = WorkflowPermissions {
-  contents: Present { value: PermRead },
+data drift_watch_permissions: extdeps.github.actions.WorkflowPermissions = extdeps.github.actions.WorkflowPermissions {
+  contents: std.optional.Present { value: extdeps.github.actions.PermRead },
   pull_requests: none,
   issues: none,
   actions: none,
@@ -146,47 +103,47 @@ data drift_watch_permissions: WorkflowPermissions = WorkflowPermissions {
   pages: none
 }
 
-fn drift_watch_job(row: ProjectionDrift) -> Outcome<Job> {
-  bind_outcome(
-    o: sequence_outcome(xs: list_map(xs: drift_watch_bound_steps(row: row), f: fn(b) { b.step }), policy: drift_watch_short_circuit),
+fn drift_watch_job(row: gunbc.ci.repository_ci_profile.ProjectionDrift) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.diagnostic.sequence_outcome(xs: std.algebra.list_map(xs: drift_watch_bound_steps(row: row), f: fn(b) { b.step }), policy: drift_watch_short_circuit),
     f: fn(steps) {
-      outcome_accepted(value: Job {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
         id: row.job_id as String,
         name: none,
-        runner: ci_runner_target_spec(target: row.runner),
+        runner: gunbc.ci.ci_runner_target.ci_runner_target_spec(target: row.runner),
         environment: none,
         steps: steps,
         needs: [],
         env: none,
         outputs: none,
         if_condition: none,
-        timeout_minutes: Present { value: minute_count(m: row.timeout) },
+        timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: row.timeout) },
         continue_on_error: none,
         concurrency: none,
-        permissions: Present { value: drift_watch_permissions }
+        permissions: std.optional.Present { value: drift_watch_permissions }
       })
     }
   )
 }
 
-fn drift_watch_workflow_of(row: ProjectionDrift, cron: CronSchedule) -> Outcome<Workflow> {
-  bind_outcome(o: drift_watch_job(row: row), f: fn(job) {
-    outcome_accepted(value: Workflow {
+fn drift_watch_workflow_of(row: gunbc.ci.repository_ci_profile.ProjectionDrift, cron: extdeps.cron.schedule_model.CronSchedule) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Workflow> {
+  v2.std.diagnostic.bind_outcome(o: drift_watch_job(row: row), f: fn(job) {
+    v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Workflow {
       name: row.workflow_name as String,
       run_name: none,
-      on: [Schedule { cron: cron }, WorkflowDispatch { inputs: [] }],
-      concurrency: Present { value: ConcurrencyMappingQueueNotMax {
+      on: [extdeps.github.actions.Schedule { cron: cron }, extdeps.github.actions.WorkflowDispatch { inputs: [] }],
+      concurrency: std.optional.Present { value: extdeps.github.actions.ConcurrencyMappingQueueNotMax {
         group: "drift-watch",
-        cancel_in_progress: Present { value: CancelInProgressBool { value: false } },
+        cancel_in_progress: std.optional.Present { value: extdeps.github.actions.CancelInProgressBool { value: false } },
         explicit_single: none
       } },
-      env: Present {
+      env: std.optional.Present {
         value: [
-          kv(key: "CARGO_TERM_COLOR", value: yaml_string(s: "always")),
-          kv(key: "MALLOC_ARENA_MAX", value: yaml_string(s: "2"))
+          extdeps.languages.yaml.types.kv(key: "CARGO_TERM_COLOR", value: extdeps.languages.yaml.types.yaml_string(s: "always")),
+          extdeps.languages.yaml.types.kv(key: "MALLOC_ARENA_MAX", value: extdeps.languages.yaml.types.yaml_string(s: "2"))
         ]
       },
-      permissions: Present { value: drift_watch_permissions },
+      permissions: std.optional.Present { value: drift_watch_permissions },
       jobs: [job]
     })
   })
@@ -203,45 +160,45 @@ data drift_watch_no_job_refusal_reason: String = "REFUSED gunbc.drift_watch_work
 data drift_watch_no_cron_refusal_reason: String = "REFUSED gunbc.drift_watch_workflow: the repository's ProjectionDrift row declares no cadence, so no schedule trigger is emitted. A drift check with no cadence has no scheduled trigger to render."
 
 fn expected_drift_watch_workflow_yml() -> DriftWatchWorkflowGenerationOutcome {
-  drift_watch_workflow_yml_for(profile: gunbc_repository_ci_profile())
+  drift_watch_workflow_yml_for(profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile())
 }
 
-fn drift_watch_workflow_yml_for(profile: RepositoryCiProfile) -> DriftWatchWorkflowGenerationOutcome {
-  match repository_ci_profile_refusal(profile: profile) {
-    Present { value: reason } => DriftWatchWorkflowGenerationRefused { reason: reason as String }
-    Absent => drift_watch_workflow_yml_of_admitted_row(profile: profile)
+fn drift_watch_workflow_yml_for(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> DriftWatchWorkflowGenerationOutcome {
+  match gunbc.ci.repository_ci_profile.repository_ci_profile_refusal(profile: profile) {
+    std.optional.Present { value: reason } => DriftWatchWorkflowGenerationRefused { reason: reason as String }
+    std.optional.Absent => drift_watch_workflow_yml_of_admitted_row(profile: profile)
   }
 }
 
-fn drift_watch_workflow_yml_of_admitted_row(profile: RepositoryCiProfile) -> DriftWatchWorkflowGenerationOutcome {
+fn drift_watch_workflow_yml_of_admitted_row(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> DriftWatchWorkflowGenerationOutcome {
   match profile.drift {
-    Absent => DriftWatchWorkflowGenerationRefused { reason: drift_watch_no_job_refusal_reason }
-    Present { value: row } =>
+    std.optional.Absent => DriftWatchWorkflowGenerationRefused { reason: drift_watch_no_job_refusal_reason }
+    std.optional.Present { value: row } =>
       match row.cron {
-        Absent => DriftWatchWorkflowGenerationRefused { reason: drift_watch_no_cron_refusal_reason }
-        Present { value: cron } => emit_drift_watch_workflow(row: row, cron: cron)
+        std.optional.Absent => DriftWatchWorkflowGenerationRefused { reason: drift_watch_no_cron_refusal_reason }
+        std.optional.Present { value: cron } => emit_drift_watch_workflow(row: row, cron: cron)
       }
   }
 }
 
-fn emit_drift_watch_workflow(row: ProjectionDrift, cron: CronSchedule) -> DriftWatchWorkflowGenerationOutcome {
+fn emit_drift_watch_workflow(row: gunbc.ci.repository_ci_profile.ProjectionDrift, cron: extdeps.cron.schedule_model.CronSchedule) -> DriftWatchWorkflowGenerationOutcome {
   match drift_watch_workflow_of(row: row, cron: cron) {
-    Rejected { diagnostics: d } => DriftWatchWorkflowGenerationRefused { reason: diagnostics_reason_lexemes(diagnostics: d) }
+    Rejected { diagnostics: d } => DriftWatchWorkflowGenerationRefused { reason: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d) }
     Accepted { value: w, diagnostics: _ } =>
-      match admit_workflow_checkout_refs(workflow: w, declared: []) {
-        WorkflowCheckoutRefsRefused { refusals: crs } =>
-          DriftWatchWorkflowGenerationRefused { reason: workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.drift_watch_workflow", refusals: crs) }
-        WorkflowCheckoutRefsAdmitted =>
-          match admit_workflow_toolchain_homes(workflow: w) {
-            WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
-              DriftWatchWorkflowGenerationRefused { reason: toolchain_home_refusal_reason(job_id: j, refusal: r) }
-            WorkflowToolchainHomesAdmitted =>
+      match gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: w, declared: []) {
+        gunbc.action_use_admission.WorkflowCheckoutRefsRefused { refusals: crs } =>
+          DriftWatchWorkflowGenerationRefused { reason: gunbc.action_use_admission.workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.drift_watch_workflow", refusals: crs) }
+        gunbc.action_use_admission.WorkflowCheckoutRefsAdmitted =>
+          match gunbc.toolchain_home_standing.admit_workflow_toolchain_homes(workflow: w) {
+            gunbc.toolchain_home_standing.WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
+              DriftWatchWorkflowGenerationRefused { reason: gunbc.toolchain_home_standing.toolchain_home_refusal_reason(job_id: j, refusal: r) }
+            gunbc.toolchain_home_standing.WorkflowToolchainHomesAdmitted =>
               if !drift_watch_capability_closure_holds(row: row) {
                 DriftWatchWorkflowGenerationRefused { reason: drift_watch_capability_refusal_reason }
               } else {
-                match emit_yaml(v: project_workflow_to_yaml(workflow: w)) {
-                  EmittedYaml { text: t } => DriftWatchWorkflowGenerated { content: t }
-                  YamlEmitRefused { path: p, reason: r } => DriftWatchWorkflowGenerationRefused { reason: yaml_emit_refusal_text(module_path: "gunbc.drift_watch_workflow", path: p, reason: r) }
+                match extdeps.languages.yaml.emit.emit_yaml(v: extdeps.languages.yaml.gha_workflow.project_workflow_to_yaml(workflow: w)) {
+                  extdeps.languages.yaml.emit.EmittedYaml { text: t } => DriftWatchWorkflowGenerated { content: t }
+                  extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } => DriftWatchWorkflowGenerationRefused { reason: extdeps.languages.yaml.emit.yaml_emit_refusal_text(module_path: "gunbc.drift_watch_workflow", path: p, reason: r) }
                 }
               }
           }
@@ -249,22 +206,22 @@ fn emit_drift_watch_workflow(row: ProjectionDrift, cron: CronSchedule) -> DriftW
   }
 }
 
-fn drift_watch_workflow_yaml_artifact_generated() -> ArtifactGenerationOutcome {
+fn drift_watch_workflow_yaml_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_drift_watch_workflow_yml() {
-      DriftWatchWorkflowGenerated { content } => ArtifactGenerated { content: content }
-      DriftWatchWorkflowGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+      DriftWatchWorkflowGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      DriftWatchWorkflowGenerationRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-fn drift_watch_workflow_yaml_artifact_extra_valid(_generated: ArtifactGenerationOutcome) -> Bool {
-  ci_yml_parses(path: artifact_path(a: DriftWatchWorkflowYamlArtifact))
+fn drift_watch_workflow_yaml_artifact_extra_valid(_generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
+  gunbc.ci.ci_yaml_validate.ci_yml_parses(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.DriftWatchWorkflowYamlArtifact))
 }
 
-data drift_watch_workflow_yaml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: DriftWatchWorkflowYamlArtifact,
+data drift_watch_workflow_yaml_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.DriftWatchWorkflowYamlArtifact,
   generate: drift_watch_workflow_yaml_artifact_generated,
   extra_valid: drift_watch_workflow_yaml_artifact_extra_valid,
-  provenance: Present { value: GeneratedWorkflowProvenance {
+  provenance: std.optional.Present { value: gunbc.generated_artifact_production.GeneratedWorkflowProvenance {
     generator: "gunbc.drift_watch_workflow expected_drift_watch_workflow_yml",
     authority: "gunbc.drift_watch_workflow drift_watch_workflow_of",
   } },

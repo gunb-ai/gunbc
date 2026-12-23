@@ -1,37 +1,25 @@
 module gunbc.fleet.fleet_acoustic_intent
 
-import std.types { NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.measure { Second, second }
-import extdeps.units.iec_61672 { AWeightedLevelDifference, tenths_dba }
-import product.acoustic_ceiling {
-  AcousticTierScale,
-  ListeningOffset,
-  ListeningOffsetCalibratedFromTierReport,
-  OperatorStatedTolerance,
-  SiteListeningPosition,
-}
-import gunbc.fleet.fleet_physical_inventory { operator_site }
 
-data operator_site_tier_scale: AcousticTierScale = AcousticTierScale {
-  site: operator_site,
-  dead_quiet_at_most: tenths_dba(250),
-  across_room_quiet_at_most: tenths_dba(320),
-  audible_at_most: tenths_dba(450),
-  position: SiteListeningPosition,
-  basis: OperatorStatedTolerance { statement: "operator 2026-12-06: four tiers -- dead quiet 25, quiet across the room 32, audible 45, extremely audible above -- and no machine shape may breach the second; 'the tiers are fine for now, I would focus on making them easy to tune later'. The never-breach reading is superseded as the governing constraint by gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07 (2026-12-07); the figures stand as tunable parameters" },
+data operator_site_tier_scale: product.acoustic_ceiling.AcousticTierScale = product.acoustic_ceiling.AcousticTierScale {
+  site: gunbc.fleet.fleet_physical_inventory.operator_site,
+  dead_quiet_at_most: extdeps.units.iec_61672.tenths_dba(250),
+  across_room_quiet_at_most: extdeps.units.iec_61672.tenths_dba(320),
+  audible_at_most: extdeps.units.iec_61672.tenths_dba(450),
+  position: product.acoustic_ceiling.SiteListeningPosition,
+  basis: product.acoustic_ceiling.OperatorStatedTolerance { statement: "operator 2026-12-06: four tiers -- dead quiet 25, quiet across the room 32, audible 45, extremely audible above -- and no machine shape may breach the second; 'the tiers are fine for now, I would focus on making them easy to tune later'. The never-breach reading is superseded as the governing constraint by gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07 (2026-12-07); the figures stand as tunable parameters" },
 }
 
-data operator_site_listening_offset: ListeningOffset = ListeningOffset {
-  attenuation: AWeightedLevelDifference { tenths_dba: 200 },
-  basis: ListeningOffsetCalibratedFromTierReport {
+data operator_site_listening_offset: product.acoustic_ceiling.ListeningOffset = product.acoustic_ceiling.ListeningOffset {
+  attenuation: extdeps.units.iec_61672.AWeightedLevelDifference { tenths_dba: 200 },
+  basis: product.acoustic_ceiling.ListeningOffsetCalibratedFromTierReport {
     report: "operator 2026-12-09: \"i can hear a soft breeze from across the orom\" -- read by the coordinating session as the tier-2 descriptor of 2026-12-06 (quiet across the room, like a breeze)",
     observed_on: "2026-12-09",
-    one_metre_sum: tenths_dba(513),
+    one_metre_sum: extdeps.units.iec_61672.tenths_dba(513),
     consistent_interval: "19.3 dB up to but not including 26.3 dB (51.3 at 1 m against tier 2's 32.0 and tier 1's 25.0 edges); the smallest whole decibel, 20, is taken as the conservative end",
   },
 }
 
-data thermal_allowance_episode_at_most: Second = second(count: 600)
+data thermal_allowance_episode_at_most: std.measure.Second = std.measure.second(count: 600)
 
-data residence_acoustic_ceiling_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when an observing lane reaches a host in gunbc.fleet.fleet_fan_tier_policy and attributes each header's reading to the host's fan group, at which point product.fan_policy_standing fan_policy_against_ceiling compares the group's summed level rather than one fan's; the site ceiling itself is no longer missing (operator_site_tier_scale), so a ceiling alone retires nothing")
+data residence_acoustic_ceiling_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when an observing lane reaches a host in gunbc.fleet.fleet_fan_tier_policy and attributes each header's reading to the host's fan group, at which point product.fan_policy_standing fan_policy_against_ceiling compares the group's summed level rather than one fan's; the site ceiling itself is no longer missing (operator_site_tier_scale), so a ceiling alone retires nothing")

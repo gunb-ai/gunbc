@@ -1,20 +1,10 @@
 module gunbc.worker_lifecycle
 
-import std.types { String, NonEmptyStr, Timestamp, Int }
-import std.integer { PositiveInt }
-import extdeps.posix.signal { linux_standard_signal_render }
-import extdeps.llm.cli_lifecycle {
-  ProviderInstance,
-  ProviderReadiness,
-  ProviderReadinessUnobserved,
-  ToolExecutionReadiness,
-  ToolExecutionReadinessUnobserved,
-}
 
 type WorkerTerminalOutcome
   = WorkerTerminalCompleted
-  | WorkerTerminalFailed { reason: NonEmptyStr }
-  | WorkerTerminalRefused { reason: NonEmptyStr }
+  | WorkerTerminalFailed { reason: std.types.NonEmptyStr }
+  | WorkerTerminalRefused { reason: std.types.NonEmptyStr }
 
 fn worker_terminal_outcome_label(outcome: WorkerTerminalOutcome) -> String {
   match outcome {
@@ -25,7 +15,7 @@ fn worker_terminal_outcome_label(outcome: WorkerTerminalOutcome) -> String {
 }
 
 type WorkerPhase
-  = WorkerPhaseUnobserved { reason: NonEmptyStr }
+  = WorkerPhaseUnobserved { reason: std.types.NonEmptyStr }
   | WorkerStarting
   | WorkerWaitingForHumanSetup
   | WorkerRequestingModel
@@ -49,28 +39,28 @@ fn worker_phase_label(phase: WorkerPhase) -> String {
 
 type ProcessIdentityEvidence
   = ProcessIdentityObserved {
-      pid: PositiveInt
-      started_at: Timestamp
-      owner: NonEmptyStr
+      pid: std.integer.PositiveInt
+      started_at: std.types.Timestamp
+      owner: std.types.NonEmptyStr
     }
-  | ProcessIdentityUnobserved { reason: NonEmptyStr }
+  | ProcessIdentityUnobserved { reason: std.types.NonEmptyStr }
 
 type TranscriptEvidence
-  = TranscriptObserved { location: NonEmptyStr }
-  | TranscriptUnobserved { reason: NonEmptyStr }
+  = TranscriptObserved { location: std.types.NonEmptyStr }
+  | TranscriptUnobserved { reason: std.types.NonEmptyStr }
 
 type TerminalOutcomeEvidence
   = TerminalOutcomeObserved { outcome: WorkerTerminalOutcome }
-  | TerminalOutcomeUnobserved { reason: NonEmptyStr }
+  | TerminalOutcomeUnobserved { reason: std.types.NonEmptyStr }
 
 type WorkerProcessEvidence
-  = WorkerProcessUnobserved { reason: NonEmptyStr }
+  = WorkerProcessUnobserved { reason: std.types.NonEmptyStr }
   | WorkerProcessAbsent
-  | WorkerProcessRunning { command: NonEmptyStr }
+  | WorkerProcessRunning { command: std.types.NonEmptyStr }
   | WorkerProcessExited { exit_code: Int, last_command: String }
   | WorkerProcessSignaled { signal: Int, last_command: String }
 
-fn worker_process_observed_command(process: WorkerProcessEvidence) -> NonEmptyStr? {
+fn worker_process_observed_command(process: WorkerProcessEvidence) -> std.types.NonEmptyStr? {
   match process {
     WorkerProcessRunning { command } => Present { value: command }
     WorkerProcessUnobserved { reason: _ } => none
@@ -109,7 +99,7 @@ fn worker_process_evidence_detail(evidence: WorkerProcessEvidence) -> String {
     WorkerProcessSignaled { signal, last_command } =>
       join([
         "signal=",
-        linux_standard_signal_render(n: signal),
+        extdeps.posix.signal.linux_standard_signal_render(n: signal),
         if last_command == "" {
           ""
         } else {
@@ -120,10 +110,10 @@ fn worker_process_evidence_detail(evidence: WorkerProcessEvidence) -> String {
 }
 
 type AttemptOutcomeStanding
-  = OutcomeRecorded { standing: NonEmptyStr, detail: String }
-  | OutcomeUnrecorded { reason: NonEmptyStr }
-  | OutcomeUnreadable { cause: NonEmptyStr }
-  | OutcomeRefused { reason: NonEmptyStr }
+  = OutcomeRecorded { standing: std.types.NonEmptyStr, detail: String }
+  | OutcomeUnrecorded { reason: std.types.NonEmptyStr }
+  | OutcomeUnreadable { cause: std.types.NonEmptyStr }
+  | OutcomeRefused { reason: std.types.NonEmptyStr }
 
 fn attempt_outcome_standing_label(standing: AttemptOutcomeStanding) -> String {
   match standing {
@@ -151,7 +141,7 @@ type AttemptRecordedOutcome {
   publication: AttemptOutcomeStanding
 }
 
-fn attempt_outcome_unrecorded_outcome(reason: NonEmptyStr) -> AttemptRecordedOutcome {
+fn attempt_outcome_unrecorded_outcome(reason: std.types.NonEmptyStr) -> AttemptRecordedOutcome {
   AttemptRecordedOutcome {
     change: OutcomeUnrecorded { reason: reason },
     audit: OutcomeUnrecorded { reason: reason },
@@ -160,7 +150,7 @@ fn attempt_outcome_unrecorded_outcome(reason: NonEmptyStr) -> AttemptRecordedOut
   }
 }
 
-fn attempt_outcome_unreadable_outcome(cause: NonEmptyStr) -> AttemptRecordedOutcome {
+fn attempt_outcome_unreadable_outcome(cause: std.types.NonEmptyStr) -> AttemptRecordedOutcome {
   AttemptRecordedOutcome {
     change: OutcomeUnreadable { cause: cause },
     audit: OutcomeUnreadable { cause: cause },
@@ -170,9 +160,9 @@ fn attempt_outcome_unreadable_outcome(cause: NonEmptyStr) -> AttemptRecordedOutc
 }
 
 type AttemptEvidence {
-  node_id: NonEmptyStr
+  node_id: std.types.NonEmptyStr
   attempt_key: String
-  branch: NonEmptyStr
+  branch: std.types.NonEmptyStr
   worktree: WorktreeEvidence
   provider_instance: ProviderEvidence
   process_identity: ProcessIdentityEvidence
@@ -182,8 +172,8 @@ type AttemptEvidence {
 }
 
 type WorktreeEvidence
-  = WorktreeObserved { path: NonEmptyStr }
-  | WorktreeUnobserved { reason: NonEmptyStr }
+  = WorktreeObserved { path: std.types.NonEmptyStr }
+  | WorktreeUnobserved { reason: std.types.NonEmptyStr }
 
 fn worktree_evidence_label(evidence: WorktreeEvidence) -> String {
   match evidence {
@@ -193,8 +183,8 @@ fn worktree_evidence_label(evidence: WorktreeEvidence) -> String {
 }
 
 type ProviderEvidence
-  = ProviderEvidenceObserved { instance: ProviderInstance }
-  | ProviderEvidenceUnobserved { reason: NonEmptyStr }
+  = ProviderEvidenceObserved { instance: extdeps.llm.cli_lifecycle.ProviderInstance }
+  | ProviderEvidenceUnobserved { reason: std.types.NonEmptyStr }
 
 fn provider_evidence_label(evidence: ProviderEvidence) -> String {
   match evidence {
@@ -225,41 +215,41 @@ fn terminal_outcome_evidence_label(evidence: TerminalOutcomeEvidence) -> String 
 }
 
 type WorkerObservation {
-  configured_provider: ProviderInstance
+  configured_provider: extdeps.llm.cli_lifecycle.ProviderInstance
   process: WorkerProcessEvidence
   provider_instance: ProviderEvidence
-  provider_readiness: ProviderReadiness
-  tool_readiness: ToolExecutionReadiness
+  provider_readiness: extdeps.llm.cli_lifecycle.ProviderReadiness
+  tool_readiness: extdeps.llm.cli_lifecycle.ToolExecutionReadiness
   phase: WorkerPhase
 }
 
 fn worker_observation_without_provider_probe_for_process(
-  instance: ProviderInstance,
+  instance: extdeps.llm.cli_lifecycle.ProviderInstance,
   process: WorkerProcessEvidence,
 ) -> WorkerObservation {
   WorkerObservation {
     configured_provider: instance,
     process: process,
     provider_instance: ProviderEvidenceUnobserved {
-      reason: "tmux name presence does not identify the provider process tree" as NonEmptyStr,
+      reason: "tmux name presence does not identify the provider process tree" as std.types.NonEmptyStr,
     },
-    provider_readiness: ProviderReadinessUnobserved {
-      reason: "tmux presence does not observe provider authentication or model access" as NonEmptyStr,
+    provider_readiness: extdeps.llm.cli_lifecycle.ProviderReadinessUnobserved {
+      reason: "tmux presence does not observe provider authentication or model access" as std.types.NonEmptyStr,
     },
-    tool_readiness: ToolExecutionReadinessUnobserved {
-      reason: "tmux presence does not execute a sandbox shell probe" as NonEmptyStr,
+    tool_readiness: extdeps.llm.cli_lifecycle.ToolExecutionReadinessUnobserved {
+      reason: "tmux presence does not execute a sandbox shell probe" as std.types.NonEmptyStr,
     },
     phase: WorkerPhaseUnobserved {
-      reason: "tmux presence does not observe provider progress" as NonEmptyStr,
+      reason: "tmux presence does not observe provider progress" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn worker_observation_without_provider_probe(instance: ProviderInstance) -> WorkerObservation {
+fn worker_observation_without_provider_probe(instance: extdeps.llm.cli_lifecycle.ProviderInstance) -> WorkerObservation {
   worker_observation_without_provider_probe_for_process(
     instance: instance,
     process: WorkerProcessUnobserved {
-      reason: "tmux name presence does not observe pane liveness or exit" as NonEmptyStr,
+      reason: "tmux name presence does not observe pane liveness or exit" as std.types.NonEmptyStr,
     },
   )
 }

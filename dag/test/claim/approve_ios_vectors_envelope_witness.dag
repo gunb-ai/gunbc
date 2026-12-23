@@ -1,24 +1,17 @@
 module test.claim.approve_ios_vectors_envelope_witness
 
-import std.types { Bool, String, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.output_policy { ExpectSuccess }
-import gunbc.auth.approval_device_redemption_fixtures { EnvelopeVector, envelope_vectors_fixed }
-import gunbc.approve_ios_swift_protocol_vector_tests { expected_approve_ios_protocol_vector_tests_swift }
-import v2.extdeps.languages.swift.rows { SwiftRowEmitted, SwiftRowEmissionRefused }
 
 data carrier_module_path: String = "dag/gunbc/approve_ios_swift_protocol_vector_tests.dag"
 
 fn emission_text() -> String {
-  match expected_approve_ios_protocol_vector_tests_swift() {
-    SwiftRowEmitted { source: s } => s
-    SwiftRowEmissionRefused { reason: _ } => ""
+  match gunbc.approve_ios_swift_protocol_vector_tests.expected_approve_ios_protocol_vector_tests_swift() {
+    v2.extdeps.languages.swift.rows.SwiftRowEmitted { source: s } => s
+    v2.extdeps.languages.swift.rows.SwiftRowEmissionRefused { reason: _ } => ""
   }
 }
 
 fn carrier_source() -> String {
-  let read = Filesystem.Read(path: carrier_module_path, expect: ExpectSuccess)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: carrier_module_path, expect: gunbc.output_policy.ExpectSuccess)
   if read.success { read.content } else { "" }
 }
 
@@ -26,9 +19,9 @@ fn envelope_call_needle(name: String) -> String {
   concat(concat("try envelope(\"", name), "\")")
 }
 
-fn exercised_rows() -> List<EnvelopeVector> {
+fn exercised_rows() -> std.types.List<gunbc.auth.approval_device_redemption_fixtures.EnvelopeVector> {
   let text = emission_text()
-  filter(envelope_vectors_fixed, v => text.contains(envelope_call_needle(name: v.name as String)))
+  filter(gunbc.auth.approval_device_redemption_fixtures.envelope_vectors_fixed, v => text.contains(envelope_call_needle(name: v.name as String)))
 }
 
 test fn carrier_source_carries_no_envelope_call_literal_helper() -> Bool {
@@ -44,34 +37,34 @@ test fn carrier_renders_the_rows_own_name_helper() -> Bool {
 }
 
 test fn fixture_spells_every_row_helper() -> Bool {
-  count(envelope_vectors_fixed) > 0
-    && all(envelope_vectors_fixed, v => v.name != "")
+  count(gunbc.auth.approval_device_redemption_fixtures.envelope_vectors_fixed) > 0
+    && all(gunbc.auth.approval_device_redemption_fixtures.envelope_vectors_fixed, v => v.name != "")
 }
 
 test fn some_fixture_rows_are_exercised_helper() -> Bool {
   emission_text() != "" && count(exercised_rows()) > 0
 }
 
-fn evidence_carrier_source_carries_no_envelope_call_literal() -> ProcessExit {
-  if carrier_source_carries_no_envelope_call_literal_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the carrier still hand-types an envelope name at a call site" }
+fn evidence_carrier_source_carries_no_envelope_call_literal() -> std.process.ProcessExit {
+  if carrier_source_carries_no_envelope_call_literal_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the carrier still hand-types an envelope name at a call site" }
   }
 }
 
-fn evidence_carrier_renders_the_rows_own_name() -> ProcessExit {
-  if carrier_renders_the_rows_own_name_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "at_envelope does not take a fixture row and render the row's own name" }
+fn evidence_carrier_renders_the_rows_own_name() -> std.process.ProcessExit {
+  if carrier_renders_the_rows_own_name_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "at_envelope does not take a fixture row and render the row's own name" }
   }
 }
 
-fn evidence_fixture_spells_every_row() -> ProcessExit {
-  if fixture_spells_every_row_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the fixture carries a row with no name" }
+fn evidence_fixture_spells_every_row() -> std.process.ProcessExit {
+  if fixture_spells_every_row_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the fixture carries a row with no name" }
   }
 }
 
-fn evidence_some_fixture_rows_are_exercised() -> ProcessExit {
-  if some_fixture_rows_are_exercised_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "no fixture envelope row is exercised by the emitted Swift" }
+fn evidence_some_fixture_rows_are_exercised() -> std.process.ProcessExit {
+  if some_fixture_rows_are_exercised_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "no fixture envelope row is exercised by the emitted Swift" }
   }
 }

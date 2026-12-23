@@ -1,87 +1,59 @@
 module v2.test.claim.parameter_reference
 
 
-import std.algebra { empty_map, map_insert, Cons, Empty, FreeMonoid, PartialFunction, list_snoc_item }
-import extdeps.communication.medium { Lossless, Medium }
-import std.occurrence_identity { LexicalValueOccurrence, NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted, OccurrenceSynthetic }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.reference_closure { ReferenceOwnerless, ReferenceOwnership, ReferencesOwned, reference_closure_ownership }
-import v2.compiler.resolve { empty_module_outcome_index, NotDeclaring, FrameKind, LexicalBinding, LexicalUntyped, LexicalDeclared, LexicalValued, LexicalOwedFormal, LexicalFrame, Namespace, ParameterFrame, ResolveContext, ResolvedTree, ScopeFrame, TypeParameterFrame, empty_canonical_symbol_set, resolved_tree_lexical_binding, resolve_node, scope_from_namespace }
-import v2.compiler.source_authority { DagSourceReadWitness, text_set_of }
-import v2.compiler.eval { eval_context_with_semantics, eval_with_context, inputs_root_only }
-import v2.compiler.infer { InferredFacts, InferredTree, inferred_facts_resolved_type, inferred_facts_witness_for_node }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.std.witness { Holds, Violates }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation, v2_evaluator_interpretation_structure_witness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { List, Map }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.declaration_marker { test_code_index_empty }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, Atom, Node, Symbol, TypeNode, node_subtree_nodes }
-import std.optional { optional_eq, Absent, Optional, Present, optional_present, optional_absent }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional, lexical_reference_label_optional, lexical_reference_node, parameter_reference_node, parameter_reference_path_optional, qualified_name_from_dotted_string }
-import v2.std.resolution_policy { NamespaceOnlyY }
-import v2.std.symbol_index { empty_symbol_index, symbol_index_lookup }
-import v2.std.text { String }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data pr_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data pr_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^parameter_reference_artifact,
   file_path: "src/v2/pilot/parameter_reference_pilot.dag"
 }
 
-fn pr_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn pr_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: pr_artifact,
         compilation_unit: ^parameter_reference_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 data pr_program_source: String = "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Pos {\n  x\n}\n\nfn g(x: Int) -> Int {\n  x\n}\n\nfn h(x: Int) -> Int {\n  let z = 1\n  z\n}\n\nfn k(a: Int) -> fn(Int) -> Int {\n  fn(y) { y }\n}\n"
 
-fn pr_program_parameter_paths() -> Optional<FreeMonoid<QualifiedName>> {
+fn pr_program_parameter_paths() -> std.optional.Optional<std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>> {
   match pr_assemble(src: pr_program_source) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: t, diagnostics: _ } =>
-      optional_present(value: fold(node_subtree_nodes(root: t.root), init: Empty, f: fn(acc, n) {
-        match parameter_reference_path_optional(node: n) {
-          Present { value: path } => list_snoc_item(xs: acc, item: path)
-          Absent => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      std.optional.optional_present(value: fold(v2.std.node.node_subtree_nodes(root: t.root), init: std.algebra.Empty, f: fn(acc, n) {
+        match v2.std.qualified_name.parameter_reference_path_optional(node: n) {
+          std.optional.Present { value: path } => std.algebra.list_snoc_item(xs: acc, item: path)
+          std.optional.Absent => acc
         }
       }))
   }
 }
 
-fn pr_qn(dotted: String) -> QualifiedName {
-  qualified_name_from_dotted_string(dotted: dotted)
+fn pr_qn(dotted: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
 }
 
-fn pr_paths_hold(pred: fn(FreeMonoid<QualifiedName>) -> Bool) -> Bool {
+fn pr_paths_hold(pred: fn(std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>) -> Bool) -> Bool {
   match pr_program_parameter_paths() {
-    Present { value: paths } => pred(paths)
-    Absent => false
+    std.optional.Present { value: paths } => pred(paths)
+    std.optional.Absent => false
   }
 }
 
-fn pr_paths_contain(paths: FreeMonoid<QualifiedName>, path: QualifiedName) -> Bool {
+fn pr_paths_contain(paths: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>, path: v2.std.qualified_name.QualifiedName) -> Bool {
   fold(paths, init: false, f: fn(acc, q) { acc || (q == path) })
 }
 
@@ -95,10 +67,10 @@ test fn pr_named_fn_parameter_is_a_parameter_reference_holds() -> Bool {
 
 data pr_let_shadowing_source: String = "module p\n\nfn h(x: Int) -> Int {\n  let x = 1\n  x\n}\n"
 
-fn pr_let_shadowing_reason() -> Symbol {
+fn pr_let_shadowing_reason() -> v2.std.node.Symbol {
   match pr_assemble(src: pr_let_shadowing_source) {
-    Accepted { value: _, diagnostics: _ } => ^pr_accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^pr_accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 
@@ -114,109 +86,109 @@ test fn pr_lambda_parameter_binds_lexically_holds() -> Bool {
 }
 
 type PrLexicalRead {
-  label: Symbol
-  binding: Optional<LexicalBinding>
+  label: v2.std.node.Symbol
+  binding: std.optional.Optional<v2.compiler.resolve.LexicalBinding>
 }
 
-fn pr_program_lexical_reads() -> Optional<FreeMonoid<PrLexicalRead>> {
+fn pr_program_lexical_reads() -> std.optional.Optional<std.algebra.FreeMonoid<PrLexicalRead>> {
   match pr_assemble(src: pr_program_source) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: t, diagnostics: _ } =>
-      optional_present(value: fold(node_subtree_nodes(root: t.root), init: Empty, f: fn(acc, n) {
-        match lexical_reference_label_optional(node: n) {
-          Present { value: label } =>
-            list_snoc_item(xs: acc, item: PrLexicalRead { label: label, binding: resolved_tree_lexical_binding(tree: t, reference: n) })
-          Absent => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      std.optional.optional_present(value: fold(v2.std.node.node_subtree_nodes(root: t.root), init: std.algebra.Empty, f: fn(acc, n) {
+        match v2.std.qualified_name.lexical_reference_label_optional(node: n) {
+          std.optional.Present { value: label } =>
+            std.algebra.list_snoc_item(xs: acc, item: PrLexicalRead { label: label, binding: v2.compiler.resolve.resolved_tree_lexical_binding(tree: t, reference: n) })
+          std.optional.Absent => acc
         }
       }))
   }
 }
 
-fn pr_lexical_read_of(reads: FreeMonoid<PrLexicalRead>, label: Symbol) -> Optional<PrLexicalRead> {
-  fold(reads, init: Absent, f: fn(acc, r) {
+fn pr_lexical_read_of(reads: std.algebra.FreeMonoid<PrLexicalRead>, label: v2.std.node.Symbol) -> std.optional.Optional<PrLexicalRead> {
+  fold(reads, init: std.optional.Absent, f: fn(acc, r) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if r.label == label { optional_present(value: r) } else { Absent }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if r.label == label { std.optional.optional_present(value: r) } else { std.optional.Absent }
     }
   })
 }
 
-fn pr_site_is_minted(site: NodeOccurrenceIdentity) -> Bool {
+fn pr_site_is_minted(site: std.occurrence_identity.NodeOccurrenceIdentity) -> Bool {
   match site {
-    OccurrenceMinted { id: _ } => true
+    std.occurrence_identity.OccurrenceMinted { id: _ } => true
     _ => false
   }
 }
 
 test fn pr_let_reference_is_lexical_with_recorded_binder_holds() -> Bool {
   match pr_program_lexical_reads() {
-    Absent => false
-    Present { value: reads } =>
+    std.optional.Absent => false
+    std.optional.Present { value: reads } =>
       match pr_lexical_read_of(reads: reads, label: ^z) {
-        Present { value: r } =>
+        std.optional.Present { value: r } =>
           match r.binding {
-            Present { value: b } => pr_site_is_minted(site: b.binder_site) && match b.standing {
-              LexicalValued { node: _ } => true
-              LexicalDeclared { node: _ } => false
-              LexicalOwedFormal { field_type: _ } => false
-              LexicalUntyped => false
+            std.optional.Present { value: b } => pr_site_is_minted(site: b.binder_site) && match b.standing {
+              v2.compiler.resolve.LexicalValued { node: _ } => true
+              v2.compiler.resolve.LexicalDeclared { node: _ } => false
+              v2.compiler.resolve.LexicalOwedFormal { field_type: _ } => false
+              v2.compiler.resolve.LexicalUntyped => false
             }
-            Absent => false
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
   }
 }
 
 test fn pr_lambda_reference_is_lexical_with_declared_type_holds() -> Bool {
   match pr_program_lexical_reads() {
-    Absent => false
-    Present { value: reads } =>
+    std.optional.Absent => false
+    std.optional.Present { value: reads } =>
       match pr_lexical_read_of(reads: reads, label: ^y) {
-        Present { value: r } =>
+        std.optional.Present { value: r } =>
           match r.binding {
-            Present { value: b } =>
+            std.optional.Present { value: b } =>
               pr_site_is_minted(site: b.binder_site) && match b.standing {
-                LexicalDeclared { node: _ } => true
-                LexicalValued { node: _ } => false
-                LexicalOwedFormal { field_type: _ } => false
-                LexicalUntyped => false
+                v2.compiler.resolve.LexicalDeclared { node: _ } => true
+                v2.compiler.resolve.LexicalValued { node: _ } => false
+                v2.compiler.resolve.LexicalOwedFormal { field_type: _ } => false
+                v2.compiler.resolve.LexicalUntyped => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
   }
 }
 
 fn pr_lambda_grounding_matches_recorded() -> Bool {
   match pr_assemble(src: pr_program_source) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: inferred, diagnostics: _ } =>
-          fold(node_subtree_nodes(root: inferred.root), init: false, f: fn(acc, n) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          fold(v2.std.node.node_subtree_nodes(root: inferred.root), init: false, f: fn(acc, n) {
             if acc {
               true
-            } else if lexical_reference_label_optional(node: n) == optional_present(value: ^y) {
-              match resolved_tree_lexical_binding(tree: resolved, reference: n) {
-                Present { value: b } =>
-                  match inferred_facts_witness_for_node(tree: inferred, node: n) {
-                    Holds { value: facts } =>
-                      match inferred_facts_resolved_type(facts: facts) {
-                        Holds { value: ty } =>
+            } else if v2.std.qualified_name.lexical_reference_label_optional(node: n) == std.optional.optional_present(value: ^y) {
+              match v2.compiler.resolve.resolved_tree_lexical_binding(tree: resolved, reference: n) {
+                std.optional.Present { value: b } =>
+                  match v2.compiler.infer.inferred_facts_witness_for_node(tree: inferred, node: n) {
+                    v2.std.witness.Holds { value: facts } =>
+                      match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+                        v2.std.witness.Holds { value: ty } =>
                           match b.standing {
-                            LexicalDeclared { node: d } => node_same_occurrence(a: d, b: ty)
-                            LexicalValued { node: _ } => false
-                            LexicalOwedFormal { field_type: _ } => false
-                            LexicalUntyped => false
+                            v2.compiler.resolve.LexicalDeclared { node: d } => v2.std.node.node_same_occurrence(a: d, b: ty)
+                            v2.compiler.resolve.LexicalValued { node: _ } => false
+                            v2.compiler.resolve.LexicalOwedFormal { field_type: _ } => false
+                            v2.compiler.resolve.LexicalUntyped => false
                           }
-                        Violates { diagnostic: _ } => false
+                        v2.std.witness.Violates { diagnostic: _ } => false
                       }
-                    Violates { diagnostic: _ } => false
+                    v2.std.witness.Violates { diagnostic: _ } => false
                   }
-                Absent => false
+                std.optional.Absent => false
               }
             } else {
               false
@@ -230,152 +202,152 @@ test fn pr_lambda_reference_grounds_through_recorded_binding_holds() -> Bool {
   pr_lambda_grounding_matches_recorded()
 }
 
-data pr_binder_site: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 41 } }
+data pr_binder_site: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 41 } }
 
-data pr_lexical_binders: Map<Symbol, LexicalBinding> = map_insert(empty_map(), ^pr_x, LexicalBinding { binder_site: pr_binder_site, standing: LexicalUntyped })
+data pr_lexical_binders: std.types.Map<v2.std.node.Symbol, v2.compiler.resolve.LexicalBinding> = std.algebra.map_insert(std.algebra.empty_map(), ^pr_x, v2.compiler.resolve.LexicalBinding { binder_site: pr_binder_site, standing: v2.compiler.resolve.LexicalUntyped })
 
-fn pr_ctx(kind: FrameKind) -> ResolveContext {
-  let namespace = Namespace {
-    bindings: empty_map(),
-    canonical_symbols: empty_canonical_symbol_set(),
-    symbol_index: empty_symbol_index(),
+fn pr_ctx(kind: v2.compiler.resolve.FrameKind) -> v2.compiler.resolve.ResolveContext {
+  let namespace = v2.compiler.resolve.Namespace {
+    bindings: std.algebra.empty_map(),
+    canonical_symbols: v2.compiler.resolve.empty_canonical_symbol_set(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
     module_qn: pr_qn(dotted: "m"),
-    test_code: test_code_index_empty(),
+    test_code: v2.std.declaration_marker.test_code_index_empty(),
     declared_in: pr_qn(dotted: "m"),
-    imported_origins: empty_map(),
-    module_outcomes: empty_module_outcome_index()
+    imported_origins: std.algebra.empty_map(),
+    module_outcomes: v2.compiler.resolve.empty_module_outcome_index()
   }
-  ResolveContext {
-    scope: ScopeFrame {
-      locals: map_insert(empty_map(), ^pr_x, ^pr_x),
-      outer: scope_from_namespace(namespace: namespace),
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.ScopeFrame {
+      locals: std.algebra.map_insert(std.algebra.empty_map(), ^pr_x, ^pr_x),
+      outer: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
       kind: kind
     },
-    type_scope: scope_from_namespace(namespace: namespace),
+    type_scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
     namespace: namespace,
-    policy: NamespaceOnlyY,
+    policy: v2.std.resolution_policy.NamespaceOnlyY,
     position: pr_qn(dotted: "m"),
-    lm: dag_language_model(),
+    lm: v2.extdeps.languages.dag.dag_language_model(),
     under_module_root: false,
-    declaring: NotDeclaring,
-    reference_category: LexicalValueOccurrence
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence
   }
 }
 
-data pr_x_atom: Node = Node { kind: TypeNode { connective: Atom { identity: ^pr_x } }, children: [], occurrence_id: OccurrenceSynthetic }
+data pr_x_atom: v2.std.node.Node = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^pr_x } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 
 test fn pr_unindexed_parameter_path_refuses_at_resolve_holds() -> Bool {
-  let refused = match resolve_node(ctx: pr_ctx(kind: ParameterFrame { arrow_path: pr_qn(dotted: "m.f") }), n: pr_x_atom) {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^resolve_reason_parameter_path_not_indexed
-    Accepted { value: _, diagnostics: _ } => false
+  let refused = match v2.compiler.resolve.resolve_node(ctx: pr_ctx(kind: (v2.compiler.resolve.ParameterFrame { arrow_path: pr_qn(dotted: "m.f") })), n: pr_x_atom) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_parameter_path_not_indexed
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
-  let lexical_accepts = match resolve_node(ctx: pr_ctx(kind: LexicalFrame { binders: pr_lexical_binders }), n: pr_x_atom_minted) {
-    Accepted { value: v, diagnostics: _ } => lexical_reference_label_optional(node: v) == optional_present(value: ^pr_x)
-    Rejected { diagnostics: _ } => false
+  let lexical_accepts = match v2.compiler.resolve.resolve_node(ctx: pr_ctx(kind: (v2.compiler.resolve.LexicalFrame { binders: pr_lexical_binders })), n: pr_x_atom_minted) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v2.std.qualified_name.lexical_reference_label_optional(node: v) == std.optional.optional_present(value: ^pr_x)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
   refused && lexical_accepts
 }
 
-data pr_x_atom_minted: Node = Node { kind: TypeNode { connective: Atom { identity: ^pr_x } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 42 } } }
+data pr_x_atom_minted: v2.std.node.Node = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^pr_x } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 42 } } }
 
 test fn pr_unkeyed_lexical_reference_refuses_and_type_parameter_stays_atom_holds() -> Bool {
-  let refused = match resolve_node(ctx: pr_ctx(kind: LexicalFrame { binders: pr_lexical_binders }), n: pr_x_atom) {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^resolve_reason_lexical_reference_unkeyed
-    Accepted { value: _, diagnostics: _ } => false
+  let refused = match v2.compiler.resolve.resolve_node(ctx: pr_ctx(kind: (v2.compiler.resolve.LexicalFrame { binders: pr_lexical_binders })), n: pr_x_atom) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_lexical_reference_unkeyed
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
-  let type_param_atom = match resolve_node(ctx: pr_ctx(kind: TypeParameterFrame { binders: empty_map(), owner: optional_absent() }), n: pr_x_atom) {
-    Accepted { value: v, diagnostics: _ } => node_same_occurrence(a: v, b: pr_x_atom)
-    Rejected { diagnostics: _ } => false
+  let type_param_atom = match v2.compiler.resolve.resolve_node(ctx: pr_ctx(kind: (v2.compiler.resolve.TypeParameterFrame { binders: std.algebra.empty_map(), owner: std.optional.optional_absent() })), n: pr_x_atom) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v2.std.node.node_same_occurrence(a: v, b: pr_x_atom)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
   refused && type_param_atom
 }
 
 test fn pr_eval_lexical_reference_miss_refuses_holds() -> Bool {
-  let reference = lexical_reference_node(label: ^pr_x, occurrence_id: OccurrenceSynthetic)
-  match eval_with_context(
-    tree: InferredTree { root: reference, facts: PartialFunction { lookup: pr_facts_lookup } },
-    context: eval_context_with_semantics(
+  let reference = v2.std.qualified_name.lexical_reference_node(label: ^pr_x, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  match v2.compiler.eval.eval_with_context(
+    tree: (v2.compiler.inferred_tree.InferredTree { root: reference, facts: (std.algebra.PartialFunction { lookup: pr_facts_lookup }) }),
+    context: v2.compiler.eval.eval_context_with_semantics(
       runtime_identity: ^parameter_reference_runtime_id,
-      interpretation: v2_evaluator_interpretation(),
-      structure_witness: v2_evaluator_interpretation_structure_witness()
+      interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+      structure_witness: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation_structure_witness()
     ),
-    inputs: inputs_root_only(root: reference)
+    inputs: v2.compiler.eval.inputs_root_only(root: reference)
   ) {
-    Rejected { diagnostics: d } => d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn pr_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
+fn pr_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: key,
     algebra: key,
-    descent: termination_proof_witness_for_node(n: key)
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
   ))
 }
 
 test fn pr_eval_refuses_a_parameter_reference_holds() -> Bool {
-  let reference = parameter_reference_node(qn: pr_qn(dotted: "p.f.x"), occurrence_id: OccurrenceSynthetic)
-  match eval_with_context(
-    tree: InferredTree { root: reference, facts: PartialFunction { lookup: pr_facts_lookup } },
-    context: eval_context_with_semantics(
+  let reference = v2.std.qualified_name.parameter_reference_node(qn: pr_qn(dotted: "p.f.x"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  match v2.compiler.eval.eval_with_context(
+    tree: (v2.compiler.inferred_tree.InferredTree { root: reference, facts: (std.algebra.PartialFunction { lookup: pr_facts_lookup }) }),
+    context: v2.compiler.eval.eval_context_with_semantics(
       runtime_identity: ^parameter_reference_runtime_id,
-      interpretation: v2_evaluator_interpretation(),
-      structure_witness: v2_evaluator_interpretation_structure_witness()
+      interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+      structure_witness: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation_structure_witness()
     ),
-    inputs: inputs_root_only(root: reference)
+    inputs: v2.compiler.eval.inputs_root_only(root: reference)
   ) {
-    Rejected { diagnostics: d } => d.head.reason == ^eval_rejected_parameter_reference_unbound
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^eval_rejected_parameter_reference_unbound
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn pr_ownership_is_owned(ownership: ReferenceOwnership) -> Bool {
+fn pr_ownership_is_owned(ownership: v2.compiler.reference_closure.ReferenceOwnership) -> Bool {
   match ownership {
-    ReferencesOwned => true
-    ReferenceOwnerless { target: _, at: _ } => false
+    v2.compiler.reference_closure.ReferencesOwned => true
+    v2.compiler.reference_closure.ReferenceOwnerless { target: _, at: _ } => false
   }
 }
 
 test fn pr_parameter_reference_pulls_no_module_holds() -> Bool {
-  let parameter = parameter_reference_node(qn: pr_qn(dotted: "q.f.x"), occurrence_id: OccurrenceSynthetic)
-  let declaration = declaration_reference_node(qn: pr_qn(dotted: "q.T"), occurrence_id: OccurrenceSynthetic)
-  let no_members = text_set_of(names: [])
-  (pr_ownership_is_owned(ownership: reference_closure_ownership(resolved: parameter, import_targets: Empty, roster: no_members)) == true)
-    && (pr_ownership_is_owned(ownership: reference_closure_ownership(resolved: declaration, import_targets: Empty, roster: no_members)) == false)
+  let parameter = v2.std.qualified_name.parameter_reference_node(qn: pr_qn(dotted: "q.f.x"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  let declaration = v2.std.qualified_name.declaration_reference_node(qn: pr_qn(dotted: "q.T"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  let no_members = v2.compiler.source_authority.text_set_of(names: [])
+  (pr_ownership_is_owned(ownership: v2.compiler.reference_closure.reference_closure_ownership(resolved: parameter, import_targets: std.algebra.Empty, roster: no_members)) == true)
+    && (pr_ownership_is_owned(ownership: v2.compiler.reference_closure.reference_closure_ownership(resolved: declaration, import_targets: std.algebra.Empty, roster: no_members)) == false)
 }
 
 test fn pr_parameter_and_declaration_markers_are_disjoint_holds() -> Bool {
   let path = pr_qn(dotted: "q.f.x")
-  let parameter = parameter_reference_node(qn: path, occurrence_id: OccurrenceSynthetic)
-  let declaration = declaration_reference_node(qn: path, occurrence_id: OccurrenceSynthetic)
-  (parameter_reference_path_optional(node: parameter) == optional_present(value: path))
-    && (declaration_reference_path_optional(node: parameter) == Absent)
-    && (declaration_reference_path_optional(node: declaration) == optional_present(value: path))
-    && (parameter_reference_path_optional(node: declaration) == Absent)
+  let parameter = v2.std.qualified_name.parameter_reference_node(qn: path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  let declaration = v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  (v2.std.qualified_name.parameter_reference_path_optional(node: parameter) == std.optional.optional_present(value: path))
+    && (v2.std.qualified_name.declaration_reference_path_optional(node: parameter) == std.optional.Absent)
+    && (v2.std.qualified_name.declaration_reference_path_optional(node: declaration) == std.optional.optional_present(value: path))
+    && (v2.std.qualified_name.parameter_reference_path_optional(node: declaration) == std.optional.Absent)
 }
 
 
 type PrGrounding {
-  f_grounded: Optional<Node>
-  g_grounded: Optional<Node>
-  f_declared: Optional<Node>
-  g_declared: Optional<Node>
+  f_grounded: std.optional.Optional<v2.std.node.Node>
+  g_grounded: std.optional.Optional<v2.std.node.Node>
+  f_declared: std.optional.Optional<v2.std.node.Node>
+  g_declared: std.optional.Optional<v2.std.node.Node>
 }
 
-fn pr_grounded_in(inferred: InferredTree, path: QualifiedName) -> Optional<Node> {
-  fold(node_subtree_nodes(root: inferred.root), init: Absent, f: fn(acc, n) {
+fn pr_grounded_in(inferred: v2.compiler.inferred_tree.InferredTree, path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: inferred.root), init: std.optional.Absent, f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        if parameter_reference_path_optional(node: n) == optional_present(value: path) {
-          match inferred_facts_witness_for_node(tree: inferred, node: n) {
-            Holds { value: facts } =>
-              match inferred_facts_resolved_type(facts: facts) {
-                Holds { value: ty } => optional_present(value: ty)
-                Violates { diagnostic: _ } => Absent
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if v2.std.qualified_name.parameter_reference_path_optional(node: n) == std.optional.optional_present(value: path) {
+          match v2.compiler.infer.inferred_facts_witness_for_node(tree: inferred, node: n) {
+            v2.std.witness.Holds { value: facts } =>
+              match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+                v2.std.witness.Holds { value: ty } => std.optional.optional_present(value: ty)
+                v2.std.witness.Violates { diagnostic: _ } => std.optional.Absent
               }
-            Violates { diagnostic: _ } => Absent
+            v2.std.witness.Violates { diagnostic: _ } => std.optional.Absent
           }
         } else { acc }
     }
@@ -383,18 +355,18 @@ fn pr_grounded_in(inferred: InferredTree, path: QualifiedName) -> Optional<Node>
 }
 
 fn pr_program_grounding() -> PrGrounding {
-  let ungrounded = PrGrounding { f_grounded: Absent, g_grounded: Absent, f_declared: Absent, g_declared: Absent }
+  let ungrounded = PrGrounding { f_grounded: std.optional.Absent, g_grounded: std.optional.Absent, f_declared: std.optional.Absent, g_declared: std.optional.Absent }
   match pr_assemble(src: pr_program_source) {
-    Rejected { diagnostics: _ } => ungrounded
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Rejected { diagnostics: _ } => ungrounded
-        Accepted { value: inferred, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ungrounded
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => ungrounded
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
           PrGrounding {
             f_grounded: pr_grounded_in(inferred: inferred, path: pr_qn(dotted: "p.f.x")),
             g_grounded: pr_grounded_in(inferred: inferred, path: pr_qn(dotted: "p.g.x")),
-            f_declared: symbol_index_lookup(index: resolved.resolved_declarations, qualified_path: pr_qn(dotted: "p.f.x")),
-            g_declared: symbol_index_lookup(index: resolved.resolved_declarations, qualified_path: pr_qn(dotted: "p.g.x"))
+            f_declared: v2.std.symbol_index.symbol_index_lookup(index: resolved.resolved_declarations, qualified_path: pr_qn(dotted: "p.f.x")),
+            g_declared: v2.std.symbol_index.symbol_index_lookup(index: resolved.resolved_declarations, qualified_path: pr_qn(dotted: "p.g.x"))
           }
       }
   }
@@ -403,21 +375,21 @@ fn pr_program_grounding() -> PrGrounding {
 test fn pr_parameter_grounds_through_the_index_holds() -> Bool {
   let g = pr_program_grounding()
   match g.f_grounded {
-    Present { value: _ } =>
-      (optional_eq(a: g.f_grounded, b: g.f_declared, eq: fn(p, q) { node_same_occurrence(a: p, b: q) })) && (optional_eq(a: g.g_grounded, b: g.g_declared, eq: fn(p, q) { node_same_occurrence(a: p, b: q) })) && (!optional_eq(a: g.f_grounded, b: g.g_grounded, eq: fn(p, q) { node_same_occurrence(a: p, b: q) }))
-    Absent => false
+    std.optional.Present { value: _ } =>
+      (std.optional.optional_eq(a: g.f_grounded, b: g.f_declared, eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })) && (std.optional.optional_eq(a: g.g_grounded, b: g.g_declared, eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })) && (!std.optional.optional_eq(a: g.f_grounded, b: g.g_grounded, eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) }))
+    std.optional.Absent => false
   }
 }
 
 data pr_named_call_deficit_source: String = "module p\n\nfn g(x: Int) -> Int {\n  x\n}\n\nfn u() -> Int {\n  g()\n}\n"
 
-fn pr_named_call_deficit_reason() -> Symbol {
+fn pr_named_call_deficit_reason() -> v2.std.node.Symbol {
   match pr_assemble(src: pr_named_call_deficit_source) {
-    Rejected { diagnostics: _ } => ^pr_resolve_refused
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Accepted { value: _, diagnostics: _ } => ^pr_accepted
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^pr_resolve_refused
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^pr_accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       }
   }
 }

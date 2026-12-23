@@ -1,46 +1,35 @@
 module gunbc.host.hostname_converge_step
 
-import std.types { String }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.host.host_hostname_converge { hostname_converge_receipt_path }
-import v2.std.diagnostic { Outcome }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-}
 
-data gunbc_ci_hostname_converge_dispatch_admission_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_hostname_converge_dispatch_admission_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_cli",
   function: "fleet_converge_hostname_converge_dispatch_admission_wet",
 )
 
-data gunbc_ci_hostname_converge_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_hostname_converge_plan_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_cli",
   function: "fleet_converge_hostname_converge_plan_wet",
 )
 
-data gunbc_ci_hostname_converge_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_hostname_converge_apply_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_cli",
   function: "fleet_converge_hostname_converge_apply_wet",
 )
 
-data gunbc_ci_hostname_converge_read_back_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_hostname_converge_read_back_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_cli",
   function: "fleet_converge_hostname_converge_read_back_wet",
 )
 
-data gunbc_ci_hostname_converge_readopt_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_hostname_converge_readopt_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_cli",
   function: "fleet_converge_hostname_converge_readopt_wet",
 )
 
-fn gunbc_ci_hostname_converge_invoke(target: GunbcRunStepTarget) -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_hostname_converge_invoke(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: target,
-    receipt_rel: hostname_converge_receipt_path as String
+    receipt_rel: gunbc.host.host_hostname_converge.hostname_converge_receipt_path as String
   )
 }

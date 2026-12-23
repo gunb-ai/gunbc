@@ -1,18 +1,5 @@
 module gunbc.systemd_run_transient
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import extdeps.systemd.systemd_run { systemd_run_command_argument_words }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, EmitArtifactThenThinRun }
-import std.operation_argv { ArgvMaterialization, ArgvMaterialized, ArgvMaterializationRefused, operation_argv_bind_text_list, operation_argv_cause_label, shell_materialize_operation_argv }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,FleetLegKind,FleetSshExecutionContext, SshTarget }
-import gunbc.typed_argv_exec { 
-  typed_argv_exec_over_fleet_ssh,
-  typed_argv_exec_over_ssh,
-  typed_argv_shell_safe_refusal_argv,
-  TypedArgvExecOutcome,
-  TypedArgvExecConverged,
-  TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 
 data systemd_run_transient_path: String = "dag/extdeps/systemd/systemd_run.dag"
 data systemd_run_transient_service: String = "systemd.SystemdRun"
@@ -27,21 +14,21 @@ type SystemdRunTransientWaitOutcome
   = SystemdRunTransientWaitCompleted { exit_code: Int, stdout: String, stderr: String }
   | SystemdRunTransientWaitTransportRefused { reason: String }
 
-fn systemd_run_transient_operation_argv(command: ArgvCommand) -> ArgvMaterialization {
-  shell_materialize_operation_argv(
+fn systemd_run_transient_operation_argv(command: extdeps.exec.command.ArgvCommand) -> std.operation_argv.ArgvMaterialization {
+  std.operation_argv.shell_materialize_operation_argv(
     systemd_run_transient_path,
     systemd_run_transient_service,
     systemd_run_transient_operation,
-    [operation_argv_bind_text_list(name: "command_argv", items: systemd_run_command_argument_words(command: command))]
+    [std.operation_argv.operation_argv_bind_text_list(name: "command_argv", items: extdeps.systemd.systemd_run.systemd_run_command_argument_words(command: command))]
   )
 }
 
-fn systemd_run_transient_wait_operation_argv(command: ArgvCommand) -> ArgvMaterialization {
-  shell_materialize_operation_argv(
+fn systemd_run_transient_wait_operation_argv(command: extdeps.exec.command.ArgvCommand) -> std.operation_argv.ArgvMaterialization {
+  std.operation_argv.shell_materialize_operation_argv(
     systemd_run_transient_path,
     systemd_run_transient_service,
     systemd_run_transient_wait_operation,
-    [operation_argv_bind_text_list(name: "command_argv", items: systemd_run_command_argument_words(command: command))]
+    [std.operation_argv.operation_argv_bind_text_list(name: "command_argv", items: extdeps.systemd.systemd_run.systemd_run_command_argument_words(command: command))]
   )
 }
 
@@ -53,69 +40,69 @@ fn systemd_run_transient_outcome_from_result(success: Bool, stdout: String, stde
   }
 }
 
-fn systemd_run_transient_local(command: ArgvCommand) -> SystemdRunTransientOutcome {
-  let result = systemd.SystemdRun.RunTransient(command_argv: systemd_run_command_argument_words(command: command))
+fn systemd_run_transient_local(command: extdeps.exec.command.ArgvCommand) -> SystemdRunTransientOutcome {
+  let result = extdeps.systemd.systemd_run.systemd.SystemdRun.RunTransient(command_argv: extdeps.systemd.systemd_run.systemd_run_command_argument_words(command: command))
   systemd_run_transient_outcome_from_result(success: result.success, stdout: result.stdout, stderr: result.stderr)
 }
 
-fn systemd_run_transient_outcome_from_exec(outcome: TypedArgvExecOutcome) -> SystemdRunTransientOutcome {
+fn systemd_run_transient_outcome_from_exec(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> SystemdRunTransientOutcome {
   match outcome {
-    TypedArgvExecConverged { result: r } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       systemd_run_transient_outcome_from_result(success: r.success, stdout: r.stdout, stderr: r.stderr)
-      TypedArgvExecOverran { deadline: d } => SystemdRunTransientRefused { reason: typed_argv_exec_overran_reason(leg_hint: "systemd transient run", deadline: d) }
-    TypedArgvExecRefused { reason: why } => SystemdRunTransientRefused { reason: why }
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => SystemdRunTransientRefused { reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "systemd transient run", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => SystemdRunTransientRefused { reason: why }
   }
 }
 
-fn systemd_run_transient_ssh_argv(host: NonEmptyStr, argv: List<String>) -> SystemdRunTransientOutcome {
-  match typed_argv_shell_safe_refusal_argv(argv: argv) {
+fn systemd_run_transient_ssh_argv(host: std.types.NonEmptyStr, argv: std.types.List<String>) -> SystemdRunTransientOutcome {
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
     Present { value: why } => SystemdRunTransientRefused { reason: why }
-    Absent => systemd_run_transient_outcome_from_exec(outcome: typed_argv_exec_over_ssh(host: host, argv: argv))
+    Absent => systemd_run_transient_outcome_from_exec(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: host, argv: argv))
   }
 }
 
-fn systemd_run_transient_ssh(host: NonEmptyStr, command: ArgvCommand) -> SystemdRunTransientOutcome {
+fn systemd_run_transient_ssh(host: std.types.NonEmptyStr, command: extdeps.exec.command.ArgvCommand) -> SystemdRunTransientOutcome {
   match systemd_run_transient_operation_argv(command: command) {
-    ArgvMaterialized { argv: materialized } => systemd_run_transient_ssh_argv(host: host, argv: materialized)
-    ArgvMaterializationRefused { at: _, cause: c } =>
-      SystemdRunTransientRefused { reason: operation_argv_cause_label(cause: c) }
+    std.operation_argv.ArgvMaterialized { argv: materialized } => systemd_run_transient_ssh_argv(host: host, argv: materialized)
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: c } =>
+      SystemdRunTransientRefused { reason: std.operation_argv.operation_argv_cause_label(cause: c) }
   }
 }
 
 fn systemd_run_transient_fleet_ssh(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  command: ArgvCommand,
-  kind: FleetLegKind,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  command: extdeps.exec.command.ArgvCommand,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> SystemdRunTransientOutcome {
   match systemd_run_transient_operation_argv(command: command) {
-    ArgvMaterialized { argv: materialized } =>
+    std.operation_argv.ArgvMaterialized { argv: materialized } =>
       systemd_run_transient_outcome_from_exec(
-        outcome: typed_argv_exec_over_fleet_ssh(kind: kind,target: target, context: context, argv: materialized),
+        outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: kind,target: target, context: context, argv: materialized),
       )
-    ArgvMaterializationRefused { at: _, cause: c } =>
-      SystemdRunTransientRefused { reason: operation_argv_cause_label(cause: c) }
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: c } =>
+      SystemdRunTransientRefused { reason: std.operation_argv.operation_argv_cause_label(cause: c) }
   }
 }
 
 fn systemd_run_transient_read(
-  transport: HostEffectTransport,
-  command: ArgvCommand,
-  kind: FleetLegKind,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  command: extdeps.exec.command.ArgvCommand,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> SystemdRunTransientOutcome {
   match transport {
-    LocalShell => systemd_run_transient_local(command: command)
-    SshShell { ssh_host: h } => systemd_run_transient_ssh(host: h, command: command)
+    gunbc.host.host_effect.LocalShell => systemd_run_transient_local(command: command)
+    gunbc.host.host_effect.SshShell { ssh_host: h } => systemd_run_transient_ssh(host: h, command: command)
     FleetSsh { target: t, context: c, kind: _ } => systemd_run_transient_fleet_ssh(target: t, context: c, command: command, kind: kind)
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       SystemdRunTransientRefused {
         reason: "systemd-run transient start refused EmitArtifactThenThinRun transport",
       }
   }
 }
 
-fn systemd_run_transient_wait_local(command: ArgvCommand) -> SystemdRunTransientWaitOutcome {
-  let result = systemd.SystemdRun.RunTransientAndWait(command_argv: systemd_run_command_argument_words(command: command))
+fn systemd_run_transient_wait_local(command: extdeps.exec.command.ArgvCommand) -> SystemdRunTransientWaitOutcome {
+  let result = extdeps.systemd.systemd_run.systemd.SystemdRun.RunTransientAndWait(command_argv: extdeps.systemd.systemd_run.systemd_run_command_argument_words(command: command))
   systemd_run_transient_wait_outcome_from_result(
     exit_code: result.exit_code,
     stdout: result.stdout,
@@ -136,63 +123,63 @@ fn systemd_run_transient_wait_outcome_from_result(
 }
 
 fn systemd_run_transient_wait_outcome_from_exec(
-  outcome: TypedArgvExecOutcome,
+  outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome,
 ) -> SystemdRunTransientWaitOutcome {
   match outcome {
-    TypedArgvExecConverged { result: result } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: result } =>
       systemd_run_transient_wait_outcome_from_result(
         exit_code: result.exit_code,
         stdout: result.stdout,
         stderr: result.stderr,
       )
-      TypedArgvExecOverran { deadline: d } =>
-        SystemdRunTransientWaitTransportRefused { reason: typed_argv_exec_overran_reason(leg_hint: "systemd transient run", deadline: d) }
-    TypedArgvExecRefused { reason: why } =>
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+        SystemdRunTransientWaitTransportRefused { reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "systemd transient run", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
       SystemdRunTransientWaitTransportRefused { reason: why }
   }
 }
 
 fn systemd_run_transient_wait_ssh_argv(
-  host: NonEmptyStr,
-  argv: List<String>,
+  host: std.types.NonEmptyStr,
+  argv: std.types.List<String>,
 ) -> SystemdRunTransientWaitOutcome {
-  match typed_argv_shell_safe_refusal_argv(argv: argv) {
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
     Present { value: why } => SystemdRunTransientWaitTransportRefused { reason: why }
     Absent => systemd_run_transient_wait_outcome_from_exec(
-      outcome: typed_argv_exec_over_ssh(host: host, argv: argv),
+      outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: host, argv: argv),
     )
   }
 }
 
 fn systemd_run_transient_wait_ssh(
-  host: NonEmptyStr,
-  command: ArgvCommand,
+  host: std.types.NonEmptyStr,
+  command: extdeps.exec.command.ArgvCommand,
 ) -> SystemdRunTransientWaitOutcome {
   match systemd_run_transient_wait_operation_argv(command: command) {
-    ArgvMaterialized { argv: materialized } => systemd_run_transient_wait_ssh_argv(host: host, argv: materialized)
-    ArgvMaterializationRefused { at: _, cause: cause } =>
-      SystemdRunTransientWaitTransportRefused { reason: operation_argv_cause_label(cause: cause) }
+    std.operation_argv.ArgvMaterialized { argv: materialized } => systemd_run_transient_wait_ssh_argv(host: host, argv: materialized)
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: cause } =>
+      SystemdRunTransientWaitTransportRefused { reason: std.operation_argv.operation_argv_cause_label(cause: cause) }
   }
 }
 
 fn systemd_run_transient_wait_read(
-  transport: HostEffectTransport,
-  command: ArgvCommand,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  command: extdeps.exec.command.ArgvCommand,
 ) -> SystemdRunTransientWaitOutcome {
   match transport {
-    LocalShell => systemd_run_transient_wait_local(command: command)
-    SshShell { ssh_host: h } => systemd_run_transient_wait_ssh(host: h, command: command)
+    gunbc.host.host_effect.LocalShell => systemd_run_transient_wait_local(command: command)
+    gunbc.host.host_effect.SshShell { ssh_host: h } => systemd_run_transient_wait_ssh(host: h, command: command)
     FleetSsh { target: _, context: _, kind: _} => SystemdRunTransientWaitTransportRefused {
       reason: "systemd-run transient wait refused FleetSsh until exact remote status is distinguished from transport status",
     }
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       SystemdRunTransientWaitTransportRefused {
         reason: "systemd-run transient wait refused EmitArtifactThenThinRun transport",
       }
   }
 }
 
-fn argv_exact_token_equal(left: List<String>, right: List<String>) -> Bool {
+fn argv_exact_token_equal(left: std.types.List<String>, right: std.types.List<String>) -> Bool {
   if any(left, w => string_contains(s: w, pattern: "\n")) || any(right, w => string_contains(s: w, pattern: "\n")) {
     false
   } else {
@@ -200,18 +187,18 @@ fn argv_exact_token_equal(left: List<String>, right: List<String>) -> Bool {
   }
 }
 
-fn systemd_run_transient_operation_argv_matches_authority(command: ArgvCommand) -> Bool {
-  let authority = argv_words(command: command)
+fn systemd_run_transient_operation_argv_matches_authority(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  let authority = extdeps.exec.command.argv_words(command: command)
   match systemd_run_transient_operation_argv(command: command) {
-    ArgvMaterialized { argv: materialized } => argv_exact_token_equal(left: materialized, right: authority)
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+    std.operation_argv.ArgvMaterialized { argv: materialized } => argv_exact_token_equal(left: materialized, right: authority)
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }
 
-fn systemd_run_transient_wait_operation_argv_matches_authority(command: ArgvCommand) -> Bool {
-  let authority = argv_words(command: command)
+fn systemd_run_transient_wait_operation_argv_matches_authority(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  let authority = extdeps.exec.command.argv_words(command: command)
   match systemd_run_transient_wait_operation_argv(command: command) {
-    ArgvMaterialized { argv: materialized } => argv_exact_token_equal(left: materialized, right: authority)
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+    std.operation_argv.ArgvMaterialized { argv: materialized } => argv_exact_token_equal(left: materialized, right: authority)
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }

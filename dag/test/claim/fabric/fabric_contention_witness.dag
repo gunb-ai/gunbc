@@ -1,99 +1,62 @@
 module test.claim.fabric.fabric_contention_witness
 
-import test.claim.fabric.provider_use_fixture { fixture_route }
-import std.nat { Nat }
-import std.types { Bool, List, NonEmptyStr }
-import extdeps.currency.currency { Usd }
-import std.measure {
-  MoneyAmountMicro, MoneyPerSecond, MoneyPerHour, MoneyOnce, Second,
-  money_amount_micro, money_amount_micro_count, second, second_count,
-  hardware_thread_count, HardwareThreadCount,
-}
-import product.fabric.identity { FabricIdentity, DemandKey, OfferKey }
-import product.fabric.work { Shape, HardRequirements, CapabilityManifestRef, TrustDomainRef }
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { current_runner_slot_profile }
-import product.fabric.demand {
-  Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, ObservationReceiptRef, admission_terms,
-  debt_payoff_objective,
-}
-import product.fabric.supply {
-  SupplierOffer, OfferQuote, QuotedPerSecond, QuotedPerHour, QuotedFlatPerGrant, ObservedSupply,
-  GrantDuration, ExactGrantDuration, EstimatedGrantDuration, UnobservedGrantDuration,
-  DemandOfferAffordability, Affordable, AffordableUnderEstimate,
-  QuoteExceedsMaximumBuyOrder, QuoteCurrencyMismatch,
-}
-import product.fabric.contention {
-  AdmittedDemand, DemandAdmission, DemandAdmitted, DemandNotAffordable,
-  QuoteExceedsReservationPrice, GrantOccupiesNoBilledTime,
-  DemandNotRankableWithoutDuration,
-  ContentionOutcome, NoAdmissibleDemand, DemandSelected, ContentionRefused,
-  OccupancyBasis, MeasuredOccupancy, ProjectedOccupancy,
-  occupancy_basis_meet, occupancy_basis_bounded_lattice,
-  admitted_occupancy_basis,
-  ContentionRefusal, DemandsIndistinguishable, DuplicateCandidateIdentity,
-  CandidatesJudgedAgainstDifferentOffers, OrderingContingentOnUnreadOpportunityCost,
-  admit_demand_for_offer, select_demand_for_offer,
-  admitted_buyer_headroom, admitted_billed_occupancy, admitted_identity,
-}
-import std.algebra { Cons, Empty }
 
-fn c_offer(key: NonEmptyStr, quote: OfferQuote, quantum: Second) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "gunbc", key: key },
+fn c_offer(key: std.types.NonEmptyStr, quote: product.fabric.supply.OfferQuote, quantum: std.measure.Second) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     executor: "gunbc",
-    route: fixture_route(),
-    shape: Shape {
-      hard: HardRequirements { threads: hardware_thread_count(count: 8) },
-      envelope: unstated_envelope(),
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    shape: product.fabric.work.Shape {
+      hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 8) },
+      envelope: product.fabric.envelope.unstated_envelope(),
     },
     capabilities: "gunbc.capabilities.linux-rust-toolchain",
     trust_domain: "gunbc.trust.internal-fleet",
-    isolation: current_runner_slot_profile(),
+    isolation: product.fabric.isolation.current_runner_slot_profile(),
     quantity_bound: 1,
     ready_at: "2026-08-27T00:00:00Z",
     quote: quote,
     billing_quantum: quantum,
-    evidence: ObservedSupply {
+    evidence: product.fabric.supply.ObservedSupply {
       observed_at: "2026-08-27T00:00:00Z",
       receipt: "gunbc.observation.fleet-1",
     },
   }
 }
 
-fn continuous_offer() -> SupplierOffer<NonEmptyStr> {
+fn continuous_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   c_offer(
     key: "offer-owned",
-    quote: QuotedPerSecond(MoneyPerSecond { amount: money_amount_micro(count: 1), currency: Usd }),
-    quantum: second(count: 0),
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 0),
   )
 }
 
-fn hourly_offer() -> SupplierOffer<NonEmptyStr> {
+fn hourly_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   c_offer(
     key: "offer-hetzner",
-    quote: QuotedPerHour(MoneyPerHour { amount: money_amount_micro(count: 100), currency: Usd }),
-    quantum: second(count: 3600),
+    quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyPerHour { amount: std.measure.money_amount_micro(count: 100), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 3600),
   )
 }
 
-fn c_demand(key: DemandKey, reservation: Nat) -> Demand<NonEmptyStr> {
-  Demand {
-    id: FabricIdentity { principal: "operator", key: key },
-    work: FabricIdentity { principal: "operator", key: "work-1" },
+fn c_demand(key: product.fabric.identity.DemandKey, reservation: std.nat.Nat) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
+    id: product.fabric.identity.FabricIdentity { principal: "operator", key: key },
+    work: product.fabric.identity.FabricIdentity { principal: "operator", key: "work-1" },
     origin: "gunbc.observation.pr-1",
     submitted_at: "2026-08-27T00:00:00Z",
-    admission: admission_terms(
-      buy: BuyTerms {
+    admission: product.fabric.demand.admission_terms(
+      buy: product.fabric.demand.BuyTerms {
         budget_account: "fleet-ci",
-        currency: Usd,
-        reservation_price: money_amount_micro(count: reservation),
-        maximum_buy_order: money_amount_micro(count: 1000),
+        currency: extdeps.currency.currency.Usd,
+        reservation_price: std.measure.money_amount_micro(count: reservation),
+        maximum_buy_order: std.measure.money_amount_micro(count: 1000),
       },
       deadline: none,
-      objective: debt_payoff_objective,
+      objective: product.fabric.demand.debt_payoff_objective,
     ),
-    satisfaction: SatisfactionRequirement {
+    satisfaction: product.fabric.demand.SatisfactionRequirement {
       terminal_receipt_may_satisfy: true,
       new_attempt_required: false,
       step_reuse_permitted: true,
@@ -101,48 +64,48 @@ fn c_demand(key: DemandKey, reservation: Nat) -> Demand<NonEmptyStr> {
   }
 }
 
-fn short_demand() -> Demand<NonEmptyStr> { c_demand(key: "demand-short", reservation: 200) }
+fn short_demand() -> product.fabric.demand.Demand<std.types.NonEmptyStr> { c_demand(key: "demand-short", reservation: 200) }
 
-fn long_demand() -> Demand<NonEmptyStr> { c_demand(key: "demand-long", reservation: 400) }
+fn long_demand() -> product.fabric.demand.Demand<std.types.NonEmptyStr> { c_demand(key: "demand-long", reservation: 400) }
 
-fn short_duration() -> GrantDuration { ExactGrantDuration { seconds: second(count: 90) } }
+fn short_duration() -> product.fabric.supply.GrantDuration { product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 90) } }
 
-fn long_duration() -> GrantDuration { ExactGrantDuration { seconds: second(count: 300) } }
+fn long_duration() -> product.fabric.supply.GrantDuration { product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 300) } }
 
-fn admitted_or_none(a: DemandAdmission<NonEmptyStr>) -> List<AdmittedDemand<NonEmptyStr>> {
+fn admitted_or_none(a: product.fabric.contention.DemandAdmission<std.types.NonEmptyStr>) -> std.types.List<product.fabric.contention.AdmittedDemand<std.types.NonEmptyStr>> {
   match a {
-    DemandAdmitted { admitted: x } => [x]
-    DemandNotAffordable { refusal: _ } => []
-    QuoteExceedsReservationPrice { quoted: _, reservation: _ } => []
-    GrantOccupiesNoBilledTime { duration: _ } => []
-    DemandNotRankableWithoutDuration { obligation: _ } => []
+    product.fabric.contention.DemandAdmitted { admitted: x } => [x]
+    product.fabric.contention.DemandNotAffordable { refusal: _ } => []
+    product.fabric.contention.QuoteExceedsReservationPrice { quoted: _, reservation: _ } => []
+    product.fabric.contention.GrantOccupiesNoBilledTime { duration: _ } => []
+    product.fabric.contention.DemandNotRankableWithoutDuration { obligation: _ } => []
   }
 }
 
-fn id_key(i: FabricIdentity<NonEmptyStr, DemandKey>) -> NonEmptyStr {
-  i.key as NonEmptyStr
+fn id_key(i: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>) -> std.types.NonEmptyStr {
+  i.key as std.types.NonEmptyStr
 }
 
-fn winner_key(o: ContentionOutcome<NonEmptyStr>) -> NonEmptyStr {
+fn winner_key(o: product.fabric.contention.ContentionOutcome<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match o {
-    DemandSelected { winner: w, basis: _ } => id_key(i: admitted_identity(a: w))
-    NoAdmissibleDemand => "none" as NonEmptyStr
-    ContentionRefused { refusal: _ } => "refused" as NonEmptyStr
+    product.fabric.contention.DemandSelected { winner: w, basis: _ } => id_key(i: product.fabric.contention.admitted_identity(a: w))
+    product.fabric.contention.NoAdmissibleDemand => "none" as std.types.NonEmptyStr
+    product.fabric.contention.ContentionRefused { refusal: _ } => "refused" as std.types.NonEmptyStr
   }
 }
 
 fn contend(
-  offer: SupplierOffer<NonEmptyStr>,
-  candidates: List<AdmittedDemand<NonEmptyStr>>,
-) -> ContentionOutcome<NonEmptyStr> {
-  select_demand_for_offer(contended: offer.id, candidates: candidates)
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  candidates: std.types.List<product.fabric.contention.AdmittedDemand<std.types.NonEmptyStr>>,
+) -> product.fabric.contention.ContentionOutcome<std.types.NonEmptyStr> {
+  product.fabric.contention.select_demand_for_offer(contended: offer.id, candidates: candidates)
 }
 
-fn field_against(offer: SupplierOffer<NonEmptyStr>) -> List<AdmittedDemand<NonEmptyStr>> {
+fn field_against(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> std.types.List<product.fabric.contention.AdmittedDemand<std.types.NonEmptyStr>> {
   concat(
-    admitted_or_none(a: admit_demand_for_offer(
+    admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
       demand: short_demand(), offer: offer, duration: short_duration())),
-    admitted_or_none(a: admit_demand_for_offer(
+    admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
       demand: long_demand(), offer: offer, duration: long_duration())),
   )
 }
@@ -156,147 +119,147 @@ test fn the_same_two_bidders_rank_oppositely_on_continuous_and_hourly_supply() -
 
 test fn buyer_headroom_is_the_ceiling_minus_the_projected_bill_for_this_offer() -> Bool {
   match field_against(offer: continuous_offer()) {
-    Cons { head: s, tail: rest } =>
+    std.algebra.Cons { head: s, tail: rest } =>
       match rest {
-        Cons { head: l, tail: _ } =>
-          money_amount_micro_count(m: admitted_buyer_headroom(a: s)) == 110
-            && money_amount_micro_count(m: admitted_buyer_headroom(a: l)) == 100
-            && second_count(s: admitted_billed_occupancy(a: s)) == 90
-            && second_count(s: admitted_billed_occupancy(a: l)) == 300
-        Empty {} => false
+        std.algebra.Cons { head: l, tail: _ } =>
+          std.measure.money_amount_micro_count(m: product.fabric.contention.admitted_buyer_headroom(a: s)) == 110
+            && std.measure.money_amount_micro_count(m: product.fabric.contention.admitted_buyer_headroom(a: l)) == 100
+            && std.measure.second_count(s: product.fabric.contention.admitted_billed_occupancy(a: s)) == 90
+            && std.measure.second_count(s: product.fabric.contention.admitted_billed_occupancy(a: l)) == 300
+        std.algebra.Empty {} => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn an_hourly_quantum_gives_both_bidders_the_same_billed_occupancy() -> Bool {
   match field_against(offer: hourly_offer()) {
-    Cons { head: s, tail: rest } =>
+    std.algebra.Cons { head: s, tail: rest } =>
       match rest {
-        Cons { head: l, tail: _ } =>
-          second_count(s: admitted_billed_occupancy(a: s)) == 3600
-            && second_count(s: admitted_billed_occupancy(a: l)) == 3600
-        Empty {} => false
+        std.algebra.Cons { head: l, tail: _ } =>
+          std.measure.second_count(s: product.fabric.contention.admitted_billed_occupancy(a: s)) == 3600
+            && std.measure.second_count(s: product.fabric.contention.admitted_billed_occupancy(a: l)) == 3600
+        std.algebra.Empty {} => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
-fn rich_slow_demand() -> Demand<NonEmptyStr> { c_demand(key: "demand-rich-slow", reservation: 500) }
+fn rich_slow_demand() -> product.fabric.demand.Demand<std.types.NonEmptyStr> { c_demand(key: "demand-rich-slow", reservation: 500) }
 
 test fn a_larger_total_margin_loses_to_a_larger_margin_per_billed_second() -> Bool {
-  let quick = admitted_or_none(a: admit_demand_for_offer(
+  let quick = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: continuous_offer(), duration: short_duration()))
-  let slow = admitted_or_none(a: admit_demand_for_offer(
+  let slow = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: rich_slow_demand(), offer: continuous_offer(), duration: long_duration()))
   match concat(quick, slow) {
-    Cons { head: q, tail: rest } =>
+    std.algebra.Cons { head: q, tail: rest } =>
       match rest {
-        Cons { head: r, tail: _ } =>
-          money_amount_micro_count(m: admitted_buyer_headroom(a: q)) == 110
-            && money_amount_micro_count(m: admitted_buyer_headroom(a: r)) == 200
+        std.algebra.Cons { head: r, tail: _ } =>
+          std.measure.money_amount_micro_count(m: product.fabric.contention.admitted_buyer_headroom(a: q)) == 110
+            && std.measure.money_amount_micro_count(m: product.fabric.contention.admitted_buyer_headroom(a: r)) == 200
             && match contend(offer: continuous_offer(), candidates: concat(quick, slow)) {
-                 ContentionRefused { refusal: rf } =>
+                 product.fabric.contention.ContentionRefused { refusal: rf } =>
                    match rf {
-                     OrderingContingentOnUnreadOpportunityCost { leads_on_rate: lr, outbid_on_total: _ } =>
+                     product.fabric.contention.OrderingContingentOnUnreadOpportunityCost { leads_on_rate: lr, outbid_on_total: _ } =>
                        id_key(i: lr) == "demand-short"
-                     DemandsIndistinguishable { tied: _ } => false
-                     DuplicateCandidateIdentity { duplicated: _ } => false
-                     CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
+                     product.fabric.contention.DemandsIndistinguishable { tied: _ } => false
+                     product.fabric.contention.DuplicateCandidateIdentity { duplicated: _ } => false
+                     product.fabric.contention.CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
                    }
-                 DemandSelected { winner: _, basis: _ } => false
-                 NoAdmissibleDemand => false
+                 product.fabric.contention.DemandSelected { winner: _, basis: _ } => false
+                 product.fabric.contention.NoAdmissibleDemand => false
                }
-        Empty {} => false
+        std.algebra.Empty {} => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn the_same_pair_flips_back_when_the_billed_hour_is_indivisible() -> Bool {
-  let quick = admitted_or_none(a: admit_demand_for_offer(
+  let quick = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: hourly_offer(), duration: short_duration()))
-  let slow = admitted_or_none(a: admit_demand_for_offer(
+  let slow = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: rich_slow_demand(), offer: hourly_offer(), duration: long_duration()))
   winner_key(o: contend(offer: hourly_offer(), candidates: concat(quick, slow)))
     == "demand-rich-slow"
 }
 
-fn paid_through_offer() -> SupplierOffer<NonEmptyStr> {
+fn paid_through_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   c_offer(
     key: "offer-paid-through",
-    quote: QuotedFlatPerGrant(MoneyOnce { amount: money_amount_micro(count: 0), currency: Usd }),
-    quantum: second(count: 0),
+    quote: product.fabric.supply.QuotedFlatPerGrant(std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 0),
   )
 }
 
 test fn a_free_offer_is_still_ranked_by_bid_per_second_not_by_bid() -> Bool {
-  let quick = admitted_or_none(a: admit_demand_for_offer(
+  let quick = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: paid_through_offer(), duration: short_duration()))
-  let slow = admitted_or_none(a: admit_demand_for_offer(
+  let slow = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: rich_slow_demand(), offer: paid_through_offer(), duration: long_duration()))
   match concat(quick, slow) {
-    Cons { head: q, tail: rest } =>
+    std.algebra.Cons { head: q, tail: rest } =>
       match rest {
-        Cons { head: r, tail: _ } =>
-          money_amount_micro_count(m: admitted_buyer_headroom(a: q)) == 200
-            && money_amount_micro_count(m: admitted_buyer_headroom(a: r)) == 500
-            && second_count(s: admitted_billed_occupancy(a: q)) == 90
-            && second_count(s: admitted_billed_occupancy(a: r)) == 300
+        std.algebra.Cons { head: r, tail: _ } =>
+          std.measure.money_amount_micro_count(m: product.fabric.contention.admitted_buyer_headroom(a: q)) == 200
+            && std.measure.money_amount_micro_count(m: product.fabric.contention.admitted_buyer_headroom(a: r)) == 500
+            && std.measure.second_count(s: product.fabric.contention.admitted_billed_occupancy(a: q)) == 90
+            && std.measure.second_count(s: product.fabric.contention.admitted_billed_occupancy(a: r)) == 300
             && match contend(offer: paid_through_offer(), candidates: concat(quick, slow)) {
-                 ContentionRefused { refusal: rf } =>
+                 product.fabric.contention.ContentionRefused { refusal: rf } =>
                    match rf {
-                     OrderingContingentOnUnreadOpportunityCost { leads_on_rate: lr, outbid_on_total: _ } =>
+                     product.fabric.contention.OrderingContingentOnUnreadOpportunityCost { leads_on_rate: lr, outbid_on_total: _ } =>
                        id_key(i: lr) == "demand-short"
-                     DemandsIndistinguishable { tied: _ } => false
-                     DuplicateCandidateIdentity { duplicated: _ } => false
-                     CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
+                     product.fabric.contention.DemandsIndistinguishable { tied: _ } => false
+                     product.fabric.contention.DuplicateCandidateIdentity { duplicated: _ } => false
+                     product.fabric.contention.CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
                    }
-                 DemandSelected { winner: _, basis: _ } => false
-                 NoAdmissibleDemand => false
+                 product.fabric.contention.DemandSelected { winner: _, basis: _ } => false
+                 product.fabric.contention.NoAdmissibleDemand => false
                }
-        Empty {} => false
+        std.algebra.Empty {} => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn a_grant_billing_no_time_is_refused_rather_than_ranked_at_zero() -> Bool {
-  match admit_demand_for_offer(
+  match product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(),
     offer: continuous_offer(),
-    duration: ExactGrantDuration { seconds: second(count: 0) },
+    duration: (product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 0) }),
   ) {
-    GrantOccupiesNoBilledTime { duration: d } => second_count(s: d) == 0
-    DemandAdmitted { admitted: _ } => false
-    DemandNotAffordable { refusal: _ } => false
-    QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
-    DemandNotRankableWithoutDuration { obligation: _ } => false
+    product.fabric.contention.GrantOccupiesNoBilledTime { duration: d } => std.measure.second_count(s: d) == 0
+    product.fabric.contention.DemandAdmitted { admitted: _ } => false
+    product.fabric.contention.DemandNotAffordable { refusal: _ } => false
+    product.fabric.contention.QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
+    product.fabric.contention.DemandNotRankableWithoutDuration { obligation: _ } => false
   }
 }
 
 test fn the_same_demand_admitted_twice_refuses_rather_than_winning_against_itself() -> Bool {
-  let once = admitted_or_none(a: admit_demand_for_offer(
+  let once = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: continuous_offer(), duration: short_duration()))
   match contend(offer: continuous_offer(), candidates: concat(once, once)) {
-    ContentionRefused { refusal: r } =>
+    product.fabric.contention.ContentionRefused { refusal: r } =>
       match r {
-        DuplicateCandidateIdentity { duplicated: d } => (d |> count) == 2
-        DemandsIndistinguishable { tied: _ } => false
-        CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
-        OrderingContingentOnUnreadOpportunityCost { leads_on_rate: _, outbid_on_total: _ } => false
+        product.fabric.contention.DuplicateCandidateIdentity { duplicated: d } => (d |> count) == 2
+        product.fabric.contention.DemandsIndistinguishable { tied: _ } => false
+        product.fabric.contention.CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
+        product.fabric.contention.OrderingContingentOnUnreadOpportunityCost { leads_on_rate: _, outbid_on_total: _ } => false
       }
-    DemandSelected { winner: _, basis: _ } => false
-    NoAdmissibleDemand => false
+    product.fabric.contention.DemandSelected { winner: _, basis: _ } => false
+    product.fabric.contention.NoAdmissibleDemand => false
   }
 }
 
 test fn the_winner_does_not_depend_on_the_order_candidates_arrive_in() -> Bool {
   let forward = field_against(offer: continuous_offer())
   let reversed = concat(
-    admitted_or_none(a: admit_demand_for_offer(
+    admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
       demand: long_demand(), offer: continuous_offer(), duration: long_duration())),
-    admitted_or_none(a: admit_demand_for_offer(
+    admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
       demand: short_demand(), offer: continuous_offer(), duration: short_duration())),
   )
   winner_key(o: contend(offer: continuous_offer(), candidates: forward))
@@ -305,235 +268,235 @@ test fn the_winner_does_not_depend_on_the_order_candidates_arrive_in() -> Bool {
 }
 
 test fn two_indistinguishable_bidders_refuse_instead_of_one_winning_silently() -> Bool {
-  let a = admitted_or_none(a: admit_demand_for_offer(
+  let a = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: c_demand(key: "demand-a", reservation: 200),
     offer: continuous_offer(), duration: short_duration()))
-  let b = admitted_or_none(a: admit_demand_for_offer(
+  let b = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: c_demand(key: "demand-b", reservation: 200),
     offer: continuous_offer(), duration: short_duration()))
   match contend(offer: continuous_offer(), candidates: concat(a, b)) {
-    ContentionRefused { refusal: r } =>
+    product.fabric.contention.ContentionRefused { refusal: r } =>
       match r {
-        DemandsIndistinguishable { tied: t } => (t |> count) == 2
-        DuplicateCandidateIdentity { duplicated: _ } => false
-        CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
-        OrderingContingentOnUnreadOpportunityCost { leads_on_rate: _, outbid_on_total: _ } => false
+        product.fabric.contention.DemandsIndistinguishable { tied: t } => (t |> count) == 2
+        product.fabric.contention.DuplicateCandidateIdentity { duplicated: _ } => false
+        product.fabric.contention.CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
+        product.fabric.contention.OrderingContingentOnUnreadOpportunityCost { leads_on_rate: _, outbid_on_total: _ } => false
       }
-    DemandSelected { winner: _, basis: _ } => false
-    NoAdmissibleDemand => false
+    product.fabric.contention.DemandSelected { winner: _, basis: _ } => false
+    product.fabric.contention.NoAdmissibleDemand => false
   }
 }
 
 test fn a_bid_below_the_bill_cannot_enter_contention_at_all() -> Bool {
   let poor = c_demand(key: "demand-poor", reservation: 95)
-  let against_cheap = admit_demand_for_offer(
+  let against_cheap = product.fabric.contention.admit_demand_for_offer(
     demand: poor, offer: continuous_offer(), duration: short_duration())
-  let against_hourly = admit_demand_for_offer(
+  let against_hourly = product.fabric.contention.admit_demand_for_offer(
     demand: poor, offer: hourly_offer(), duration: short_duration())
   match against_cheap {
-    DemandAdmitted { admitted: _ } =>
+    product.fabric.contention.DemandAdmitted { admitted: _ } =>
       match against_hourly {
-        QuoteExceedsReservationPrice { quoted: q, reservation: r } =>
-          money_amount_micro_count(m: q) == 100
-            && money_amount_micro_count(m: r) == 95
+        product.fabric.contention.QuoteExceedsReservationPrice { quoted: q, reservation: r } =>
+          std.measure.money_amount_micro_count(m: q) == 100
+            && std.measure.money_amount_micro_count(m: r) == 95
             && (admitted_or_none(a: against_hourly) |> count) == 0
-        DemandAdmitted { admitted: _ } => false
-        DemandNotAffordable { refusal: _ } => false
-        GrantOccupiesNoBilledTime { duration: _ } => false
-        DemandNotRankableWithoutDuration { obligation: _ } => false
+        product.fabric.contention.DemandAdmitted { admitted: _ } => false
+        product.fabric.contention.DemandNotAffordable { refusal: _ } => false
+        product.fabric.contention.GrantOccupiesNoBilledTime { duration: _ } => false
+        product.fabric.contention.DemandNotRankableWithoutDuration { obligation: _ } => false
       }
-    DemandNotAffordable { refusal: _ } => false
-    QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
-    GrantOccupiesNoBilledTime { duration: _ } => false
-    DemandNotRankableWithoutDuration { obligation: _ } => false
+    product.fabric.contention.DemandNotAffordable { refusal: _ } => false
+    product.fabric.contention.QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
+    product.fabric.contention.GrantOccupiesNoBilledTime { duration: _ } => false
+    product.fabric.contention.DemandNotRankableWithoutDuration { obligation: _ } => false
   }
 }
 
 test fn clearing_the_grant_ceiling_is_not_clearing_the_buyers_own_price() -> Bool {
-  match admit_demand_for_offer(
+  match product.fabric.contention.admit_demand_for_offer(
     demand: c_demand(key: "demand-ceiling", reservation: 50),
     offer: hourly_offer(),
     duration: short_duration(),
   ) {
-    QuoteExceedsReservationPrice { quoted: _, reservation: _ } => true
-    DemandAdmitted { admitted: _ } => false
-    DemandNotAffordable { refusal: _ } => false
-    GrantOccupiesNoBilledTime { duration: _ } => false
-    DemandNotRankableWithoutDuration { obligation: _ } => false
+    product.fabric.contention.QuoteExceedsReservationPrice { quoted: _, reservation: _ } => true
+    product.fabric.contention.DemandAdmitted { admitted: _ } => false
+    product.fabric.contention.DemandNotAffordable { refusal: _ } => false
+    product.fabric.contention.GrantOccupiesNoBilledTime { duration: _ } => false
+    product.fabric.contention.DemandNotRankableWithoutDuration { obligation: _ } => false
   }
 }
 
 test fn a_field_judged_against_two_offers_refuses_rather_than_comparing() -> Bool {
-  let owned = admitted_or_none(a: admit_demand_for_offer(
+  let owned = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: continuous_offer(), duration: short_duration()))
-  let rented = admitted_or_none(a: admit_demand_for_offer(
+  let rented = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: long_demand(), offer: hourly_offer(), duration: long_duration()))
   match contend(offer: continuous_offer(), candidates: concat(owned, rented)) {
-    ContentionRefused { refusal: r } =>
+    product.fabric.contention.ContentionRefused { refusal: r } =>
       match r {
-        CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: m } => (m |> count) == 1
-        DemandsIndistinguishable { tied: _ } => false
-        DuplicateCandidateIdentity { duplicated: _ } => false
-        OrderingContingentOnUnreadOpportunityCost { leads_on_rate: _, outbid_on_total: _ } => false
+        product.fabric.contention.CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: m } => (m |> count) == 1
+        product.fabric.contention.DemandsIndistinguishable { tied: _ } => false
+        product.fabric.contention.DuplicateCandidateIdentity { duplicated: _ } => false
+        product.fabric.contention.OrderingContingentOnUnreadOpportunityCost { leads_on_rate: _, outbid_on_total: _ } => false
       }
-    DemandSelected { winner: _, basis: _ } => false
-    NoAdmissibleDemand => false
+    product.fabric.contention.DemandSelected { winner: _, basis: _ } => false
+    product.fabric.contention.NoAdmissibleDemand => false
   }
 }
 
 test fn an_empty_field_reports_no_admissible_demand_rather_than_refusing() -> Bool {
   match contend(offer: continuous_offer(), candidates: []) {
-    NoAdmissibleDemand => true
-    DemandSelected { winner: _, basis: _ } => false
-    ContentionRefused { refusal: _ } => false
+    product.fabric.contention.NoAdmissibleDemand => true
+    product.fabric.contention.DemandSelected { winner: _, basis: _ } => false
+    product.fabric.contention.ContentionRefused { refusal: _ } => false
   }
 }
 
-fn per_second_offer() -> SupplierOffer<NonEmptyStr> {
+fn per_second_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   c_offer(
     key: "offer-per-second",
-    quote: QuotedPerSecond(MoneyPerSecond { amount: money_amount_micro(count: 1), currency: Usd }),
-    quantum: second(count: 0),
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 0),
   )
 }
 
-fn flat_offer() -> SupplierOffer<NonEmptyStr> {
+fn flat_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   c_offer(
     key: "offer-flat",
-    quote: QuotedFlatPerGrant(MoneyOnce { amount: money_amount_micro(count: 50), currency: Usd }),
-    quantum: second(count: 0),
+    quote: product.fabric.supply.QuotedFlatPerGrant(std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 50), currency: extdeps.currency.currency.Usd }),
+    quantum: std.measure.second(count: 0),
   )
 }
 
-fn estimated_short() -> GrantDuration { EstimatedGrantDuration { seconds: second(count: 90) } }
+fn estimated_short() -> product.fabric.supply.GrantDuration { product.fabric.supply.EstimatedGrantDuration { seconds: std.measure.second(count: 90) } }
 
-fn basis_is_projected(b: OccupancyBasis) -> Bool {
+fn basis_is_projected(b: product.fabric.contention.OccupancyBasis) -> Bool {
   match b {
-    ProjectedOccupancy => true
-    MeasuredOccupancy => false
+    product.fabric.contention.ProjectedOccupancy => true
+    product.fabric.contention.MeasuredOccupancy => false
   }
 }
 
 test fn an_estimated_duration_projects_the_denominator_even_when_affordability_is_certain() -> Bool {
-  match admitted_or_none(a: admit_demand_for_offer(
+  match admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: per_second_offer(), duration: estimated_short())) {
-    Cons { head: metered, tail: _ } =>
-      match admitted_or_none(a: admit_demand_for_offer(
+    std.algebra.Cons { head: metered, tail: _ } =>
+      match admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
         demand: short_demand(), offer: flat_offer(), duration: estimated_short())) {
-        Cons { head: flat, tail: _ } =>
-          basis_is_projected(b: admitted_occupancy_basis(a: metered))
-            && basis_is_projected(b: admitted_occupancy_basis(a: flat))
-        Empty {} => false
+        std.algebra.Cons { head: flat, tail: _ } =>
+          basis_is_projected(b: product.fabric.contention.admitted_occupancy_basis(a: metered))
+            && basis_is_projected(b: product.fabric.contention.admitted_occupancy_basis(a: flat))
+        std.algebra.Empty {} => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn an_exact_duration_reports_a_measured_denominator() -> Bool {
-  match admitted_or_none(a: admit_demand_for_offer(
+  match admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: per_second_offer(), duration: short_duration())) {
-    Cons { head: a, tail: _ } => !basis_is_projected(b: admitted_occupancy_basis(a: a))
-    Empty {} => false
+    std.algebra.Cons { head: a, tail: _ } => !basis_is_projected(b: product.fabric.contention.admitted_occupancy_basis(a: a))
+    std.algebra.Empty {} => false
   }
 }
 
 test fn a_selection_decided_against_a_projected_rival_reports_a_projected_basis() -> Bool {
-  let exact_winner = admitted_or_none(a: admit_demand_for_offer(
+  let exact_winner = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: continuous_offer(), duration: short_duration()))
-  let estimated_rival = admitted_or_none(a: admit_demand_for_offer(
+  let estimated_rival = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: long_demand(), offer: continuous_offer(),
-    duration: EstimatedGrantDuration { seconds: second(count: 300) }))
+    duration: product.fabric.supply.EstimatedGrantDuration { seconds: std.measure.second(count: 300) }))
   match contend(offer: continuous_offer(), candidates: concat(exact_winner, estimated_rival)) {
-    DemandSelected { winner: w, basis: b } =>
-      id_key(i: admitted_identity(a: w)) == "demand-short"
-        && !basis_is_projected(b: admitted_occupancy_basis(a: w))
+    product.fabric.contention.DemandSelected { winner: w, basis: b } =>
+      id_key(i: product.fabric.contention.admitted_identity(a: w)) == "demand-short"
+        && !basis_is_projected(b: product.fabric.contention.admitted_occupancy_basis(a: w))
         && basis_is_projected(b: b)
-    NoAdmissibleDemand => false
-    ContentionRefused { refusal: _ } => false
+    product.fabric.contention.NoAdmissibleDemand => false
+    product.fabric.contention.ContentionRefused { refusal: _ } => false
   }
 }
 
 test fn a_field_of_exact_durations_reports_a_measured_basis() -> Bool {
   match contend(offer: continuous_offer(), candidates: field_against(offer: continuous_offer())) {
-    DemandSelected { winner: _, basis: b } => !basis_is_projected(b: b)
-    NoAdmissibleDemand => false
-    ContentionRefused { refusal: _ } => false
+    product.fabric.contention.DemandSelected { winner: _, basis: b } => !basis_is_projected(b: b)
+    product.fabric.contention.NoAdmissibleDemand => false
+    product.fabric.contention.ContentionRefused { refusal: _ } => false
   }
 }
 
 test fn a_winner_that_also_leads_on_total_margin_is_selected_unconditionally() -> Bool {
   match contend(offer: continuous_offer(), candidates: field_against(offer: continuous_offer())) {
-    DemandSelected { winner: w, basis: _ } => id_key(i: admitted_identity(a: w)) == "demand-short"
-    NoAdmissibleDemand => false
-    ContentionRefused { refusal: _ } => false
+    product.fabric.contention.DemandSelected { winner: w, basis: _ } => id_key(i: product.fabric.contention.admitted_identity(a: w)) == "demand-short"
+    product.fabric.contention.NoAdmissibleDemand => false
+    product.fabric.contention.ContentionRefused { refusal: _ } => false
   }
 }
 
 test fn a_contingent_ordering_refuses_and_names_both_candidates() -> Bool {
-  let quick = admitted_or_none(a: admit_demand_for_offer(
+  let quick = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(), offer: paid_through_offer(), duration: short_duration()))
-  let slow = admitted_or_none(a: admit_demand_for_offer(
+  let slow = admitted_or_none(a: product.fabric.contention.admit_demand_for_offer(
     demand: rich_slow_demand(), offer: paid_through_offer(), duration: long_duration()))
   match contend(offer: paid_through_offer(), candidates: concat(quick, slow)) {
-    ContentionRefused { refusal: r } =>
+    product.fabric.contention.ContentionRefused { refusal: r } =>
       match r {
-        OrderingContingentOnUnreadOpportunityCost { leads_on_rate: lr, outbid_on_total: o } =>
+        product.fabric.contention.OrderingContingentOnUnreadOpportunityCost { leads_on_rate: lr, outbid_on_total: o } =>
           id_key(i: lr) == "demand-short"
             && (o |> count) == 1
             && match o {
-                 Cons { head: h, tail: _ } => id_key(i: h) == "demand-rich-slow"
-                 Empty {} => false
+                 std.algebra.Cons { head: h, tail: _ } => id_key(i: h) == "demand-rich-slow"
+                 std.algebra.Empty {} => false
                }
-        DemandsIndistinguishable { tied: _ } => false
-        DuplicateCandidateIdentity { duplicated: _ } => false
-        CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
+        product.fabric.contention.DemandsIndistinguishable { tied: _ } => false
+        product.fabric.contention.DuplicateCandidateIdentity { duplicated: _ } => false
+        product.fabric.contention.CandidatesJudgedAgainstDifferentOffers { contended: _, mismatched: _ } => false
       }
-    DemandSelected { winner: _, basis: _ } => false
-    NoAdmissibleDemand => false
+    product.fabric.contention.DemandSelected { winner: _, basis: _ } => false
+    product.fabric.contention.NoAdmissibleDemand => false
   }
 }
 
 test fn occupancy_evidence_degrades_to_the_weakest_member() -> Bool {
-  match occupancy_basis_meet(a: MeasuredOccupancy, b: MeasuredOccupancy) {
-    MeasuredOccupancy =>
-      basis_is_projected(b: occupancy_basis_meet(a: MeasuredOccupancy, b: ProjectedOccupancy))
-        && basis_is_projected(b: occupancy_basis_meet(a: ProjectedOccupancy, b: MeasuredOccupancy))
-        && basis_is_projected(b: occupancy_basis_meet(a: ProjectedOccupancy, b: ProjectedOccupancy))
-        && !basis_is_projected(b: occupancy_basis_bounded_lattice.top)
-        && basis_is_projected(b: occupancy_basis_bounded_lattice.bottom)
-    ProjectedOccupancy => false
+  match product.fabric.contention.occupancy_basis_meet(a: product.fabric.contention.MeasuredOccupancy, b: product.fabric.contention.MeasuredOccupancy) {
+    product.fabric.contention.MeasuredOccupancy =>
+      basis_is_projected(b: product.fabric.contention.occupancy_basis_meet(a: product.fabric.contention.MeasuredOccupancy, b: product.fabric.contention.ProjectedOccupancy))
+        && basis_is_projected(b: product.fabric.contention.occupancy_basis_meet(a: product.fabric.contention.ProjectedOccupancy, b: product.fabric.contention.MeasuredOccupancy))
+        && basis_is_projected(b: product.fabric.contention.occupancy_basis_meet(a: product.fabric.contention.ProjectedOccupancy, b: product.fabric.contention.ProjectedOccupancy))
+        && !basis_is_projected(b: product.fabric.contention.occupancy_basis_bounded_lattice.top)
+        && basis_is_projected(b: product.fabric.contention.occupancy_basis_bounded_lattice.bottom)
+    product.fabric.contention.ProjectedOccupancy => false
   }
 }
 
-fn unmeasured_duration() -> GrantDuration {
-  UnobservedGrantDuration {
+fn unmeasured_duration() -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.UnobservedGrantDuration {
     obligation: "No run of this work has been timed. Measure it, or bound it, before ranking it against a rival.",
   }
 }
 
-fn refuses_to_rank(a: DemandAdmission<NonEmptyStr>) -> Bool {
+fn refuses_to_rank(a: product.fabric.contention.DemandAdmission<std.types.NonEmptyStr>) -> Bool {
   match a {
-    DemandNotRankableWithoutDuration { obligation: _ } => true
-    DemandAdmitted { admitted: _ } => false
-    DemandNotAffordable { refusal: _ } => false
-    QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
-    GrantOccupiesNoBilledTime { duration: _ } => false
+    product.fabric.contention.DemandNotRankableWithoutDuration { obligation: _ } => true
+    product.fabric.contention.DemandAdmitted { admitted: _ } => false
+    product.fabric.contention.DemandNotAffordable { refusal: _ } => false
+    product.fabric.contention.QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
+    product.fabric.contention.GrantOccupiesNoBilledTime { duration: _ } => false
   }
 }
 
-fn billed_no_time(a: DemandAdmission<NonEmptyStr>) -> Bool {
+fn billed_no_time(a: product.fabric.contention.DemandAdmission<std.types.NonEmptyStr>) -> Bool {
   match a {
-    GrantOccupiesNoBilledTime { duration: _ } => true
-    DemandNotRankableWithoutDuration { obligation: _ } => false
-    DemandAdmitted { admitted: _ } => false
-    DemandNotAffordable { refusal: _ } => false
-    QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
+    product.fabric.contention.GrantOccupiesNoBilledTime { duration: _ } => true
+    product.fabric.contention.DemandNotRankableWithoutDuration { obligation: _ } => false
+    product.fabric.contention.DemandAdmitted { admitted: _ } => false
+    product.fabric.contention.DemandNotAffordable { refusal: _ } => false
+    product.fabric.contention.QuoteExceedsReservationPrice { quoted: _, reservation: _ } => false
   }
 }
 
 test fn an_unmeasured_grant_under_a_flat_quote_refuses_to_rank_rather_than_ranking_it() -> Bool {
   refuses_to_rank(
-    a: admit_demand_for_offer(
+    a: product.fabric.contention.admit_demand_for_offer(
       demand: short_demand(),
       offer: flat_offer(),
       duration: unmeasured_duration(),
@@ -542,15 +505,15 @@ test fn an_unmeasured_grant_under_a_flat_quote_refuses_to_rank_rather_than_ranki
 }
 
 test fn an_unmeasured_grant_is_not_reported_as_a_grant_that_bills_no_time() -> Bool {
-  let unmeasured = admit_demand_for_offer(
+  let unmeasured = product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(),
     offer: continuous_offer(),
     duration: unmeasured_duration(),
   )
-  let zero = admit_demand_for_offer(
+  let zero = product.fabric.contention.admit_demand_for_offer(
     demand: short_demand(),
     offer: continuous_offer(),
-    duration: ExactGrantDuration { seconds: second(count: 0) },
+    duration: product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 0) },
   )
   refuses_to_rank(a: unmeasured) && !billed_no_time(a: unmeasured)
     && billed_no_time(a: zero) && !refuses_to_rank(a: zero)
@@ -558,14 +521,14 @@ test fn an_unmeasured_grant_is_not_reported_as_a_grant_that_bills_no_time() -> B
 
 test fn a_rate_quoted_unmeasured_grant_refuses_by_the_same_verdict_as_a_flat_one() -> Bool {
   refuses_to_rank(
-    a: admit_demand_for_offer(
+    a: product.fabric.contention.admit_demand_for_offer(
       demand: short_demand(),
       offer: per_second_offer(),
       duration: unmeasured_duration(),
     ),
   )
     && refuses_to_rank(
-      a: admit_demand_for_offer(
+      a: product.fabric.contention.admit_demand_for_offer(
         demand: short_demand(),
         offer: flat_offer(),
         duration: unmeasured_duration(),
@@ -575,7 +538,7 @@ test fn a_rate_quoted_unmeasured_grant_refuses_by_the_same_verdict_as_a_flat_one
 
 test fn measuring_the_grant_is_what_lets_it_rank_at_all() -> Bool {
   !refuses_to_rank(
-    a: admit_demand_for_offer(
+    a: product.fabric.contention.admit_demand_for_offer(
       demand: short_demand(),
       offer: flat_offer(),
       duration: short_duration(),

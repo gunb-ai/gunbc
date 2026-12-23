@@ -1,169 +1,121 @@
 module gunbc.scm.repository_load
 
-import std.types { List, String, Map }
-import std.algebra { map_lookup }
-import std.content_hash { Fnv1a64Structural }
-import extdeps.filesystem.filesystem_io { Filesystem,
-  FilesystemReadOutcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-  filesystem_read_outcome,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParse,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonDocumentGap,
-}
-import gunbc.scm.json_member { read_string_member, MemberString, MemberArray, MemberObject, MemberFailed }
-import gunbc.scm.object_shard_json { decode_object_shard, ObjectShardDecoded, ObjectShardNotDecodable, object_shard_path_for }
-import gunbc.scm.object_store {
-  ScmObject, ObjectId, ObjectStore, store_assemble_decoded, StoreAssembled, StoreAssemblyCollision,
-  RosteredObject, rostered_store, store_rostered_lookup, find_object, scm_object_identity, scm_object_kind,
-  store_admit_materialized, MaterializedAdmission, MaterializedAdmitted, MaterializedNotRostered,
-  MaterializedKindDisagrees, MaterializedCollision,
-}
-import gunbc.scm.repository_envelope {
-  repository_format_of, RepositoryFormatV9, RepositoryFormatV8, RepositoryFormatV7,
-  decode_repository_v8_index, decode_repository_v9_index, RepositoryShardedIndexDecode, RepositoryShardedIndex, RepositoryObjectRoster, ObjectRosterAbsentByFormat, ObjectRosterDeclared,
-  RepositoryIndexHasNoObjectRoster, RepositoryObjectRosterMalformed, RepositoryFormatV6, RepositoryFormatV5, RepositoryFormatV4,
-  RepositoryFormatRetiredV3, RepositoryFormatUnknown,
-  decode_repository_v7_index, decode_repository_v7_finish,
-  ShardedIndexDecoded, ShardedIndexRefused,
-  RepositoryShardNotDecodable,
-  supersession_census, SupersessionsAdmitted, SupersessionsAwaitManifests, SupersessionCensusRefused,
-  RepositorySupersessionCensusRefused, RepositorySupersessionRootsUnverifiable,
-  RepositoryEnvelope,
-  decode_repository,
-  RepositoryDecodeOutcome,
-  RepositoryDecoded,
-  RepositoryDecodeRefused,
-  RepositoryDecodeRefusal,
-  repository_document_protocol,
-  RepositoryProtocolRetiredFormat,
-  RepositoryProtocolUnrecognizedFormat,
-  RepositoryProtocolUnrecognizedIdentityRule,
-  RepositoryProtocolIndexHasNoObjectRoster,
-  RepositoryProtocolNotAProtocolRefusal,
-  repository_generation_of_content,
-}
 
 type RepositoryLoadRefusal
   = RepositoryFileUnreadable { path: String, error: String }
-  | RepositoryDocumentUnparseable { path: String, gap: JsonDocumentGap }
-  | RepositoryDocumentRefused { path: String, cause: RepositoryDecodeRefusal }
+  | RepositoryDocumentUnparseable { path: String, gap: extdeps.languages.json.parse.JsonDocumentGap }
+  | RepositoryDocumentRefused { path: String, cause: gunbc.scm.repository_envelope.RepositoryDecodeRefusal }
 
 type RepositoryLoad
-  = RepositoryLoaded { path: String, envelope: RepositoryEnvelope, generation: Fnv1a64Structural }
+  = RepositoryLoaded { path: String, envelope: gunbc.scm.repository_envelope.RepositoryEnvelope, generation: std.content_hash.Fnv1a64Structural }
   | RepositoryLoadRefused { cause: RepositoryLoadRefusal }
 
 fn load_repository(path: String) -> RepositoryLoad {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       RepositoryLoadRefused { cause: RepositoryFileUnreadable { path: path, error: e } }
-    FilesystemReadSucceeded { content: content } =>
-      let generation = repository_generation_of_content(content: content)
-      match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap: gap } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: content } =>
+      let generation = gunbc.scm.repository_envelope.repository_generation_of_content(content: content)
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
           RepositoryLoadRefused { cause: RepositoryDocumentUnparseable { path: path, gap: gap } }
-        JsonDocumentParsed { value: v } =>
-          match read_string_member(v: v, key: "format") {
-            MemberString { value: format } =>
-              match repository_format_of(tag: format) {
-                RepositoryFormatV9 => load_repository_sharded_rostered(path: path, index_decode: decode_repository_v9_index(v: v), found: format, generation: generation)
-                RepositoryFormatV8 => load_repository_sharded_rostered(path: path, index_decode: decode_repository_v8_index(v: v), found: format, generation: generation)
-                RepositoryFormatV7 => load_repository_sharded(path: path, v: v, generation: generation)
-                RepositoryFormatV6 => load_repository_whole(path: path, v: v, generation: generation)
-                RepositoryFormatV5 => load_repository_whole(path: path, v: v, generation: generation)
-                RepositoryFormatV4 => load_repository_whole(path: path, v: v, generation: generation)
-                RepositoryFormatRetiredV3 => load_repository_whole(path: path, v: v, generation: generation)
-                RepositoryFormatUnknown { found: _ } => load_repository_whole(path: path, v: v, generation: generation)
+        extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+          match gunbc.scm.json_member.read_string_member(v: v, key: "format") {
+            gunbc.scm.json_member.MemberString { value: format } =>
+              match gunbc.scm.repository_envelope.repository_format_of(tag: format) {
+                gunbc.scm.repository_envelope.RepositoryFormatV9 => load_repository_sharded_rostered(path: path, index_decode: gunbc.scm.repository_envelope.decode_repository_v9_index(v: v), found: format, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatV8 => load_repository_sharded_rostered(path: path, index_decode: gunbc.scm.repository_envelope.decode_repository_v8_index(v: v), found: format, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatV7 => load_repository_sharded(path: path, v: v, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatV6 => load_repository_whole(path: path, v: v, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatV5 => load_repository_whole(path: path, v: v, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatV4 => load_repository_whole(path: path, v: v, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatRetiredV3 => load_repository_whole(path: path, v: v, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatUnknown { found: _ } => load_repository_whole(path: path, v: v, generation: generation)
               }
-            MemberArray { elements: _ } => load_repository_whole(path: path, v: v, generation: generation)
-            MemberObject { value: _ } => load_repository_whole(path: path, v: v, generation: generation)
-            MemberFailed { cause: _ } => load_repository_whole(path: path, v: v, generation: generation)
+            gunbc.scm.json_member.MemberArray { elements: _ } => load_repository_whole(path: path, v: v, generation: generation)
+            gunbc.scm.json_member.MemberObject { value: _ } => load_repository_whole(path: path, v: v, generation: generation)
+            gunbc.scm.json_member.MemberFailed { cause: _ } => load_repository_whole(path: path, v: v, generation: generation)
           }
       }
   }
 }
 
-fn load_repository_whole(path: String, v: JsonValue, generation: Fnv1a64Structural) -> RepositoryLoad {
-  match decode_repository(v: v) {
-    RepositoryDecoded { envelope: envelope } =>
+fn load_repository_whole(path: String, v: JsonValue, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
+  match gunbc.scm.repository_envelope.decode_repository(v: v) {
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: envelope } =>
       RepositoryLoaded { path: path, envelope: envelope, generation: generation }
-    RepositoryDecodeRefused { cause: cause } =>
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: cause } =>
       RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
   }
 }
 
-fn repository_load_refusal_lines(cause: RepositoryLoadRefusal) -> List<String> {
+fn repository_load_refusal_lines(cause: RepositoryLoadRefusal) -> std.types.List<String> {
   match cause {
     RepositoryFileUnreadable { path: path, error: error } =>
       [concat("cannot read repository at ", path), concat("  ", error)]
     RepositoryDocumentUnparseable { path: path, gap: _ } =>
       [concat("repository document is not valid JSON: ", path)]
     RepositoryDocumentRefused { path: path, cause: c } =>
-      match repository_document_protocol(cause: c) {
-        RepositoryProtocolRetiredFormat { found: f } =>
+      match gunbc.scm.repository_envelope.repository_document_protocol(cause: c) {
+        gunbc.scm.repository_envelope.RepositoryProtocolRetiredFormat { found: f } =>
           [
             concat("the document declares retired repository format ", f),
             concat("  at ", path),
             "  this build has no reader for that format, so its contents were not validated",
           ]
-        RepositoryProtocolUnrecognizedFormat { found: f } =>
+        gunbc.scm.repository_envelope.RepositoryProtocolUnrecognizedFormat { found: f } =>
           [
             concat("the document declares unrecognized repository format ", f),
             concat("  at ", path),
             "  this build has no reader for that format, so its contents were not validated",
           ]
-        RepositoryProtocolUnrecognizedIdentityRule { found: f } =>
+        gunbc.scm.repository_envelope.RepositoryProtocolUnrecognizedIdentityRule { found: f } =>
           [
             concat("the document declares unrecognized object identity rule ", f),
             concat("  at ", path),
             "  this build reads the format but not that identity rule, so its contents were not validated",
           ]
-        RepositoryProtocolIndexHasNoObjectRoster { found: f } =>
+        gunbc.scm.repository_envelope.RepositoryProtocolIndexHasNoObjectRoster { found: f } =>
           [
             concat("the document declares repository format ", f),
             concat("  at ", path),
             "  its index carries no object roster, so it cannot be read by identity; convert it once (gunbc.scm.repository_convert scm_convert_repository_cli)",
           ]
-        RepositoryProtocolNotAProtocolRefusal => [concat("not a repository document: ", path)]
+        gunbc.scm.repository_envelope.RepositoryProtocolNotAProtocolRefusal => [concat("not a repository document: ", path)]
       }
   }
 }
 
 
 type ShardedObjectRead
-  = ShardObjectsRead { blocks: List<List<ScmObject>> }
+  = ShardObjectsRead { blocks: std.types.List<std.types.List<gunbc.scm.object_store.ScmObject>> }
   | ShardObjectReadRefused { path: String, reason: String }
 
-fn shard_blocks_flatten(blocks: List<List<ScmObject>>) -> List<ScmObject> {
-  fold(blocks, init: [] as List<ScmObject>, f: fn(acc, block) { concat(acc, block) })
+fn shard_blocks_flatten(blocks: std.types.List<std.types.List<gunbc.scm.object_store.ScmObject>>) -> std.types.List<gunbc.scm.object_store.ScmObject> {
+  fold(blocks, init: [] as std.types.List<gunbc.scm.object_store.ScmObject>, f: fn(acc, block) { concat(acc, block) })
 }
 
 fn load_object_shard(envelope_path: String, digest: String) -> ShardedObjectRead {
-  let shard_path = object_shard_path_for(envelope_path: envelope_path, identity_digest: digest)
-  let read = Filesystem.Read(path: shard_path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
+  let shard_path = gunbc.scm.object_shard_json.object_shard_path_for(envelope_path: envelope_path, identity_digest: digest)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: shard_path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       ShardObjectReadRefused {
         path: shard_path,
         reason: join(["the index rosters this shard but it could not be read: ", shard_path, " (", e, ")"], ""),
       }
-    FilesystemReadSucceeded { content } =>
-      match decode_object_shard(text: content) {
-        ObjectShardNotDecodable { reason } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+      match gunbc.scm.object_shard_json.decode_object_shard(text: content) {
+        gunbc.scm.object_shard_json.ObjectShardNotDecodable { reason } =>
           ShardObjectReadRefused { path: shard_path, reason: reason }
-        ObjectShardDecoded { objects } =>
+        gunbc.scm.object_shard_json.ObjectShardDecoded { objects } =>
           ShardObjectsRead { blocks: [objects] }
       }
   }
 }
 
-fn load_sharded_objects(envelope_path: String, digests: List<String>) -> ShardedObjectRead {
+fn load_sharded_objects(envelope_path: String, digests: std.types.List<String>) -> ShardedObjectRead {
   let acc = fold(
     digests,
     init: ShardObjectsRead { blocks: [] },
@@ -185,33 +137,33 @@ fn load_sharded_objects(envelope_path: String, digests: List<String>) -> Sharded
   }
 }
 
-fn load_repository_sharded(path: String, v: JsonValue, generation: Fnv1a64Structural) -> RepositoryLoad {
-  match decode_repository_v7_index(v: v) {
-    ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
-    ShardedIndexDecoded { index } =>
+fn load_repository_sharded(path: String, v: JsonValue, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
+  match gunbc.scm.repository_envelope.decode_repository_v7_index(v: v) {
+    gunbc.scm.repository_envelope.ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
+    gunbc.scm.repository_envelope.ShardedIndexDecoded { index } =>
       match load_sharded_objects(envelope_path: path, digests: index.shard_digests) {
         ShardObjectReadRefused { path: p, reason } =>
           RepositoryLoadRefused {
             cause: RepositoryDocumentRefused {
               path: p,
-              cause: RepositoryShardNotDecodable { detail: reason },
+              cause: gunbc.scm.repository_envelope.RepositoryShardNotDecodable { detail: reason },
             },
           }
         ShardObjectsRead { blocks } =>
-          match store_assemble_decoded(objects: shard_blocks_flatten(blocks: blocks)) {
-            StoreAssemblyCollision { identity: _ } =>
+          match gunbc.scm.object_store.store_assemble_decoded(objects: shard_blocks_flatten(blocks: blocks)) {
+            gunbc.scm.object_store.StoreAssemblyCollision { identity: _ } =>
               RepositoryLoadRefused {
                 cause: RepositoryDocumentRefused {
                   path: path,
-                  cause: RepositoryShardNotDecodable {
+                  cause: gunbc.scm.repository_envelope.RepositoryShardNotDecodable {
                     detail: "two shards hold different content under one content identity",
                   },
                 },
               }
-            StoreAssembled { store } =>
-              match decode_repository_v7_finish(v: index.document, store: store, commit_policy: index.commit_policy) {
-                RepositoryDecoded { envelope } => RepositoryLoaded { path: path, envelope: envelope, generation: generation }
-                RepositoryDecodeRefused { cause } =>
+            gunbc.scm.object_store.StoreAssembled { store } =>
+              match gunbc.scm.repository_envelope.decode_repository_v7_finish(v: index.document, store: store, commit_policy: index.commit_policy) {
+                gunbc.scm.repository_envelope.RepositoryDecoded { envelope } => RepositoryLoaded { path: path, envelope: envelope, generation: generation }
+                gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause } =>
                   RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
               }
           }
@@ -221,25 +173,25 @@ fn load_repository_sharded(path: String, v: JsonValue, generation: Fnv1a64Struct
 
 
 type ShardRosterCheck
-  = ShardRosterAgrees { objects: List<ScmObject>, held: Int }
+  = ShardRosterAgrees { objects: std.types.List<gunbc.scm.object_store.ScmObject>, held: Int }
   | ShardRosterDisagrees { detail: String }
 
 fn shard_objects_agree_with_roster(
-  rows: Map<String, RosteredObject>,
+  rows: std.types.Map<String, gunbc.scm.object_store.RosteredObject>,
   shard: String,
-  objects: List<ScmObject>,
+  objects: std.types.List<gunbc.scm.object_store.ScmObject>,
 ) -> String? {
   fold(objects, init: none, f: fn(found, o) {
     match found {
       Present { value: _ } => found
       Absent => {
-        let digest = scm_object_identity(object: o).digest as String
-        match map_lookup(m: rows, key: digest) {
+        let digest = gunbc.scm.object_store.scm_object_identity(object: o).digest as String
+        match std.algebra.map_lookup(m: rows, key: digest) {
           Absent => Present { value: join(["shard ", shard, " holds ", digest, ", which the object roster does not name"], "") }
           Present { value: row } =>
             if row.shard != shard {
               Present { value: join(["the object roster places ", digest, " in shard ", row.shard, " but shard ", shard, " holds it"], "") }
-            } else if row.kind != scm_object_kind(object: o) {
+            } else if row.kind != gunbc.scm.object_store.scm_object_kind(object: o) {
               Present { value: join(["the object roster misstates the kind of ", digest], "") }
             } else {
               none
@@ -250,11 +202,11 @@ fn shard_objects_agree_with_roster(
   })
 }
 
-fn rows_by_digest(rows: List<RosteredObject>) -> Map<String, RosteredObject> {
+fn rows_by_digest(rows: std.types.List<gunbc.scm.object_store.RosteredObject>) -> std.types.Map<String, gunbc.scm.object_store.RosteredObject> {
   fold(rows, init: empty_map(), f: fn(m, r) { map_insert(m, r.identity.digest as String, r) })
 }
 
-fn load_v8_shards_checked(envelope_path: String, index: RepositoryShardedIndex, rows: List<RosteredObject>) -> ShardRosterCheck {
+fn load_v8_shards_checked(envelope_path: String, index: gunbc.scm.repository_envelope.RepositoryShardedIndex, rows: std.types.List<gunbc.scm.object_store.RosteredObject>) -> ShardRosterCheck {
   let by_digest = rows_by_digest(rows: rows)
   let acc = fold(index.shard_digests, init: ShardRosterAgrees { objects: [], held: 0 }, f: fn(acc, digest) {
     match acc {
@@ -285,30 +237,30 @@ fn load_v8_shards_checked(envelope_path: String, index: RepositoryShardedIndex, 
   }
 }
 
-fn load_repository_sharded_rostered(path: String, index_decode: RepositoryShardedIndexDecode, found: String, generation: Fnv1a64Structural) -> RepositoryLoad {
+fn load_repository_sharded_rostered(path: String, index_decode: gunbc.scm.repository_envelope.RepositoryShardedIndexDecode, found: String, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
   match index_decode {
-    ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
-    ShardedIndexDecoded { index } =>
+    gunbc.scm.repository_envelope.ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
+    gunbc.scm.repository_envelope.ShardedIndexDecoded { index } =>
       match index.roster {
-        ObjectRosterAbsentByFormat =>
-          RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositoryIndexHasNoObjectRoster { found: found } } }
-        ObjectRosterDeclared { rows } =>
+        gunbc.scm.repository_envelope.ObjectRosterAbsentByFormat =>
+          RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: gunbc.scm.repository_envelope.RepositoryIndexHasNoObjectRoster { found: found } } }
+        gunbc.scm.repository_envelope.ObjectRosterDeclared { rows } =>
           match load_v8_shards_checked(envelope_path: path, index: index, rows: rows) {
             ShardRosterDisagrees { detail } =>
-              RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositoryObjectRosterMalformed { detail: detail } } }
+              RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: gunbc.scm.repository_envelope.RepositoryObjectRosterMalformed { detail: detail } } }
             ShardRosterAgrees { objects, held: _ } =>
-              match store_assemble_decoded(objects: objects) {
-                StoreAssemblyCollision { identity: _ } =>
+              match gunbc.scm.object_store.store_assemble_decoded(objects: objects) {
+                gunbc.scm.object_store.StoreAssemblyCollision { identity: _ } =>
                   RepositoryLoadRefused {
                     cause: RepositoryDocumentRefused {
                       path: path,
-                      cause: RepositoryShardNotDecodable { detail: "two shards hold different content under one content identity" },
+                      cause: gunbc.scm.repository_envelope.RepositoryShardNotDecodable { detail: "two shards hold different content under one content identity" },
                     },
                   }
-                StoreAssembled { store } =>
-                  match decode_repository_v7_finish(v: index.document, store: store, commit_policy: index.commit_policy) {
-                    RepositoryDecoded { envelope } => RepositoryLoaded { path: path, envelope: envelope, generation: generation }
-                    RepositoryDecodeRefused { cause } =>
+                gunbc.scm.object_store.StoreAssembled { store } =>
+                  match gunbc.scm.repository_envelope.decode_repository_v7_finish(v: index.document, store: store, commit_policy: index.commit_policy) {
+                    gunbc.scm.repository_envelope.RepositoryDecoded { envelope } => RepositoryLoaded { path: path, envelope: envelope, generation: generation }
+                    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause } =>
                       RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
                   }
               }
@@ -318,77 +270,77 @@ fn load_repository_sharded_rostered(path: String, index_decode: RepositorySharde
 }
 
 fn load_repository_indexed(path: String) -> RepositoryLoad {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       RepositoryLoadRefused { cause: RepositoryFileUnreadable { path: path, error: e } }
-    FilesystemReadSucceeded { content: content } =>
-      let generation = repository_generation_of_content(content: content)
-      match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap: gap } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: content } =>
+      let generation = gunbc.scm.repository_envelope.repository_generation_of_content(content: content)
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
           RepositoryLoadRefused { cause: RepositoryDocumentUnparseable { path: path, gap: gap } }
-        JsonDocumentParsed { value: v } =>
-          match read_string_member(v: v, key: "format") {
-            MemberString { value: format } =>
-              match repository_format_of(tag: format) {
-                RepositoryFormatV9 => load_repository_indexed_rostered(path: path, index_decode: decode_repository_v9_index(v: v), found: format, generation: generation)
-                RepositoryFormatV8 => load_repository_indexed_rostered(path: path, index_decode: decode_repository_v8_index(v: v), found: format, generation: generation)
-                RepositoryFormatV7 => repository_index_has_no_roster(path: path, found: format)
-                RepositoryFormatV6 => repository_index_has_no_roster(path: path, found: format)
-                RepositoryFormatV5 => repository_index_has_no_roster(path: path, found: format)
-                RepositoryFormatV4 => repository_index_has_no_roster(path: path, found: format)
-                RepositoryFormatRetiredV3 => repository_index_has_no_roster(path: path, found: format)
-                RepositoryFormatUnknown { found: _ } => load_repository_whole(path: path, v: v, generation: generation)
+        extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+          match gunbc.scm.json_member.read_string_member(v: v, key: "format") {
+            gunbc.scm.json_member.MemberString { value: format } =>
+              match gunbc.scm.repository_envelope.repository_format_of(tag: format) {
+                gunbc.scm.repository_envelope.RepositoryFormatV9 => load_repository_indexed_rostered(path: path, index_decode: gunbc.scm.repository_envelope.decode_repository_v9_index(v: v), found: format, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatV8 => load_repository_indexed_rostered(path: path, index_decode: gunbc.scm.repository_envelope.decode_repository_v8_index(v: v), found: format, generation: generation)
+                gunbc.scm.repository_envelope.RepositoryFormatV7 => repository_index_has_no_roster(path: path, found: format)
+                gunbc.scm.repository_envelope.RepositoryFormatV6 => repository_index_has_no_roster(path: path, found: format)
+                gunbc.scm.repository_envelope.RepositoryFormatV5 => repository_index_has_no_roster(path: path, found: format)
+                gunbc.scm.repository_envelope.RepositoryFormatV4 => repository_index_has_no_roster(path: path, found: format)
+                gunbc.scm.repository_envelope.RepositoryFormatRetiredV3 => repository_index_has_no_roster(path: path, found: format)
+                gunbc.scm.repository_envelope.RepositoryFormatUnknown { found: _ } => load_repository_whole(path: path, v: v, generation: generation)
               }
-            MemberArray { elements: _ } => load_repository_whole(path: path, v: v, generation: generation)
-            MemberObject { value: _ } => load_repository_whole(path: path, v: v, generation: generation)
-            MemberFailed { cause: _ } => load_repository_whole(path: path, v: v, generation: generation)
+            gunbc.scm.json_member.MemberArray { elements: _ } => load_repository_whole(path: path, v: v, generation: generation)
+            gunbc.scm.json_member.MemberObject { value: _ } => load_repository_whole(path: path, v: v, generation: generation)
+            gunbc.scm.json_member.MemberFailed { cause: _ } => load_repository_whole(path: path, v: v, generation: generation)
           }
       }
   }
 }
 
 fn repository_index_has_no_roster(path: String, found: String) -> RepositoryLoad {
-  RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositoryIndexHasNoObjectRoster { found: found } } }
+  RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: gunbc.scm.repository_envelope.RepositoryIndexHasNoObjectRoster { found: found } } }
 }
 
-fn indexed_supersession_roots(path: String, envelope: RepositoryEnvelope, generation: Fnv1a64Structural) -> RepositoryLoad {
-  match supersession_census(repository: envelope) {
-    SupersessionsAdmitted => RepositoryLoaded { path: path, envelope: envelope, generation: generation }
-    SupersessionCensusRefused { cause } =>
-      RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositorySupersessionCensusRefused { cause: cause } } }
-    SupersessionsAwaitManifests { demand } =>
+fn indexed_supersession_roots(path: String, envelope: gunbc.scm.repository_envelope.RepositoryEnvelope, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
+  match gunbc.scm.repository_envelope.supersession_census(repository: envelope) {
+    gunbc.scm.repository_envelope.SupersessionsAdmitted => RepositoryLoaded { path: path, envelope: envelope, generation: generation }
+    gunbc.scm.repository_envelope.SupersessionCensusRefused { cause } =>
+      RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: gunbc.scm.repository_envelope.RepositorySupersessionCensusRefused { cause: cause } } }
+    gunbc.scm.repository_envelope.SupersessionsAwaitManifests { demand } =>
       match materialize_objects(envelope_path: path, store: envelope.store, identities: demand) {
         ObjectMaterializationRefused { detail } =>
-          RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositoryShardNotDecodable { detail: detail } } }
+          RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: gunbc.scm.repository_envelope.RepositoryShardNotDecodable { detail: detail } } }
         ObjectsMaterialized { store: with_sides, read_shards: _ } => {
-          let read = RepositoryEnvelope { store: with_sides, commits: envelope.commits, commit_allocator: envelope.commit_allocator, checked_out: envelope.checked_out, staged: envelope.staged }
-          match supersession_census(repository: read) {
-            SupersessionsAdmitted => RepositoryLoaded { path: path, envelope: read, generation: generation }
-            SupersessionCensusRefused { cause } =>
-              RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositorySupersessionCensusRefused { cause: cause } } }
-            SupersessionsAwaitManifests { demand: still } =>
-              RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: RepositorySupersessionRootsUnverifiable { missing: still } } }
+          let read = gunbc.scm.repository_envelope.RepositoryEnvelope { store: with_sides, commits: envelope.commits, commit_allocator: envelope.commit_allocator, checked_out: envelope.checked_out, staged: envelope.staged }
+          match gunbc.scm.repository_envelope.supersession_census(repository: read) {
+            gunbc.scm.repository_envelope.SupersessionsAdmitted => RepositoryLoaded { path: path, envelope: read, generation: generation }
+            gunbc.scm.repository_envelope.SupersessionCensusRefused { cause } =>
+              RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: gunbc.scm.repository_envelope.RepositorySupersessionCensusRefused { cause: cause } } }
+            gunbc.scm.repository_envelope.SupersessionsAwaitManifests { demand: still } =>
+              RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: gunbc.scm.repository_envelope.RepositorySupersessionRootsUnverifiable { missing: still } } }
           }
         }
       }
   }
 }
 
-fn load_repository_indexed_rostered(path: String, index_decode: RepositoryShardedIndexDecode, found: String, generation: Fnv1a64Structural) -> RepositoryLoad {
+fn load_repository_indexed_rostered(path: String, index_decode: gunbc.scm.repository_envelope.RepositoryShardedIndexDecode, found: String, generation: std.content_hash.Fnv1a64Structural) -> RepositoryLoad {
   match index_decode {
-    ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
-    ShardedIndexDecoded { index } =>
+    gunbc.scm.repository_envelope.ShardedIndexRefused { cause } => RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
+    gunbc.scm.repository_envelope.ShardedIndexDecoded { index } =>
       match index.roster {
-        ObjectRosterAbsentByFormat => repository_index_has_no_roster(path: path, found: found)
-        ObjectRosterDeclared { rows } =>
-          match decode_repository_v7_finish(
+        gunbc.scm.repository_envelope.ObjectRosterAbsentByFormat => repository_index_has_no_roster(path: path, found: found)
+        gunbc.scm.repository_envelope.ObjectRosterDeclared { rows } =>
+          match gunbc.scm.repository_envelope.decode_repository_v7_finish(
             v: index.document,
-            store: rostered_store(rostered: rows_by_digest(rows: rows), shards: index.shard_digests),
+            store: gunbc.scm.object_store.rostered_store(rostered: rows_by_digest(rows: rows), shards: index.shard_digests),
             commit_policy: index.commit_policy,
           ) {
-            RepositoryDecoded { envelope } => indexed_supersession_roots(path: path, envelope: envelope, generation: generation)
-            RepositoryDecodeRefused { cause } =>
+            gunbc.scm.repository_envelope.RepositoryDecoded { envelope } => indexed_supersession_roots(path: path, envelope: envelope, generation: generation)
+            gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause } =>
               RepositoryLoadRefused { cause: RepositoryDocumentRefused { path: path, cause: cause } }
           }
       }
@@ -396,18 +348,18 @@ fn load_repository_indexed_rostered(path: String, index_decode: RepositorySharde
 }
 
 type ObjectDemand
-  = ObjectDemandPlanned { shards: List<String>, wanted: List<ObjectId> }
-  | ObjectDemandUnderivable { identity: ObjectId }
+  = ObjectDemandPlanned { shards: std.types.List<String>, wanted: std.types.List<gunbc.scm.object_store.ObjectId> }
+  | ObjectDemandUnderivable { identity: gunbc.scm.object_store.ObjectId }
 
 type ObjectDemandAcc {
-  shards: List<String>
-  shard_seen: Map<String, Bool>
-  wanted: List<ObjectId>
-  wanted_seen: Map<String, Bool>
-  underivable: ObjectId?
+  shards: std.types.List<String>
+  shard_seen: std.types.Map<String, Bool>
+  wanted: std.types.List<gunbc.scm.object_store.ObjectId>
+  wanted_seen: std.types.Map<String, Bool>
+  underivable: gunbc.scm.object_store.ObjectId?
 }
 
-fn object_demand(store: ObjectStore, identities: List<ObjectId>) -> ObjectDemand {
+fn object_demand(store: gunbc.scm.object_store.ObjectStore, identities: std.types.List<gunbc.scm.object_store.ObjectId>) -> ObjectDemand {
   let acc = fold(
     identities,
     init: ObjectDemandAcc { shards: [], shard_seen: empty_map(), wanted: [], wanted_seen: empty_map(), underivable: none },
@@ -415,19 +367,19 @@ fn object_demand(store: ObjectStore, identities: List<ObjectId>) -> ObjectDemand
       match acc.underivable {
         Present { value: _ } => acc
         Absent =>
-          match find_object(store: store, identity: identity) {
+          match gunbc.scm.object_store.find_object(store: store, identity: identity) {
             Present { value: _ } => acc
             Absent =>
-              match store_rostered_lookup(store: store, identity: identity) {
+              match gunbc.scm.object_store.store_rostered_lookup(store: store, identity: identity) {
                 Absent =>
                   ObjectDemandAcc { shards: acc.shards, shard_seen: acc.shard_seen, wanted: acc.wanted, wanted_seen: acc.wanted_seen, underivable: Present { value: identity } }
                 Present { value: row } => {
                   let key = identity.digest as String
-                  let wanted_next = match map_lookup(m: acc.wanted_seen, key: key) {
+                  let wanted_next = match std.algebra.map_lookup(m: acc.wanted_seen, key: key) {
                     Present { value: _ } => acc.wanted
                     Absent => concat([identity], acc.wanted)
                   }
-                  match map_lookup(m: acc.shard_seen, key: row.shard) {
+                  match std.algebra.map_lookup(m: acc.shard_seen, key: row.shard) {
                     Present { value: _ } =>
                       ObjectDemandAcc { shards: acc.shards, shard_seen: acc.shard_seen, wanted: wanted_next, wanted_seen: map_insert(acc.wanted_seen, key, true), underivable: none }
                     Absent =>
@@ -452,33 +404,33 @@ fn object_demand(store: ObjectStore, identities: List<ObjectId>) -> ObjectDemand
 }
 
 type ObjectMaterialization
-  = ObjectsMaterialized { store: ObjectStore, read_shards: List<String> }
+  = ObjectsMaterialized { store: gunbc.scm.object_store.ObjectStore, read_shards: std.types.List<String> }
   | ObjectMaterializationRefused { detail: String }
 
-fn wanted_in_shard(store: ObjectStore, shard: String, wanted: List<ObjectId>) -> Map<String, Bool> {
+fn wanted_in_shard(store: gunbc.scm.object_store.ObjectStore, shard: String, wanted: std.types.List<gunbc.scm.object_store.ObjectId>) -> std.types.Map<String, Bool> {
   fold(wanted, init: empty_map(), f: fn(m, identity) {
-    match store_rostered_lookup(store: store, identity: identity) {
+    match gunbc.scm.object_store.store_rostered_lookup(store: store, identity: identity) {
       Present { value: row } => if row.shard == shard { map_insert(m, identity.digest as String, true) } else { m }
       Absent => m
     }
   })
 }
 
-fn admit_demanded_members(store: ObjectStore, want: Map<String, Bool>, objects: List<ScmObject>) -> ObjectMaterialization {
+fn admit_demanded_members(store: gunbc.scm.object_store.ObjectStore, want: std.types.Map<String, Bool>, objects: std.types.List<gunbc.scm.object_store.ScmObject>) -> ObjectMaterialization {
   fold(objects, init: ObjectsMaterialized { store: store, read_shards: [] }, f: fn(acc, o) {
     match acc {
       ObjectMaterializationRefused { detail: _ } => acc
       ObjectsMaterialized { store: held, read_shards } =>
-        match map_lookup(m: want, key: scm_object_identity(object: o).digest as String) {
+        match std.algebra.map_lookup(m: want, key: gunbc.scm.object_store.scm_object_identity(object: o).digest as String) {
           Absent => acc
           Present { value: _ } =>
-            match store_admit_materialized(store: held, object: o) {
-              MaterializedAdmitted { store: next } => ObjectsMaterialized { store: next, read_shards: read_shards }
-              MaterializedNotRostered { identity } =>
+            match gunbc.scm.object_store.store_admit_materialized(store: held, object: o) {
+              gunbc.scm.object_store.MaterializedAdmitted { store: next } => ObjectsMaterialized { store: next, read_shards: read_shards }
+              gunbc.scm.object_store.MaterializedNotRostered { identity } =>
                 ObjectMaterializationRefused { detail: join(["a demanded object is not rostered: ", identity.digest as String], "") }
-              MaterializedKindDisagrees { identity, rostered: _, found: _ } =>
+              gunbc.scm.object_store.MaterializedKindDisagrees { identity, rostered: _, found: _ } =>
                 ObjectMaterializationRefused { detail: join(["the object roster misstates the kind of ", identity.digest as String], "") }
-              MaterializedCollision { identity } =>
+              gunbc.scm.object_store.MaterializedCollision { identity } =>
                 ObjectMaterializationRefused { detail: join(["a demanded object collides with a resident object under ", identity.digest as String], "") }
             }
         }
@@ -488,10 +440,10 @@ fn admit_demanded_members(store: ObjectStore, want: Map<String, Bool>, objects: 
 
 type ShardContent {
   digest: String
-  objects: List<ScmObject>
+  objects: std.types.List<gunbc.scm.object_store.ScmObject>
 }
 
-fn materialize_planned(store: ObjectStore, wanted: List<ObjectId>, contents: List<ShardContent>) -> ObjectMaterialization {
+fn materialize_planned(store: gunbc.scm.object_store.ObjectStore, wanted: std.types.List<gunbc.scm.object_store.ObjectId>, contents: std.types.List<ShardContent>) -> ObjectMaterialization {
   match fold(contents, init: ObjectsMaterialized { store: store, read_shards: [] }, f: fn(acc, content) {
     match acc {
       ObjectMaterializationRefused { detail: _ } => acc
@@ -504,7 +456,7 @@ fn materialize_planned(store: ObjectStore, wanted: List<ObjectId>, contents: Lis
   }) {
     ObjectMaterializationRefused { detail } => ObjectMaterializationRefused { detail: detail }
     ObjectsMaterialized { store: done, read_shards } =>
-      match (wanted |> filter(identity => match find_object(store: done, identity: identity) { Present { value: _ } => false Absent => true })).first() {
+      match (wanted |> filter(identity => match gunbc.scm.object_store.find_object(store: done, identity: identity) { Present { value: _ } => false Absent => true })).first() {
         Present { value: missing } =>
           ObjectMaterializationRefused {
             detail: join(["the object roster places ", missing.digest as String, " in a shard that does not hold it"], ""),
@@ -515,10 +467,10 @@ fn materialize_planned(store: ObjectStore, wanted: List<ObjectId>, contents: Lis
 }
 
 type ShardContentsRead
-  = ShardContentsGathered { contents: List<ShardContent> }
+  = ShardContentsGathered { contents: std.types.List<ShardContent> }
   | ShardContentsRefused { detail: String }
 
-fn read_planned_shards(envelope_path: String, shards: List<String>) -> ShardContentsRead {
+fn read_planned_shards(envelope_path: String, shards: std.types.List<String>) -> ShardContentsRead {
   match fold(shards, init: ShardContentsGathered { contents: [] }, f: fn(acc, shard) {
     match acc {
       ShardContentsRefused { detail: _ } => acc
@@ -535,7 +487,7 @@ fn read_planned_shards(envelope_path: String, shards: List<String>) -> ShardCont
   }
 }
 
-fn materialize_objects(envelope_path: String, store: ObjectStore, identities: List<ObjectId>) -> ObjectMaterialization {
+fn materialize_objects(envelope_path: String, store: gunbc.scm.object_store.ObjectStore, identities: std.types.List<gunbc.scm.object_store.ObjectId>) -> ObjectMaterialization {
   match object_demand(store: store, identities: identities) {
     ObjectDemandUnderivable { identity } =>
       ObjectMaterializationRefused {
@@ -552,11 +504,11 @@ fn materialize_objects(envelope_path: String, store: ObjectStore, identities: Li
   }
 }
 
-fn materialize_if_rostered(envelope_path: String, store: ObjectStore, identity: ObjectId) -> ObjectMaterialization {
-  match find_object(store: store, identity: identity) {
+fn materialize_if_rostered(envelope_path: String, store: gunbc.scm.object_store.ObjectStore, identity: gunbc.scm.object_store.ObjectId) -> ObjectMaterialization {
+  match gunbc.scm.object_store.find_object(store: store, identity: identity) {
     Present { value: _ } => ObjectsMaterialized { store: store, read_shards: [] }
     Absent =>
-      match store_rostered_lookup(store: store, identity: identity) {
+      match gunbc.scm.object_store.store_rostered_lookup(store: store, identity: identity) {
         Absent => ObjectsMaterialized { store: store, read_shards: [] }
         Present { value: _ } => materialize_objects(envelope_path: envelope_path, store: store, identities: [identity])
       }

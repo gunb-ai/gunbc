@@ -1,90 +1,75 @@
 module test.claim.roadmap.roadmap_schedule_list_scheduling_witness
 
-import std.types { Bool, Int, List, String }
-import std.integer { int_to_decimal_string }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { LeafPath }
-import gunbc.roadmap.roadmap_decomposition {
-  decomposition, leaf, reading_family, findings_family, decision, waits, expand_decomposition,
-  Declared, Assumed,
-}
-import gunbc.roadmap.roadmap_schedule {
-  schedule, schedule_read, ScheduleAnswer,
-  schedule_answer, schedule_refusal, scheduled_at, critical_path_keys, path_key,
-  scheduled_leaf_count, as_cache,
-  schedule_read_answer, schedule_read_refusal, schedule_read_stale_leaves, schedule_read_stale_answer_fields,
+
+fn lanes(count: Int) -> gunbc.roadmap.roadmap_belt.BeltCapacity {
+  gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: count }
 }
 
-fn lanes(count: Int) -> BeltCapacity {
-  BeltCapacity { max_concurrent: count }
-}
-
-fn p_at(identity: String, stage: Nat, piece: Nat, member: Nat) -> LeafPath {
-  LeafPath { identity: identity as MintedIdentity, stage: stage, piece: piece, member: member }
+fn p_at(identity: String, stage: Nat, piece: Nat, member: Nat) -> gunbc.roadmap.roadmap_model.LeafPath {
+  gunbc.roadmap.roadmap_model.LeafPath { identity: identity as gunbc.planning.piece.MintedIdentity, stage: stage, piece: piece, member: member }
 }
 
 test fn a_chain_under_one_worker_finishes_at_the_sum_and_two_independent_leaves_under_two_workers_at_the_max() -> Bool {
-  let chain = decomposition(node: "rc.chain", identity: "rn_FIXTURE_RC_CHAIN" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2)],
-    [leaf(label: "second", days: 3)],
+  let chain = gunbc.roadmap.roadmap_decomposition.decomposition(node: "rc.chain", identity: "rn_FIXTURE_RC_CHAIN" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 3)],
   ])
-  let par = decomposition(node: "rc.par", identity: "rn_FIXTURE_RC_PAR" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "short", days: 2), leaf(label: "long", days: 5)],
+  let par = gunbc.roadmap.roadmap_decomposition.decomposition(node: "rc.par", identity: "rn_FIXTURE_RC_PAR" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "short", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "long", days: 5)],
   ])
-  let cs = schedule(d: chain, e: expand_decomposition(d: chain, findings_count: 1), workers: lanes(1))
-  let ps = schedule(d: par, e: expand_decomposition(d: par, findings_count: 1), workers: lanes(2))
-  match schedule_answer(s: cs) {
+  let cs = gunbc.roadmap.roadmap_schedule.schedule(d: chain, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: chain, findings_count: 1), workers: lanes(1))
+  let ps = gunbc.roadmap.roadmap_schedule.schedule(d: par, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: par, findings_count: 1), workers: lanes(2))
+  match gunbc.roadmap.roadmap_schedule.schedule_answer(s: cs) {
     Absent => false
-    Present { value: c } => match schedule_answer(s: ps) {
+    Present { value: c } => match gunbc.roadmap.roadmap_schedule.schedule_answer(s: ps) {
       Absent => false
       Present { value: p } =>
         c.horizon == 2 + 3
-        && (match scheduled_at(a: c, path: p_at("rn_FIXTURE_RC_CHAIN", 0, 0, 0)) {
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: c, path: p_at("rn_FIXTURE_RC_CHAIN", 0, 0, 0)) {
              Present { value: l } => l.start_day == 0 && l.finish_day == 2 && l.lane == 0
              Absent => false
            })
-        && (match scheduled_at(a: c, path: p_at("rn_FIXTURE_RC_CHAIN", 1, 0, 0)) {
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: c, path: p_at("rn_FIXTURE_RC_CHAIN", 1, 0, 0)) {
              Present { value: l } => l.start_day == 2 && l.finish_day == 5 && l.lane == 0
              Absent => false
            })
-        && join(critical_path_keys(a: c), ",") == join([path_key(p: p_at("rn_FIXTURE_RC_CHAIN", 0, 0, 0)), path_key(p: p_at("rn_FIXTURE_RC_CHAIN", 1, 0, 0))], ",")
+        && join(gunbc.roadmap.roadmap_schedule.critical_path_keys(a: c), ",") == join([gunbc.roadmap.roadmap_schedule.path_key(p: p_at("rn_FIXTURE_RC_CHAIN", 0, 0, 0)), gunbc.roadmap.roadmap_schedule.path_key(p: p_at("rn_FIXTURE_RC_CHAIN", 1, 0, 0))], ",")
         && c.critical_length == 5
-        && join(map(c.in_flight_per_day, n => int_to_decimal_string(value: n)), ",") == "1,1,1,1,1"
+        && join(map(c.in_flight_per_day, n => std.integer.int_to_decimal_string(value: n)), ",") == "1,1,1,1,1"
         && p.horizon == 5
-        && (match scheduled_at(a: p, path: p_at("rn_FIXTURE_RC_PAR", 0, 0, 0)) {
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: p, path: p_at("rn_FIXTURE_RC_PAR", 0, 0, 0)) {
              Present { value: l } => l.start_day == 0 && l.finish_day == 2 && l.lane == 1
              Absent => false
            })
-        && (match scheduled_at(a: p, path: p_at("rn_FIXTURE_RC_PAR", 0, 1, 0)) {
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: p, path: p_at("rn_FIXTURE_RC_PAR", 0, 1, 0)) {
              Present { value: l } => l.start_day == 0 && l.finish_day == 5 && l.lane == 0
              Absent => false
            })
         && p.critical_length == 5
-        && join(map(p.in_flight_per_day, n => int_to_decimal_string(value: n)), ",") == "2,2,1,1,1"
+        && join(map(p.in_flight_per_day, n => std.integer.int_to_decimal_string(value: n)), ",") == "2,2,1,1,1"
     }
   }
 }
 
 test fn two_chains_and_a_declared_family_schedule_side_by_side_under_two_worker_counts() -> Bool {
-  let slice = decomposition(node: "slice", identity: "rn_FIXTURE_SLICE" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "head A", days: 2), leaf(label: "head B", days: 3),
-     reading_family(label: "family", days: 4, members: 2, on: "2026-11-18", basis: "the two named members", owner: "slice-owner")],
-    [leaf(label: "tail A", days: 1), leaf(label: "tail B", days: 2)],
+  let slice = gunbc.roadmap.roadmap_decomposition.decomposition(node: "slice", identity: "rn_FIXTURE_SLICE" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "head A", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "head B", days: 3),
+     gunbc.roadmap.roadmap_decomposition.reading_family(label: "family", days: 4, members: 2, on: "2026-11-18", basis: "the two named members", owner: "slice-owner")],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "tail A", days: 1), gunbc.roadmap.roadmap_decomposition.leaf(label: "tail B", days: 2)],
   ])
-  let e = expand_decomposition(d: slice, findings_count: 1)
-  let one = schedule(d: slice, e: e, workers: lanes(1))
-  let four = schedule(d: slice, e: e, workers: lanes(4))
-  let crit = join([path_key(p: p_at("rn_FIXTURE_SLICE", 0, 2, 0)), path_key(p: p_at("rn_FIXTURE_SLICE", 1, 1, 0))], ",")
-  match schedule_answer(s: one) {
+  let e = gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: slice, findings_count: 1)
+  let one = gunbc.roadmap.roadmap_schedule.schedule(d: slice, e: e, workers: lanes(1))
+  let four = gunbc.roadmap.roadmap_schedule.schedule(d: slice, e: e, workers: lanes(4))
+  let crit = join([gunbc.roadmap.roadmap_schedule.path_key(p: p_at("rn_FIXTURE_SLICE", 0, 2, 0)), gunbc.roadmap.roadmap_schedule.path_key(p: p_at("rn_FIXTURE_SLICE", 1, 1, 0))], ",")
+  match gunbc.roadmap.roadmap_schedule.schedule_answer(s: one) {
     Absent => false
-    Present { value: o } => match schedule_answer(s: four) {
+    Present { value: o } => match gunbc.roadmap.roadmap_schedule.schedule_answer(s: four) {
       Absent => false
       Present { value: f } =>
-        scheduled_leaf_count(a: o) == 6
-        && scheduled_leaf_count(a: f) == 6
-        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 2, 0)) {
-             Present { value: l } => l.count_source == Declared
+        gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a: o) == 6
+        && gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a: f) == 6
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 2, 0)) {
+             Present { value: l } => l.count_source == gunbc.roadmap.roadmap_decomposition.Declared
              Absent => false
            })
         && o.horizon == 2 + 3 + 4 + 4 + 1 + 2
@@ -94,69 +79,69 @@ test fn two_chains_and_a_declared_family_schedule_side_by_side_under_two_worker_
         && count(f.in_flight_per_day) == f.horizon
         && all(o.in_flight_per_day, n => n == 1)
         && fold(f.in_flight_per_day, init: 0, f: fn(m, n) { m + n }) == 16
-        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 0, 0)) {
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 0, 0)) {
              Present { value: l } => l.start_day == 0
              Absent => false
            })
-        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 2, 1)) {
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 2, 1)) {
              Present { value: l } => l.start_day == 0
              Absent => false
            })
-        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 1, 1, 0)) {
+        && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 1, 1, 0)) {
              Present { value: l } => l.start_day == 4 && l.finish_day == 6
              Absent => false
            })
         && o.critical_length == 6
         && f.critical_length == 6
-        && join(critical_path_keys(a: o), ",") == crit
-        && join(critical_path_keys(a: f), ",") == crit
+        && join(gunbc.roadmap.roadmap_schedule.critical_path_keys(a: o), ",") == crit
+        && join(gunbc.roadmap.roadmap_schedule.critical_path_keys(a: f), ",") == crit
     }
   }
 }
 
 test fn an_assumed_occurrence_is_scheduled_and_its_source_stays_visible() -> Bool {
-  let af = decomposition(node: "af", identity: "rn_FIXTURE_AF" as MintedIdentity, waits_on: [], stages: [
-    [findings_family(label: "findings", days: 3, probe: "the probe", owner: "af-owner")],
+  let af = gunbc.roadmap.roadmap_decomposition.decomposition(node: "af", identity: "rn_FIXTURE_AF" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.findings_family(label: "findings", days: 3, probe: "the probe", owner: "af-owner")],
   ])
-  let e = expand_decomposition(d: af, findings_count: 3)
-  let s = schedule(d: af, e: e, workers: lanes(2))
-  match schedule_answer(s: s) {
+  let e = gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: af, findings_count: 3)
+  let s = gunbc.roadmap.roadmap_schedule.schedule(d: af, e: e, workers: lanes(2))
+  match gunbc.roadmap.roadmap_schedule.schedule_answer(s: s) {
     Absent => false
     Present { value: a } =>
-      scheduled_leaf_count(a: a) == 3
-      && (match scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 0)) { Present { value: l } => l.count_source == Assumed Absent => false })
-      && (match scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 1)) { Present { value: l } => l.count_source == Assumed Absent => false })
-      && (match scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 2)) { Present { value: l } => l.count_source == Assumed Absent => false })
+      gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a: a) == 3
+      && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 0)) { Present { value: l } => l.count_source == gunbc.roadmap.roadmap_decomposition.Assumed Absent => false })
+      && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 1)) { Present { value: l } => l.count_source == gunbc.roadmap.roadmap_decomposition.Assumed Absent => false })
+      && (match gunbc.roadmap.roadmap_schedule.scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 2)) { Present { value: l } => l.count_source == gunbc.roadmap.roadmap_decomposition.Assumed Absent => false })
       && a.horizon == 6
   }
 }
 
 test fn a_refused_expansion_refuses_and_a_positive_worker_count_is_echoed_as_an_input() -> Bool {
-  let chain = decomposition(node: "ref.chain", identity: "rn_FIXTURE_REF_CHAIN" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2)],
-    [leaf(label: "second", days: 3)],
+  let chain = gunbc.roadmap.roadmap_decomposition.decomposition(node: "ref.chain", identity: "rn_FIXTURE_REF_CHAIN" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 3)],
   ])
-  let admitted = expand_decomposition(d: chain, findings_count: 1)
-  let ill_formed = decomposition(node: "ref.bad", identity: "rn_FIXTURE_REF_BAD" as MintedIdentity, waits_on: [waits(item: "ref.nowhere", from_stage: 0, into_stage: 0)], stages: [
-    [leaf(label: "first", days: 2)],
+  let admitted = gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: chain, findings_count: 1)
+  let ill_formed = gunbc.roadmap.roadmap_decomposition.decomposition(node: "ref.bad", identity: "rn_FIXTURE_REF_BAD" as gunbc.planning.piece.MintedIdentity, waits_on: [gunbc.roadmap.roadmap_decomposition.waits(item: "ref.nowhere", from_stage: 0, into_stage: 0)], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2)],
   ])
-  let refused_expansion = expand_decomposition(d: ill_formed, findings_count: 1)
-  (match schedule_refusal(s: schedule(d: chain, e: admitted, workers: lanes(1))) {
+  let refused_expansion = gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: ill_formed, findings_count: 1)
+  (match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: gunbc.roadmap.roadmap_schedule.schedule(d: chain, e: admitted, workers: lanes(1))) {
      Present { value: _ } => false
      Absent => true
    })
-    && (match schedule_answer(s: schedule(d: chain, e: admitted, workers: lanes(4))) {
+    && (match gunbc.roadmap.roadmap_schedule.schedule_answer(s: gunbc.roadmap.roadmap_schedule.schedule(d: chain, e: admitted, workers: lanes(4))) {
          Absent => false
          Present { value: a } => a.workers.max_concurrent == 4
        })
-    && (match schedule_refusal(s: schedule(d: chain, e: admitted, workers: BeltCapacity { max_concurrent: 0 })) {
+    && (match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: gunbc.roadmap.roadmap_schedule.schedule(d: chain, e: admitted, workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 0 }))) {
          Present { value: refusal } => match refusal {
            ConcurrencyCapInvalid { cap: cap } => cap.max_concurrent == 0
            _ => false
          }
          Absent => false
        })
-    && (match schedule_refusal(s: schedule(d: ill_formed, e: refused_expansion, workers: lanes(2))) {
+    && (match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: gunbc.roadmap.roadmap_schedule.schedule(d: ill_formed, e: refused_expansion, workers: lanes(2))) {
          Present { value: refusal } => match refusal {
            OverRefusedExpansion { cause: _ } => true
            _ => false
@@ -166,41 +151,41 @@ test fn a_refused_expansion_refuses_and_a_positive_worker_count_is_echoed_as_an_
 }
 
 test fn a_stale_cache_is_superseded_and_the_recomputed_answer_is_what_the_read_serves() -> Bool {
-  let chain = decomposition(node: "rr.chain", identity: "rn_FIXTURE_RR_CHAIN" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2)],
-    [leaf(label: "second", days: 3)],
+  let chain = gunbc.roadmap.roadmap_decomposition.decomposition(node: "rr.chain", identity: "rn_FIXTURE_RR_CHAIN" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 3)],
   ])
-  let e = expand_decomposition(d: chain, findings_count: 1)
-  let real = schedule(d: chain, e: e, workers: lanes(1))
-  let bad = decomposition(node: "rr.bad", identity: "rn_FIXTURE_RR_BAD" as MintedIdentity, waits_on: [waits(item: "rr.nowhere", from_stage: 0, into_stage: 0)], stages: [
-    [leaf(label: "first", days: 2)],
+  let e = gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: chain, findings_count: 1)
+  let real = gunbc.roadmap.roadmap_schedule.schedule(d: chain, e: e, workers: lanes(1))
+  let bad = gunbc.roadmap.roadmap_decomposition.decomposition(node: "rr.bad", identity: "rn_FIXTURE_RR_BAD" as gunbc.planning.piece.MintedIdentity, waits_on: [gunbc.roadmap.roadmap_decomposition.waits(item: "rr.nowhere", from_stage: 0, into_stage: 0)], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2)],
   ])
-  let refused = expand_decomposition(d: bad, findings_count: 1)
-  match schedule_answer(s: real) {
+  let refused = gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: bad, findings_count: 1)
+  match gunbc.roadmap.roadmap_schedule.schedule_answer(s: real) {
     Absent => false
     Present { value: r } =>
       r.horizon == 5
-      && (match schedule_read(d: chain, e: e, workers: lanes(1), cached: as_cache(a: ScheduleAnswer {
+      && (match gunbc.roadmap.roadmap_schedule.schedule_read(d: chain, e: e, workers: lanes(1), cached: gunbc.roadmap.roadmap_schedule.as_cache(a: (gunbc.roadmap.roadmap_schedule.ScheduleAnswer {
              workers: lanes(1),
              leaves: r.leaves,
              in_flight_per_day: r.in_flight_per_day,
              horizon: 99,
              critical_path: r.critical_path,
              critical_length: 99,
-           })) {
+           }))) {
              CacheSuperseded { answer: a, stale_leaves: ls, stale_answer_fields: fs } =>
                a.horizon == 5 && a.critical_length == 5 && ls == 0 && fs == 2
              _ => false
            })
-      && (match schedule_read(d: chain, e: e, workers: lanes(1), cached: as_cache(a: r)) {
+      && (match gunbc.roadmap.roadmap_schedule.schedule_read(d: chain, e: e, workers: lanes(1), cached: gunbc.roadmap.roadmap_schedule.as_cache(a: r)) {
             CacheMatches { answer: a } => a.horizon == 5 && a.critical_length == 5
             _ => false
           })
-      && (match schedule_read(d: chain, e: e, workers: lanes(1), cached: schedule(d: bad, e: refused, workers: lanes(1))) {
-            CacheHeldNothing { answer: a } => a.horizon == 5 && scheduled_leaf_count(a: a) == 2
+      && (match gunbc.roadmap.roadmap_schedule.schedule_read(d: chain, e: e, workers: lanes(1), cached: gunbc.roadmap.roadmap_schedule.schedule(d: bad, e: refused, workers: lanes(1))) {
+            CacheHeldNothing { answer: a } => a.horizon == 5 && gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a: a) == 2
             _ => false
           })
-      && (match schedule_read_refusal(r: schedule_read(d: bad, e: refused, workers: lanes(1), cached: as_cache(a: r))) {
+      && (match gunbc.roadmap.roadmap_schedule.schedule_read_refusal(r: gunbc.roadmap.roadmap_schedule.schedule_read(d: bad, e: refused, workers: lanes(1), cached: gunbc.roadmap.roadmap_schedule.as_cache(a: r))) {
            Present { value: _ } => true
            Absent => false
          })
@@ -208,77 +193,77 @@ test fn a_stale_cache_is_superseded_and_the_recomputed_answer_is_what_the_read_s
 }
 
 test fn a_cache_held_from_another_input_reports_every_stale_leaf() -> Bool {
-  let pair = decomposition(node: "sl.pair", identity: "rn_FIXTURE_SL_PAIR" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2)],
-    [leaf(label: "second", days: 3)],
+  let pair = gunbc.roadmap.roadmap_decomposition.decomposition(node: "sl.pair", identity: "rn_FIXTURE_SL_PAIR" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2)],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 3)],
   ])
-  let other = decomposition(node: "sl.other", identity: "rn_FIXTURE_SL_OTHER" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "A", days: 2), reading_family(label: "B", days: 5, members: 1, on: "2026-11-18", basis: "the one named member", owner: "sl-owner")],
+  let other = gunbc.roadmap.roadmap_decomposition.decomposition(node: "sl.other", identity: "rn_FIXTURE_SL_OTHER" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "A", days: 2), gunbc.roadmap.roadmap_decomposition.reading_family(label: "B", days: 5, members: 1, on: "2026-11-18", basis: "the one named member", owner: "sl-owner")],
   ])
-  let r = schedule_read(
-    d: pair, e: expand_decomposition(d: pair, findings_count: 1), workers: lanes(1),
-    cached: schedule(d: other, e: expand_decomposition(d: other, findings_count: 1), workers: lanes(2))
+  let r = gunbc.roadmap.roadmap_schedule.schedule_read(
+    d: pair, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: pair, findings_count: 1), workers: lanes(1),
+    cached: gunbc.roadmap.roadmap_schedule.schedule(d: other, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: other, findings_count: 1), workers: lanes(2))
   )
   match r {
     CacheSuperseded { answer: a, stale_leaves: ls, stale_answer_fields: fs } =>
-      ls == 4 && fs >= 1 && a.horizon == 5 && scheduled_leaf_count(a: a) == 2
+      ls == 4 && fs >= 1 && a.horizon == 5 && gunbc.roadmap.roadmap_schedule.scheduled_leaf_count(a: a) == 2
     _ => false
-  } && schedule_read_stale_leaves(r: r) == 4
+  } && gunbc.roadmap.roadmap_schedule.schedule_read_stale_leaves(r: r) == 4
 }
 
 test fn an_occurrence_whose_carrier_path_is_not_on_the_decomposition_read_refuses_and_names_the_path() -> Bool {
-  let wide = decomposition(node: "mp.wide", identity: "rn_FIXTURE_MP_WIDE" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2), leaf(label: "second", days: 3)],
+  let wide = gunbc.roadmap.roadmap_decomposition.decomposition(node: "mp.wide", identity: "rn_FIXTURE_MP_WIDE" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 3)],
   ])
-  let narrow = decomposition(node: "mp.narrow", identity: "rn_FIXTURE_MP_NARROW" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2)],
+  let narrow = gunbc.roadmap.roadmap_decomposition.decomposition(node: "mp.narrow", identity: "rn_FIXTURE_MP_NARROW" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2)],
   ])
-  let s = schedule(d: narrow, e: expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))
-  (match schedule_refusal(s: s) {
+  let s = gunbc.roadmap.roadmap_schedule.schedule(d: narrow, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))
+  (match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: s) {
      Present { value: refusal } => match refusal {
-       NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "rn_FIXTURE_MP_WIDE#0#1#0"
+       NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => gunbc.roadmap.roadmap_schedule.path_key(p: p)), ",") == "rn_FIXTURE_MP_WIDE#0#1#0"
        _ => false
      }
      Absent => false
    })
-    && (match schedule_refusal(s: schedule(d: wide, e: expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))) {
+    && (match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: gunbc.roadmap.roadmap_schedule.schedule(d: wide, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))) {
          Present { value: _ } => false
          Absent => true
        })
 }
 
 test fn a_non_leaf_path_refuses_instead_of_being_scheduled_as_a_zero_day_leaf() -> Bool {
-  let wide = decomposition(node: "nl.wide", identity: "rn_FIXTURE_NL_WIDE" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2), leaf(label: "second", days: 3)],
+  let wide = gunbc.roadmap.roadmap_decomposition.decomposition(node: "nl.wide", identity: "rn_FIXTURE_NL_WIDE" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "second", days: 3)],
   ])
-  let decided = decomposition(node: "nl.decided", identity: "rn_FIXTURE_NL_DECIDED" as MintedIdentity, waits_on: [], stages: [
-    [leaf(label: "first", days: 2), decision(label: "which one", alternatives: ["a", "b"])],
+  let decided = gunbc.roadmap.roadmap_decomposition.decomposition(node: "nl.decided", identity: "rn_FIXTURE_NL_DECIDED" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "first", days: 2), gunbc.roadmap.roadmap_decomposition.decision(label: "which one", alternatives: ["a", "b"])],
   ])
-  match schedule_refusal(s: schedule(d: decided, e: expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))) {
+  match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: gunbc.roadmap.roadmap_schedule.schedule(d: decided, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))) {
     Present { value: refusal } =>
       match refusal {
-        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "rn_FIXTURE_NL_WIDE#0#1#0"
+        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => gunbc.roadmap.roadmap_schedule.path_key(p: p)), ",") == "rn_FIXTURE_NL_WIDE#0#1#0"
         _ => false
       }
     Absent => false
   }
-    && (match schedule_refusal(s: schedule(d: wide, e: expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))) {
+    && (match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: gunbc.roadmap.roadmap_schedule.schedule(d: wide, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))) {
          Present { value: _ } => false
          Absent => true
        })
 }
 
 test fn a_family_member_beyond_the_declared_population_refuses() -> Bool {
-  let pair = decomposition(node: "fm.pair", identity: "rn_FIXTURE_FM_PAIR" as MintedIdentity, waits_on: [], stages: [
-    [reading_family(label: "readings", days: 2, members: 2, on: "2026-11-18", basis: "the two named members", owner: "fm-owner")],
+  let pair = gunbc.roadmap.roadmap_decomposition.decomposition(node: "fm.pair", identity: "rn_FIXTURE_FM_PAIR" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.reading_family(label: "readings", days: 2, members: 2, on: "2026-11-18", basis: "the two named members", owner: "fm-owner")],
   ])
-  let single = decomposition(node: "fm.single", identity: "rn_FIXTURE_FM_SINGLE" as MintedIdentity, waits_on: [], stages: [
-    [reading_family(label: "readings", days: 2, members: 1, on: "2026-11-18", basis: "the one named member", owner: "fm-owner")],
+  let single = gunbc.roadmap.roadmap_decomposition.decomposition(node: "fm.single", identity: "rn_FIXTURE_FM_SINGLE" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.reading_family(label: "readings", days: 2, members: 1, on: "2026-11-18", basis: "the one named member", owner: "fm-owner")],
   ])
-  match schedule_refusal(s: schedule(d: single, e: expand_decomposition(d: pair, findings_count: 1), workers: lanes(1))) {
+  match gunbc.roadmap.roadmap_schedule.schedule_refusal(s: gunbc.roadmap.roadmap_schedule.schedule(d: single, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: pair, findings_count: 1), workers: lanes(1))) {
     Present { value: refusal } =>
       match refusal {
-        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "rn_FIXTURE_FM_PAIR#0#0#1"
+        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => gunbc.roadmap.roadmap_schedule.path_key(p: p)), ",") == "rn_FIXTURE_FM_PAIR#0#0#1"
         _ => false
       }
     Absent => false

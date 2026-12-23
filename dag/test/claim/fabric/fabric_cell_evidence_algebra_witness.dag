@@ -1,56 +1,37 @@
 module test.claim.fabric.fabric_cell_evidence_algebra_witness
 
-import std.types { Bool, String, Int, NonEmptyStr }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.fabric.fabric_cell_converge {
-  FabricCellMember,
-  FabricCellAddressObservation,
-  AddressObserved,
-  AddressAbsent,
-  AddressObservationRefused,
-  FabricCellAddressEvidence,
-  NoEvidence,
-  EvidenceRefused,
-  EvidenceAbsent,
-  EvidenceObserved,
-  EvidenceConflict,
-  fabric_cell_address_evidence,
-  FabricCellResourceBoundaryAddress,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn algebra_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv3, slot_index: 6 }
+fn algebra_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6 }
 }
 
-fn algebra_member(digest: String) -> FabricCellMember {
-  FabricCellMember {
+fn algebra_member(digest: String) -> gunbc.fabric.fabric_cell_converge.FabricCellMember {
+  gunbc.fabric.fabric_cell_converge.FabricCellMember {
     slot: algebra_slot(),
-    address: FabricCellResourceBoundaryAddress,
-    state_digest: digest as NonEmptyStr,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
+    state_digest: digest as std.types.NonEmptyStr,
   }
 }
 
-fn atom_absent() -> FabricCellAddressObservation {
-  AddressAbsent { slot: algebra_slot(), address: FabricCellResourceBoundaryAddress }
+fn atom_absent() -> gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation {
+  gunbc.fabric.fabric_cell_converge.AddressAbsent { slot: algebra_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress }
 }
 
-fn atom_observed(digest: String) -> FabricCellAddressObservation {
-  AddressObserved { member: algebra_member(digest: digest) }
+fn atom_observed(digest: String) -> gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation {
+  gunbc.fabric.fabric_cell_converge.AddressObserved { member: algebra_member(digest: digest) }
 }
 
-fn atom_refused(cause: String) -> FabricCellAddressObservation {
-  AddressObservationRefused {
+fn atom_refused(cause: String) -> gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation {
+  gunbc.fabric.fabric_cell_converge.AddressObservationRefused {
     slot: algebra_slot(),
-    address: FabricCellResourceBoundaryAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
     cause: cause,
   }
 }
 
-fn algebra_atoms() -> List<FabricCellAddressObservation> {
+fn algebra_atoms() -> List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation> {
   [
     atom_absent(),
     atom_observed(digest: "digest-a"),
@@ -60,41 +41,41 @@ fn algebra_atoms() -> List<FabricCellAddressObservation> {
   ]
 }
 
-fn evidence_class_wire(e: FabricCellAddressEvidence) -> String {
+fn evidence_class_wire(e: gunbc.fabric.fabric_cell_converge.FabricCellAddressEvidence) -> String {
   match e {
-    NoEvidence => "none"
-    EvidenceRefused { cause: _ } => "refused"
-    EvidenceAbsent => "absent"
-    EvidenceObserved { member: _ } => "observed"
-    EvidenceConflict => "conflict"
+    gunbc.fabric.fabric_cell_converge.NoEvidence => "none"
+    gunbc.fabric.fabric_cell_converge.EvidenceRefused { cause: _ } => "refused"
+    gunbc.fabric.fabric_cell_converge.EvidenceAbsent => "absent"
+    gunbc.fabric.fabric_cell_converge.EvidenceObserved { member: _ } => "observed"
+    gunbc.fabric.fabric_cell_converge.EvidenceConflict => "conflict"
   }
 }
 
-fn evidence_full_wire(e: FabricCellAddressEvidence) -> String {
+fn evidence_full_wire(e: gunbc.fabric.fabric_cell_converge.FabricCellAddressEvidence) -> String {
   match e {
-    NoEvidence => "none"
-    EvidenceRefused { cause: c } => concat("refused:", c)
-    EvidenceAbsent => "absent"
-    EvidenceObserved { member: m } => concat("observed:", m.state_digest as String)
-    EvidenceConflict => "conflict"
+    gunbc.fabric.fabric_cell_converge.NoEvidence => "none"
+    gunbc.fabric.fabric_cell_converge.EvidenceRefused { cause: c } => concat("refused:", c)
+    gunbc.fabric.fabric_cell_converge.EvidenceAbsent => "absent"
+    gunbc.fabric.fabric_cell_converge.EvidenceObserved { member: m } => concat("observed:", m.state_digest as String)
+    gunbc.fabric.fabric_cell_converge.EvidenceConflict => "conflict"
   }
 }
 
-fn class_of(observations: List<FabricCellAddressObservation>) -> String {
-  evidence_class_wire(e: fabric_cell_address_evidence(observations: observations))
+fn class_of(observations: List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation>) -> String {
+  evidence_class_wire(e: gunbc.fabric.fabric_cell_converge.fabric_cell_address_evidence(observations: observations))
 }
 
-fn full_of(observations: List<FabricCellAddressObservation>) -> String {
-  evidence_full_wire(e: fabric_cell_address_evidence(observations: observations))
+fn full_of(observations: List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation>) -> String {
+  evidence_full_wire(e: gunbc.fabric.fabric_cell_converge.fabric_cell_address_evidence(observations: observations))
 }
 
-fn all_pairs_agree(observation_wire: fn(List<FabricCellAddressObservation>) -> String) -> Bool {
+fn all_pairs_agree(observation_wire: fn(List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation>) -> String) -> Bool {
   fold(algebra_atoms(), init: true, f: (acc_a, a) =>
     acc_a && fold(algebra_atoms(), init: true, f: (acc_b, b) =>
       acc_b && observation_wire([a, b]) == observation_wire([b, a])))
 }
 
-fn all_triples_agree(observation_wire: fn(List<FabricCellAddressObservation>) -> String) -> Bool {
+fn all_triples_agree(observation_wire: fn(List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation>) -> String) -> Bool {
   fold(algebra_atoms(), init: true, f: (acc_a, a) =>
     acc_a && fold(algebra_atoms(), init: true, f: (acc_b, b) =>
       acc_b && fold(algebra_atoms(), init: true, f: (acc_c, c) => {

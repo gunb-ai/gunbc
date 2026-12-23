@@ -1,114 +1,78 @@
 module test.claim.deployment_risk_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr, List, Bool }
-import std.optional { Present, Absent }
-import gunbc.auth.github_apps { gunbai_bot_declared, gunbai_ci_declared }
-import gunbc.deployment_risk {
-  DeploymentId,
-  DeploymentRiskClass,
-  TestRisk,
-  ProdRisk,
-  ProdRoleSelection,
-  NoProdRole,
-  ProdRoleHeldBy,
-  DeploymentExternalBindingSet,
-  DeploymentExternalBindingTable,
-  DeploymentBindingResolution,
-  DeploymentBindingsResolved,
-  DeploymentBindingSetAbsent,
-  deployment_risk_class,
-  resolve_deployment_bindings,
-  prod_role_selection,
-  deployment_external_binding_table,
-  srv1_daily_workspace_deployment,
-  srv1_lab_codex_feedback_deployment,
-  srv2_deploy_deployment,
-}
-import gunbc.recurring_failure_mode.a_test_deployment_acts_on_the_prod_deployments_state { a_test_deployment_acts_on_the_prod_deployments_state }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  dashboard_instance_risk_class,
-  macbook_local_dashboard_instance,
-  srv1_live_dashboard_instance,
-  srv1_lab_dashboard_instance,
-  srv2_preview_dashboard_instance,
-  srv2_deploy_dashboard_instance,
-  srv2_lab_dashboard_instance,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn a_test_deployment_refuses_rather_than_resolving_the_prod_bindings() -> Bool {
-  match resolve_deployment_bindings(
-    selection: prod_role_selection,
-    table: deployment_external_binding_table,
-    deployment: srv1_lab_codex_feedback_deployment,
+  match gunbc.deployment_risk.resolve_deployment_bindings(
+    selection: gunbc.deployment_risk.prod_role_selection,
+    table: gunbc.deployment_risk.deployment_external_binding_table,
+    deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment,
   ) {
-    DeploymentBindingSetAbsent { deployment: d, class: TestRisk } => d == srv1_lab_codex_feedback_deployment
+    gunbc.deployment_risk.DeploymentBindingSetAbsent { deployment: d, class: gunbc.deployment_risk.TestRisk } => d == gunbc.deployment_risk.srv1_lab_codex_feedback_deployment
     _ => false
   }
 }
 
 test fn the_prod_role_holder_resolves_the_prod_topic_and_app() -> Bool {
-  match resolve_deployment_bindings(
-    selection: prod_role_selection,
-    table: deployment_external_binding_table,
-    deployment: srv1_daily_workspace_deployment,
+  match gunbc.deployment_risk.resolve_deployment_bindings(
+    selection: gunbc.deployment_risk.prod_role_selection,
+    table: gunbc.deployment_risk.deployment_external_binding_table,
+    deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment,
   ) {
-    DeploymentBindingsResolved { deployment: _, class: _, bindings: b } =>
-      b.publication_app == gunbai_bot_declared
+    gunbc.deployment_risk.DeploymentBindingsResolved { deployment: _, class: _, bindings: b } =>
+      b.publication_app == gunbc.auth.github_apps.gunbai_bot_declared
     _ => false
   }
 }
 
-data fx_both_classes: DeploymentExternalBindingTable = DeploymentExternalBindingTable {
-  prod: Present { value: DeploymentExternalBindingSet { publication_app: gunbai_bot_declared } },
-  test: Present { value: DeploymentExternalBindingSet { publication_app: gunbai_ci_declared } },
+data fx_both_classes: gunbc.deployment_risk.DeploymentExternalBindingTable = gunbc.deployment_risk.DeploymentExternalBindingTable {
+  prod: std.optional.Present { value: gunbc.deployment_risk.DeploymentExternalBindingSet { publication_app: gunbc.auth.github_apps.gunbai_bot_declared } },
+  test: std.optional.Present { value: gunbc.deployment_risk.DeploymentExternalBindingSet { publication_app: gunbc.auth.github_apps.gunbai_ci_declared } },
 }
 
 test fn each_class_resolves_only_its_own_set() -> Bool {
-  let test_side = match resolve_deployment_bindings(selection: prod_role_selection, table: fx_both_classes, deployment: srv1_lab_codex_feedback_deployment) {
-    DeploymentBindingsResolved { deployment: _, class: _, bindings: b } => b.publication_app == gunbai_ci_declared
+  let test_side = match gunbc.deployment_risk.resolve_deployment_bindings(selection: gunbc.deployment_risk.prod_role_selection, table: fx_both_classes, deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment) {
+    gunbc.deployment_risk.DeploymentBindingsResolved { deployment: _, class: _, bindings: b } => b.publication_app == gunbc.auth.github_apps.gunbai_ci_declared
     _ => false
   }
-  let prod_side = match resolve_deployment_bindings(selection: prod_role_selection, table: fx_both_classes, deployment: srv1_daily_workspace_deployment) {
-    DeploymentBindingsResolved { deployment: _, class: _, bindings: b } => b.publication_app == gunbai_bot_declared
+  let prod_side = match gunbc.deployment_risk.resolve_deployment_bindings(selection: gunbc.deployment_risk.prod_role_selection, table: fx_both_classes, deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment) {
+    gunbc.deployment_risk.DeploymentBindingsResolved { deployment: _, class: _, bindings: b } => b.publication_app == gunbc.auth.github_apps.gunbai_bot_declared
     _ => false
   }
   test_side && prod_side
 }
 
 test fn no_prod_role_makes_the_former_holder_test_risk_and_it_refuses() -> Bool {
-  deployment_risk_class(selection: NoProdRole, deployment: srv1_daily_workspace_deployment) == TestRisk
-    && match resolve_deployment_bindings(selection: NoProdRole, table: deployment_external_binding_table, deployment: srv1_daily_workspace_deployment) {
-      DeploymentBindingSetAbsent { deployment: _, class: TestRisk } => true
+  gunbc.deployment_risk.deployment_risk_class(selection: gunbc.deployment_risk.NoProdRole, deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment) == gunbc.deployment_risk.TestRisk
+    && match gunbc.deployment_risk.resolve_deployment_bindings(selection: gunbc.deployment_risk.NoProdRole, table: gunbc.deployment_risk.deployment_external_binding_table, deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment) {
+      gunbc.deployment_risk.DeploymentBindingSetAbsent { deployment: _, class: gunbc.deployment_risk.TestRisk } => true
       _ => false
     }
 }
 
 test fn moving_the_role_moves_the_class_and_nothing_else_decides_it() -> Bool {
-  let moved = ProdRoleHeldBy { deployment: srv2_deploy_deployment }
-  deployment_risk_class(selection: moved, deployment: srv2_deploy_deployment) == ProdRisk
-    && deployment_risk_class(selection: moved, deployment: srv1_daily_workspace_deployment) == TestRisk
+  let moved = gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment }
+  gunbc.deployment_risk.deployment_risk_class(selection: moved, deployment: gunbc.deployment_risk.srv2_deploy_deployment) == gunbc.deployment_risk.ProdRisk
+    && gunbc.deployment_risk.deployment_risk_class(selection: moved, deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment) == gunbc.deployment_risk.TestRisk
 }
 
-fn dashboard_instances() -> List<HostDashboardInstance> {
+fn dashboard_instances() -> std.types.List<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
   [
-    macbook_local_dashboard_instance(),
-    srv1_live_dashboard_instance(),
-    srv1_lab_dashboard_instance(),
-    srv2_preview_dashboard_instance(),
-    srv2_deploy_dashboard_instance(),
-    srv2_lab_dashboard_instance(),
+    gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance(),
+    gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
+    gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance(),
+    gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
   ]
 }
 
 test fn exactly_one_dashboard_instance_derives_prod_risk_and_it_is_the_daily_workspace() -> Bool {
-  let prod = filter(dashboard_instances(), i => dashboard_instance_risk_class(instance: i) == ProdRisk)
-  count(prod) == 1 && all(prod, i => i.deployment == srv1_daily_workspace_deployment)
+  let prod = filter(dashboard_instances(), i => gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_risk_class(instance: i) == gunbc.deployment_risk.ProdRisk)
+  count(prod) == 1 && all(prod, i => i.deployment == gunbc.deployment_risk.srv1_daily_workspace_deployment)
 }
 
 test fn the_wrong_instance_failure_mode_row_cites_this_red() -> Bool {
-  any(a_test_deployment_acts_on_the_prod_deployments_state.evidence, r => r.decl_name == "a_test_deployment_refuses_rather_than_resolving_the_prod_bindings")
+  any(gunbc.recurring_failure_mode.a_test_deployment_acts_on_the_prod_deployments_state.a_test_deployment_acts_on_the_prod_deployments_state.evidence, r => r.decl_name == "a_test_deployment_refuses_rather_than_resolving_the_prod_bindings")
 }

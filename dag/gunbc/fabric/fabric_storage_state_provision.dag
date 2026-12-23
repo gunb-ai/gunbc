@@ -1,86 +1,69 @@
 module gunbc.fabric.fabric_storage_state_provision
 
-import std.types { String, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.measure { Second, second }
-import std.content_hash { as_content_hash_cryptographic, sha256_hex_digest }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import std.effect_grant { Write, NamespacePosition, ServiceOpTree }
-import std.scoped_authorization { AuthorizationRequest, AuthorizationScope, AttemptIdentity }
-import extdeps.languages.json.emit { json_object, json_kv, json_string, serialize_json }
-import extdeps.cloud.gcp.secret_ref { secret_ref_secret_resource }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import gunbc.secret_provision { SecretProvisionAttemptIdentity }
-import gunbc.auth.approved_gcp_access { approved_gcp_access_for_request, approved_gcp_file_request, ApprovedGcpAccessReady, ApprovedGcpAccessRefused }
-import gunbc.auth.approval_gate { approval_instant_now, approval_expires_at, ApprovalFiled, ApprovalFilingRefused, approval_request_window }
-import gunbc.auth.approval_run_identity { run_attempt }
-import gunbc.auth.approval_mac_key_provision { provision_one, standing_ok, standing_line }
-import gunbc.fabric.fabric_storage_state_policy { fabric_state_key_secret_ref }
 
-data fabric_state_provision_token_variable: NonEmptyStr = "FABRIC_STATE_PROVISION_ACCESS_TOKEN"
+data fabric_state_provision_token_variable: std.types.NonEmptyStr = "FABRIC_STATE_PROVISION_ACCESS_TOKEN"
 
 type FabricStateProvisionRequest
-  = FabricStateProvisionRequested { request: AuthorizationRequest<NonEmptyStr> }
+  = FabricStateProvisionRequested { request: std.scoped_authorization.AuthorizationRequest<std.types.NonEmptyStr> }
   | FabricStateProvisionUnrequestable { reason: String }
 
-fn fabric_state_provision_intent(attempt: AttemptIdentity) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "attempt", value: json_string(s: attempt as String)),
-    json_kv(key: "secret", value: json_string(s: secret_ref_secret_resource(ref: fabric_state_key_secret_ref))),
-    json_kv(key: "version", value: json_string(s: fabric_state_key_secret_ref.version as String)),
-    json_kv(key: "material", value: json_string(s: "fresh HMAC-SHA256 key; initial version only; no replacement")),
+fn fabric_state_provision_intent(attempt: std.scoped_authorization.AttemptIdentity) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: attempt as String)),
+    extdeps.languages.json.emit.json_kv(key: "secret", value: extdeps.languages.json.emit.json_string(s: extdeps.cloud.gcp.secret_ref.secret_ref_secret_resource(ref: gunbc.fabric.fabric_storage_state_policy.fabric_state_key_secret_ref))),
+    extdeps.languages.json.emit.json_kv(key: "version", value: extdeps.languages.json.emit.json_string(s: gunbc.fabric.fabric_storage_state_policy.fabric_state_key_secret_ref.version as String)),
+    extdeps.languages.json.emit.json_kv(key: "material", value: extdeps.languages.json.emit.json_string(s: "fresh HMAC-SHA256 key; initial version only; no replacement")),
   ]))
 }
 
-fn fabric_state_provision_request(attempt: AttemptIdentity) -> FabricStateProvisionRequest {
-  let resource = secret_ref_secret_resource(ref: fabric_state_key_secret_ref)
+fn fabric_state_provision_request(attempt: std.scoped_authorization.AttemptIdentity) -> FabricStateProvisionRequest {
+  let resource = extdeps.cloud.gcp.secret_ref.secret_ref_secret_resource(ref: gunbc.fabric.fabric_storage_state_policy.fabric_state_key_secret_ref)
   let intent = fabric_state_provision_intent(attempt: attempt)
-  match sha256_hex_digest(hex: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: intent)))) {
+  match std.content_hash.sha256_hex_digest(hex: extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: intent)))) {
     Absent => FabricStateProvisionUnrequestable { reason: "Provisioning intent digest unreadable" }
-    Present { value: digest } => FabricStateProvisionRequested { request: AuthorizationRequest {
-      escalation_id: join(["fabric-state-material-", digest.hex as String, "-", attempt as String], "") as NonEmptyStr,
-      scopes: [AuthorizationScope { verb: Write, resource: NamespacePosition { tree: ServiceOpTree { service: "secretmanager.googleapis.com" }, path: split(s: resource, delimiter: "/") }, action: "gunbc.fabric-state.provision-material" }],
-      subject: intent as NonEmptyStr,
-      purpose: join(["Ensure ", resource, " exists with initial HMAC-SHA256 version ", fabric_state_key_secret_ref.version as String,
-        "; never replace existing material. Accessor policy and host installation are separate convergence effects."], "") as NonEmptyStr,
-      attempt: attempt, intent_hash: as_content_hash_cryptographic(digest: digest), destructive: false,
+    Present { value: digest } => FabricStateProvisionRequested { request: std.scoped_authorization.AuthorizationRequest {
+      escalation_id: join(["fabric-state-material-", digest.hex as String, "-", attempt as String], "") as std.types.NonEmptyStr,
+      scopes: [std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "secretmanager.googleapis.com" }, path: split(s: resource, delimiter: "/") }, action: "gunbc.fabric-state.provision-material" }],
+      subject: intent as std.types.NonEmptyStr,
+      purpose: join(["Ensure ", resource, " exists with initial HMAC-SHA256 version ", gunbc.fabric.fabric_storage_state_policy.fabric_state_key_secret_ref.version as String,
+        "; never replace existing material. Accessor policy and host installation are separate convergence effects."], "") as std.types.NonEmptyStr,
+      attempt: attempt, intent_hash: std.content_hash.as_content_hash_cryptographic(digest: digest), destructive: false,
     } }
   }
 }
 
-fn fabric_storage_state_provision_card_window() -> Second {
-  approval_request_window
+fn fabric_storage_state_provision_card_window() -> std.measure.Second {
+  gunbc.auth.approval_gate.approval_request_window
 }
 
-fn request_fabric_state_key() -> CliWireResponse {
-  match run_attempt() {
-    Absent => CliWirePrintable { bytes: "No admitted convergence run identity", exit: exit_failure(reason: "run-bound approval requires the reviewed workload context") }
+fn request_fabric_state_key() -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.auth.approval_run_identity.run_attempt() {
+    Absent => gunbc.cli_wire.CliWirePrintable { bytes: "No admitted convergence run identity", exit: std.process.exit_failure(reason: "run-bound approval requires the reviewed workload context") }
     Present { value: attempt } => match fabric_state_provision_request(attempt: attempt) {
-      FabricStateProvisionUnrequestable { reason } => CliWirePrintable { bytes: reason, exit: exit_failure(reason: reason) }
-      FabricStateProvisionRequested { request } => match approval_instant_now() {
-        Absent => CliWirePrintable { bytes: "Approval clock unreadable", exit: exit_failure(reason: "approval clock unreadable") }
-        Present { value: now } => match approved_gcp_file_request(request: request, issued_at: now,
-          expires_at: approval_expires_at(issued: now, window: fabric_storage_state_provision_card_window()), body_file_name: "fabric-state-provision-request.json") {
-          ApprovalFiled => CliWirePrintable { bytes: join(["Approval requested: ", request.escalation_id as String, "\n", request.purpose as String], ""), exit: ExitSuccess }
-          ApprovalFilingRefused { reason } => CliWirePrintable { bytes: reason, exit: exit_failure(reason: reason) }
+      FabricStateProvisionUnrequestable { reason } => gunbc.cli_wire.CliWirePrintable { bytes: reason, exit: std.process.exit_failure(reason: reason) }
+      FabricStateProvisionRequested { request } => match gunbc.auth.approval_gate.approval_instant_now() {
+        Absent => gunbc.cli_wire.CliWirePrintable { bytes: "Approval clock unreadable", exit: std.process.exit_failure(reason: "approval clock unreadable") }
+        Present { value: now } => match gunbc.auth.approved_gcp_access.approved_gcp_file_request(request: request, issued_at: now,
+          expires_at: gunbc.auth.approval_gate.approval_expires_at(issued: now, window: fabric_storage_state_provision_card_window()), body_file_name: "fabric-state-provision-request.json") {
+          gunbc.auth.approval_gate.ApprovalFiled => gunbc.cli_wire.CliWirePrintable { bytes: join(["Approval requested: ", request.escalation_id as String, "\n", request.purpose as String], ""), exit: std.process.ExitSuccess }
+          gunbc.auth.approval_gate.ApprovalFilingRefused { reason } => gunbc.cli_wire.CliWirePrintable { bytes: reason, exit: std.process.exit_failure(reason: reason) }
         }
       }
     }
   }
 }
 
-fn provision_fabric_state_key() -> CliWireResponse {
-  match run_attempt() {
-    Absent => CliWirePrintable { bytes: "No admitted convergence run identity", exit: exit_failure(reason: "run-bound approval requires the reviewed workload context") }
+fn provision_fabric_state_key() -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.auth.approval_run_identity.run_attempt() {
+    Absent => gunbc.cli_wire.CliWirePrintable { bytes: "No admitted convergence run identity", exit: std.process.exit_failure(reason: "run-bound approval requires the reviewed workload context") }
     Present { value: attempt } => match fabric_state_provision_request(attempt: attempt) {
-      FabricStateProvisionUnrequestable { reason } => CliWirePrintable { bytes: reason, exit: exit_failure(reason: reason) }
-      FabricStateProvisionRequested { request } => match approved_gcp_access_for_request(request: request, token_variable: fabric_state_provision_token_variable) {
-        ApprovedGcpAccessRefused { reason } => CliWirePrintable { bytes: reason, exit: exit_failure(reason: reason) }
-        ApprovedGcpAccessReady { authorization: _, token } => {
-          let key = provision_one(ref: fabric_state_key_secret_ref, token: token, attempt: attempt as String as SecretProvisionAttemptIdentity)
-          CliWirePrintable { bytes: standing_line(s: key),
-            exit: if standing_ok(s: key) { ExitSuccess } else { exit_failure(reason: "fabric state key was not verified") } }
+      FabricStateProvisionUnrequestable { reason } => gunbc.cli_wire.CliWirePrintable { bytes: reason, exit: std.process.exit_failure(reason: reason) }
+      FabricStateProvisionRequested { request } => match gunbc.auth.approved_gcp_access.approved_gcp_access_for_request(request: request, token_variable: fabric_state_provision_token_variable) {
+        gunbc.auth.approved_gcp_access.ApprovedGcpAccessRefused { reason } => gunbc.cli_wire.CliWirePrintable { bytes: reason, exit: std.process.exit_failure(reason: reason) }
+        gunbc.auth.approved_gcp_access.ApprovedGcpAccessReady { authorization: _, token } => {
+          let key = gunbc.auth.approval_mac_key_provision.provision_one(ref: gunbc.fabric.fabric_storage_state_policy.fabric_state_key_secret_ref, token: token, attempt: attempt as String as gunbc.secret_provision.SecretProvisionAttemptIdentity)
+          gunbc.cli_wire.CliWirePrintable { bytes: gunbc.auth.approval_mac_key_provision.standing_line(s: key),
+            exit: if gunbc.auth.approval_mac_key_provision.standing_ok(s: key) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "fabric state key was not verified") } }
         }
       }
     }

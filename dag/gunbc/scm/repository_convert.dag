@@ -1,84 +1,25 @@
 module gunbc.scm.repository_convert
 
-import std.types { String, Int }
-import std.measure { ByteSize, byte_size_count }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { Fnv1a64Structural }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadOutcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-  filesystem_read_outcome,
-}
-import extdeps.languages.json.emit {
-  serialize_json, JsonValue, json_object, json_kv, json_string, json_int, json_array,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, JsonDocumentGap,
-}
-import gunbc.scm.json_member { read_string_member, MemberString, MemberArray, MemberObject, MemberFailed }
-import gunbc.scm.object_shard_json { shard_roster_of }
-import gunbc.scm.object_store { store_rostered_shards, store_rostered_rows, store_object_count }
-import gunbc.scm.repository_load {
-  load_repository, load_repository_indexed, materialize_objects, ObjectsMaterialized, ObjectMaterializationRefused,
-  RepositoryLoaded, RepositoryLoadRefused, RepositoryLoadRefusal,
-  RepositoryFileUnreadable, RepositoryDocumentUnparseable, RepositoryDocumentRefused,
-}
-import gunbc.scm.repository_envelope {
-  commit_at_reference,
-  repository_document_protocol, RepositoryProtocolIndexHasNoObjectRoster, RepositoryProtocolRetiredFormat,
-  RepositoryProtocolUnrecognizedFormat, RepositoryProtocolUnrecognizedIdentityRule, RepositoryProtocolNotAProtocolRefusal,
-  RepositoryEnvelope,
-  RepositoryDecodeRefusal,
-  repository_format_of,
-  RepositoryFormatV9,
-  RepositoryFormatV8,
-  RepositoryFormatV7,
-  RepositoryFormatV6,
-  RepositoryFormatV5,
-  RepositoryFormatV4,
-  RepositoryFormatRetiredV3,
-  RepositoryFormatUnknown,
-  decode_repository,
-  RepositoryDecoded,
-  RepositoryDecodeRefused,
-  RepositoryEncodeRefusal,
-  repository_generation_of_content,
-}
-import gunbc.scm.repository_save {
-  save_repository_sharded_guarded,
-  RepositoryGuardedSave,
-  RepositoryGuardedSaveOutcome,
-  RepositoryStaleGenerationRefused,
-  RepositoryGuardedSaveUnobservable,
-  RepositorySaved,
-  RepositorySaveRefusedByCodec,
-  RepositoryFileUnwritable,
-  RepositoryWriteByteCountUnrepresentable,
-  RepositoryGenerationExpectation,
-  GenerationExpected,
-}
 
 type RepositoryConvert
-  = RepositoryConverted { path: String, from_format: String, objects: Int, shards: Int, written: ByteSize }
+  = RepositoryConverted { path: String, from_format: String, objects: Int, shards: Int, written: std.measure.ByteSize }
   | RepositoryConvertNoOp { path: String }
   | RepositoryConvertRefused { cause: RepositoryConvertRefusal }
 
 type RepositoryConvertRefusal
   = RepositoryConvertFileUnreadable { path: String, error: String }
-  | RepositoryConvertDocumentUnparseable { path: String, gap: JsonDocumentGap }
+  | RepositoryConvertDocumentUnparseable { path: String, gap: extdeps.languages.json.parse.JsonDocumentGap }
   | RepositoryConvertVersionUnreadable { path: String }
   | RepositoryConvertVersionRefused { path: String, found: String }
-  | RepositoryConvertDamaged { path: String, cause: RepositoryDecodeRefusal }
-  | RepositoryConvertEncodeRefused { path: String, cause: RepositoryEncodeRefusal }
+  | RepositoryConvertDamaged { path: String, cause: gunbc.scm.repository_envelope.RepositoryDecodeRefusal }
+  | RepositoryConvertEncodeRefused { path: String, cause: gunbc.scm.repository_envelope.RepositoryEncodeRefusal }
   | RepositoryConvertFileUnwritable { path: String, error: String }
   | RepositoryConvertByteCountUnrepresentable { path: String, reported: Int }
-  | RepositoryConvertSuperseded { path: String, expected: Fnv1a64Structural, found: Fnv1a64Structural }
+  | RepositoryConvertSuperseded { path: String, expected: std.content_hash.Fnv1a64Structural, found: std.content_hash.Fnv1a64Structural }
   | RepositoryConvertGenerationUnobservable { path: String, error: String }
 
 type RepositoryConvertPlan
-  = RepositoryConvertWritePlan { from_format: String, envelope: RepositoryEnvelope }
+  = RepositoryConvertWritePlan { from_format: String, envelope: gunbc.scm.repository_envelope.RepositoryEnvelope }
   | RepositoryConvertNoOpPlan
   | RepositoryConvertShardedPlan { from_format: String }
   | RepositoryConvertRefusePlan { cause: RepositoryConvertReadRefusal }
@@ -86,59 +27,59 @@ type RepositoryConvertPlan
 type RepositoryConvertReadRefusal
   = RepositoryConvertReadVersionUnreadable
   | RepositoryConvertReadVersionRefused { found: String }
-  | RepositoryConvertReadDamaged { cause: RepositoryDecodeRefusal }
+  | RepositoryConvertReadDamaged { cause: gunbc.scm.repository_envelope.RepositoryDecodeRefusal }
 
-fn repository_convert_format_plan(tag: String, v: JsonValue) -> RepositoryConvertPlan {
-  match repository_format_of(tag: tag) {
-    RepositoryFormatV9 => RepositoryConvertNoOpPlan
-    RepositoryFormatV8 => RepositoryConvertNoOpPlan
-    RepositoryFormatV7 => RepositoryConvertShardedPlan { from_format: tag }
-    RepositoryFormatV6 =>
+fn repository_convert_format_plan(tag: String, v: extdeps.languages.json.emit.JsonValue) -> RepositoryConvertPlan {
+  match gunbc.scm.repository_envelope.repository_format_of(tag: tag) {
+    gunbc.scm.repository_envelope.RepositoryFormatV9 => RepositoryConvertNoOpPlan
+    gunbc.scm.repository_envelope.RepositoryFormatV8 => RepositoryConvertNoOpPlan
+    gunbc.scm.repository_envelope.RepositoryFormatV7 => RepositoryConvertShardedPlan { from_format: tag }
+    gunbc.scm.repository_envelope.RepositoryFormatV6 =>
       repository_convert_decode_plan(from_format: tag, v: v)
-    RepositoryFormatV5 =>
+    gunbc.scm.repository_envelope.RepositoryFormatV5 =>
       repository_convert_decode_plan(from_format: tag, v: v)
-    RepositoryFormatV4 => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found: tag } }
-    RepositoryFormatRetiredV3 => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found: tag } }
-    RepositoryFormatUnknown { found: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found: tag } }
+    gunbc.scm.repository_envelope.RepositoryFormatV4 => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found: tag } }
+    gunbc.scm.repository_envelope.RepositoryFormatRetiredV3 => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found: tag } }
+    gunbc.scm.repository_envelope.RepositoryFormatUnknown { found: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found: tag } }
   }
 }
 
-fn repository_convert_decode_plan(from_format: String, v: JsonValue) -> RepositoryConvertPlan {
-  match decode_repository(v: v) {
-    RepositoryDecoded { envelope } =>
+fn repository_convert_decode_plan(from_format: String, v: extdeps.languages.json.emit.JsonValue) -> RepositoryConvertPlan {
+  match gunbc.scm.repository_envelope.decode_repository(v: v) {
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope } =>
       RepositoryConvertWritePlan { from_format: from_format, envelope: envelope }
-    RepositoryDecodeRefused { cause } =>
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause } =>
       RepositoryConvertRefusePlan { cause: RepositoryConvertReadDamaged { cause: cause } }
   }
 }
 
-fn repository_convert_plan(v: JsonValue) -> RepositoryConvertPlan {
-  match read_string_member(v: v, key: "format") {
-    MemberString { value: tag } => repository_convert_format_plan(tag: tag, v: v)
-    MemberArray { elements: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable }
-    MemberObject { value: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable }
-    MemberFailed { cause: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable }
+fn repository_convert_plan(v: extdeps.languages.json.emit.JsonValue) -> RepositoryConvertPlan {
+  match gunbc.scm.json_member.read_string_member(v: v, key: "format") {
+    gunbc.scm.json_member.MemberString { value: tag } => repository_convert_format_plan(tag: tag, v: v)
+    gunbc.scm.json_member.MemberArray { elements: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable }
+    gunbc.scm.json_member.MemberObject { value: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable }
+    gunbc.scm.json_member.MemberFailed { cause: _ } => RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable }
   }
 }
 
 fn convert_repository_to_sharded(path: String) -> RepositoryConvert {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       RepositoryConvertRefused { cause: RepositoryConvertFileUnreadable { path: path, error: e } }
-    FilesystemReadSucceeded { content } =>
-      match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
           RepositoryConvertRefused { cause: RepositoryConvertDocumentUnparseable { path: path, gap: gap } }
-        JsonDocumentParsed { value: v } =>
+        extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
           match repository_convert_plan(v: v) {
             RepositoryConvertNoOpPlan =>
               RepositoryConvertNoOp { path: path }
             RepositoryConvertShardedPlan { from_format } =>
-              match load_repository(path: path) {
-                RepositoryLoadRefused { cause } => RepositoryConvertRefused { cause: repository_convert_load_refusal(path: path, cause: cause) }
-                RepositoryLoaded { path: _, envelope, generation } =>
-                  repository_convert_write(path: path, from_format: from_format, envelope: envelope, expected: GenerationExpected(generation))
+              match gunbc.scm.repository_load.load_repository(path: path) {
+                gunbc.scm.repository_load.RepositoryLoadRefused { cause } => RepositoryConvertRefused { cause: repository_convert_load_refusal(path: path, cause: cause) }
+                gunbc.scm.repository_load.RepositoryLoaded { path: _, envelope, generation } =>
+                  repository_convert_write(path: path, from_format: from_format, envelope: envelope, expected: gunbc.scm.repository_save.GenerationExpected(generation))
               }
             RepositoryConvertRefusePlan { cause } =>
               RepositoryConvertRefused { cause: repository_convert_read_refusal_located(path: path, cause: cause) }
@@ -147,18 +88,18 @@ fn convert_repository_to_sharded(path: String) -> RepositoryConvert {
                 path: path,
                 from_format: from_format,
                 envelope: envelope,
-                expected: GenerationExpected(repository_generation_of_content(content: content)),
+                expected: gunbc.scm.repository_save.GenerationExpected(gunbc.scm.repository_envelope.repository_generation_of_content(content: content)),
               )
           }
       }
   }
 }
 
-fn repository_convert_load_refusal(path: String, cause: RepositoryLoadRefusal) -> RepositoryConvertRefusal {
+fn repository_convert_load_refusal(path: String, cause: gunbc.scm.repository_load.RepositoryLoadRefusal) -> RepositoryConvertRefusal {
   match cause {
-    RepositoryFileUnreadable { path: p, error } => RepositoryConvertFileUnreadable { path: p, error: error }
-    RepositoryDocumentUnparseable { path: p, gap } => RepositoryConvertDocumentUnparseable { path: p, gap: gap }
-    RepositoryDocumentRefused { path: _, cause: c } => RepositoryConvertDamaged { path: path, cause: c }
+    gunbc.scm.repository_load.RepositoryFileUnreadable { path: p, error } => RepositoryConvertFileUnreadable { path: p, error: error }
+    gunbc.scm.repository_load.RepositoryDocumentUnparseable { path: p, gap } => RepositoryConvertDocumentUnparseable { path: p, gap: gap }
+    gunbc.scm.repository_load.RepositoryDocumentRefused { path: _, cause: c } => RepositoryConvertDamaged { path: path, cause: c }
   }
 }
 
@@ -176,136 +117,136 @@ fn repository_convert_read_refusal_located(path: String, cause: RepositoryConver
 fn repository_convert_write(
   path: String,
   from_format: String,
-  envelope: RepositoryEnvelope,
-  expected: RepositoryGenerationExpectation,
+  envelope: gunbc.scm.repository_envelope.RepositoryEnvelope,
+  expected: gunbc.scm.repository_save.RepositoryGenerationExpectation,
 ) -> RepositoryConvert {
-  match save_repository_sharded_guarded(path: path, repo: envelope, expected: expected) {
-    RepositoryGuardedSaveOutcome(RepositorySaved { path: _, written, generation: _ }) =>
+  match gunbc.scm.repository_save.save_repository_sharded_guarded(path: path, repo: envelope, expected: expected) {
+    gunbc.scm.repository_save.RepositoryGuardedSaveOutcome(gunbc.scm.repository_save.RepositorySaved { path: _, written, generation: _ }) =>
       RepositoryConverted {
         path: path,
         from_format: from_format,
         objects: count(envelope.store.objects),
-        shards: count(shard_roster_of(objects: envelope.store.objects)),
+        shards: count(gunbc.scm.object_shard_json.shard_roster_of(objects: envelope.store.objects)),
         written: written,
       }
-    RepositoryGuardedSaveOutcome(RepositorySaveRefusedByCodec { path: _, cause }) =>
+    gunbc.scm.repository_save.RepositoryGuardedSaveOutcome(gunbc.scm.repository_save.RepositorySaveRefusedByCodec { path: _, cause }) =>
       RepositoryConvertRefused { cause: RepositoryConvertEncodeRefused { path: path, cause: cause } }
-    RepositoryGuardedSaveOutcome(RepositoryFileUnwritable { path: _, error }) =>
+    gunbc.scm.repository_save.RepositoryGuardedSaveOutcome(gunbc.scm.repository_save.RepositoryFileUnwritable { path: _, error }) =>
       RepositoryConvertRefused { cause: RepositoryConvertFileUnwritable { path: path, error: error } }
-    RepositoryGuardedSaveOutcome(RepositoryWriteByteCountUnrepresentable { path: _, reported }) =>
+    gunbc.scm.repository_save.RepositoryGuardedSaveOutcome(gunbc.scm.repository_save.RepositoryWriteByteCountUnrepresentable { path: _, reported }) =>
       RepositoryConvertRefused { cause: RepositoryConvertByteCountUnrepresentable { path: path, reported: reported } }
-    RepositoryStaleGenerationRefused { path: _, expected: stale_expected, found: stale_found } =>
+    gunbc.scm.repository_save.RepositoryStaleGenerationRefused { path: _, expected: stale_expected, found: stale_found } =>
       RepositoryConvertRefused {
         cause: RepositoryConvertSuperseded { path: path, expected: stale_expected, found: stale_found },
       }
-    RepositoryGuardedSaveUnobservable { path: _, error } =>
+    gunbc.scm.repository_save.RepositoryGuardedSaveUnobservable { path: _, error } =>
       RepositoryConvertRefused { cause: RepositoryConvertGenerationUnobservable { path: path, error: error } }
   }
 }
 
 data repository_convert_receipt_schema: String = "gunbc-scm-convert/v1"
 
-fn repository_convert_outcome_json(path: String, from_format: String, objects: Int, shards: Int, written: ByteSize) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-    json_kv(key: "status", value: json_string(s: "converted")),
-    json_kv(key: "path", value: json_string(s: path)),
-    json_kv(key: "from_format", value: json_string(s: from_format)),
-    json_kv(key: "objects", value: json_int(n: objects)),
-    json_kv(key: "shards", value: json_int(n: shards)),
-    json_kv(key: "written_bytes", value: json_int(n: byte_size_count(b: written))),
+fn repository_convert_outcome_json(path: String, from_format: String, objects: Int, shards: Int, written: std.measure.ByteSize) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "converted")),
+    extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+    extdeps.languages.json.emit.json_kv(key: "from_format", value: extdeps.languages.json.emit.json_string(s: from_format)),
+    extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_int(n: objects)),
+    extdeps.languages.json.emit.json_kv(key: "shards", value: extdeps.languages.json.emit.json_int(n: shards)),
+    extdeps.languages.json.emit.json_kv(key: "written_bytes", value: extdeps.languages.json.emit.json_int(n: std.measure.byte_size_count(b: written))),
   ])
 }
 
-fn repository_convert_noop_json(path: String) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-    json_kv(key: "status", value: json_string(s: "noop")),
-    json_kv(key: "path", value: json_string(s: path)),
+fn repository_convert_noop_json(path: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "noop")),
+    extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
   ])
 }
 
-fn repository_convert_refused_json(cause: RepositoryConvertRefusal) -> JsonValue {
+fn repository_convert_refused_json(cause: RepositoryConvertRefusal) -> extdeps.languages.json.emit.JsonValue {
   match cause {
     RepositoryConvertFileUnreadable { path, error } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "file-unreadable")),
-        json_kv(key: "detail", value: json_string(s: join(["the envelope could not be read: ", path, " (", error, ")"], ""))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "file-unreadable")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: join(["the envelope could not be read: ", path, " (", error, ")"], ""))),
       ])
     RepositoryConvertDocumentUnparseable { path, gap: _ } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "document-unparseable")),
-        json_kv(key: "detail", value: json_string(s: concat("the envelope document is not valid JSON: ", path))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "document-unparseable")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: concat("the envelope document is not valid JSON: ", path))),
       ])
     RepositoryConvertVersionUnreadable { path } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "version-unreadable")),
-        json_kv(key: "detail", value: json_string(s: concat("the envelope carries no readable string format member, so its version cannot be checked: ", path))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "version-unreadable")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: concat("the envelope carries no readable string format member, so its version cannot be checked: ", path))),
       ])
     RepositoryConvertVersionRefused { path, found } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "version-refused")),
-        json_kv(key: "detail", value: json_string(s: repository_convert_version_refused_detail(path: path, found: found))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "version-refused")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: repository_convert_version_refused_detail(path: path, found: found))),
       ])
     RepositoryConvertDamaged { path, cause: _ } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "damaged-read")),
-        json_kv(key: "detail", value: json_string(s: concat("the envelope document is damaged and was not converted; nothing was written: ", path))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "damaged-read")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: concat("the envelope document is damaged and was not converted; nothing was written: ", path))),
       ])
     RepositoryConvertEncodeRefused { path, cause: _ } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "encode-refused")),
-        json_kv(key: "detail", value: json_string(s: concat("the envelope cannot be represented by any writer, so it cannot be converted: ", path))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "encode-refused")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: concat("the envelope cannot be represented by any writer, so it cannot be converted: ", path))),
       ])
     RepositoryConvertFileUnwritable { path, error } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "file-unwritable")),
-        json_kv(key: "detail", value: json_string(s: join(["the envelope could not be written: ", path, " (", error, ")"], ""))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "file-unwritable")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: join(["the envelope could not be written: ", path, " (", error, ")"], ""))),
       ])
     RepositoryConvertByteCountUnrepresentable { path, reported } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "byte-count-unrepresentable")),
-        json_kv(key: "detail", value: json_string(s: join(["the envelope write reported a nonsensical byte count (", to_string(reported), "): ", path], ""))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "byte-count-unrepresentable")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: join(["the envelope write reported a nonsensical byte count (", to_string(reported), "): ", path], ""))),
       ])
     RepositoryConvertSuperseded { path, expected: _, found: _ } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "superseded")),
-        json_kv(key: "detail", value: json_string(s: concat("the envelope changed on disk between the conversion's read and its write, so converting would clobber a newer envelope; nothing was written: ", path))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "superseded")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: concat("the envelope changed on disk between the conversion's read and its write, so converting would clobber a newer envelope; nothing was written: ", path))),
       ])
     RepositoryConvertGenerationUnobservable { path, error } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_convert_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "refusal", value: json_string(s: "generation-unobservable")),
-        json_kv(key: "detail", value: json_string(s: join(["the on-disk generation could not be observed, so the conversion could not compare-and-set and refused rather than writing unguarded: ", path, " (", error, ")"], ""))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_convert_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: "generation-unobservable")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: join(["the on-disk generation could not be observed, so the conversion could not compare-and-set and refused rather than writing unguarded: ", path, " (", error, ")"], ""))),
       ])
   }
 }
@@ -315,21 +256,21 @@ fn repository_convert_unread_format_detail(path: String, found: String) -> Strin
 }
 
 fn repository_convert_version_refused_detail(path: String, found: String) -> String {
-  match repository_format_of(tag: found) {
-    RepositoryFormatV4 =>
+  match gunbc.scm.repository_envelope.repository_format_of(tag: found) {
+    gunbc.scm.repository_envelope.RepositoryFormatV4 =>
       join(["the envelope declares format ", found, ", which this build reads but does not convert (the conversion admits v5 and v6 monoliths): ", path], "")
-    RepositoryFormatV9 => repository_convert_unread_format_detail(path: path, found: found)
-    RepositoryFormatV8 => repository_convert_unread_format_detail(path: path, found: found)
-    RepositoryFormatV7 => repository_convert_unread_format_detail(path: path, found: found)
-    RepositoryFormatV6 => repository_convert_unread_format_detail(path: path, found: found)
-    RepositoryFormatV5 => repository_convert_unread_format_detail(path: path, found: found)
-    RepositoryFormatRetiredV3 => repository_convert_unread_format_detail(path: path, found: found)
-    RepositoryFormatUnknown { found: _ } => repository_convert_unread_format_detail(path: path, found: found)
+    gunbc.scm.repository_envelope.RepositoryFormatV9 => repository_convert_unread_format_detail(path: path, found: found)
+    gunbc.scm.repository_envelope.RepositoryFormatV8 => repository_convert_unread_format_detail(path: path, found: found)
+    gunbc.scm.repository_envelope.RepositoryFormatV7 => repository_convert_unread_format_detail(path: path, found: found)
+    gunbc.scm.repository_envelope.RepositoryFormatV6 => repository_convert_unread_format_detail(path: path, found: found)
+    gunbc.scm.repository_envelope.RepositoryFormatV5 => repository_convert_unread_format_detail(path: path, found: found)
+    gunbc.scm.repository_envelope.RepositoryFormatRetiredV3 => repository_convert_unread_format_detail(path: path, found: found)
+    gunbc.scm.repository_envelope.RepositoryFormatUnknown { found: _ } => repository_convert_unread_format_detail(path: path, found: found)
   }
 }
 
-fn scm_convert_repository_cli(path: String, receipt_path: String) -> ProcessExit {
-  let document = serialize_json(v: match convert_repository_to_sharded(path: path) {
+fn scm_convert_repository_cli(path: String, receipt_path: String) -> std.process.ProcessExit {
+  let document = extdeps.languages.json.emit.serialize_json(v: match convert_repository_to_sharded(path: path) {
     RepositoryConverted { path: p, from_format, objects, shards, written } =>
       repository_convert_outcome_json(path: p, from_format: from_format, objects: objects, shards: shards, written: written)
     RepositoryConvertNoOp { path: p } =>
@@ -337,63 +278,63 @@ fn scm_convert_repository_cli(path: String, receipt_path: String) -> ProcessExit
     RepositoryConvertRefused { cause } =>
       repository_convert_refused_json(cause: cause)
   })
-  let w = Filesystem.Write(path: receipt_path, content: document)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
   if !w.success {
-    exit_failure(reason: join(["scm_convert_repository_cli: receipt could not be written: ", w.error, "; result was ", document], ""))
+    std.process.exit_failure(reason: join(["scm_convert_repository_cli: receipt could not be written: ", w.error, "; result was ", document], ""))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
 
 data repository_capture_demand_receipt_schema: String = "gunbc-scm-capture-demand/v1"
 
-fn repository_capture_demand_json(path: String) -> JsonValue {
-  match load_repository_indexed(path: path) {
-    RepositoryLoadRefused { cause } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: repository_capture_demand_receipt_schema)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "detail", value: json_string(s: repository_convert_refusal_detail_of_load(path: path, cause: cause))),
+fn repository_capture_demand_json(path: String) -> extdeps.languages.json.emit.JsonValue {
+  match gunbc.scm.repository_load.load_repository_indexed(path: path) {
+    gunbc.scm.repository_load.RepositoryLoadRefused { cause } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_capture_demand_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: repository_convert_refusal_detail_of_load(path: path, cause: cause))),
       ])
-    RepositoryLoaded { path: _, envelope, generation: _ } =>
+    gunbc.scm.repository_load.RepositoryLoaded { path: _, envelope, generation: _ } =>
       match envelope.checked_out {
         Absent =>
-          json_object(members: [
-            json_kv(key: "schema", value: json_string(s: repository_capture_demand_receipt_schema)),
-            json_kv(key: "status", value: json_string(s: "refused")),
-            json_kv(key: "path", value: json_string(s: path)),
-            json_kv(key: "detail", value: json_string(s: "the envelope selects no head, so there is no base manifest to demand")),
+          extdeps.languages.json.emit.json_object(members: [
+            extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_capture_demand_receipt_schema)),
+            extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+            extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+            extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "the envelope selects no head, so there is no base manifest to demand")),
           ])
         Present { value: head } =>
-          match commit_at_reference(commits: envelope.commits, reference: head) {
+          match gunbc.scm.repository_envelope.commit_at_reference(commits: envelope.commits, reference: head) {
             Absent =>
-              json_object(members: [
-                json_kv(key: "schema", value: json_string(s: repository_capture_demand_receipt_schema)),
-                json_kv(key: "status", value: json_string(s: "refused")),
-                json_kv(key: "path", value: json_string(s: path)),
-                json_kv(key: "detail", value: json_string(s: "the head is not a commit of its own envelope")),
+              extdeps.languages.json.emit.json_object(members: [
+                extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_capture_demand_receipt_schema)),
+                extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+                extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+                extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: "the head is not a commit of its own envelope")),
               ])
             Present { value: head_commit } =>
-              match materialize_objects(envelope_path: path, store: envelope.store, identities: [head_commit.root.locator]) {
-                ObjectMaterializationRefused { detail } =>
-                  json_object(members: [
-                    json_kv(key: "schema", value: json_string(s: repository_capture_demand_receipt_schema)),
-                    json_kv(key: "status", value: json_string(s: "refused")),
-                    json_kv(key: "path", value: json_string(s: path)),
-                    json_kv(key: "detail", value: json_string(s: detail)),
+              match gunbc.scm.repository_load.materialize_objects(envelope_path: path, store: envelope.store, identities: [head_commit.root.locator]) {
+                gunbc.scm.repository_load.ObjectMaterializationRefused { detail } =>
+                  extdeps.languages.json.emit.json_object(members: [
+                    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_capture_demand_receipt_schema)),
+                    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+                    extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+                    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
                   ])
-                ObjectsMaterialized { store, read_shards } =>
-                  json_object(members: [
-                    json_kv(key: "schema", value: json_string(s: repository_capture_demand_receipt_schema)),
-                    json_kv(key: "status", value: json_string(s: "measured")),
-                    json_kv(key: "path", value: json_string(s: path)),
-                    json_kv(key: "commits", value: json_int(n: count(envelope.commits))),
-                    json_kv(key: "repository_shards", value: json_int(n: count(store_rostered_shards(store: store)))),
-                    json_kv(key: "repository_objects", value: json_int(n: count(store_rostered_rows(store: store)))),
-                    json_kv(key: "read_shards", value: json_array(elements: map(read_shards, d => json_string(s: d)))),
-                    json_kv(key: "resident_objects", value: json_int(n: store_object_count(store: store))),
+                gunbc.scm.repository_load.ObjectsMaterialized { store, read_shards } =>
+                  extdeps.languages.json.emit.json_object(members: [
+                    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: repository_capture_demand_receipt_schema)),
+                    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "measured")),
+                    extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+                    extdeps.languages.json.emit.json_kv(key: "commits", value: extdeps.languages.json.emit.json_int(n: count(envelope.commits))),
+                    extdeps.languages.json.emit.json_kv(key: "repository_shards", value: extdeps.languages.json.emit.json_int(n: count(gunbc.scm.object_store.store_rostered_shards(store: store)))),
+                    extdeps.languages.json.emit.json_kv(key: "repository_objects", value: extdeps.languages.json.emit.json_int(n: count(gunbc.scm.object_store.store_rostered_rows(store: store)))),
+                    extdeps.languages.json.emit.json_kv(key: "read_shards", value: extdeps.languages.json.emit.json_array(elements: map(read_shards, d => extdeps.languages.json.emit.json_string(s: d)))),
+                    extdeps.languages.json.emit.json_kv(key: "resident_objects", value: extdeps.languages.json.emit.json_int(n: gunbc.scm.object_store.store_object_count(store: store))),
                   ])
               }
           }
@@ -401,28 +342,28 @@ fn repository_capture_demand_json(path: String) -> JsonValue {
   }
 }
 
-fn repository_convert_refusal_detail_of_load(path: String, cause: RepositoryLoadRefusal) -> String {
+fn repository_convert_refusal_detail_of_load(path: String, cause: gunbc.scm.repository_load.RepositoryLoadRefusal) -> String {
   match cause {
-    RepositoryFileUnreadable { path: p, error } => join(["the envelope could not be read: ", p, " (", error, ")"], "")
-    RepositoryDocumentUnparseable { path: p, gap: _ } => concat("the envelope document is not valid JSON: ", p)
-    RepositoryDocumentRefused { path: p, cause: c } =>
-      match repository_document_protocol(cause: c) {
-        RepositoryProtocolIndexHasNoObjectRoster { found } =>
+    gunbc.scm.repository_load.RepositoryFileUnreadable { path: p, error } => join(["the envelope could not be read: ", p, " (", error, ")"], "")
+    gunbc.scm.repository_load.RepositoryDocumentUnparseable { path: p, gap: _ } => concat("the envelope document is not valid JSON: ", p)
+    gunbc.scm.repository_load.RepositoryDocumentRefused { path: p, cause: c } =>
+      match gunbc.scm.repository_envelope.repository_document_protocol(cause: c) {
+        gunbc.scm.repository_envelope.RepositoryProtocolIndexHasNoObjectRoster { found } =>
           join(["the envelope is ", found, ", which carries no object roster; convert it first (scm_convert_repository_cli): ", p], "")
-        RepositoryProtocolRetiredFormat { found } => join(["the envelope declares retired format ", found, ": ", p], "")
-        RepositoryProtocolUnrecognizedFormat { found } => join(["the envelope declares unrecognized format ", found, ": ", p], "")
-        RepositoryProtocolUnrecognizedIdentityRule { found } => join(["the envelope declares unrecognized identity rule ", found, ": ", p], "")
-        RepositoryProtocolNotAProtocolRefusal => concat("the envelope document is refused by the repository schema: ", p)
+        gunbc.scm.repository_envelope.RepositoryProtocolRetiredFormat { found } => join(["the envelope declares retired format ", found, ": ", p], "")
+        gunbc.scm.repository_envelope.RepositoryProtocolUnrecognizedFormat { found } => join(["the envelope declares unrecognized format ", found, ": ", p], "")
+        gunbc.scm.repository_envelope.RepositoryProtocolUnrecognizedIdentityRule { found } => join(["the envelope declares unrecognized identity rule ", found, ": ", p], "")
+        gunbc.scm.repository_envelope.RepositoryProtocolNotAProtocolRefusal => concat("the envelope document is refused by the repository schema: ", p)
       }
   }
 }
 
-fn scm_capture_demand_cli(path: String, receipt_path: String) -> ProcessExit {
-  let document = serialize_json(v: repository_capture_demand_json(path: path))
-  let w = Filesystem.Write(path: receipt_path, content: document)
+fn scm_capture_demand_cli(path: String, receipt_path: String) -> std.process.ProcessExit {
+  let document = extdeps.languages.json.emit.serialize_json(v: repository_capture_demand_json(path: path))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
   if !w.success {
-    exit_failure(reason: join(["scm_capture_demand_cli: receipt could not be written: ", w.error, "; result was ", document], ""))
+    std.process.exit_failure(reason: join(["scm_capture_demand_cli: receipt could not be written: ", w.error, "; result was ", document], ""))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }

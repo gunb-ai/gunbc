@@ -1,21 +1,15 @@
 module product.fabric.envelope
 
-import std.types { List, Bool, Int }
-import std.measure { ByteSize, HardwareThreadCount }
-import extdeps.toolchain.types { Architecture }
-import extdeps.gpu.types { GpuRuntime }
-import extdeps.storage.types { PersistenceKind }
-import product.network_topology { NetworkEgressClass }
 
-type CpuRequirement { min_threads: HardwareThreadCount, architecture: Architecture? }
+type CpuRequirement { min_threads: std.measure.HardwareThreadCount, architecture: extdeps.toolchain.types.Architecture? }
 
-type GpuRequirement { count: Int, min_vram: ByteSize, runtimes: List<GpuRuntime> }
+type GpuRequirement { count: Int, min_vram: std.measure.ByteSize, runtimes: std.types.List<extdeps.gpu.types.GpuRuntime> }
 
-type MemoryRequirement { min_bytes: ByteSize }
+type MemoryRequirement { min_bytes: std.measure.ByteSize }
 
-type StorageRequirement { min_bytes: ByteSize, persistence: PersistenceKind }
+type StorageRequirement { min_bytes: std.measure.ByteSize, persistence: extdeps.storage.types.PersistenceKind }
 
-type NetworkRequirement { egress: NetworkEgressClass?, ambient_allowed: Bool }
+type NetworkRequirement { egress: product.network_topology.NetworkEgressClass?, ambient_allowed: Bool }
 
 type ResourceEnvelope {
   cpu: CpuRequirement?
@@ -30,9 +24,9 @@ fn unstated_envelope() -> ResourceEnvelope {
 }
 
 fn cpu_memory_envelope(
-  min_threads: HardwareThreadCount,
-  architecture: Architecture?,
-  min_bytes: ByteSize,
+  min_threads: std.measure.HardwareThreadCount,
+  architecture: extdeps.toolchain.types.Architecture?,
+  min_bytes: std.measure.ByteSize,
 ) -> ResourceEnvelope {
   ResourceEnvelope {
     cpu: Present {
@@ -45,7 +39,7 @@ fn cpu_memory_envelope(
   }
 }
 
-fn memory_envelope(min_bytes: ByteSize) -> ResourceEnvelope {
+fn memory_envelope(min_bytes: std.measure.ByteSize) -> ResourceEnvelope {
   ResourceEnvelope {
     cpu: none,
     gpu: none,

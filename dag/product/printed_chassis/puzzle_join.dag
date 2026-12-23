@@ -1,66 +1,60 @@
 module product.printed_chassis.puzzle_join
-import std.types {Int,List,Bool,String}
-import std.optional {Present,Absent}
-import std.measure {Micrometer,micrometer,micrometer_count}
-import std.euclidean_geometry {Axis3Y}
-import product.printed_chassis.assembly_geometry {Primitive,ProfileVertex,block,round,prism,quarter_arc}
-import product.printed_chassis.tray_panel_features {panel_seam_um}
 
 type JoinSize = JoinSmall | JoinMedium | JoinLarge
-type JoinDimensions {neck_width:Micrometer,neck_length:Micrometer,head_diameter:Micrometer,pitch:Micrometer,min_wall:Micrometer}
+type JoinDimensions {neck_width:std.measure.Micrometer,neck_length:std.measure.Micrometer,head_diameter:std.measure.Micrometer,pitch:std.measure.Micrometer,min_wall:std.measure.Micrometer}
 fn join_dimensions(size:JoinSize) -> JoinDimensions {
  match size {
-  JoinSmall=>JoinDimensions {neck_width:micrometer(count: 5000),neck_length:micrometer(count: 2500),head_diameter:micrometer(count: 8000),pitch:micrometer(count: 4000),min_wall:micrometer(count: 3000)}
-  JoinMedium=>JoinDimensions {neck_width:micrometer(count: 7000),neck_length:micrometer(count: 3500),head_diameter:micrometer(count: 12000),pitch:micrometer(count: 6000),min_wall:micrometer(count: 3000)}
-  JoinLarge=>JoinDimensions {neck_width:micrometer(count: 10000),neck_length:micrometer(count: 5000),head_diameter:micrometer(count: 16000),pitch:micrometer(count: 8000),min_wall:micrometer(count: 4000)}
+  JoinSmall=>JoinDimensions {neck_width:std.measure.micrometer(count: 5000),neck_length:std.measure.micrometer(count: 2500),head_diameter:std.measure.micrometer(count: 8000),pitch:std.measure.micrometer(count: 4000),min_wall:std.measure.micrometer(count: 3000)}
+  JoinMedium=>JoinDimensions {neck_width:std.measure.micrometer(count: 7000),neck_length:std.measure.micrometer(count: 3500),head_diameter:std.measure.micrometer(count: 12000),pitch:std.measure.micrometer(count: 6000),min_wall:std.measure.micrometer(count: 3000)}
+  JoinLarge=>JoinDimensions {neck_width:std.measure.micrometer(count: 10000),neck_length:std.measure.micrometer(count: 5000),head_diameter:std.measure.micrometer(count: 16000),pitch:std.measure.micrometer(count: 8000),min_wall:std.measure.micrometer(count: 4000)}
  }
 }
-fn smaller_sizes(size:JoinSize) -> List<JoinSize> {match size {JoinLarge=>[JoinMedium,JoinSmall] JoinMedium=>[JoinSmall] JoinSmall=>[]}}
-fn step_down(size:JoinSize) -> JoinSize {match smaller_sizes(size: size).first() {Present {value:s}=>s Absent=>size}}
+fn smaller_sizes(size:JoinSize) -> std.types.List<JoinSize> {match size {JoinLarge=>[JoinMedium,JoinSmall] JoinMedium=>[JoinSmall] JoinSmall=>[]}}
+fn step_down(size:JoinSize) -> JoinSize {match smaller_sizes(size: size).first() {std.optional.Present {value:s}=>s std.optional.Absent=>size}}
 fn join_size_name(size:JoinSize) -> String {match size {JoinSmall=>"small" JoinMedium=>"medium" JoinLarge=>"large"}}
-data join_clearance:Micrometer = micrometer(count: 250)
+data join_clearance:std.measure.Micrometer = std.measure.micrometer(count: 250)
 
 type JoinLock = PlainSeat | SplitSnap | SteppedUndercut
 type JoinInsertion = DonorPressedDown | ReceiverLoweredOver
 fn lock_insertion(lock:JoinLock) -> JoinInsertion {match lock {PlainSeat=>DonorPressedDown SplitSnap=>DonorPressedDown SteppedUndercut=>ReceiverLoweredOver}}
 fn join_lock_name(lock:JoinLock) -> String {match lock {PlainSeat=>"plain seat" SplitSnap=>"split snap" SteppedUndercut=>"stepped undercut"}}
-data split_snap_catch:Micrometer = micrometer(count: 600)
-data split_snap_ridge_height:Micrometer = micrometer(count: 1500)
-data split_snap_slit:Micrometer = micrometer(count: 1500)
-data stepped_undercut_step:Micrometer = micrometer(count: 500)
+data split_snap_catch:std.measure.Micrometer = std.measure.micrometer(count: 600)
+data split_snap_ridge_height:std.measure.Micrometer = std.measure.micrometer(count: 1500)
+data split_snap_slit:std.measure.Micrometer = std.measure.micrometer(count: 1500)
+data stepped_undercut_step:std.measure.Micrometer = std.measure.micrometer(count: 500)
 
-fn um(m:Micrometer) -> Int {micrometer_count(m: m) as Int}
+fn um(m:std.measure.Micrometer) -> Int {std.measure.micrometer_count(m: m) as Int}
 fn larger(a:Int,b:Int) -> Int {if a>b {a} else {b}}
 fn lock_reach() -> Int {larger(a:um(m: split_snap_catch),b:um(m: stepped_undercut_step))}
-fn head_center(d:JoinDimensions) -> Int {um(m: panel_seam_um)/2+um(m: d.neck_length)+um(m: d.head_diameter)/2}
-fn join_protrusion(size:JoinSize) -> Micrometer {
+fn head_center(d:JoinDimensions) -> Int {um(m: product.printed_chassis.tray_panel_features.panel_seam_um)/2+um(m: d.neck_length)+um(m: d.head_diameter)/2}
+fn join_protrusion(size:JoinSize) -> std.measure.Micrometer {
  let d=join_dimensions(size: size)
- micrometer(count: head_center(d: d)+um(m: d.head_diameter)/2+lock_reach())
+ std.measure.micrometer(count: head_center(d: d)+um(m: d.head_diameter)/2+lock_reach())
 }
 fn socket_radius(d:JoinDimensions) -> Int {um(m: d.head_diameter)/2+lock_reach()+um(m: join_clearance)}
 
 type SeamRun = RunAlongZ {x:Int} | RunAlongX {z:Int}
-type Connection {id:String,donor:String,receiver:String,run:SeamRun,size:JoinSize,lock:JoinLock,tabs:List<Int>,openings:List<TabSpan>}
+type Connection {id:String,donor:String,receiver:String,run:SeamRun,size:JoinSize,lock:JoinLock,tabs:std.types.List<Int>,openings:std.types.List<TabSpan>}
 
-fn seam_block(run:SeamRun,n_lo:Int,n_hi:Int,a_lo:Int,a_hi:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> Primitive {
+fn seam_block(run:SeamRun,n_lo:Int,n_hi:Int,a_lo:Int,a_hi:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> product.printed_chassis.assembly_geometry.Primitive {
  match run {
-  RunAlongZ {x:s}=>block(w:n_hi-n_lo,h:y_hi-y_lo,d:a_hi-a_lo,x:s+(n_lo+n_hi)/2-cx,y:(y_lo+y_hi)/2,z:(a_lo+a_hi)/2-cz)
-  RunAlongX {z:s}=>block(w:a_hi-a_lo,h:y_hi-y_lo,d:n_hi-n_lo,x:(a_lo+a_hi)/2-cx,y:(y_lo+y_hi)/2,z:s+(n_lo+n_hi)/2-cz)
+  RunAlongZ {x:s}=>product.printed_chassis.assembly_geometry.block(w:n_hi-n_lo,h:y_hi-y_lo,d:a_hi-a_lo,x:s+(n_lo+n_hi)/2-cx,y:(y_lo+y_hi)/2,z:(a_lo+a_hi)/2-cz)
+  RunAlongX {z:s}=>product.printed_chassis.assembly_geometry.block(w:a_hi-a_lo,h:y_hi-y_lo,d:n_hi-n_lo,x:(a_lo+a_hi)/2-cx,y:(y_lo+y_hi)/2,z:s+(n_lo+n_hi)/2-cz)
  }
 }
-fn seam_round(run:SeamRun,n:Int,a:Int,diameter:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> Primitive {
+fn seam_round(run:SeamRun,n:Int,a:Int,diameter:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> product.printed_chassis.assembly_geometry.Primitive {
  match run {
-  RunAlongZ {x:s}=>round(diameter:diameter,length:y_hi-y_lo,axis:Axis3Y,x:s+n-cx,y:(y_lo+y_hi)/2,z:a-cz)
-  RunAlongX {z:s}=>round(diameter:diameter,length:y_hi-y_lo,axis:Axis3Y,x:a-cx,y:(y_lo+y_hi)/2,z:s+n-cz)
+  RunAlongZ {x:s}=>product.printed_chassis.assembly_geometry.round(diameter:diameter,length:y_hi-y_lo,axis:std.euclidean_geometry.Axis3Y,x:s+n-cx,y:(y_lo+y_hi)/2,z:a-cz)
+  RunAlongX {z:s}=>product.printed_chassis.assembly_geometry.round(diameter:diameter,length:y_hi-y_lo,axis:std.euclidean_geometry.Axis3Y,x:a-cx,y:(y_lo+y_hi)/2,z:s+n-cz)
  }
 }
-fn tab_adds(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
+fn tab_adds(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
  let d=join_dimensions(size: c.size)
  let h=head_center(d: d)
  let dia=um(m: d.head_diameter)
  let mid=(y_lo+y_hi)/2
  let neck_w=um(m: d.neck_width)
- flat_map(c.tabs,a=>concat([seam_block(run:c.run,n_lo:0-um(m: panel_seam_um)/2-1000,n_hi:h,a_lo:a-neck_w/2,a_hi:a+neck_w/2,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz)],match c.lock {
+ flat_map(c.tabs,a=>concat([seam_block(run:c.run,n_lo:0-um(m: product.printed_chassis.tray_panel_features.panel_seam_um)/2-1000,n_hi:h,a_lo:a-neck_w/2,a_hi:a+neck_w/2,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz)],match c.lock {
   PlainSeat=>[seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo,y_hi:y_hi,cx:cx,cz:cz)]
   SplitSnap=>{
    let r=um(m: split_snap_ridge_height)/2
@@ -76,28 +70,28 @@ fn tab_adds(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
   }
  }))
 }
-fn slope_steps() -> List<Int> {[0,1,2,3,4]}
+fn slope_steps() -> std.types.List<Int> {[0,1,2,3,4]}
 fn slope_step(total:Int) -> Int {total/count(slope_steps())}
-fn split_head(run:SeamRun,n:Int,a:Int,radius:Int,notch_from:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> Primitive {
+fn split_head(run:SeamRun,n:Int,a:Int,radius:Int,notch_from:Int,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> product.printed_chassis.assembly_geometry.Primitive {
  let w=um(m: split_snap_slit)/2
- let circle=flat_map([0,1,2,3],q=>map(filter(enumerate(quarter_arc(cu:0,cv:0,r:radius,q:q)),e=>e.first<16),e=>e.second))
+ let circle=flat_map([0,1,2,3],q=>map(filter(enumerate(product.printed_chassis.assembly_geometry.quarter_arc(cu:0,cv:0,r:radius,q:q)),e=>e.first<16),e=>e.second))
  let kept=filter(circle,p=>!(p.u>0-notch_from && p.v<w && p.v>0-w))
- let first_kept=match kept.first() {Present {value:p}=>p.u Absent=>0}
- let last_kept=match reverse(kept).first() {Present {value:p}=>p.u Absent=>0}
- let local=concat([ProfileVertex {u:first_kept,v:w}],concat(kept,[ProfileVertex {u:last_kept,v:0-w},ProfileVertex {u:0-notch_from,v:0-w},ProfileVertex {u:0-notch_from,v:w}]))
+ let first_kept=match kept.first() {std.optional.Present {value:p}=>p.u std.optional.Absent=>0}
+ let last_kept=match reverse(kept).first() {std.optional.Present {value:p}=>p.u std.optional.Absent=>0}
+ let local=concat([product.printed_chassis.assembly_geometry.ProfileVertex {u:first_kept,v:w}],concat(kept,[product.printed_chassis.assembly_geometry.ProfileVertex {u:last_kept,v:0-w},product.printed_chassis.assembly_geometry.ProfileVertex {u:0-notch_from,v:0-w},product.printed_chassis.assembly_geometry.ProfileVertex {u:0-notch_from,v:w}]))
  match run {
-  RunAlongZ {x:s}=>prism(outline:map(local,p=>ProfileVertex {u:s+n+p.u-cx,v:a+p.v-cz}),axis:Axis3Y,length:y_hi-y_lo,x:0,y:(y_lo+y_hi)/2,z:0)
-  RunAlongX {z:s}=>prism(outline:reverse(map(local,p=>ProfileVertex {u:a+p.v-cx,v:s+n+p.u-cz})),axis:Axis3Y,length:y_hi-y_lo,x:0,y:(y_lo+y_hi)/2,z:0)
+  RunAlongZ {x:s}=>product.printed_chassis.assembly_geometry.prism(outline:map(local,p=>product.printed_chassis.assembly_geometry.ProfileVertex {u:s+n+p.u-cx,v:a+p.v-cz}),axis:std.euclidean_geometry.Axis3Y,length:y_hi-y_lo,x:0,y:(y_lo+y_hi)/2,z:0)
+  RunAlongX {z:s}=>product.printed_chassis.assembly_geometry.prism(outline:reverse(map(local,p=>product.printed_chassis.assembly_geometry.ProfileVertex {u:a+p.v-cx,v:s+n+p.u-cz})),axis:std.euclidean_geometry.Axis3Y,length:y_hi-y_lo,x:0,y:(y_lo+y_hi)/2,z:0)
  }
 }
-fn socket_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> {
+fn socket_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
  let d=join_dimensions(size: c.size)
  let h=head_center(d: d)
  let k=um(m: join_clearance)
  let dia=um(m: d.head_diameter)+2*k
  let mid=(y_lo+y_hi)/2
  let neck_w=um(m: d.neck_width)+2*k
- flat_map(c.tabs,a=>concat([seam_block(run:c.run,n_lo:um(m: panel_seam_um)/2-1000,n_hi:h,a_lo:a-neck_w/2,a_hi:a+neck_w/2,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz)],match c.lock {
+ flat_map(c.tabs,a=>concat([seam_block(run:c.run,n_lo:um(m: product.printed_chassis.tray_panel_features.panel_seam_um)/2-1000,n_hi:h,a_lo:a-neck_w/2,a_hi:a+neck_w/2,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz)],match c.lock {
   PlainSeat=>[seam_round(run:c.run,n:h,a:a,diameter:dia,y_lo:y_lo-1000,y_hi:y_hi+1000,cx:cx,cz:cz)]
   SplitSnap=>{
    let r=um(m: split_snap_ridge_height)/2+k
@@ -115,13 +109,13 @@ fn socket_cuts(c:Connection,y_lo:Int,y_hi:Int,cx:Int,cz:Int) -> List<Primitive> 
 }
 
 fn size_admits(donor:JoinSize,receiver:JoinSize) -> Bool {um(m: join_dimensions(size: donor).head_diameter)<=um(m: join_dimensions(size: receiver).head_diameter)}
-fn opening_admits(o:TabSpan,size:JoinSize) -> List<TabSpan> {
+fn opening_admits(o:TabSpan,size:JoinSize) -> std.types.List<TabSpan> {
  let r=um(m: join_dimensions(size: size).head_diameter)/2-um(m: join_clearance)
  if o.hi-o.lo>=2*r {[TabSpan {lo:o.lo+r,hi:o.hi-r}]} else {[]}
 }
-fn lands_in(p:Int,c:Connection,admitted:List<TabSpan>) -> Bool {is_socket(p:p,c:c) || any(admitted,a=>p>=a.lo && p<=a.hi)}
+fn lands_in(p:Int,c:Connection,admitted:std.types.List<TabSpan>) -> Bool {is_socket(p:p,c:c) || any(admitted,a=>p>=a.lo && p<=a.hi)}
 fn is_socket(p:Int,c:Connection) -> Bool {any(c.tabs,s=>s==p)}
-fn engagements(tabs:List<Int>,size:JoinSize,receiver:Connection) -> List<List<Int>> {
+fn engagements(tabs:std.types.List<Int>,size:JoinSize,receiver:Connection) -> std.types.List<std.types.List<Int>> {
  if !size_admits(donor:size,receiver:receiver.size) {return []}
  let admitted=flat_map(receiver.openings,o=>opening_admits(o:o,size:size))
  flat_map([tabs,map(tabs,t=>0-t)],ts=>flat_map(ts,t0=>flat_map(receiver.tabs,s=>{
@@ -132,31 +126,31 @@ fn engagements(tabs:List<Int>,size:JoinSize,receiver:Connection) -> List<List<In
 fn engages_wrongly(donor:Connection,receiver:Connection) -> Bool {
  any(engagements(tabs:donor.tabs,size:donor.size,receiver:receiver),placed=>donor.id!=receiver.id || !all(placed,p=>is_socket(p:p,c:receiver)))
 }
-fn connections_exclude(cs:List<Connection>) -> Bool {all(cs,a=>all(cs,b=>!engages_wrongly(donor:a,receiver:b)))}
+fn connections_exclude(cs:std.types.List<Connection>) -> Bool {all(cs,a=>all(cs,b=>!engages_wrongly(donor:a,receiver:b)))}
 
 type TabSpan {lo:Int,hi:Int}
 fn min_gap_pitches(d:JoinDimensions) -> Int {
  let need=2*socket_radius(d: d)+um(m: d.min_wall)
  (need+um(m: d.pitch)-1)/um(m: d.pitch)
 }
-fn longest(spans:List<TabSpan>) -> Int {fold(spans,init:0,f:fn(acc,s){larger(a:acc,b:s.hi-s.lo)})}
-fn span_without(s:TabSpan,a:Int,b:Int) -> List<TabSpan> {
+fn longest(spans:std.types.List<TabSpan>) -> Int {fold(spans,init:0,f:fn(acc,s){larger(a:acc,b:s.hi-s.lo)})}
+fn span_without(s:TabSpan,a:Int,b:Int) -> std.types.List<TabSpan> {
  if b<=s.lo || a>=s.hi {[s]} else {concat(if a>s.lo {[TabSpan {lo:s.lo,hi:a}]} else {[]},if b<s.hi {[TabSpan {lo:b,hi:s.hi}]} else {[]})}
 }
 type JoinCode {size:JoinSize,gap:Int}
-fn forbidden_first_tab(openings:List<TabSpan>,codes:List<JoinCode>,size:JoinSize,gap:Int) -> List<TabSpan> {
+fn forbidden_first_tab(openings:std.types.List<TabSpan>,codes:std.types.List<JoinCode>,size:JoinSize,gap:Int) -> std.types.List<TabSpan> {
  flat_map(filter(codes,k=>size_admits(donor:k.size,receiver:size)),k=>flat_map(flat_map(openings,o=>opening_admits(o:o,size:k.size)),o=>flat_map([0-k.gap,k.gap],d=>[TabSpan {lo:o.lo+d-1,hi:o.hi+d+1},TabSpan {lo:o.lo+d-gap-1,hi:o.hi+d-gap+1}])))
 }
 fn nearest(a:Int,b:Int,target:Int) -> Int {if target<a {a} else {if target>b {b} else {target}}}
 fn distance(a:Int,b:Int) -> Int {if a>b {a-b} else {b-a}}
-type TabPlacement = TabsPlaced {tabs:List<Int>} | TabsDoNotFit {room:Int,needed:Int} | TabsOnlyBesideAnOpening {room:Int,needed:Int}
-fn place_pair(spans:List<TabSpan>,size:JoinSize,gap:Int,openings:List<TabSpan>,codes:List<JoinCode>) -> TabPlacement {
+type TabPlacement = TabsPlaced {tabs:std.types.List<Int>} | TabsDoNotFit {room:Int,needed:Int} | TabsOnlyBesideAnOpening {room:Int,needed:Int}
+fn place_pair(spans:std.types.List<TabSpan>,size:JoinSize,gap:Int,openings:std.types.List<TabSpan>,codes:std.types.List<JoinCode>) -> TabPlacement {
  let fitting=filter(spans,s=>s.hi-s.lo>=gap)
- let centre=match sort_by(fitting,s=>0-(s.hi-s.lo)).first() {Present {value:s}=>(s.lo+s.hi-gap)/2 Absent=>0}
+ let centre=match sort_by(fitting,s=>0-(s.hi-s.lo)).first() {std.optional.Present {value:s}=>(s.lo+s.hi-gap)/2 std.optional.Absent=>0}
  let firsts=fold(forbidden_first_tab(openings:openings,codes:codes,size:size,gap:gap),init:map(fitting,s=>TabSpan {lo:s.lo,hi:s.hi-gap}),f:fn(acc,f){flat_map(acc,s=>span_without(s:s,a:f.lo,b:f.hi))})
  let candidates=sort_by(map(filter(firsts,s=>s.hi>=s.lo),s=>nearest(a:s.lo,b:s.hi,target:centre)),p=>distance(a:p,b:centre))
  match candidates.first() {
-  Present {value:p}=>TabsPlaced {tabs:[p,p+gap]}
-  Absent=>if count(fitting)==0 {TabsDoNotFit {room:longest(spans:spans),needed:gap}} else {TabsOnlyBesideAnOpening {room:longest(spans:spans),needed:gap}}
+  std.optional.Present {value:p}=>TabsPlaced {tabs:[p,p+gap]}
+  std.optional.Absent=>if count(fitting)==0 {TabsDoNotFit {room:longest(spans:spans),needed:gap}} else {TabsOnlyBesideAnOpening {room:longest(spans:spans),needed:gap}}
  }
 }

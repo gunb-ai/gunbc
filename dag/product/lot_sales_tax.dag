@@ -1,38 +1,27 @@
 module product.lot_sales_tax
 
-import std.types { Bool, List, Map, NonEmptyStr }
-import std.nat { Nat }
-import std.list { list_member, list_cover }
-import std.measure { PartsPerMillion }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.tax.statutory_rate { StatutoryRate, statutory_rate_jurisdiction }
-import product.inventory { InventoryLotIdentity, InventoryLotRepetition, inventory_lot_identity_eq,
-  inventory_lot_identities_contain,
-  empty_lot_repetition_scan,
-  scan_lot_for_repetition,
-}
 
 type CollectedTaxRateStanding
   = RateTranscribedFromNamedReceiptLine {
-      jurisdiction: DeclarationRef
-      rate: PartsPerMillion
-      receipt_line_label: NonEmptyStr
+      jurisdiction: std.decl_ref.DeclarationRef
+      rate: std.measure.PartsPerMillion
+      receipt_line_label: std.types.NonEmptyStr
     }
   | RateDerivedFromReceiptBaseAndTax {
-      jurisdiction: DeclarationRef
-      rate: PartsPerMillion
+      jurisdiction: std.decl_ref.DeclarationRef
+      rate: std.measure.PartsPerMillion
     }
 
 type UseTaxResidualStanding
   = ResidualUseTaxOwed {
-      destination_combined_rate: StatutoryRate
+      destination_combined_rate: extdeps.tax.statutory_rate.StatutoryRate
     }
   | ResidualUseTaxNone
-  | ResidualUseTaxUnread { read_obligation: NonEmptyStr }
+  | ResidualUseTaxUnread { read_obligation: std.types.NonEmptyStr }
 
 type AttestedJurisdictionStanding
-  = AttestedAtCitedJurisdiction { jurisdiction: DeclarationRef }
-  | AttestedJurisdictionGrainUnread { named_as_attested: NonEmptyStr, read_obligation: NonEmptyStr }
+  = AttestedAtCitedJurisdiction { jurisdiction: std.decl_ref.DeclarationRef }
+  | AttestedJurisdictionGrainUnread { named_as_attested: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
 
 type LotSalesTaxStanding
   = SalesTaxCollected {
@@ -42,41 +31,41 @@ type LotSalesTaxStanding
   | SalesTaxAttestedIncluded {
       jurisdiction: AttestedJurisdictionStanding
       residual: UseTaxResidualStanding
-      attestation: NonEmptyStr
+      attestation: std.types.NonEmptyStr
     }
   | SalesTaxIncludedJurisdictionUnread {
-      read_obligation: NonEmptyStr
+      read_obligation: std.types.NonEmptyStr
     }
   | SalesTaxTreatmentUnrecorded {
-      read_obligation: NonEmptyStr
+      read_obligation: std.types.NonEmptyStr
     }
 
 type LotTaxEvidence {
-  lot: InventoryLotIdentity
+  lot: product.inventory.InventoryLotIdentity
   standing: LotSalesTaxStanding
 }
 
 type ResidualDestinationReading
-  = DestinationCitedByRate { jurisdiction: DeclarationRef }
+  = DestinationCitedByRate { jurisdiction: std.decl_ref.DeclarationRef }
   | DestinationNotApplicableNoResidual
   | DestinationUnreadWithResidualStanding
 
 fn residual_destination_jurisdiction(residual: UseTaxResidualStanding) -> ResidualDestinationReading {
   match residual {
     ResidualUseTaxOwed { destination_combined_rate: r } =>
-      DestinationCitedByRate { jurisdiction: statutory_rate_jurisdiction(r: r) }
+      DestinationCitedByRate { jurisdiction: extdeps.tax.statutory_rate.statutory_rate_jurisdiction(r: r) }
     ResidualUseTaxNone => DestinationNotApplicableNoResidual
     ResidualUseTaxUnread { read_obligation: _ } => DestinationUnreadWithResidualStanding
   }
 }
 
 type LotTaxPopulation
-  = LotTaxPopulationComplete { rows: List<LotTaxEvidence> }
-  | LotTaxPopulationRepeatedLot { lot: InventoryLotIdentity, first_ordinal: Nat, ledger_ordinal: Nat }
+  = LotTaxPopulationComplete { rows: std.types.List<LotTaxEvidence> }
+  | LotTaxPopulationRepeatedLot { lot: product.inventory.InventoryLotIdentity, first_ordinal: std.nat.Nat, ledger_ordinal: std.nat.Nat }
 
-fn admit_lot_tax_population(rows: List<LotTaxEvidence>) -> LotTaxPopulation {
-  let settled = fold(rows, init: empty_lot_repetition_scan(), f: fn(acc, row) {
-    scan_lot_for_repetition(acc: acc, lot: row.lot)
+fn admit_lot_tax_population(rows: std.types.List<LotTaxEvidence>) -> LotTaxPopulation {
+  let settled = fold(rows, init: product.inventory.empty_lot_repetition_scan(), f: fn(acc, row) {
+    product.inventory.scan_lot_for_repetition(acc: acc, lot: row.lot)
   })
   match settled.repetition {
     Present { value: repeated } => LotTaxPopulationRepeatedLot {
@@ -88,15 +77,15 @@ fn admit_lot_tax_population(rows: List<LotTaxEvidence>) -> LotTaxPopulation {
   }
 }
 
-fn lot_eq(a: InventoryLotIdentity, b: InventoryLotIdentity) -> Bool {
-  inventory_lot_identity_eq(left: a, right: b)
+fn lot_eq(a: product.inventory.InventoryLotIdentity, b: product.inventory.InventoryLotIdentity) -> Bool {
+  product.inventory.inventory_lot_identity_eq(left: a, right: b)
 }
 
-fn lot_identities_cover(held: List<InventoryLotIdentity>, expected: List<InventoryLotIdentity>) -> Bool {
-  list_cover(held: held, expected: expected, eq: lot_eq)
+fn lot_identities_cover(held: std.types.List<product.inventory.InventoryLotIdentity>, expected: std.types.List<product.inventory.InventoryLotIdentity>) -> Bool {
+  std.list.list_cover(held: held, expected: expected, eq: lot_eq)
 }
 
-fn residual_owed_lot(residual: UseTaxResidualStanding, lot: InventoryLotIdentity) -> List<InventoryLotIdentity> {
+fn residual_owed_lot(residual: UseTaxResidualStanding, lot: product.inventory.InventoryLotIdentity) -> std.types.List<product.inventory.InventoryLotIdentity> {
   match residual {
     ResidualUseTaxOwed { destination_combined_rate: _ } => [lot]
     ResidualUseTaxNone => []
@@ -104,7 +93,7 @@ fn residual_owed_lot(residual: UseTaxResidualStanding, lot: InventoryLotIdentity
   }
 }
 
-fn residual_owed_lots(rows: List<LotTaxEvidence>) -> List<InventoryLotIdentity> {
+fn residual_owed_lots(rows: std.types.List<LotTaxEvidence>) -> std.types.List<product.inventory.InventoryLotIdentity> {
   flat_map(rows, row => match row.standing {
     SalesTaxCollected { collection: _, residual: r } => residual_owed_lot(residual: r, lot: row.lot)
     SalesTaxAttestedIncluded { jurisdiction: _, residual: r, attestation: _ } => residual_owed_lot(residual: r, lot: row.lot)
@@ -113,7 +102,7 @@ fn residual_owed_lots(rows: List<LotTaxEvidence>) -> List<InventoryLotIdentity> 
   })
 }
 
-fn attested_lots(rows: List<LotTaxEvidence>) -> List<InventoryLotIdentity> {
+fn attested_lots(rows: std.types.List<LotTaxEvidence>) -> std.types.List<product.inventory.InventoryLotIdentity> {
   flat_map(rows, row => match row.standing {
     SalesTaxAttestedIncluded { jurisdiction: _, residual: _, attestation: _ } => [row.lot]
     SalesTaxCollected { collection: _, residual: _ } => []
@@ -122,7 +111,7 @@ fn attested_lots(rows: List<LotTaxEvidence>) -> List<InventoryLotIdentity> {
   })
 }
 
-fn unread_or_unrecorded_lots(rows: List<LotTaxEvidence>) -> List<InventoryLotIdentity> {
+fn unread_or_unrecorded_lots(rows: std.types.List<LotTaxEvidence>) -> std.types.List<product.inventory.InventoryLotIdentity> {
   flat_map(rows, row => match row.standing {
     SalesTaxCollected { collection: _, residual: _ } => []
     SalesTaxAttestedIncluded { jurisdiction: _, residual: _, attestation: _ } => []
@@ -131,17 +120,17 @@ fn unread_or_unrecorded_lots(rows: List<LotTaxEvidence>) -> List<InventoryLotIde
   })
 }
 
-fn tax_covers_lot(rows: List<LotTaxEvidence>, lot: InventoryLotIdentity) -> Bool {
+fn tax_covers_lot(rows: std.types.List<LotTaxEvidence>, lot: product.inventory.InventoryLotIdentity) -> Bool {
   rows.any(row => lot_eq(a: row.lot, b: lot))
 }
 
 type LotTaxJoin
-  = LotTaxJoinCovered { rows: List<LotTaxEvidence> }
-  | LedgerMissingTax { lot: InventoryLotIdentity }
-  | TaxWithoutLedger { lot: InventoryLotIdentity }
-  | LotTaxJoinRepeatedLot { lot: InventoryLotIdentity, first_ordinal: Nat, ledger_ordinal: Nat }
+  = LotTaxJoinCovered { rows: std.types.List<LotTaxEvidence> }
+  | LedgerMissingTax { lot: product.inventory.InventoryLotIdentity }
+  | TaxWithoutLedger { lot: product.inventory.InventoryLotIdentity }
+  | LotTaxJoinRepeatedLot { lot: product.inventory.InventoryLotIdentity, first_ordinal: std.nat.Nat, ledger_ordinal: std.nat.Nat }
 
-fn first_uncovered_ledger(lots: List<InventoryLotIdentity>, tax: List<LotTaxEvidence>) -> InventoryLotIdentity? {
+fn first_uncovered_ledger(lots: std.types.List<product.inventory.InventoryLotIdentity>, tax: std.types.List<LotTaxEvidence>) -> product.inventory.InventoryLotIdentity? {
   fold(lots, init: none, f: fn(hit, id) {
     match hit {
       Present { value: p } => Present { value: p }
@@ -151,17 +140,17 @@ fn first_uncovered_ledger(lots: List<InventoryLotIdentity>, tax: List<LotTaxEvid
   })
 }
 
-fn first_orphaned_tax(lots: List<InventoryLotIdentity>, tax: List<LotTaxEvidence>) -> InventoryLotIdentity? {
+fn first_orphaned_tax(lots: std.types.List<product.inventory.InventoryLotIdentity>, tax: std.types.List<LotTaxEvidence>) -> product.inventory.InventoryLotIdentity? {
   fold(tax, init: none, f: fn(hit, row) {
     match hit {
       Present { value: p } => Present { value: p }
       Absent =>
-        if inventory_lot_identities_contain(lots: lots, lot: row.lot) { none } else { Present { value: row.lot } }
+        if product.inventory.inventory_lot_identities_contain(lots: lots, lot: row.lot) { none } else { Present { value: row.lot } }
     }
   })
 }
 
-fn lot_tax_covers_ledgers(lots: List<InventoryLotIdentity>, tax: List<LotTaxEvidence>) -> LotTaxJoin {
+fn lot_tax_covers_ledgers(lots: std.types.List<product.inventory.InventoryLotIdentity>, tax: std.types.List<LotTaxEvidence>) -> LotTaxJoin {
   match admit_lot_tax_population(rows: tax) {
     LotTaxPopulationRepeatedLot { lot: l, first_ordinal: a, ledger_ordinal: b } =>
       LotTaxJoinRepeatedLot { lot: l, first_ordinal: a, ledger_ordinal: b }

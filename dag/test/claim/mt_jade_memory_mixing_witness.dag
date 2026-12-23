@@ -1,217 +1,167 @@
 module test.claim.mt_jade_memory_mixing_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { external_subject_ref_eq, ExternalSubjectRef }
-import extdeps.ocp.mt_jade.subject { internet_archive_mt_jade_capture_authority, MtJadeRev1_0, mt_jade_reference_platform }
-import extdeps.ocp.mt_jade.memory_mixing {
-  MtJadeDimmMixingPlacement,
-  MtJadeMixedDimmSupportCell,
-  MtJadeMixedDimmSupportOutcome,
-  MtJadeMixedDimmSupportQuery,
-  MixingSupported,
-  MixingNotSupported,
-  MixingNotPreferred,
-  MixingUndetermined,
-  DifferentRcd,
-  DifferentDramDies,
-  MixingX4AndX8,
-  DifferentDensity,
-  DifferentSpeed,
-  DifferentVendor,
-  Mixing1rAnd2r,
-  DifferentChannel,
-  SameChannel,
-  MixedDimmSupportResolved,
-  MixedDimmSupportUnmodelled,
-  MixedDimmSupportAmbiguous,
-  mt_jade_accumulate_mixing_cell,
-  mt_jade_dimm_mixing_axes,
-  mt_jade_dimm_mixing_placements,
-  mt_jade_dimm_mixing_axis_printed_label,
-  mt_jade_dimm_mixing_placement_printed_label,
-  mt_jade_mixed_dimm_support,
-  mt_jade_mixed_dimm_support_printed_label,
-  mt_jade_mixed_dimm_support_table,
-  mt_jade_mixed_dimm_table_basis,
-  mt_jade_memory_mixing_model_scope,
-  mt_jade_memory_mixing_subject,
-  mt_jade_same_channel_prose_divergence,
-}
-import gunbc.specification_citation_read_provenance {
-  DocumentLocatorFetchRefused,
-  DocumentLocatorFetchedButTextUnread,
-  DatedPublisherLocatorMirrorTextIngested,
-  PeerSessionPdfTextIngested,
-  DocumentLocatorFetchedAndTextIngested,
-  DocumentMirrorLocatorFetchedAndTextIngested,
-  OperatorSuppliedDocumentText,
-  mt_jade_mirror_citation_read_receipt,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data expected_mt_jade_mixing_subject_ref: ExternalSubjectRef = ExternalSubjectRef {
-  declaration: DeclarationRef {
+data expected_mt_jade_mixing_subject_ref: extdeps.external_authority.ExternalSubjectRef = extdeps.external_authority.ExternalSubjectRef {
+  declaration: std.decl_ref.DeclarationRef {
     module_path: "extdeps.ocp.mt_jade.memory_mixing",
     decl_name: "mt_jade_mixed_dimm_support_table",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-fn cell_support_is_not_supported(outcome: MtJadeMixedDimmSupportOutcome) -> Bool {
+fn cell_support_is_not_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome) -> Bool {
   match outcome {
-    MixedDimmSupportResolved { cell: c } => match c.support {
-      MixingNotSupported => true
-      MixingSupported => false
-      MixingNotPreferred => false
-      MixingUndetermined => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: c } => match c.support {
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported => true
+      extdeps.ocp.mt_jade.memory_mixing.MixingSupported => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined => false
     }
-    MixedDimmSupportUnmodelled { query: _ } => false
-    MixedDimmSupportAmbiguous { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
   }
 }
 
-fn cell_support_is_undetermined(outcome: MtJadeMixedDimmSupportOutcome) -> Bool {
+fn cell_support_is_undetermined(outcome: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome) -> Bool {
   match outcome {
-    MixedDimmSupportResolved { cell: c } => match c.support {
-      MixingUndetermined => true
-      MixingSupported => false
-      MixingNotSupported => false
-      MixingNotPreferred => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: c } => match c.support {
+      extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined => true
+      extdeps.ocp.mt_jade.memory_mixing.MixingSupported => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred => false
     }
-    MixedDimmSupportUnmodelled { query: _ } => false
-    MixedDimmSupportAmbiguous { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
   }
 }
 
-fn cell_support_is_not_preferred(outcome: MtJadeMixedDimmSupportOutcome) -> Bool {
+fn cell_support_is_not_preferred(outcome: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome) -> Bool {
   match outcome {
-    MixedDimmSupportResolved { cell: c } => match c.support {
-      MixingNotPreferred => true
-      MixingSupported => false
-      MixingNotSupported => false
-      MixingUndetermined => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: c } => match c.support {
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred => true
+      extdeps.ocp.mt_jade.memory_mixing.MixingSupported => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined => false
     }
-    MixedDimmSupportUnmodelled { query: _ } => false
-    MixedDimmSupportAmbiguous { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
   }
 }
 
-fn cell_support_is_supported(outcome: MtJadeMixedDimmSupportOutcome) -> Bool {
+fn cell_support_is_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome) -> Bool {
   match outcome {
-    MixedDimmSupportResolved { cell: c } => match c.support {
-      MixingSupported => true
-      MixingNotSupported => false
-      MixingNotPreferred => false
-      MixingUndetermined => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: c } => match c.support {
+      extdeps.ocp.mt_jade.memory_mixing.MixingSupported => true
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred => false
+      extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined => false
     }
-    MixedDimmSupportUnmodelled { query: _ } => false
-    MixedDimmSupportAmbiguous { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
   }
 }
 
-fn outcome_resolves(outcome: MtJadeMixedDimmSupportOutcome) -> Bool {
+fn outcome_resolves(outcome: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome) -> Bool {
   match outcome {
-    MixedDimmSupportResolved { cell: _ } => true
-    MixedDimmSupportUnmodelled { query: _ } => false
-    MixedDimmSupportAmbiguous { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: _ } => true
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
   }
 }
 
-fn every_axis_resolves_at(placement: MtJadeDimmMixingPlacement) -> Bool {
-  fold(mt_jade_dimm_mixing_axes, init: true, f: (acc, axis) => acc && outcome_resolves(outcome: mt_jade_mixed_dimm_support(placement: placement, axis: axis)))
+fn every_axis_resolves_at(placement: extdeps.ocp.mt_jade.memory_mixing.MtJadeDimmMixingPlacement) -> Bool {
+  fold(extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_axes, init: true, f: (acc, axis) => acc && outcome_resolves(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: placement, axis: axis)))
 }
 
 test fn w_same_channel_rank_mixing_is_refused_by_the_table() -> Bool {
-  cell_support_is_not_supported(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: Mixing1rAnd2r))
+  cell_support_is_not_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r))
 }
 
 test fn w_same_channel_chip_width_mixing_is_refused_by_the_table() -> Bool {
-  cell_support_is_not_supported(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: MixingX4AndX8))
+  cell_support_is_not_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.MixingX4AndX8))
 }
 
 test fn w_different_channel_rank_mixing_is_undetermined_not_permitted() -> Bool {
-  cell_support_is_undetermined(outcome: mt_jade_mixed_dimm_support(placement: DifferentChannel, axis: Mixing1rAnd2r))
-    && cell_support_is_supported(outcome: mt_jade_mixed_dimm_support(placement: DifferentChannel, axis: MixingX4AndX8))
-    && cell_support_is_supported(outcome: mt_jade_mixed_dimm_support(placement: DifferentChannel, axis: DifferentDensity))
-    && (mt_jade_mixed_dimm_support_printed_label(support: MixingUndetermined) as String) != (mt_jade_mixed_dimm_support_printed_label(support: MixingSupported) as String)
+  cell_support_is_undetermined(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.DifferentChannel, axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r))
+    && cell_support_is_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.DifferentChannel, axis: extdeps.ocp.mt_jade.memory_mixing.MixingX4AndX8))
+    && cell_support_is_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.DifferentChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentDensity))
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support_printed_label(support: extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined) as String) != (extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support_printed_label(support: extdeps.ocp.mt_jade.memory_mixing.MixingSupported) as String)
 }
 
 test fn w_the_same_channel_row_carries_all_three_printed_verdicts() -> Bool {
-  cell_support_is_supported(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: DifferentRcd))
-    && cell_support_is_supported(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: DifferentDramDies))
-    && cell_support_is_not_preferred(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: DifferentSpeed))
-    && cell_support_is_not_preferred(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: DifferentVendor))
-    && cell_support_is_not_supported(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: DifferentDensity))
+  cell_support_is_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentRcd))
+    && cell_support_is_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentDramDies))
+    && cell_support_is_not_preferred(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentSpeed))
+    && cell_support_is_not_preferred(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentVendor))
+    && cell_support_is_not_supported(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentDensity))
 }
 
 test fn w_every_printed_cell_of_table_3_resolves() -> Bool {
-  fold(mt_jade_dimm_mixing_placements, init: true, f: (acc, p) => acc && every_axis_resolves_at(placement: p))
-    && length(xs: mt_jade_dimm_mixing_axes) == 7
-    && length(xs: mt_jade_dimm_mixing_placements) == 2
-    && length(xs: mt_jade_mixed_dimm_support_table) == 14
+  fold(extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_placements, init: true, f: (acc, p) => acc && every_axis_resolves_at(placement: p))
+    && std.algebra.length(xs: extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_axes) == 7
+    && std.algebra.length(xs: extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_placements) == 2
+    && std.algebra.length(xs: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support_table) == 14
 }
 
 test fn w_a_duplicated_coordinate_refuses_instead_of_taking_the_first() -> Bool {
-  let query = MtJadeMixedDimmSupportQuery { placement: SameChannel, axis: Mixing1rAnd2r }
-  let matching = MtJadeMixedDimmSupportCell { placement: SameChannel, axis: Mixing1rAnd2r, support: MixingSupported }
-  let other = MtJadeMixedDimmSupportCell { placement: DifferentChannel, axis: DifferentRcd, support: MixingSupported }
-  let first = mt_jade_accumulate_mixing_cell(acc: MixedDimmSupportUnmodelled { query: query }, query: query, cell: matching)
-  let second = mt_jade_accumulate_mixing_cell(acc: first, query: query, cell: matching)
-  let untouched = mt_jade_accumulate_mixing_cell(acc: MixedDimmSupportUnmodelled { query: query }, query: query, cell: other)
+  let query = extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportQuery { placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r }
+  let matching = extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportCell { placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r, support: extdeps.ocp.mt_jade.memory_mixing.MixingSupported }
+  let other = extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportCell { placement: extdeps.ocp.mt_jade.memory_mixing.DifferentChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentRcd, support: extdeps.ocp.mt_jade.memory_mixing.MixingSupported }
+  let first = extdeps.ocp.mt_jade.memory_mixing.mt_jade_accumulate_mixing_cell(acc: extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: query }, query: query, cell: matching)
+  let second = extdeps.ocp.mt_jade.memory_mixing.mt_jade_accumulate_mixing_cell(acc: first, query: query, cell: matching)
+  let untouched = extdeps.ocp.mt_jade.memory_mixing.mt_jade_accumulate_mixing_cell(acc: extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: query }, query: query, cell: other)
   outcome_resolves(outcome: first)
     && match second {
-      MixedDimmSupportAmbiguous { query: _ } => true
-      MixedDimmSupportResolved { cell: _ } => false
-      MixedDimmSupportUnmodelled { query: _ } => false
+      extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => true
+      extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: _ } => false
+      extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
     }
     && match untouched {
-      MixedDimmSupportUnmodelled { query: _ } => true
-      MixedDimmSupportResolved { cell: _ } => false
-      MixedDimmSupportAmbiguous { query: _ } => false
+      extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => true
+      extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: _ } => false
+      extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
     }
 }
 
 test fn w_the_prose_divergence_names_cells_the_table_actually_softens() -> Bool {
-  cell_support_is_not_preferred(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: DifferentSpeed))
-    && cell_support_is_not_preferred(outcome: mt_jade_mixed_dimm_support(placement: SameChannel, axis: DifferentVendor))
-    && (mt_jade_same_channel_prose_divergence.prose_sentence as String) != (mt_jade_same_channel_prose_divergence.divergence as String)
-    && (mt_jade_mixed_dimm_table_basis.attribution as String) != (mt_jade_mixed_dimm_table_basis.geometry_basis as String)
+  cell_support_is_not_preferred(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentSpeed))
+    && cell_support_is_not_preferred(outcome: extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: extdeps.ocp.mt_jade.memory_mixing.DifferentVendor))
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_same_channel_prose_divergence.prose_sentence as String) != (extdeps.ocp.mt_jade.memory_mixing.mt_jade_same_channel_prose_divergence.divergence as String)
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_table_basis.attribution as String) != (extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_table_basis.geometry_basis as String)
 }
 
 test fn w_the_printed_labels_distinguish_every_axis_and_verdict() -> Bool {
-  (mt_jade_dimm_mixing_axis_printed_label(axis: MixingX4AndX8) as String) == "Mixing x4 & x8"
-    && (mt_jade_dimm_mixing_axis_printed_label(axis: Mixing1rAnd2r) as String) == "Mixing 1R & 2R"
-    && (mt_jade_dimm_mixing_axis_printed_label(axis: DifferentDensity) as String) != (mt_jade_dimm_mixing_axis_printed_label(axis: DifferentSpeed) as String)
-    && (mt_jade_dimm_mixing_placement_printed_label(placement: SameChannel) as String) == "Same Channel"
-    && (mt_jade_dimm_mixing_placement_printed_label(placement: DifferentChannel) as String) == "Different Channel"
-    && (mt_jade_mixed_dimm_support_printed_label(support: MixingNotPreferred) as String) == "Not Preferred"
-    && (mt_jade_mixed_dimm_support_printed_label(support: MixingNotSupported) as String) == "No"
+  (extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_axis_printed_label(axis: extdeps.ocp.mt_jade.memory_mixing.MixingX4AndX8) as String) == "Mixing x4 & x8"
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_axis_printed_label(axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r) as String) == "Mixing 1R & 2R"
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_axis_printed_label(axis: extdeps.ocp.mt_jade.memory_mixing.DifferentDensity) as String) != (extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_axis_printed_label(axis: extdeps.ocp.mt_jade.memory_mixing.DifferentSpeed) as String)
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_placement_printed_label(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel) as String) == "Same Channel"
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_dimm_mixing_placement_printed_label(placement: extdeps.ocp.mt_jade.memory_mixing.DifferentChannel) as String) == "Different Channel"
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support_printed_label(support: extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred) as String) == "Not Preferred"
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support_printed_label(support: extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported) as String) == "No"
 }
 
 test fn w_the_mixing_model_scope_points_at_the_table_and_cites_both_locators() -> Bool {
-  external_subject_ref_eq(a: mt_jade_memory_mixing_model_scope.subject, b: expected_mt_jade_mixing_subject_ref)
-    && (mt_jade_memory_mixing_model_scope.first_citation.uri.locator as String) == "www.opencompute.org/documents/open-compute-specification-mt-jade-rev-1-0-pdf-1"
-    && length(xs: mt_jade_memory_mixing_model_scope.further_citations) == 1
-    && (internet_archive_mt_jade_capture_authority.uri.locator as String) == "web.archive.org/web/20220603132323id_/https://www.opencompute.org/documents/open-compute-specification-mt-jade-rev-1-0-pdf-1"
-    && (mt_jade_memory_mixing_subject.marketing_name as String) == (mt_jade_reference_platform.marketing_name as String)
-    && match mt_jade_memory_mixing_subject.revision { MtJadeRev1_0 {} => true }
+  extdeps.external_authority.external_subject_ref_eq(a: extdeps.ocp.mt_jade.memory_mixing.mt_jade_memory_mixing_model_scope.subject, b: expected_mt_jade_mixing_subject_ref)
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_memory_mixing_model_scope.first_citation.uri.locator as String) == "www.opencompute.org/documents/open-compute-specification-mt-jade-rev-1-0-pdf-1"
+    && std.algebra.length(xs: extdeps.ocp.mt_jade.memory_mixing.mt_jade_memory_mixing_model_scope.further_citations) == 1
+    && (extdeps.ocp.mt_jade.subject.internet_archive_mt_jade_capture_authority.uri.locator as String) == "web.archive.org/web/20220603132323id_/https://www.opencompute.org/documents/open-compute-specification-mt-jade-rev-1-0-pdf-1"
+    && (extdeps.ocp.mt_jade.memory_mixing.mt_jade_memory_mixing_subject.marketing_name as String) == (extdeps.ocp.mt_jade.subject.mt_jade_reference_platform.marketing_name as String)
+    && match extdeps.ocp.mt_jade.memory_mixing.mt_jade_memory_mixing_subject.revision { extdeps.ocp.mt_jade.subject.MtJadeRev1_0 {} => true }
 }
 
 test fn w_the_table_3_read_is_receipted_as_a_dated_mirror_capture() -> Bool {
-  match mt_jade_mirror_citation_read_receipt.provenance {
-    DatedPublisherLocatorMirrorTextIngested { mirror: m, capture_date: d, peer_session: _, detail: _ } =>
+  match gunbc.specification_citation_read_provenance.mt_jade_mirror_citation_read_receipt.provenance {
+    gunbc.specification_citation_read_provenance.DatedPublisherLocatorMirrorTextIngested { mirror: m, capture_date: d, peer_session: _, detail: _ } =>
       d.year == 2022 && d.month == 6 && d.day == 3
-        && (m.uri.locator as String) == (internet_archive_mt_jade_capture_authority.uri.locator as String)
-    DocumentLocatorFetchRefused { http_status: _, detail: _ } => false
-    DocumentLocatorFetchedButTextUnread { http_status: _, detail: _ } => false
-    PeerSessionPdfTextIngested { peer_session: _, detail: _ } => false
-    DocumentLocatorFetchedAndTextIngested { http_status: _, byte_count: _, content_digest: _, detail: _ } => false
-    DocumentMirrorLocatorFetchedAndTextIngested { mirror: _, observed_on: _, http_status: _, byte_count: _, content_digest: _, detail: _ } => false
-    OperatorSuppliedDocumentText {} => false
+        && (m.uri.locator as String) == (extdeps.ocp.mt_jade.subject.internet_archive_mt_jade_capture_authority.uri.locator as String)
+    gunbc.specification_citation_read_provenance.DocumentLocatorFetchRefused { http_status: _, detail: _ } => false
+    gunbc.specification_citation_read_provenance.DocumentLocatorFetchedButTextUnread { http_status: _, detail: _ } => false
+    gunbc.specification_citation_read_provenance.PeerSessionPdfTextIngested { peer_session: _, detail: _ } => false
+    gunbc.specification_citation_read_provenance.DocumentLocatorFetchedAndTextIngested { http_status: _, byte_count: _, content_digest: _, detail: _ } => false
+    gunbc.specification_citation_read_provenance.DocumentMirrorLocatorFetchedAndTextIngested { mirror: _, observed_on: _, http_status: _, byte_count: _, content_digest: _, detail: _ } => false
+    gunbc.specification_citation_read_provenance.OperatorSuppliedDocumentText {} => false
   }
-    && (mt_jade_mirror_citation_read_receipt.subject.decl_name as String) == "mt_jade_reference_platform"
+    && (gunbc.specification_citation_read_provenance.mt_jade_mirror_citation_read_receipt.subject.decl_name as String) == "mt_jade_reference_platform"
 }

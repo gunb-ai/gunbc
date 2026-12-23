@@ -1,18 +1,12 @@
 module extdeps.units.iso8601_calendar
 
-import std.types { Int, String }
-import std.measure { Second, second }
-import std.checked_arithmetic { checked_int_magnitude, CheckedNatOverflow, CheckedNatReady }
-import std.optional { Absent, Optional, Present }
-import std.algebra { trim }
-import extdeps.units.iso8601 { iso8601_seconds_per_minute, iso8601_minutes_per_hour, iso8601_hours_per_day }
 
 fn iso8601_seconds_per_hour() -> Int {
-  (iso8601_minutes_per_hour() as Int) * (iso8601_seconds_per_minute() as Int)
+  (extdeps.units.iso8601.iso8601_minutes_per_hour() as Int) * (extdeps.units.iso8601.iso8601_seconds_per_minute() as Int)
 }
 
 fn iso8601_seconds_per_day() -> Int {
-  (iso8601_hours_per_day() as Int) * iso8601_seconds_per_hour()
+  (extdeps.units.iso8601.iso8601_hours_per_day() as Int) * iso8601_seconds_per_hour()
 }
 
 type Iso8601CivilDate {
@@ -30,7 +24,7 @@ fn iso8601_unix_seconds_at(date: Iso8601CivilDate, since_midnight: Int) -> Int {
 }
 
 fn iso8601_seconds_since_midnight(hour: Int, minute: Int, second: Int) -> Int {
-  hour * iso8601_seconds_per_hour() + minute * (iso8601_seconds_per_minute() as Int) + second
+  hour * iso8601_seconds_per_hour() + minute * (extdeps.units.iso8601.iso8601_seconds_per_minute() as Int) + second
 }
 
 fn iso8601_days_from_civil(y: Int, m: Int, d: Int) -> Int {
@@ -56,11 +50,11 @@ fn iso8601_civil_from_days(days: Int) -> Iso8601CivilDate {
   Iso8601CivilDate { year: if m <= 2 { y + 1 } else { y }, month: m, day: d }
 }
 
-fn iso8601_civil_date(year: Int, month: Int, day: Int) -> Optional<Iso8601CivilDate> {
+fn iso8601_civil_date(year: Int, month: Int, day: Int) -> std.optional.Optional<Iso8601CivilDate> {
   if 1 <= month && month <= 12 && 1 <= day && day <= iso8601_gregorian_days_in_month(y: year, m: month) {
-    Present { value: Iso8601CivilDate { year: year, month: month, day: day } }
+    std.optional.Present { value: Iso8601CivilDate { year: year, month: month, day: day } }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -79,11 +73,11 @@ fn iso8601_utc_text(unix: Int) -> String {
   let rem = unix - days * iso8601_seconds_per_day()
   let hour = rem / iso8601_seconds_per_hour()
   let within_hour = rem - hour * iso8601_seconds_per_hour()
-  let minute = within_hour / (iso8601_seconds_per_minute() as Int)
+  let minute = within_hour / (extdeps.units.iso8601.iso8601_seconds_per_minute() as Int)
   let date = iso8601_civil_from_days(days: days)
   join([
     to_string(date.year), "-", iso8601_two_digits(n: date.month), "-", iso8601_two_digits(n: date.day),
-    "T", iso8601_two_digits(n: hour), ":", iso8601_two_digits(n: minute), ":", iso8601_two_digits(n: within_hour - minute * (iso8601_seconds_per_minute() as Int)), "Z",
+    "T", iso8601_two_digits(n: hour), ":", iso8601_two_digits(n: minute), ":", iso8601_two_digits(n: within_hour - minute * (extdeps.units.iso8601.iso8601_seconds_per_minute() as Int)), "Z",
   ], "")
 }
 
@@ -114,29 +108,29 @@ fn iso8601_utc_instant(year: Int, month: Int, day: Int, hour: Int, minute: Int, 
   if !iso8601_utc_instant_parts_are_valid(year: year, month: month, day: day, hour: hour, minute: minute, second: second) {
     none
   } else {
-    Present { value: Iso8601UtcInstant { date: Iso8601CivilDate { year: year, month: month, day: day }, hour: hour, minute: minute, second: second } }
+    std.optional.Present { value: Iso8601UtcInstant { date: Iso8601CivilDate { year: year, month: month, day: day }, hour: hour, minute: minute, second: second } }
   }
 }
 
-fn iso8601_utc_instant_seconds_between(earlier: Iso8601UtcInstant?, later: Iso8601UtcInstant?) -> Second? {
+fn iso8601_utc_instant_seconds_between(earlier: Iso8601UtcInstant?, later: Iso8601UtcInstant?) -> std.measure.Second? {
   match earlier {
-    Absent => none
-    Present { value: from } =>
+    std.optional.Absent => none
+    std.optional.Present { value: from } =>
       match later {
-        Absent => none
-        Present { value: until } => iso8601_utc_instant_span_seconds(from: from, until: until)
+        std.optional.Absent => none
+        std.optional.Present { value: until } => iso8601_utc_instant_span_seconds(from: from, until: until)
       }
   }
 }
 
-fn iso8601_utc_instant_span_seconds(from: Iso8601UtcInstant, until: Iso8601UtcInstant) -> Second? {
+fn iso8601_utc_instant_span_seconds(from: Iso8601UtcInstant, until: Iso8601UtcInstant) -> std.measure.Second? {
   let delta = iso8601_utc_instant_epoch_seconds(i: until) - iso8601_utc_instant_epoch_seconds(i: from)
   if delta < 0 {
     none
   } else {
-    match checked_int_magnitude(a: delta) {
-      CheckedNatOverflow { cause: _ } => none
-      CheckedNatReady { value: n } => Present { value: second(count: n) }
+    match std.checked_arithmetic.checked_int_magnitude(a: delta) {
+      std.checked_arithmetic.CheckedNatOverflow { cause: _ } => none
+      std.checked_arithmetic.CheckedNatReady { value: n } => std.optional.Present { value: std.measure.second(count: n) }
     }
   }
 }
@@ -145,8 +139,8 @@ fn two_digits_at(s: String, i: Int) -> Int? {
   parse_int(s: substring(s: s, start: i, end: i + 2))
 }
 
-fn iso8601_utc_epoch_seconds(text: String) -> Second? {
-  let t = trim(s: text)
+fn iso8601_utc_epoch_seconds(text: String) -> std.measure.Second? {
+  let t = std.algebra.trim(s: text)
   if string_length(s: t) != 20 {
     none
   } else if substring(s: t, start: 4, end: 5) != "-" || substring(s: t, start: 7, end: 8) != "-"
@@ -155,23 +149,23 @@ fn iso8601_utc_epoch_seconds(text: String) -> Second? {
     none
   } else {
     match parse_int(s: substring(s: t, start: 0, end: 4)) {
-      Absent => none
-      Present { value: y } =>
+      std.optional.Absent => none
+      std.optional.Present { value: y } =>
         match two_digits_at(s: t, i: 5) {
-          Absent => none
-          Present { value: m } =>
+          std.optional.Absent => none
+          std.optional.Present { value: m } =>
             match two_digits_at(s: t, i: 8) {
-              Absent => none
-              Present { value: d } =>
+              std.optional.Absent => none
+              std.optional.Present { value: d } =>
                 match two_digits_at(s: t, i: 11) {
-                  Absent => none
-                  Present { value: hh } =>
+                  std.optional.Absent => none
+                  std.optional.Present { value: hh } =>
                     match two_digits_at(s: t, i: 14) {
-                      Absent => none
-                      Present { value: mm } =>
+                      std.optional.Absent => none
+                      std.optional.Present { value: mm } =>
                         match two_digits_at(s: t, i: 17) {
-                          Absent => none
-                          Present { value: ss } =>
+                          std.optional.Absent => none
+                          std.optional.Present { value: ss } =>
                             if m < 1 || m > 12 || d < 1 || d > iso8601_gregorian_days_in_month(y: y, m: m) || hh > 23 || mm > 59 || ss > 60 {
                               none
                             } else {
@@ -183,9 +177,9 @@ fn iso8601_utc_epoch_seconds(text: String) -> Second? {
                                 if epoch < 0 {
                                   none
                                 } else {
-                                  match checked_int_magnitude(a: epoch) {
-                                    CheckedNatOverflow { cause: _ } => none
-                                    CheckedNatReady { value: n } => Present { value: second(count: n) }
+                                  match std.checked_arithmetic.checked_int_magnitude(a: epoch) {
+                                    std.checked_arithmetic.CheckedNatOverflow { cause: _ } => none
+                                    std.checked_arithmetic.CheckedNatReady { value: n } => std.optional.Present { value: std.measure.second(count: n) }
                                   }
                                 }
                               }
@@ -199,15 +193,15 @@ fn iso8601_utc_epoch_seconds(text: String) -> Second? {
   }
 }
 
-fn iso8601_utc_epoch_seconds_floor(text: String) -> Second? {
-  let t = trim(s: text)
+fn iso8601_utc_epoch_seconds_floor(text: String) -> std.measure.Second? {
+  let t = std.algebra.trim(s: text)
   let n = string_length(s: t)
   if n == 20 {
     iso8601_utc_epoch_seconds(text: t)
   } else if n > 21 && substring(s: t, start: 19, end: 20) == "." && substring(s: t, start: n - 1, end: n) == "Z" {
     match parse_int(s: substring(s: t, start: 20, end: n - 1)) {
-      Absent => none
-      Present { value: f } => if f < 0 { none } else { iso8601_utc_epoch_seconds(text: concat(substring(s: t, start: 0, end: 19), "Z")) }
+      std.optional.Absent => none
+      std.optional.Present { value: f } => if f < 0 { none } else { iso8601_utc_epoch_seconds(text: concat(substring(s: t, start: 0, end: 19), "Z")) }
     }
   } else {
     none

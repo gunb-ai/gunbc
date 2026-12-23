@@ -1,21 +1,17 @@
 module gunbc.econ.acquisition
 
-import std.algebra { FieldOfFractions, length }
-import std.measure { MoneyOnce, money_once_micros }
-import std.nat { Nat }
-import std.types { List, NonEmptyStr }
 
-type ConversionRate = FieldOfFractions<Nat>
+type ConversionRate = std.algebra.FieldOfFractions<std.nat.Nat>
 
 type AcquisitionStageStep {
-  stage_label: NonEmptyStr
+  stage_label: std.types.NonEmptyStr
   assumed_rate: ConversionRate
 }
 
 type AcquisitionScenario {
-  entry_stage_label: NonEmptyStr
-  entry_unit_cost: MoneyOnce
-  steps: List<AcquisitionStageStep>
+  entry_stage_label: std.types.NonEmptyStr
+  entry_unit_cost: std.measure.MoneyOnce
+  steps: std.types.List<AcquisitionStageStep>
 }
 
 type AcquisitionScenarioInput
@@ -26,15 +22,15 @@ type AcquisitionRefusalCause
   = ScenarioUnknown
   | ZeroEntryUnitCost
   | EmptyFunnel
-  | ZeroConversionNumerator { stage_label: NonEmptyStr }
-  | ZeroConversionCohort { stage_label: NonEmptyStr }
-  | ConversionRateExceedsUnity { stage_label: NonEmptyStr }
+  | ZeroConversionNumerator { stage_label: std.types.NonEmptyStr }
+  | ZeroConversionCohort { stage_label: std.types.NonEmptyStr }
+  | ConversionRateExceedsUnity { stage_label: std.types.NonEmptyStr }
 
 type AcquisitionCostForecast {
-  entry_stage_label: NonEmptyStr
-  outcome_stage_label: NonEmptyStr
+  entry_stage_label: std.types.NonEmptyStr
+  outcome_stage_label: std.types.NonEmptyStr
   composed_rate: ConversionRate
-  entry_unit_cost: MoneyOnce
+  entry_unit_cost: std.measure.MoneyOnce
 }
 
 type AcquisitionForecastResult
@@ -43,9 +39,9 @@ type AcquisitionForecastResult
 
 type AcquisitionFoldAcc {
   refusal: AcquisitionRefusalCause?
-  converted_product: Nat
-  cohort_product: Nat
-  outcome_label: NonEmptyStr
+  converted_product: std.nat.Nat
+  cohort_product: std.nat.Nat
+  outcome_label: std.types.NonEmptyStr
 }
 
 fn acquisition_step_apply(a: AcquisitionFoldAcc, step: AcquisitionStageStep) -> AcquisitionFoldAcc {
@@ -92,10 +88,10 @@ fn derive_acquisition_cost_forecast(input: AcquisitionScenarioInput) -> Acquisit
   match input {
     AcquisitionScenarioUnknown => AcquisitionForecastRefused { cause: ScenarioUnknown }
     AcquisitionScenarioDeclared { scenario: s } =>
-      if money_once_micros(q: s.entry_unit_cost) == 0 {
+      if std.measure.money_once_micros(q: s.entry_unit_cost) == 0 {
         AcquisitionForecastRefused { cause: ZeroEntryUnitCost }
       } else {
-        if length(xs: s.steps) == 0 {
+        if std.algebra.length(xs: s.steps) == 0 {
           AcquisitionForecastRefused { cause: EmptyFunnel }
         } else {
           let acc = fold(s.steps, init: AcquisitionFoldAcc {
@@ -124,12 +120,12 @@ fn derive_acquisition_cost_forecast(input: AcquisitionScenarioInput) -> Acquisit
   }
 }
 
-fn acquisition_forecast_cost_floor_micros(forecast: AcquisitionCostForecast) -> Nat? {
+fn acquisition_forecast_cost_floor_micros(forecast: AcquisitionCostForecast) -> std.nat.Nat? {
   if forecast.composed_rate.num == 0 {
     none
   } else {
     Present {
-      value: (money_once_micros(q: forecast.entry_unit_cost) * forecast.composed_rate.denom) / forecast.composed_rate.num
+      value: (std.measure.money_once_micros(q: forecast.entry_unit_cost) * forecast.composed_rate.denom) / forecast.composed_rate.num
     }
   }
 }

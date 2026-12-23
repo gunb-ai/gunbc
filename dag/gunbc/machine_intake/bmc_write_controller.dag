@@ -1,52 +1,43 @@
 module gunbc.machine_intake.bmc_write_controller
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import extdeps.board_authority { BoardAuthorityRef, board_authority_ref_eq }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.bmc.endpoint { BmcControllerEndpoint, bmc_controller_of_endpoint }
-import gunbc.fleet.fleet_intent { host_021171_baseboard }
-import gunbc.machine_intake.mtjade1_access_observation { sol_session_controller, mtjade1_smbios_sol_attribution }
-import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1, operator_host_021171 }
-import gunbc.runner.runner_throughput_qualification { RunnerThroughputAssessment, assessment_holds }
 
 type BmcWriteDischarge
   = PerWriteApprovalOnly
   | StandingGrantOrPerWriteApproval
 
 type BmcWriteHoldRelease
-  = UntilRunnerQualified { host: HostIdentity }
+  = UntilRunnerQualified { host: product.host_identity.HostIdentity }
 
 type BmcWriteAdmission
   = WritesAdmitted { discharge: BmcWriteDischarge }
-  | WritesHeld { reason: NonEmptyStr, until: BmcWriteHoldRelease, discharge_on_release: BmcWriteDischarge }
+  | WritesHeld { reason: std.types.NonEmptyStr, until: BmcWriteHoldRelease, discharge_on_release: BmcWriteDischarge }
 
 type BmcWriteControllerRow {
-  host: HostIdentity
-  endpoint: BmcControllerEndpoint
-  board: BoardAuthorityRef?
+  host: product.host_identity.HostIdentity
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  board: extdeps.board_authority.BoardAuthorityRef?
   admission: BmcWriteAdmission
 }
 
 data mtjade1_bmc_write_controller: BmcWriteControllerRow = BmcWriteControllerRow {
-  host: operator_host_mtjade1,
-  endpoint: sol_session_controller(a: mtjade1_smbios_sol_attribution),
+  host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4,
+  endpoint: gunbc.machine_intake.mtjade1_access_observation.sol_session_controller(a: gunbc.machine_intake.mtjade1_access_observation.mtjade1_smbios_sol_attribution),
   board: none,
   admission: WritesHeld {
-    reason: "merry-fox-82, 2026-10-28: mtjade1 stays off and untouched until mtcollins1 serves CI" as NonEmptyStr,
-    until: UntilRunnerQualified { host: operator_host_mtcollins1 },
+    reason: "merry-fox-82, 2026-10-28: mtjade1 stays off and untouched until mtcollins1 serves CI" as std.types.NonEmptyStr,
+    until: UntilRunnerQualified { host: gunbc.fleet.fleet_host_identity.operator_host_4a10df },
     discharge_on_release: StandingGrantOrPerWriteApproval,
   },
 }
 
 data host_021171_bmc_write_controller: BmcWriteControllerRow = BmcWriteControllerRow {
-  host: operator_host_021171,
-  endpoint: bmc_controller_of_endpoint(endpoint: host_021171_baseboard.bmc),
-  board: Present { value: host_021171_baseboard.catalog.model },
+  host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+  endpoint: extdeps.bmc.endpoint.bmc_controller_of_endpoint(endpoint: gunbc.fleet.fleet_intent.host_021171_baseboard.bmc),
+  board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
   admission: WritesAdmitted { discharge: PerWriteApprovalOnly },
 }
 
-data bmc_write_controllers: List<BmcWriteControllerRow> = [
+data bmc_write_controllers: std.types.List<BmcWriteControllerRow> = [
   mtjade1_bmc_write_controller,
   host_021171_bmc_write_controller,
 ]
@@ -56,31 +47,31 @@ type BmcWriteRoute
   | ByPerWriteApproval
 
 type BmcWriteControllerRefusal
-  = NoControllerRowForHost { host: HostIdentity }
-  | ControllerRowIsAnotherEndpoint { host: HostIdentity, row_endpoint: BmcControllerEndpoint, target: BmcControllerEndpoint }
-  | ControllerRowIsAnotherBoard { host: HostIdentity, row_board: BoardAuthorityRef?, read_board: BoardAuthorityRef? }
-  | ControllerWritesHeld { host: HostIdentity, reason: NonEmptyStr, until: BmcWriteHoldRelease }
-  | StandingGrantNotAdmittedForController { host: HostIdentity }
+  = NoControllerRowForHost { host: product.host_identity.HostIdentity }
+  | ControllerRowIsAnotherEndpoint { host: product.host_identity.HostIdentity, row_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, target: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | ControllerRowIsAnotherBoard { host: product.host_identity.HostIdentity, row_board: extdeps.board_authority.BoardAuthorityRef?, read_board: extdeps.board_authority.BoardAuthorityRef? }
+  | ControllerWritesHeld { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr, until: BmcWriteHoldRelease }
+  | StandingGrantNotAdmittedForController { host: product.host_identity.HostIdentity }
 
 type BmcWriteControllerSelection
   = BmcWriteControllerSelected { row: BmcWriteControllerRow }
   | BmcWriteControllerRefused { cause: BmcWriteControllerRefusal }
 
-fn bmc_write_controller_row(host: HostIdentity) -> BmcWriteControllerRow? {
+fn bmc_write_controller_row(host: product.host_identity.HostIdentity) -> BmcWriteControllerRow? {
   let none_yet: BmcWriteControllerRow? = none
   fold(bmc_write_controllers, init: none_yet, f: (acc, row) =>
     match acc {
-      Present { value: _ } => acc
-      Absent => if host_identity_eq(a: row.host, b: host) { Present { value: row } } else { acc }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if product.host_identity.host_identity_eq(a: row.host, b: host) { std.optional.Present { value: row } } else { acc }
     })
 }
 
-fn hold_released(until: BmcWriteHoldRelease, qualification: RunnerThroughputAssessment<HostIdentity>?) -> Bool {
+fn hold_released(until: BmcWriteHoldRelease, qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?) -> Bool {
   match qualification {
-    Absent => false
-    Present { value: a } =>
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
       match until {
-        UntilRunnerQualified { host: h } => host_identity_eq(a: a.host, b: h) && assessment_holds(a: a)
+        UntilRunnerQualified { host: h } => product.host_identity.host_identity_eq(a: a.host, b: h) && gunbc.runner.runner_throughput_qualification.assessment_holds(a: a)
       }
   }
 }
@@ -96,7 +87,7 @@ fn discharge_admits(discharge: BmcWriteDischarge, route: BmcWriteRoute) -> Bool 
   }
 }
 
-fn admitted_by(row: BmcWriteControllerRow, route: BmcWriteRoute, qualification: RunnerThroughputAssessment<HostIdentity>?) -> BmcWriteControllerSelection {
+fn admitted_by(row: BmcWriteControllerRow, route: BmcWriteRoute, qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?) -> BmcWriteControllerSelection {
   match row.admission {
     WritesAdmitted { discharge: d } =>
       if discharge_admits(discharge: d, route: route) {
@@ -117,23 +108,23 @@ fn admitted_by(row: BmcWriteControllerRow, route: BmcWriteRoute, qualification: 
   }
 }
 
-fn same_declared_board(a: BoardAuthorityRef?, b: BoardAuthorityRef?) -> Bool {
+fn same_declared_board(a: extdeps.board_authority.BoardAuthorityRef?, b: extdeps.board_authority.BoardAuthorityRef?) -> Bool {
   match a {
-    Absent => match b { Absent => true  Present { value: _ } => false }
-    Present { value: x } => match b { Absent => false  Present { value: y } => board_authority_ref_eq(a: x, b: y) }
+    std.optional.Absent => match b { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    std.optional.Present { value: x } => match b { std.optional.Absent => false  std.optional.Present { value: y } => extdeps.board_authority.board_authority_ref_eq(a: x, b: y) }
   }
 }
 
 fn select_bmc_write_controller(
-  host: HostIdentity,
-  target: BmcControllerEndpoint,
-  board: BoardAuthorityRef?,
+  host: product.host_identity.HostIdentity,
+  target: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  board: extdeps.board_authority.BoardAuthorityRef?,
   route: BmcWriteRoute,
-  qualification: RunnerThroughputAssessment<HostIdentity>?,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
 ) -> BmcWriteControllerSelection {
   match bmc_write_controller_row(host: host) {
-    Absent => BmcWriteControllerRefused { cause: NoControllerRowForHost { host: host } }
-    Present { value: row } =>
+    std.optional.Absent => BmcWriteControllerRefused { cause: NoControllerRowForHost { host: host } }
+    std.optional.Present { value: row } =>
       if (row.endpoint.host as String) != (target.host as String) {
         BmcWriteControllerRefused { cause: ControllerRowIsAnotherEndpoint { host: host, row_endpoint: row.endpoint, target: target } }
       } else if !same_declared_board(a: row.board, b: board) {

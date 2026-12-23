@@ -1,265 +1,239 @@
 module test.claim.payroll.contribution_band_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { money_amount_micro, money_amount_micro_count, basis_point }
-import extdeps.currency.currency { Usd, Eur }
-import extdeps.payroll.contribution {
-  ContributionSpec, AssessedPosition, ContributionOutcome, ContributionRefusal,
-  ContributionOriginated, ContributionRefused,
-  ContributionBandBoundsInvalid, AssessmentWindowMismatch, AssessmentWindowUnmodeled,
-  AggregationScopeMismatch, ContributionBaseMismatch, EffectiveYearMismatch,
-  ContributionCurrencyMismatch,
-  CalendarYearAssessed, EarningsPeriodAssessed,
-  EmployerWorkerRelationship, WorkerAcrossEmployers,
-  CappedAtAnnualLimit, BetweenAnnualBounds, Worker,
-  contribution_for_period,
-}
-import extdeps.tax.us_irs_fica {
-  fica_specs_2025, fica_specs_2026,
-  us_social_security_employee_2025,
-  us_social_security_employee_2026,
-  us_additional_medicare_employer_withholding_2025,
-}
-import gunbc.payroll.period_accrual {
-  PeriodAccrual, PeriodAccrualOutcome, AccrualDerived, AccrualRefusedWhole,
-  AccrualRefusal, ContributionCause, PositionUnavailableForBase, AccrualCurrencyMismatch,
-  accrue_period,
-}
 
-data ss_base: NonEmptyStr = "us-irs-social-security-wages"
-data hi_base: NonEmptyStr = "us-irs-medicare-wages"
+data ss_base: std.types.NonEmptyStr = "us-irs-social-security-wages"
+data hi_base: std.types.NonEmptyStr = "us-irs-medicare-wages"
 
-data probe_crossing_the_cap: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_crossing_the_cap: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 170000000000),
-  this_period: money_amount_micro(count: 10000000000),
+  position_before: std.measure.money_amount_micro(count: 170000000000),
+  this_period: std.measure.money_amount_micro(count: 10000000000),
 }
 
-data probe_above_the_cap: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_above_the_cap: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 180000000000),
-  this_period: money_amount_micro(count: 5000000000),
+  position_before: std.measure.money_amount_micro(count: 180000000000),
+  this_period: std.measure.money_amount_micro(count: 5000000000),
 }
 
-data probe_crossing_the_threshold: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_crossing_the_threshold: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: hi_base,
-  position_before: money_amount_micro(count: 190000000000),
-  this_period: money_amount_micro(count: 20000000000),
+  position_before: std.measure.money_amount_micro(count: 190000000000),
+  this_period: std.measure.money_amount_micro(count: 20000000000),
 }
 
-data probe_ordinary_ss: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_ordinary_ss: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_ordinary_hi: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_ordinary_hi: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: hi_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_next_year_ss: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_next_year_ss: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2026,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_next_year_hi: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_next_year_hi: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2026,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: hi_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_foreign_ss: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_foreign_ss: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Eur,
+  currency: extdeps.currency.currency.Eur,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_foreign_hi: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_foreign_hi: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Eur,
+  currency: extdeps.currency.currency.Eur,
   contribution_base: hi_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_2026_full_cap: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_2026_full_cap: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2026,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 200000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 200000000000),
 }
 
-data probe_earnings_period: AssessedPosition = AssessedPosition {
-  assessment_window: EarningsPeriodAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_earnings_period: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.EarningsPeriodAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2026,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_cross_employer: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: WorkerAcrossEmployers,
+data probe_cross_employer: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.WorkerAcrossEmployers,
   effective_year: 2025,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 0),
-  this_period: money_amount_micro(count: 4000000000),
+  position_before: std.measure.money_amount_micro(count: 0),
+  this_period: std.measure.money_amount_micro(count: 4000000000),
 }
 
-data probe_between_band_position: AssessedPosition = AssessedPosition {
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+data probe_between_band_position: extdeps.payroll.contribution.AssessedPosition = extdeps.payroll.contribution.AssessedPosition {
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   effective_year: 2025,
-  currency: Usd,
+  currency: extdeps.currency.currency.Usd,
   contribution_base: ss_base,
-  position_before: money_amount_micro(count: 50000000),
-  this_period: money_amount_micro(count: 200000000),
+  position_before: std.measure.money_amount_micro(count: 50000000),
+  this_period: std.measure.money_amount_micro(count: 200000000),
 }
 
-data probe_earnings_period_spec: ContributionSpec = ContributionSpec {
+data probe_earnings_period_spec: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "probe-earnings-period-assessed",
   effective_year: 2026,
-  currency: Usd,
-  rate: basis_point(count: 800),
-  band: CappedAtAnnualLimit { annual_limit: money_amount_micro(count: 50000000000) },
-  borne_by: Worker,
-  assessment_window: EarningsPeriodAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 800),
+  band: extdeps.payroll.contribution.CappedAtAnnualLimit { annual_limit: std.measure.money_amount_micro(count: 50000000000) },
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.EarningsPeriodAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: ss_base,
 }
 
-data probe_reversed_bounds_spec: ContributionSpec = ContributionSpec {
+data probe_reversed_bounds_spec: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "probe-reversed-bounds",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 1000),
-  band: BetweenAnnualBounds {
-    annual_threshold: money_amount_micro(count: 200000000),
-    annual_limit: money_amount_micro(count: 100000000)
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 1000),
+  band: extdeps.payroll.contribution.BetweenAnnualBounds {
+    annual_threshold: std.measure.money_amount_micro(count: 200000000),
+    annual_limit: std.measure.money_amount_micro(count: 100000000)
   },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: ss_base,
 }
 
-data probe_equal_bounds_spec: ContributionSpec = ContributionSpec {
+data probe_equal_bounds_spec: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "probe-equal-bounds",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 1000),
-  band: BetweenAnnualBounds {
-    annual_threshold: money_amount_micro(count: 100000000),
-    annual_limit: money_amount_micro(count: 100000000)
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 1000),
+  band: extdeps.payroll.contribution.BetweenAnnualBounds {
+    annual_threshold: std.measure.money_amount_micro(count: 100000000),
+    annual_limit: std.measure.money_amount_micro(count: 100000000)
   },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: ss_base,
 }
 
-data probe_well_formed_bounds_spec: ContributionSpec = ContributionSpec {
+data probe_well_formed_bounds_spec: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "probe-well-formed-bounds",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 1000),
-  band: BetweenAnnualBounds {
-    annual_threshold: money_amount_micro(count: 100000000),
-    annual_limit: money_amount_micro(count: 200000000)
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 1000),
+  band: extdeps.payroll.contribution.BetweenAnnualBounds {
+    annual_threshold: std.measure.money_amount_micro(count: 100000000),
+    annual_limit: std.measure.money_amount_micro(count: 200000000)
   },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: ss_base,
 }
 
-fn refusal_tag(c: ContributionRefusal) -> String {
+fn refusal_tag(c: extdeps.payroll.contribution.ContributionRefusal) -> String {
   match c {
-    ContributionBandBoundsInvalid { spec } => "band-bounds"
-    AssessmentWindowMismatch { spec } => "window-mismatch"
-    AssessmentWindowUnmodeled { spec } => "window-unmodeled"
-    AggregationScopeMismatch { spec } => "scope-mismatch"
-    ContributionBaseMismatch { spec, spec_base, presented_base } => "base-mismatch"
-    EffectiveYearMismatch { spec, spec_year, position_year } => "year-mismatch"
-    ContributionCurrencyMismatch { spec, spec_currency, presented_currency } => "currency-mismatch"
+    extdeps.payroll.contribution.ContributionBandBoundsInvalid { spec } => "band-bounds"
+    extdeps.payroll.contribution.AssessmentWindowMismatch { spec } => "window-mismatch"
+    extdeps.payroll.contribution.AssessmentWindowUnmodeled { spec } => "window-unmodeled"
+    extdeps.payroll.contribution.AggregationScopeMismatch { spec } => "scope-mismatch"
+    extdeps.payroll.contribution.ContributionBaseMismatch { spec, spec_base, presented_base } => "base-mismatch"
+    extdeps.payroll.contribution.EffectiveYearMismatch { spec, spec_year, position_year } => "year-mismatch"
+    extdeps.payroll.contribution.ContributionCurrencyMismatch { spec, spec_currency, presented_currency } => "currency-mismatch"
   }
 }
 
-fn refuses_with(o: ContributionOutcome, tag: String) -> Bool {
+fn refuses_with(o: extdeps.payroll.contribution.ContributionOutcome, tag: String) -> Bool {
   match o {
-    ContributionRefused { cause } => refusal_tag(c: cause) == tag
-    ContributionOriginated { spec, borne_by, subject_wages, amount } => false
+    extdeps.payroll.contribution.ContributionRefused { cause } => refusal_tag(c: cause) == tag
+    extdeps.payroll.contribution.ContributionOriginated { spec, borne_by, subject_wages, amount } => false
   }
 }
 
-fn originated_subject(o: ContributionOutcome) -> Nat? {
+fn originated_subject(o: extdeps.payroll.contribution.ContributionOutcome) -> std.nat.Nat? {
   match o {
-    ContributionOriginated { spec, borne_by, subject_wages, amount } =>
-      Present { value: money_amount_micro_count(m: subject_wages) }
-    ContributionRefused { cause } => none
+    extdeps.payroll.contribution.ContributionOriginated { spec, borne_by, subject_wages, amount } =>
+      Present { value: std.measure.money_amount_micro_count(m: subject_wages) }
+    extdeps.payroll.contribution.ContributionRefused { cause } => none
   }
 }
 
-fn originated_amount(o: ContributionOutcome) -> Nat? {
+fn originated_amount(o: extdeps.payroll.contribution.ContributionOutcome) -> std.nat.Nat? {
   match o {
-    ContributionOriginated { spec, borne_by, subject_wages, amount } =>
-      Present { value: money_amount_micro_count(m: amount) }
-    ContributionRefused { cause } => none
+    extdeps.payroll.contribution.ContributionOriginated { spec, borne_by, subject_wages, amount } =>
+      Present { value: std.measure.money_amount_micro_count(m: amount) }
+    extdeps.payroll.contribution.ContributionRefused { cause } => none
   }
 }
 
-fn subject_is(o: ContributionOutcome, micros: Nat) -> Bool {
+fn subject_is(o: extdeps.payroll.contribution.ContributionOutcome, micros: std.nat.Nat) -> Bool {
   match originated_subject(o: o) {
     Absent => false
     Present { value: v } => v == micros
   }
 }
 
-fn amount_is(o: ContributionOutcome, micros: Nat) -> Bool {
+fn amount_is(o: extdeps.payroll.contribution.ContributionOutcome, micros: std.nat.Nat) -> Bool {
   match originated_amount(o: o) {
     Absent => false
     Present { value: v } => v == micros
@@ -267,125 +241,125 @@ fn amount_is(o: ContributionOutcome, micros: Nat) -> Bool {
 }
 
 test fn witness_wage_base_clamps_the_cumulative_position() -> Bool {
-  let o = contribution_for_period(spec: us_social_security_employee_2025, position: probe_crossing_the_cap)
+  let o = extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_social_security_employee_2025, position: probe_crossing_the_cap)
   return subject_is(o: o, micros: 6100000000) && amount_is(o: o, micros: 378200000)
 }
 
 test fn witness_period_entirely_above_the_cap_owes_nothing() -> Bool {
-  let o = contribution_for_period(spec: us_social_security_employee_2025, position: probe_above_the_cap)
+  let o = extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_social_security_employee_2025, position: probe_above_the_cap)
   return subject_is(o: o, micros: 0) && amount_is(o: o, micros: 0)
 }
 
 test fn witness_above_threshold_band_charges_only_the_excess() -> Bool {
-  let crossing = contribution_for_period(spec: us_additional_medicare_employer_withholding_2025, position: probe_crossing_the_threshold)
-  let ordinary = contribution_for_period(spec: us_additional_medicare_employer_withholding_2025, position: probe_ordinary_hi)
+  let crossing = extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_additional_medicare_employer_withholding_2025, position: probe_crossing_the_threshold)
+  let ordinary = extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_additional_medicare_employer_withholding_2025, position: probe_ordinary_hi)
   return subject_is(o: crossing, micros: 10000000000)
     && amount_is(o: crossing, micros: 90000000)
     && amount_is(o: ordinary, micros: 0)
 }
 
 test fn witness_earnings_period_window_refuses_rather_than_assuming_annual() -> Bool {
-  refuses_with(o: contribution_for_period(spec: probe_earnings_period_spec, position: probe_earnings_period), tag: "window-unmodeled")
-    && refuses_with(o: contribution_for_period(spec: us_social_security_employee_2026, position: probe_earnings_period), tag: "window-mismatch")
-    && refuses_with(o: contribution_for_period(spec: probe_earnings_period_spec, position: probe_next_year_ss), tag: "window-mismatch")
+  refuses_with(o: extdeps.payroll.contribution.contribution_for_period(spec: probe_earnings_period_spec, position: probe_earnings_period), tag: "window-unmodeled")
+    && refuses_with(o: extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_social_security_employee_2026, position: probe_earnings_period), tag: "window-mismatch")
+    && refuses_with(o: extdeps.payroll.contribution.contribution_for_period(spec: probe_earnings_period_spec, position: probe_next_year_ss), tag: "window-mismatch")
 }
 
 test fn witness_aggregation_scope_must_agree() -> Bool {
-  refuses_with(o: contribution_for_period(spec: us_social_security_employee_2025, position: probe_cross_employer), tag: "scope-mismatch")
+  refuses_with(o: extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_social_security_employee_2025, position: probe_cross_employer), tag: "scope-mismatch")
 }
 
 test fn witness_malformed_band_bounds_refuse_and_the_well_formed_twin_computes() -> Bool {
-  refuses_with(o: contribution_for_period(spec: probe_reversed_bounds_spec, position: probe_between_band_position), tag: "band-bounds")
-    && refuses_with(o: contribution_for_period(spec: probe_equal_bounds_spec, position: probe_between_band_position), tag: "band-bounds")
-    && subject_is(o: contribution_for_period(spec: probe_well_formed_bounds_spec, position: probe_between_band_position), micros: 100000000)
-    && amount_is(o: contribution_for_period(spec: probe_well_formed_bounds_spec, position: probe_between_band_position), micros: 10000000)
+  refuses_with(o: extdeps.payroll.contribution.contribution_for_period(spec: probe_reversed_bounds_spec, position: probe_between_band_position), tag: "band-bounds")
+    && refuses_with(o: extdeps.payroll.contribution.contribution_for_period(spec: probe_equal_bounds_spec, position: probe_between_band_position), tag: "band-bounds")
+    && subject_is(o: extdeps.payroll.contribution.contribution_for_period(spec: probe_well_formed_bounds_spec, position: probe_between_band_position), micros: 100000000)
+    && amount_is(o: extdeps.payroll.contribution.contribution_for_period(spec: probe_well_formed_bounds_spec, position: probe_between_band_position), micros: 10000000)
 }
 
 test fn witness_contribution_base_must_agree_all_else_held_constant() -> Bool {
-  amount_is(o: contribution_for_period(spec: us_social_security_employee_2025, position: probe_ordinary_ss), micros: 248000000)
-    && refuses_with(o: contribution_for_period(spec: us_social_security_employee_2025, position: probe_ordinary_hi), tag: "base-mismatch")
+  amount_is(o: extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_social_security_employee_2025, position: probe_ordinary_ss), micros: 248000000)
+    && refuses_with(o: extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_social_security_employee_2025, position: probe_ordinary_hi), tag: "base-mismatch")
 }
 
-fn accrual_refusal_tag(r: AccrualRefusal) -> String {
+fn accrual_refusal_tag(r: gunbc.payroll.period_accrual.AccrualRefusal) -> String {
   match r {
-    ContributionCause { cause } => refusal_tag(c: cause)
-    PositionUnavailableForBase { spec, required_base } => "position-unavailable"
-    AccrualCurrencyMismatch { spec, accrual_currency, spec_currency } => "accrual-currency-mismatch"
+    gunbc.payroll.period_accrual.ContributionCause { cause } => refusal_tag(c: cause)
+    gunbc.payroll.period_accrual.PositionUnavailableForBase { spec, required_base } => "position-unavailable"
+    gunbc.payroll.period_accrual.AccrualCurrencyMismatch { spec, accrual_currency, spec_currency } => "accrual-currency-mismatch"
   }
 }
 
-data fixture_eur_levy_2025: ContributionSpec = ContributionSpec {
+data fixture_eur_levy_2025: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "fixture-eur-levy-2025",
   effective_year: 2025,
-  currency: Eur,
-  rate: basis_point(count: 620),
-  band: CappedAtAnnualLimit { annual_limit: money_amount_micro(count: 176100000000) },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Eur,
+  rate: std.measure.basis_point(count: 620),
+  band: extdeps.payroll.contribution.CappedAtAnnualLimit { annual_limit: std.measure.money_amount_micro(count: 176100000000) },
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: ss_base,
 }
 
-fn accrual_refuses_all_with(o: PeriodAccrualOutcome, tag: String, n: Nat) -> Bool {
+fn accrual_refuses_all_with(o: gunbc.payroll.period_accrual.PeriodAccrualOutcome, tag: String, n: std.nat.Nat) -> Bool {
   match o {
-    AccrualRefusedWhole { causes } =>
+    gunbc.payroll.period_accrual.AccrualRefusedWhole { causes } =>
       count(causes) == n && count(filter(causes, c => accrual_refusal_tag(r: c) == tag)) == n
-    AccrualDerived { accrual } => false
+    gunbc.payroll.period_accrual.AccrualDerived { accrual } => false
   }
 }
 
 test fn witness_spec_without_a_position_for_its_base_refuses_by_name() -> Bool {
-  match accrue_period(currency: Usd, specs: fica_specs_2025, positions: [probe_ordinary_ss]) {
-    AccrualDerived { accrual } => false
-    AccrualRefusedWhole { causes } =>
+  match gunbc.payroll.period_accrual.accrue_period(currency: extdeps.currency.currency.Usd, specs: extdeps.tax.us_irs_fica.fica_specs_2025, positions: [probe_ordinary_ss]) {
+    gunbc.payroll.period_accrual.AccrualDerived { accrual } => false
+    gunbc.payroll.period_accrual.AccrualRefusedWhole { causes } =>
       count(causes) == 3
         && count(filter(causes, c => accrual_refusal_tag(r: c) == "position-unavailable")) == 3
   }
 }
 
 test fn witness_stale_effective_year_refuses_the_whole_accrual() -> Bool {
-  accrual_refuses_all_with(o: accrue_period(currency: Usd, specs: fica_specs_2025, positions: [probe_next_year_ss, probe_next_year_hi]), tag: "year-mismatch", n: 5)
-    && accrual_refuses_all_with(o: accrue_period(currency: Usd, specs: fica_specs_2026, positions: [probe_ordinary_ss, probe_ordinary_hi]), tag: "year-mismatch", n: 5)
+  accrual_refuses_all_with(o: gunbc.payroll.period_accrual.accrue_period(currency: extdeps.currency.currency.Usd, specs: extdeps.tax.us_irs_fica.fica_specs_2025, positions: [probe_next_year_ss, probe_next_year_hi]), tag: "year-mismatch", n: 5)
+    && accrual_refuses_all_with(o: gunbc.payroll.period_accrual.accrue_period(currency: extdeps.currency.currency.Usd, specs: extdeps.tax.us_irs_fica.fica_specs_2026, positions: [probe_ordinary_ss, probe_ordinary_hi]), tag: "year-mismatch", n: 5)
 }
 
 test fn witness_foreign_currency_refuses_the_whole_accrual() -> Bool {
-  accrual_refuses_all_with(o: accrue_period(currency: Usd, specs: fica_specs_2025, positions: [probe_foreign_ss, probe_foreign_hi]), tag: "currency-mismatch", n: 5)
+  accrual_refuses_all_with(o: gunbc.payroll.period_accrual.accrue_period(currency: extdeps.currency.currency.Usd, specs: extdeps.tax.us_irs_fica.fica_specs_2025, positions: [probe_foreign_ss, probe_foreign_hi]), tag: "currency-mismatch", n: 5)
 }
 
 test fn witness_period_currency_holds_every_spec_not_just_its_own_position() -> Bool {
-  let crossed = accrue_period(
-    currency: Usd,
-    specs: [us_social_security_employee_2025, fixture_eur_levy_2025],
+  let crossed = gunbc.payroll.period_accrual.accrue_period(
+    currency: extdeps.currency.currency.Usd,
+    specs: [extdeps.tax.us_irs_fica.us_social_security_employee_2025, fixture_eur_levy_2025],
     positions: [probe_ordinary_ss, probe_foreign_ss]
   )
-  let control = accrue_period(
-    currency: Eur,
+  let control = gunbc.payroll.period_accrual.accrue_period(
+    currency: extdeps.currency.currency.Eur,
     specs: [fixture_eur_levy_2025],
     positions: [probe_foreign_ss]
   )
   return match crossed {
-    AccrualDerived { accrual } => false
-    AccrualRefusedWhole { causes } =>
+    gunbc.payroll.period_accrual.AccrualDerived { accrual } => false
+    gunbc.payroll.period_accrual.AccrualRefusedWhole { causes } =>
       count(causes) == 1
         && count(filter(causes, c => accrual_refusal_tag(r: c) == "accrual-currency-mismatch")) == 1
   } && match control {
-    AccrualRefusedWhole { causes } => false
-    AccrualDerived { accrual } =>
-      accrual.currency == Eur && money_amount_micro_count(m: accrual.worker_borne) == 248000000
+    gunbc.payroll.period_accrual.AccrualRefusedWhole { causes } => false
+    gunbc.payroll.period_accrual.AccrualDerived { accrual } =>
+      accrual.currency == extdeps.currency.currency.Eur && std.measure.money_amount_micro_count(m: accrual.worker_borne) == 248000000
   }
 }
 
 test fn witness_ordinary_period_accrues_against_published_rates() -> Bool {
-  match accrue_period(currency: Usd, specs: fica_specs_2025, positions: [probe_ordinary_ss, probe_ordinary_hi]) {
-    AccrualRefusedWhole { causes } => false
-    AccrualDerived { accrual } =>
-      money_amount_micro_count(m: accrual.worker_borne) == 306000000
-        && money_amount_micro_count(m: accrual.employer_borne) == 306000000
+  match gunbc.payroll.period_accrual.accrue_period(currency: extdeps.currency.currency.Usd, specs: extdeps.tax.us_irs_fica.fica_specs_2025, positions: [probe_ordinary_ss, probe_ordinary_hi]) {
+    gunbc.payroll.period_accrual.AccrualRefusedWhole { causes } => false
+    gunbc.payroll.period_accrual.AccrualDerived { accrual } =>
+      std.measure.money_amount_micro_count(m: accrual.worker_borne) == 306000000
+        && std.measure.money_amount_micro_count(m: accrual.employer_borne) == 306000000
         && count(accrual.lines) == 5
   }
 }
 
 test fn witness_2026_maximum_matches_the_published_contribution() -> Bool {
-  let o = contribution_for_period(spec: us_social_security_employee_2026, position: probe_2026_full_cap)
+  let o = extdeps.payroll.contribution.contribution_for_period(spec: extdeps.tax.us_irs_fica.us_social_security_employee_2026, position: probe_2026_full_cap)
   return subject_is(o: o, micros: 184500000000) && amount_is(o: o, micros: 11439000000)
 }
