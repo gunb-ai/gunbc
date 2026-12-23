@@ -309,8 +309,13 @@ fn bare_occurrence_binding(index: SymbolIndex, name: String, reference: Node) ->
   }
 }
 
+fn global_bare_candidate_eq_shape(n: Node) -> Node {
+  Node { occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span, children: n.children, connective: n.connective, params: n.params, inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses, body: none, transport: n.transport, properties: n.properties, type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data }
+}
+
 fn global_bare_candidates_contain(candidates: List<GlobalBareCandidate>, resolved: Node) -> Bool {
-  candidates |> any(c => c.binding.resolved == resolved)
+  let shape = global_bare_candidate_eq_shape(n: resolved)
+  candidates |> any(c => global_bare_candidate_eq_shape(n: c.binding.resolved) == shape)
 }
 
 fn symbol_index_track_global_bare(
@@ -328,7 +333,7 @@ fn symbol_index_track_global_bare(
         })
       }
     Present { value: GlobalBareUniqueBinding { module_path: existing_path, binding: existing } } =>
-      if existing.resolved == binding.resolved {
+      if global_bare_candidate_eq_shape(n: existing.resolved) == global_bare_candidate_eq_shape(n: binding.resolved) {
         global_bare
       } else {
         map_insert(global_bare, binding.name, GlobalBareAmbiguousBinding {
