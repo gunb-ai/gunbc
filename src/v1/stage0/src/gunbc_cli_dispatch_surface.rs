@@ -12,12 +12,10 @@ use self::CliOptionArity::*;
 use self::CliOptionValue::*;
 use self::CliSurfaceEmission::*;
 use self::CliVersionIdentity::*;
-use crate::std_decl_ref::DeclField::WholeDeclaration;
+use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
-pub use crate::std_measure::{millisecond_count, Millisecond};
-pub use crate::std_types::{Bool, CommitSha, List, Port};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -42,7 +40,7 @@ pub struct CliDispatchRungClass {
     pub harm: String,
     pub found_at: String,
     pub ceiling: String,
-    pub dissolution: Rc<DissolutionCondition>,
+    pub dissolution: Rc<crate::std_dissolution::DissolutionCondition>,
 }
 
 pub fn cli_dispatch_rung_classes() -> Rc<Vec<Rc<CliDispatchRungClass>>> {
@@ -83,10 +81,10 @@ pub enum CliOptionValue {
     },
     CliToggleValue,
     CliPortValue {
-        port_default: Option<Port>,
+        port_default: Option<crate::std_types::Port>,
     },
     CliMillisecondValue {
-        millisecond_default: Option<Millisecond>,
+        millisecond_default: Option<crate::std_measure::Millisecond>,
     },
 }
 
@@ -102,11 +100,11 @@ pub enum CliSurfaceEmission {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CliVersionIdentity {
-    CliCleanSourceCommit { commit: CommitSha },
-    CliDirtySourceCommit { commit: CommitSha },
+    CliCleanSourceCommit { commit: crate::std_types::CommitSha },
+    CliDirtySourceCommit { commit: crate::std_types::CommitSha },
 }
 impl CliVersionIdentity {
-    pub fn commit(&self) -> CommitSha {
+    pub fn commit(&self) -> crate::std_types::CommitSha {
         match self {
             CliVersionIdentity::CliCleanSourceCommit { commit: __val, .. } => __val.clone(),
             CliVersionIdentity::CliDirtySourceCommit { commit: __val, .. } => __val.clone(),
@@ -129,7 +127,7 @@ pub enum CliArmRealization {
         binding: Rc<CliBootstrapDagOperationBinding>,
     },
     CliKnownOperationNoRealization {
-        operation: Rc<DeclarationRef>,
+        operation: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 
@@ -343,7 +341,7 @@ pub fn gunbc_cli_build_identity_seed_dissolve_trigger() -> Rc<DissolutionConditi
 }
 
 pub fn gunbc_build_operation_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
+    Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "gunbc.devboot.build".to_string(),
         decl_name: "gunbc_build_cli_entry".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -351,7 +349,7 @@ pub fn gunbc_build_operation_ref() -> Rc<DeclarationRef> {
 }
 
 pub fn gunbc_fleet_converge_operation_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
+    Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "gunbc.fleet.fleet_converge_plan_cli".to_string(),
         decl_name: "fleet_converge_operator_cli_entry".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),

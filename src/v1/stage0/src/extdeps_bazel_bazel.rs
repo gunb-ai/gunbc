@@ -4,11 +4,10 @@
 pub use crate::extdeps_external_authority::{
     ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
 };
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_types::NonEmptyStr;
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -16,21 +15,21 @@ use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
-pub fn bazel_product_name() -> NonEmptyStr {
+pub fn bazel_product_name() -> crate::std_types::NonEmptyStr {
     thread_local! {
-        static CACHED: NonEmptyStr = {
+        static CACHED: crate::std_types::NonEmptyStr = {
             serde_json::from_str("\"Bazel\"")
                 .expect("valid data definition")
         };
     }
-    CACHED.with(|c: &NonEmptyStr| c.clone())
+    CACHED.with(|c: &crate::std_types::NonEmptyStr| c.clone())
 }
 
 pub fn bazel_subject() -> Rc<ExternalSubjectRef> {
     thread_local! {
             static CACHED: Rc<ExternalSubjectRef> = {
-                Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.bazel.bazel".to_string(),
         decl_name: "bazel_product_name".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -44,8 +43,8 @@ pub fn bazel_subject() -> Rc<ExternalSubjectRef> {
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "bazel.build/".to_string(),
     }),
@@ -58,7 +57,7 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
         subject: crate::extdeps_bazel_bazel::bazel_subject(),
         first_citation: crate::extdeps_bazel_bazel::extdeps_external_authority_anchor(),
         further_citations: Rc::new(vec![]),
