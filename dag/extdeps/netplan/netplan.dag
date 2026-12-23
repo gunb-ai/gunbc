@@ -1,33 +1,21 @@
 module extdeps.netplan.netplan
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import extdeps.networkmanager.nmcli { nm_keyfile_profile_dir }
-import std.nat { Nat }
-import std.measure { Second, second, second_count, ByteSize, byte_size_count }
-import extdeps.languages.yaml.types { YamlValue, kv, yaml_string, yaml_int, yaml_bool, yaml_mapping, yaml_sequence }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused }
-import extdeps.network.mac { Eui48Address, render_mac_address }
-import extdeps.network.ipv4 { Ipv4Address, PrefixLength, render_ipv4_cidr }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "netplan.readthedocs.io/en/stable/netplan-yaml/"
   }
 }
 
-data netplan_config_dir: NonEmptyStr = "/etc/netplan"
+data netplan_config_dir: std.types.NonEmptyStr = "/etc/netplan"
 
 type NetplanRenderer = SystemdNetworkd | NetworkManager
 
-fn netplan_renderer_wire(r: NetplanRenderer) -> NonEmptyStr {
+fn netplan_renderer_wire(r: NetplanRenderer) -> std.types.NonEmptyStr {
   match r {
-    SystemdNetworkd => "networkd" as NonEmptyStr
-    NetworkManager => "NetworkManager" as NonEmptyStr
+    SystemdNetworkd => "networkd" as std.types.NonEmptyStr
+    NetworkManager => "NetworkManager" as std.types.NonEmptyStr
   }
 }
 
@@ -38,7 +26,7 @@ type NetplanConfigWriter
   | WriterUnknown
 
 type NetplanConfigFile {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   writer: NetplanConfigWriter
 }
 
@@ -56,8 +44,8 @@ type InterfaceCarrier
   | CarrierUnobserved
 
 type InterfaceObservation {
-  name: NonEmptyStr
-  mac: NonEmptyStr
+  name: std.types.NonEmptyStr
+  mac: std.types.NonEmptyStr
   admin: InterfaceAdminState
   carrier: InterfaceCarrier
 }
@@ -77,35 +65,35 @@ fn interface_has_link(o: InterfaceObservation) -> Bool {
   }
 }
 
-data netplan_nm_generated_profile_prefix: NonEmptyStr = "/run/NetworkManager/system-connections/netplan-" as NonEmptyStr
+data netplan_nm_generated_profile_prefix: std.types.NonEmptyStr = "/run/NetworkManager/system-connections/netplan-" as std.types.NonEmptyStr
 
-fn netplan_nm_profile_yaml_path(uuid: NonEmptyStr) -> NonEmptyStr {
-  join([netplan_config_dir as String, "/90-NM-", uuid as String, ".yaml"], "") as NonEmptyStr
+fn netplan_nm_profile_yaml_path(uuid: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([netplan_config_dir as String, "/90-NM-", uuid as String, ".yaml"], "") as std.types.NonEmptyStr
 }
 
 type NmProfilePersistence
-  = PersistedByNetplanYaml { yaml: NonEmptyStr, definition: NonEmptyStr }
-  | PersistedByKeyfile { path: NonEmptyStr }
-  | PersistedNowhere { path: NonEmptyStr }
+  = PersistedByNetplanYaml { yaml: std.types.NonEmptyStr, definition: std.types.NonEmptyStr }
+  | PersistedByKeyfile { path: std.types.NonEmptyStr }
+  | PersistedNowhere { path: std.types.NonEmptyStr }
 
-fn nm_profile_persistence(uuid: NonEmptyStr, filename: NonEmptyStr) -> NmProfilePersistence {
+fn nm_profile_persistence(uuid: std.types.NonEmptyStr, filename: std.types.NonEmptyStr) -> NmProfilePersistence {
   let f = filename as String
   if starts_with(s: f, prefix: netplan_nm_generated_profile_prefix as String) { PersistedByNetplanYaml { yaml: netplan_nm_profile_yaml_path(uuid: uuid), definition: netplan_nm_definition_id(uuid: uuid) } }
-  else if starts_with(s: f, prefix: nm_keyfile_profile_dir as String) { PersistedByKeyfile { path: filename } }
+  else if starts_with(s: f, prefix: extdeps.networkmanager.nmcli.nm_keyfile_profile_dir as String) { PersistedByKeyfile { path: filename } }
   else { PersistedNowhere { path: filename } }
 }
 
-fn netplan_nm_definition_id(uuid: NonEmptyStr) -> NonEmptyStr {
-  join(["NM-", uuid as String], "") as NonEmptyStr
+fn netplan_nm_definition_id(uuid: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["NM-", uuid as String], "") as std.types.NonEmptyStr
 }
 
-data netplan_get_missing_path_answer: NonEmptyStr = "null" as NonEmptyStr
+data netplan_get_missing_path_answer: std.types.NonEmptyStr = "null" as std.types.NonEmptyStr
 
 fn netplan_key_segment_addressable(segment: String) -> Bool {
   segment != "" && !string_contains(s: segment, pattern: ".")
 }
 
-fn netplan_get_wifi_access_point_passthrough_argv(definition: NonEmptyStr, ssid: NonEmptyStr) -> List<String> {
+fn netplan_get_wifi_access_point_passthrough_argv(definition: std.types.NonEmptyStr, ssid: std.types.NonEmptyStr) -> std.types.List<String> {
   ["netplan", "get", join(["wifis.", definition as String, ".access-points.", ssid as String, ".networkmanager.passthrough"], "")]
 }
 
@@ -113,44 +101,44 @@ type NetplanPassthroughRead
   = PassthroughValue { word: String }
   | PassthroughKeyAbsent
 
-fn netplan_passthrough_value(yaml: String, key: NonEmptyStr) -> NetplanPassthroughRead {
+fn netplan_passthrough_value(yaml: String, key: std.types.NonEmptyStr) -> NetplanPassthroughRead {
   let pattern = join([key as String, ":"], "")
-  let hits: List<String> = filter(split(s: yaml, delimiter: "\n"), l => starts_with(s: l, prefix: pattern))
+  let hits: std.types.List<String> = filter(split(s: yaml, delimiter: "\n"), l => starts_with(s: l, prefix: pattern))
   match first(hits) {
-    Absent => PassthroughKeyAbsent
-    Present { value: l } => {
-      let t = trim(s: l)
-      PassthroughValue { word: replace(s: replace(s: trim(s: substring(s: t, start: length(pattern), end: length(t))), from: "'", to: ""), from: "\"", to: "") }
+    std.optional.Absent => PassthroughKeyAbsent
+    std.optional.Present { value: l } => {
+      let t = std.algebra.trim(s: l)
+      PassthroughValue { word: replace(s: replace(s: std.algebra.trim(s: substring(s: t, start: length(pattern), end: length(t))), from: "'", to: ""), from: "\"", to: "") }
     }
   }
 }
 
 type NetplanMatch
-  = MatchByName { name: NonEmptyStr }
-  | MatchByMacAddress { mac: Eui48Address }
+  = MatchByName { name: std.types.NonEmptyStr }
+  | MatchByMacAddress { mac: extdeps.network.mac.Eui48Address }
 
 type NetplanLinkLocal = LinkLocalIpv4 | LinkLocalIpv6
 
 type NetplanInterfaceAddress {
-  address: Ipv4Address
-  prefix: PrefixLength
+  address: extdeps.network.ipv4.Ipv4Address
+  prefix: extdeps.network.ipv4.PrefixLength
 }
 
 type NetplanEthernet {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   selector: NetplanMatch
-  addresses: List<NetplanInterfaceAddress>
-  mtu: ByteSize?
+  addresses: std.types.List<NetplanInterfaceAddress>
+  mtu: std.measure.ByteSize?
   dhcp4: Bool
-  dhcp4_route_metric: Nat?
+  dhcp4_route_metric: std.nat.Nat?
   dhcp6: Bool?
-  link_local: List<NetplanLinkLocal>?
+  link_local: std.types.List<NetplanLinkLocal>?
   optional: Bool
 }
 
 type NetplanDocument {
   renderer: NetplanRenderer
-  ethernets: List<NetplanEthernet>
+  ethernets: std.types.List<NetplanEthernet>
 }
 
 fn netplan_link_local_wire(l: NetplanLinkLocal) -> String {
@@ -160,31 +148,37 @@ fn netplan_link_local_wire(l: NetplanLinkLocal) -> String {
   }
 }
 
-fn netplan_match_value(m: NetplanMatch) -> YamlValue {
+fn netplan_match_value(m: NetplanMatch) -> extdeps.languages.yaml.types.YamlValue {
   match m {
-    MatchByName { name: n } => yaml_mapping(entries: [kv(key: "name", value: yaml_string(s: n as String))])
-    MatchByMacAddress { mac: a } => yaml_mapping(entries: [kv(key: "macaddress", value: yaml_string(s: render_mac_address(addr: a) as String))])
+    MatchByName { name: n } => extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: n as String))])
+    MatchByMacAddress { mac: a } => extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "macaddress", value: extdeps.languages.yaml.types.yaml_string(s: extdeps.network.mac.render_mac_address(addr: a) as String))])
   }
 }
 
-fn netplan_ethernet_value(e: NetplanEthernet) -> YamlValue {
-  yaml_mapping(entries: concat(
-    [kv(key: "match", value: netplan_match_value(m: e.selector))],
+fn netplan_ethernet_value(e: NetplanEthernet) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: concat(
+    [extdeps.languages.yaml.types.kv(key: "match", value: netplan_match_value(m: e.selector))],
     concat(
       if length(e.addresses) == 0 { [] } else {
-        [kv(key: "addresses", value: yaml_sequence(elements: map(e.addresses, a => yaml_string(s: render_ipv4_cidr(addr: a.address, prefix: a.prefix) as String))))]
+        [extdeps.languages.yaml.types.kv(key: "addresses", value: extdeps.languages.yaml.types.yaml_sequence(elements: map(e.addresses, a => extdeps.languages.yaml.types.yaml_string(s: extdeps.network.ipv4.render_ipv4_cidr(addr: a.address, prefix: a.prefix) as String))))]
       },
       concat(
-        match e.mtu { Absent => []  Present { value: m } => [kv(key: "mtu", value: yaml_int(n: byte_size_count(b: m) as Int))] },
+        match e.mtu { std.optional.Absent => []  std.optional.Present { value: m } => [extdeps.languages.yaml.types.kv(key: "mtu", value: extdeps.languages.yaml.types.yaml_int(n: std.measure.byte_size_count(b: m) as Int))] },
         concat(
-          [kv(key: "dhcp4", value: yaml_bool(b: e.dhcp4))],
+          [extdeps.languages.yaml.types.kv(key: "dhcp4", value: extdeps.languages.yaml.types.yaml_bool(b: e.dhcp4))],
           concat(
-            match e.dhcp4_route_metric { Absent => []  Present { value: m } => [kv(key: "dhcp4-overrides", value: yaml_mapping(entries: [kv(key: "route-metric", value: yaml_int(n: m as Int))]))] },
+            match e.dhcp4_route_metric { std.optional.Absent => []  std.optional.Present { value: m } => [extdeps.languages.yaml.types.kv(key: "dhcp4-overrides", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "route-metric", value: extdeps.languages.yaml.types.yaml_int(n: m as Int))]))] },
             concat(
-              match e.dhcp6 { Absent => []  Present { value: b } => [kv(key: "dhcp6", value: yaml_bool(b: b))] },
+              match e.dhcp6 { std.optional.Absent => []  std.optional.Present { value: b } => [extdeps.languages.yaml.types.kv(key: "dhcp6", value: extdeps.languages.yaml.types.yaml_bool(b: b))] },
               concat(
-                match e.link_local { Absent => []  Present { value: ls } => [kv(key: "link-local", value: yaml_sequence(elements: map(ls, l => yaml_string(s: netplan_link_local_wire(l: l)))))] },
-                if e.optional { [kv(key: "optional", value: yaml_bool(b: true))] } else { [] },
+                match e.link_local {
+                  std.optional.Absent => []
+                  std.optional.Present { value: ls } => {
+                    let links: std.types.List<NetplanLinkLocal> = ls
+                    [extdeps.languages.yaml.types.kv(key: "link-local", value: extdeps.languages.yaml.types.yaml_sequence(elements: map(links, l => extdeps.languages.yaml.types.yaml_string(s: netplan_link_local_wire(l: l)))))]
+                  }
+                },
+                if e.optional { [extdeps.languages.yaml.types.kv(key: "optional", value: extdeps.languages.yaml.types.yaml_bool(b: true))] } else { [] },
               ),
             ),
           ),
@@ -196,11 +190,11 @@ fn netplan_ethernet_value(e: NetplanEthernet) -> YamlValue {
 
 data netplan_version: Int = 2
 
-fn netplan_document_value(d: NetplanDocument) -> YamlValue {
-  yaml_mapping(entries: [kv(key: "network", value: yaml_mapping(entries: [
-    kv(key: "version", value: yaml_int(n: netplan_version)),
-    kv(key: "renderer", value: yaml_string(s: netplan_renderer_wire(r: d.renderer) as String)),
-    kv(key: "ethernets", value: yaml_mapping(entries: map(d.ethernets, e => kv(key: e.id as String, value: netplan_ethernet_value(e: e))))),
+fn netplan_document_value(d: NetplanDocument) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "network", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: netplan_version)),
+    extdeps.languages.yaml.types.kv(key: "renderer", value: extdeps.languages.yaml.types.yaml_string(s: netplan_renderer_wire(r: d.renderer) as String)),
+    extdeps.languages.yaml.types.kv(key: "ethernets", value: extdeps.languages.yaml.types.yaml_mapping(entries: map(d.ethernets, e => extdeps.languages.yaml.types.kv(key: e.id as String, value: netplan_ethernet_value(e: e))))),
   ]))])
 }
 
@@ -208,10 +202,10 @@ type NetplanDocumentRendering
   = NetplanDocumentRendered { text: String }
   | NetplanDocumentRefused { path: String, reason: String }
 
-fn render_netplan_value(v: YamlValue) -> NetplanDocumentRendering {
-  match emit_yaml(v: v) {
-    EmittedYaml { text: t } => NetplanDocumentRendered { text: t }
-    YamlEmitRefused { path: p, reason: r } => NetplanDocumentRefused { path: p, reason: r }
+fn render_netplan_value(v: extdeps.languages.yaml.types.YamlValue) -> NetplanDocumentRendering {
+  match extdeps.languages.yaml.emit.emit_yaml(v: v) {
+    extdeps.languages.yaml.emit.EmittedYaml { text: t } => NetplanDocumentRendered { text: t }
+    extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } => NetplanDocumentRefused { path: p, reason: r }
   }
 }
 
@@ -226,11 +220,11 @@ fn netplan_document_rendering_wire(r: NetplanDocumentRendering) -> String {
   }
 }
 
-data netplan_try_revert_restores: List<NonEmptyStr> = ["/run/systemd/network" as NonEmptyStr, "/run/NetworkManager/system-connections" as NonEmptyStr]
+data netplan_try_revert_restores: std.types.List<std.types.NonEmptyStr> = ["/run/systemd/network" as std.types.NonEmptyStr, "/run/NetworkManager/system-connections" as std.types.NonEmptyStr]
 
-data netplan_try_default_timeout: Second = second(count: 120)
+data netplan_try_default_timeout: std.measure.Second = std.measure.second(count: 120)
 
-data netplan_try_ready_stamp_path: NonEmptyStr = "/run/netplan/netplan-try.ready" as NonEmptyStr
+data netplan_try_ready_stamp_path: std.types.NonEmptyStr = "/run/netplan/netplan-try.ready" as std.types.NonEmptyStr
 
 data netplan_try_confirmation_line: String = "\n"
 
@@ -251,10 +245,10 @@ fn netplan_try_outcome(stdout: String) -> NetplanTryOutcome {
   else { NetplanTryOutcomePending }
 }
 
-fn netplan_try_argv(timeout: Second) -> List<String> {
-  ["netplan", "try", "--timeout", to_string(second_count(s: timeout))]
+fn netplan_try_argv(timeout: std.measure.Second) -> std.types.List<String> {
+  ["netplan", "try", "--timeout", to_string(std.measure.second_count(s: timeout))]
 }
 
 fn netplan_empty_document_rendering() -> NetplanDocumentRendering {
-  render_netplan_value(v: yaml_mapping(entries: [kv(key: "network", value: yaml_mapping(entries: [kv(key: "version", value: yaml_int(n: netplan_version))]))]))
+  render_netplan_value(v: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "network", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: netplan_version))]))]))
 }

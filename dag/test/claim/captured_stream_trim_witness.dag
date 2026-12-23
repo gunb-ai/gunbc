@@ -1,27 +1,21 @@
 module test.claim.captured_stream_trim_witness
 
-import std.types { String }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.gnu_coreutils { cat_command }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture, LocalExec }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn trim_claim_path() -> String { "target/test-claim-captured-stream-trim" }
 
 fn trim_claim_read() -> String? {
-  match run_shell_command_capture(command: cat_command(path: trim_claim_path()), transport: LocalExec) {
-    ProcessOutputPresent { text: t } => Present { value: t }
-    ProcessOutputAbsent => Present { value: "" }
-    ProcessRefused { exit_code: _, stderr: _ } => none
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.cat_command(path: trim_claim_path()), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => Present { value: t }
+    extdeps.shell.exec.ProcessOutputAbsent => Present { value: "" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => none
   }
 }
 
 test fn a_newline_read_back_by_cat_through_the_shell_sink_is_lost() -> Bool {
   let written = "expires_at=1796031380\n"
-  let put = Filesystem.Write(path: trim_claim_path(), content: written)
+  let put = extdeps.filesystem.filesystem_io.Filesystem.Write(path: trim_claim_path(), content: written)
   if put.success == false { false } else {
     match trim_claim_read() {
       Present { value: t } => (t == "expires_at=1796031380") && (t != written)
@@ -32,7 +26,7 @@ test fn a_newline_read_back_by_cat_through_the_shell_sink_is_lost() -> Bool {
 
 test fn content_without_trailing_whitespace_reads_back_equal() -> Bool {
   let written = "expires_at=1796031380"
-  let put = Filesystem.Write(path: trim_claim_path(), content: written)
+  let put = extdeps.filesystem.filesystem_io.Filesystem.Write(path: trim_claim_path(), content: written)
   if put.success == false { false } else {
     match trim_claim_read() {
       Present { value: t } => t == written

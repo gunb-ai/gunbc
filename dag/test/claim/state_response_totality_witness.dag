@@ -1,93 +1,79 @@
 module test.claim.state_response_totality_witness
 
-import gunbc.roadmap.roadmap_style { roadmap_css, band_root_css }
-import gunbc.roadmap.roadmap_interaction {
-  dispatch_state_family, dispatch_stateful_channels, dispatch_btn_receipt_rules,
-}
-import gunbc.design.state_response {
-  StateFamily, StateFamilyMember, StateBinding, RestBinding, StateClassBinding,
-  ChannelScope, PerStateFamily, ConstantByLaw,
-  FamilyCensusDefect, FamilyCensusFault, FamilyVarUndefined, ChannelValueMissing, CrossFamilyValue,
-  family_census_defects, family_census_cell_count, family_census_clean,
-  constant_by_law_rulings, constant_rulings_all_located,
-  state_paint_rules, family_response_rules,
-}
-import gunbc.design.material { serialize_rules, respond_fast }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn state_response_family_census_clean_on_live_emission() -> Bool {
-  return family_census_clean(css: roadmap_css(), f: dispatch_state_family, channels: dispatch_stateful_channels)
+  return gunbc.design.state_response.family_census_clean(css: gunbc.roadmap.roadmap_style.roadmap_css(), f: gunbc.roadmap.roadmap_interaction.dispatch_state_family, channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels)
 }
 
 test fn state_response_census_counts_hold() -> Bool {
-  return family_census_cell_count(f: dispatch_state_family, channels: dispatch_stateful_channels) == 20
-    && count(constant_by_law_rulings(channels: dispatch_stateful_channels)) == 2
-    && constant_rulings_all_located(channels: dispatch_stateful_channels)
+  return gunbc.design.state_response.family_census_cell_count(f: gunbc.roadmap.roadmap_interaction.dispatch_state_family, channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels) == 20
+    && count(gunbc.design.state_response.constant_by_law_rulings(channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels)) == 2
+    && gunbc.design.state_response.constant_rulings_all_located(channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels)
 }
 
-data cross_wired_family: StateFamily = StateFamily {
+data cross_wired_family: gunbc.design.state_response.StateFamily = gunbc.design.state_response.StateFamily {
   component_class: "dispatch-btn",
   var_prefix: "band-",
   members: [
-    StateFamilyMember { binding: RestBinding, key: "invite" },
-    StateFamilyMember { binding: StateClassBinding { class_name: "dispatch-requested" }, key: "in-progress" },
-    StateFamilyMember { binding: StateClassBinding { class_name: "dispatch-ok" }, key: "fail" },
-    StateFamilyMember { binding: StateClassBinding { class_name: "dispatch-refused" }, key: "fail" },
-    StateFamilyMember { binding: StateClassBinding { class_name: "dispatch-loud" }, key: "loud" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.RestBinding, key: "invite" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: "dispatch-requested" }, key: "in-progress" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: "dispatch-ok" }, key: "fail" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: "dispatch-refused" }, key: "fail" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: "dispatch-loud" }, key: "loud" },
   ],
 }
 
-fn synthetic_emission(f: StateFamily) -> String {
+fn synthetic_emission(f: gunbc.design.state_response.StateFamily) -> String {
   join([
-    band_root_css(),
-    serialize_rules(rules: state_paint_rules(f: f, channels: dispatch_stateful_channels)),
-    serialize_rules(rules: family_response_rules(f: f, channels: dispatch_stateful_channels, timing: respond_fast)),
+    gunbc.roadmap.roadmap_style.band_root_css(),
+    gunbc.design.material.serialize_rules(rules: gunbc.design.state_response.state_paint_rules(f: f, channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels)),
+    gunbc.design.material.serialize_rules(rules: gunbc.design.state_response.family_response_rules(f: f, channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels, timing: gunbc.design.material.respond_fast)),
   ], "\n")
 }
 
-fn defect_is_cross_family_ok_to_fail(d: FamilyCensusDefect) -> Bool {
+fn defect_is_cross_family_ok_to_fail(d: gunbc.design.state_response.FamilyCensusDefect) -> Bool {
   d.member_key == "ok" && match d.fault {
-    CrossFamilyValue { foreign_key } => foreign_key == "fail"
-    FamilyVarUndefined { var_name: _ } => false
-    ChannelValueMissing => false
+    gunbc.design.state_response.CrossFamilyValue { foreign_key } => foreign_key == "fail"
+    gunbc.design.state_response.FamilyVarUndefined { var_name: _ } => false
+    gunbc.design.state_response.ChannelValueMissing => false
   }
 }
 
 test fn state_response_census_reds_on_cross_family_press() -> Bool {
   let poisoned = synthetic_emission(f: cross_wired_family)
-  let defects = family_census_defects(css: poisoned, f: dispatch_state_family, channels: dispatch_stateful_channels)
+  let defects = gunbc.design.state_response.family_census_defects(css: poisoned, f: gunbc.roadmap.roadmap_interaction.dispatch_state_family, channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels)
   return count(defects) > 0
     && count(defects |> filter(d => defect_is_cross_family_ok_to_fail(d: d))) > 0
 }
 
-data dropped_member_family: StateFamily = StateFamily {
+data dropped_member_family: gunbc.design.state_response.StateFamily = gunbc.design.state_response.StateFamily {
   component_class: "dispatch-btn",
   var_prefix: "band-",
   members: [
-    StateFamilyMember { binding: RestBinding, key: "invite" },
-    StateFamilyMember { binding: StateClassBinding { class_name: "dispatch-requested" }, key: "in-progress" },
-    StateFamilyMember { binding: StateClassBinding { class_name: "dispatch-ok" }, key: "ok" },
-    StateFamilyMember { binding: StateClassBinding { class_name: "dispatch-refused" }, key: "fail" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.RestBinding, key: "invite" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: "dispatch-requested" }, key: "in-progress" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: "dispatch-ok" }, key: "ok" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: "dispatch-refused" }, key: "fail" },
   ],
 }
 
-fn defect_is_loud_missing(d: FamilyCensusDefect) -> Bool {
+fn defect_is_loud_missing(d: gunbc.design.state_response.FamilyCensusDefect) -> Bool {
   d.member_key == "loud" && match d.fault {
-    ChannelValueMissing => true
-    CrossFamilyValue { foreign_key: _ } => false
-    FamilyVarUndefined { var_name: _ } => false
+    gunbc.design.state_response.ChannelValueMissing => true
+    gunbc.design.state_response.CrossFamilyValue { foreign_key: _ } => false
+    gunbc.design.state_response.FamilyVarUndefined { var_name: _ } => false
   }
 }
 
 test fn state_response_census_reds_on_dropped_member() -> Bool {
   let partial = synthetic_emission(f: dropped_member_family)
-  let defects = family_census_defects(css: partial, f: dispatch_state_family, channels: dispatch_stateful_channels)
+  let defects = gunbc.design.state_response.family_census_defects(css: partial, f: gunbc.roadmap.roadmap_interaction.dispatch_state_family, channels: gunbc.roadmap.roadmap_interaction.dispatch_stateful_channels)
   return count(defects) > 0
     && count(defects |> filter(d => defect_is_loud_missing(d: d))) > 0
 }
 
 test fn state_response_receipt_rules_cover_the_roster() -> Bool {
-  return count(dispatch_btn_receipt_rules(timing: respond_fast)) == count(dispatch_state_family.members)
+  return count(gunbc.roadmap.roadmap_interaction.dispatch_btn_receipt_rules(timing: gunbc.design.material.respond_fast)) == count(gunbc.roadmap.roadmap_interaction.dispatch_state_family.members)
 }

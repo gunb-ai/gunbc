@@ -1,46 +1,27 @@
 module v2.test.claim.is_surface
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
-import v2.compiler.infer { infer }
-import std.algebra { list_snoc_item }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { diagnostics_fatal, diagnostics_fatal_reason, NodeLocus }
-import v2.std.node_query { find_core_child }
 
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { MatchArmPatternEdge, Atom, ComputationNode, Match, Node, Symbol, Transform, TypeNode, node_subtree_nodes }
-import std.optional { Absent, Optional, Present }
-import std.types { List }
-import extdeps.filesystem.filesystem_io
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = ReadsLiveTree
 
-fn is_unit_test() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\ntype Color = Red | Green\n\nfn f(c: Color) -> Bool {\n  c is Red\n}\n")
+fn is_unit_test() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ntype Color = Red | Green\n\nfn f(c: Color) -> Bool {\n  c is Red\n}\n")
 }
 
-fn is_atom_identity(n: Node) -> Optional<Symbol> {
+fn is_atom_identity(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => Present { value: id }
-    _ => Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.Present { value: id }
+    _ => std.optional.Absent
   }
 }
 
-fn is_head_is_kw(n: Node) -> Bool {
+fn is_head_is_kw(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Transform } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
       fold(n.children, init: false, f: fn(acc, e) {
         acc || match is_atom_identity(n: e.target) {
-          Present { value: id } => id == ^dag_token_kw_is
-          Absent => false
+          std.optional.Present { value: id } => id == ^dag_token_kw_is
+          std.optional.Absent => false
         }
       })
     _ => false
@@ -49,70 +30,70 @@ fn is_head_is_kw(n: Node) -> Bool {
 
 test fn is_unit_test_lowers_to_no_is_node() -> Bool {
   match is_unit_test() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: root.root), init: 0, f: fn(acc, x) { if is_head_is_kw(n: x) { acc + 1 } else { acc } }) == 0
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: root.root), init: 0, f: fn(acc, x) { if is_head_is_kw(n: x) { acc + 1 } else { acc } }) == 0
   }
 }
 
-fn is_match_count(o: Outcome<ResolvedTree>) -> Int {
+fn is_match_count(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Int {
   match o {
-    Rejected { diagnostics: _ } => 0 - 1
-    Accepted { value: root, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: root.root), init: 0, f: fn(acc, x) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: root.root), init: 0, f: fn(acc, x) {
         match x.kind {
-          ComputationNode { behavior: Match } => acc + 1
+          v2.std.node.ComputationNode { behavior: v2.std.node.Match } => acc + 1
           _ => acc
         }
       })
   }
 }
 
-fn is_shape(o: Outcome<ResolvedTree>) -> List<Symbol> {
+fn is_shape(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.types.List<v2.std.node.Symbol> {
   match o {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: root, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: root.root), init: [], f: fn(acc, x) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: root.root), init: [], f: fn(acc, x) {
         match is_atom_identity(n: x) {
-          Present { value: id } => list_snoc_item(xs: acc, item: id)
-          Absent => acc
+          std.optional.Present { value: id } => std.algebra.list_snoc_item(xs: acc, item: id)
+          std.optional.Absent => acc
         }
       })
   }
 }
 
 
-fn is_src(decls: String, body: String) -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\n" + decls + "\nfn f(c: Color) -> Bool {\n  " + body + "\n}\n")
+fn is_src(decls: String, body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\n" + decls + "\nfn f(c: Color) -> Bool {\n  " + body + "\n}\n")
 }
 
-fn is_infer_reason(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn is_infer_reason(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
       }
   }
 }
 
-fn is_infers(o: Outcome<ResolvedTree>) -> Bool {
+fn is_infers(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
-fn is_refused_at_or_before_infer(o: Outcome<ResolvedTree>) -> Bool {
+fn is_refused_at_or_before_infer(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   if is_infers(o: o) { false } else { true }
 }
 
-fn is_explicit(decls: String, arm: String) -> Outcome<ResolvedTree> {
+fn is_explicit(decls: String, arm: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   is_src(decls: decls, body: "match c {\n    " + arm + " => true\n    _ => false\n  }")
 }
 
@@ -158,27 +139,27 @@ test fn is_foreign_arm_refuses_as_the_explicit_match_does() -> Bool {
 
 test fn is_non_member_arm_has_no_inferred_tree() -> Bool {
   match is_src(decls: "type Color = Red | Green\n", body: "c is Rd") {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
   }
 }
 
-fn is_infer_locus_is_arm(o: Outcome<ResolvedTree>) -> Bool {
+fn is_infer_locus_is_arm(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
-          match diagnostics_fatal(d: d).at {
-            NodeLocus { anchor: a } =>
-              match find_core_child(root: a.at.node, marker: MatchArmPatternEdge) {
-                Accepted { value: _, diagnostics: _ } => true
-                Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+            v2.std.diagnostic.NodeLocus { anchor: a } =>
+              match v2.std.node_query.find_core_child(root: a.at.node, marker: v2.std.node.MatchArmPatternEdge) {
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
               }
             _ => false
           }

@@ -1,25 +1,19 @@
 module extdeps.container.oci.runtime_config
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.container.oci.linux { LinuxPlatform, LinuxPlatformRejected, accept_linux_platform }
-import extdeps.container.oci.types { OciRuntimeVersion, RuntimeMountKind, RuntimeMountSource }
-import std.types { Bool, FilePath, Int, List, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/opencontainers/runtime-spec/blob/main/config.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.container.oci.runtime_config",
       decl_name: "RuntimeBundleConfig",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,29 +22,29 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type RuntimeProcess {
   terminal: Bool?
-  cwd: FilePath
-  env: List<String>?
-  args: List<String>?
+  cwd: std.types.FilePath
+  env: std.types.List<String>?
+  args: std.types.List<String>?
 }
 
 type RuntimeRoot {
-  path: FilePath
+  path: std.types.FilePath
   readonly: Bool?
 }
 
 type RuntimeMount {
-  destination: FilePath
-  source: RuntimeMountSource?
-  mount_type: RuntimeMountKind?
-  options: List<String>?
+  destination: std.types.FilePath
+  source: extdeps.container.oci.types.RuntimeMountSource?
+  mount_type: extdeps.container.oci.types.RuntimeMountKind?
+  options: std.types.List<String>?
 }
 
 type RuntimeBundleConfig {
-  ociVersion: OciRuntimeVersion
+  ociVersion: extdeps.container.oci.types.OciRuntimeVersion
   process: RuntimeProcess?
   root: RuntimeRoot?
-  mounts: List<RuntimeMount>?
-  linux: LinuxPlatform?
+  mounts: std.types.List<RuntimeMount>?
+  linux: extdeps.container.oci.linux.LinuxPlatform?
 }
 
 type RuntimeConfigRejectReason
@@ -92,8 +86,8 @@ fn accept_runtime_linux(c: RuntimeBundleConfig) -> RuntimeConfigOutcome {
   match c.linux {
     null => RuntimeConfigAccepted { value: c }
     linux =>
-      match accept_linux_platform(linux) {
-        LinuxPlatformRejected { reason: _ } =>
+      match extdeps.container.oci.linux.accept_linux_platform(linux) {
+        extdeps.container.oci.linux.LinuxPlatformRejected { reason: _ } =>
           RuntimeConfigRejected { reason: LinuxPlatformInvalid { detail: "linux" } }
         LinuxPlatformAccepted { value: _ } =>
           RuntimeConfigAccepted { value: c }

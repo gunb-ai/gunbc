@@ -1,24 +1,7 @@
 module test.claim.machine_intake.power_on_console_readers_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, String }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.tools.sha256sum { Sha256FileDigest }
-import gunbc.machine_intake.ampere_checkpoint_console_observation {
-  AmpereCheckpointConsoleObservation, AmpereCheckpointSpan, AmpereCheckpointReference, AmpereCheckpointRelation,
-  ReferenceContinues, NotInReference,
-  ampere_checkpoint_console_observation, ampere_checkpoint_relation, ampere_checkpoint_last_token,
-}
-import gunbc.machine_intake.linux_boot_console_observation {
-  InitrdFailureNotPrinted, InitrdLoadFailed, EfiLoadError, KernelPanicNotPrinted, KernelPanicked,
-  linux_boot_console_observation,
-}
-import gunbc.host.boot_console_observation {
-  mtcollins1_console_milestones, UefiConsolePromptObserved, DramFirmwareBannerObserved, GrubBannerObserved, EfiStubLineObserved, KernelBannerObserved,
-}
-import gunbc.machine_intake.host_capture_envelope { HostCaptureLiveStream, host_capture_lines }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data step1_last_two_cycles: String = "NOTICE:  DRAM FW version 220414\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000001 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\nCP: 3ff00200\r\nCP: 00f01902\r\nCP: 0ff00a00\r\nCP: 0ff00b01\r\nCP: 00f01901\r\nCP: 00f01904\r\nCP: 00f02901\r\nCP: 00f01905\r\nCP: 00f02902\r\nCP: 00f02903\r\nCP: 00f02904\r\nCP: 00f01907\r\nCP: 00f01906\r\nCP: 00f01908\r\nCP: 00f01909\r\nCP: 0ff00b02\r\nCP: 0ff00c00\r\nCP: 3ff00300\r\nCP: 00001a02\r\nCP: 00001a03\r\nCP: 00001a04\r\nCP: 00001a05\r\nCP: 00f01a07\r\nCP: 00001a09\r\nCP: 00001a0a\r\nNOTICE:  DRAM FW version 220414\r\nCP: 0ff00900\r\nMEMC param:\r\n  mcu_enable_mask = 00000001 [default: 000000ff]\r\nMCU param:\r\n  ecc_en = 00000002 [default: 00000001]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[32:86] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\nCP: 3ff00200\r\nCP: 00f01902\r\nCP: 0ff00a00\r\nCP: 0ff00b01\r\nCP: 00f01901\r\nCP: 00f01904\r\nCP: 00f02901\r\nCP: 00f01905\r\nCP: 00f02902\r\nCP: 00f02903\r\nCP: 00f02904\r\nCP: 00f01907\r\nCP: 00f01906\r\nCP: 00f01908\r\nCP: 00f01909\r\nCP: 0ff00b02\r\nCP: 0ff00c00\r\nCP: 3ff00300\r\nCP: 00001a02\r\nCP: 00001a03\r\nCP: 00001a04\r\nCP: 00001a05\r\nCP: 00f01a07\r\nCP: 00001a09\r\nCP: 00001a0a\r\n"
 
@@ -34,18 +17,18 @@ data own_image_stub_and_banner: String = "EFI stub: Booting Linux Kernel...\nEFI
 
 data run_37069907299_setup_prompt: String = "\x1b[2J\x1b[1;1H\x1b[2J\x1b[1;1H\x1b[2;1H\r\nPress <DEL> or <ESC> to Entering the Setup.\r\nPress <F11> to Entering the Boot Menu.\r\nPress <F12> to PXE Boot.Checkpoint 98\r\n"
 
-fn lines_of(text: String) -> List<String> {
-  host_capture_lines(capture: HostCaptureLiveStream { text: text })
+fn lines_of(text: String) -> std.types.List<String> {
+  gunbc.machine_intake.host_capture_envelope.host_capture_lines(capture: gunbc.machine_intake.host_capture_envelope.HostCaptureLiveStream { text: text })
 }
 
-fn last_span(text: String) -> AmpereCheckpointSpan? {
-  ampere_checkpoint_console_observation(lines: lines_of(text: text)).spans.last()
+fn last_span(text: String) -> gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointSpan? {
+  gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: lines_of(text: text)).spans.last()
 }
 
 fn last_token_digits(text: String) -> String {
   match last_span(text: text) {
     Absent => ""
-    Present { value: s } => match ampere_checkpoint_last_token(s: s) { Absent => "" Present { value: t } => t.digits as String }
+    Present { value: s } => match gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_last_token(s: s) { Absent => "" Present { value: t } => t.digits as String }
   }
 }
 
@@ -53,20 +36,20 @@ fn without_line(text: String, line: String) -> String {
   join(filter(split(s: text, delimiter: "\n"), l => l != line), "\n")
 }
 
-fn census_reference() -> AmpereCheckpointReference {
-  AmpereCheckpointReference {
+fn census_reference() -> gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointReference {
+  gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointReference {
     path: "artifacts/bmc/mtcollins1-hw-census-sol.log",
-    digest: Sha256FileDigest { digest: sha256_digest(hex: "1e0c4bc3ab7f635f5522c23832e6d5db33d7c3b07e9467cea1f9814167bd0de8") },
+    digest: extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: "1e0c4bc3ab7f635f5522c23832e6d5db33d7c3b07e9467cea1f9814167bd0de8") },
     firmware_scope: "the vendor firmware set installed before the 2026-10-02 update",
     configuration_scope: "two sockets, sixteen DIMMs",
-    observation: ampere_checkpoint_console_observation(lines: lines_of(text: reference_good_boot_checkpoints)),
+    observation: gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: lines_of(text: reference_good_boot_checkpoints)),
   }
 }
 
-data step1_digest: Sha256FileDigest = Sha256FileDigest { digest: sha256_digest(hex: "6f33812ce2af74aacf9deba90931aa9144b1ba974532ae9e890b90a57c5900c1") }
+data step1_digest: extdeps.tools.sha256sum.Sha256FileDigest = extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: "6f33812ce2af74aacf9deba90931aa9144b1ba974532ae9e890b90a57c5900c1") }
 
 test fn the_step1_loop_prints_two_banner_spans_and_the_last_ends_at_00001a0a() -> Bool {
-  let o = ampere_checkpoint_console_observation(lines: lines_of(text: step1_last_two_cycles))
+  let o = gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: lines_of(text: step1_last_two_cycles))
   count(o.spans) == 2 && all(o.spans, s => s.opened_by_banner && count(s.malformed) == 0)
     && (match o.spans.last() { Present { value: s } => count(s.tokens) == 27 Absent => false })
     && last_token_digits(text: step1_last_two_cycles) == "00001a0a"
@@ -79,81 +62,81 @@ test fn dropping_the_last_token_moves_the_stop_to_00001a09() -> Bool {
 test fn the_relation_says_the_reference_continued_and_under_what_scope() -> Bool {
   match last_span(text: step1_last_two_cycles) {
     Absent => false
-    Present { value: s } => match ampere_checkpoint_relation(span: s, capture: step1_digest, reference: census_reference()) {
+    Present { value: s } => match gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_relation(span: s, capture: step1_digest, reference: census_reference()) {
       Absent => false
       Present { value: r } => (r.last.digits as String) == "00001a0a" && (r.reference_path as String) == "artifacts/bmc/mtcollins1-hw-census-sol.log"
         && contains(r.reference_configuration as String, "two sockets")
-        && (match r.continuation { ReferenceContinues { next: n, remaining: k, occurrences: o } => (n.digits as String) == "14001a0a" && k == 6 && o == 1 _ => false })
+        && (match r.continuation { gunbc.machine_intake.ampere_checkpoint_console_observation.ReferenceContinues { next: n, remaining: k, occurrences: o } => (n.digits as String) == "14001a0a" && k == 6 && o == 1 _ => false })
     }
   }
 }
 
 test fn a_token_the_reference_never_printed_is_not_placed_in_it() -> Bool {
-  match ampere_checkpoint_console_observation(lines: ["CP: deadbeef"]).spans.first() {
+  match gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: ["CP: deadbeef"]).spans.first() {
     Absent => false
-    Present { value: s } => match ampere_checkpoint_relation(span: s, capture: step1_digest, reference: census_reference()) {
-      Present { value: r } => (match r.continuation { NotInReference => true _ => false })
+    Present { value: s } => match gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_relation(span: s, capture: step1_digest, reference: census_reference()) {
+      Present { value: r } => (match r.continuation { gunbc.machine_intake.ampere_checkpoint_console_observation.NotInReference => true _ => false })
       Absent => false
     }
   }
 }
 
 test fn a_short_word_is_kept_as_malformed_not_dropped() -> Bool {
-  match ampere_checkpoint_console_observation(lines: ["NOTICE:  DRAM FW version 220414", "CP: 0ff00900", "CP: 1a0a"]).spans.first() {
+  match gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: ["NOTICE:  DRAM FW version 220414", "CP: 0ff00900", "CP: 1a0a"]).spans.first() {
     Present { value: s } => s.opened_by_banner && count(s.tokens) == 1 && s.malformed == ["CP: 1a0a"]
     Absent => false
   }
 }
 
 test fn tokens_before_the_first_banner_are_a_span_no_banner_opened() -> Bool {
-  let o = ampere_checkpoint_console_observation(lines: ["CP: 04001a0a", "NOTICE:  DRAM FW version 220414", "CP: 0ff00900"])
+  let o = gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: ["CP: 04001a0a", "NOTICE:  DRAM FW version 220414", "CP: 0ff00900"])
   count(o.spans) == 2
     && (match o.spans.first() { Present { value: s } => !s.opened_by_banner && s.index == 0 Absent => false })
     && (match o.spans.last() { Present { value: s } => s.opened_by_banner && s.index == 1 Absent => false })
 }
 
 test fn a_console_without_checkpoints_or_banners_has_no_span_and_no_relation() -> Bool {
-  count(ampere_checkpoint_console_observation(lines: lines_of(text: run_37069907299_panic)).spans) == 0
+  count(gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: lines_of(text: run_37069907299_panic)).spans) == 0
 }
 
 test fn run_37069907299_states_an_initrd_efi_load_error_and_a_panic() -> Bool {
-  let o = linux_boot_console_observation(lines: concat(lines_of(text: run_37069907299_stub_and_banner), concat(lines_of(text: run_37069907299_panic), lines_of(text: run_37069907299_panic_end))))
+  let o = gunbc.machine_intake.linux_boot_console_observation.linux_boot_console_observation(lines: concat(lines_of(text: run_37069907299_stub_and_banner), concat(lines_of(text: run_37069907299_panic), lines_of(text: run_37069907299_panic_end))))
   o.stub_lines == 4 && o.kernel_banner_printed
-    && (match o.initrd { InitrdLoadFailed { status: s, line: _ } => (match s { EfiLoadError => true _ => false }) _ => false })
-    && (match o.panic { KernelPanicked { reason: r } => (r as String) == "VFS: Unable to mount root fs on unknown-block(0,0)" KernelPanicNotPrinted => false })
+    && (match o.initrd { gunbc.machine_intake.linux_boot_console_observation.InitrdLoadFailed { status: s, line: _ } => (match s { gunbc.machine_intake.linux_boot_console_observation.EfiLoadError => true _ => false }) _ => false })
+    && (match o.panic { gunbc.machine_intake.linux_boot_console_observation.KernelPanicked { reason: r } => (r as String) == "VFS: Unable to mount root fs on unknown-block(0,0)" gunbc.machine_intake.linux_boot_console_observation.KernelPanicNotPrinted => false })
 }
 
 test fn the_panic_end_marker_alone_is_not_a_panic() -> Bool {
-  match linux_boot_console_observation(lines: lines_of(text: run_37069907299_panic_end)).panic { KernelPanicNotPrinted => true KernelPanicked { reason: _ } => false }
+  match gunbc.machine_intake.linux_boot_console_observation.linux_boot_console_observation(lines: lines_of(text: run_37069907299_panic_end)).panic { gunbc.machine_intake.linux_boot_console_observation.KernelPanicNotPrinted => true gunbc.machine_intake.linux_boot_console_observation.KernelPanicked { reason: _ } => false }
 }
 
 test fn a_stub_that_loaded_its_initrd_states_no_failure() -> Bool {
-  let o = linux_boot_console_observation(lines: lines_of(text: own_image_stub_and_banner))
+  let o = gunbc.machine_intake.linux_boot_console_observation.linux_boot_console_observation(lines: lines_of(text: own_image_stub_and_banner))
   o.stub_lines == 4 && o.kernel_banner_printed
-    && (match o.initrd { InitrdFailureNotPrinted => true _ => false })
-    && (match o.panic { KernelPanicNotPrinted => true _ => false })
+    && (match o.initrd { gunbc.machine_intake.linux_boot_console_observation.InitrdFailureNotPrinted => true _ => false })
+    && (match o.panic { gunbc.machine_intake.linux_boot_console_observation.KernelPanicNotPrinted => true _ => false })
 }
 
 test fn the_ami_setup_prompt_is_a_uefi_console_prompt_milestone_with_its_line() -> Bool {
-  match mtcollins1_console_milestones(lines: lines_of(text: run_37069907299_setup_prompt)).sightings.first() {
-    Present { value: m } => (match m.milestone { UefiConsolePromptObserved => true _ => false }) && contains(m.line as String, "Press <DEL> or <ESC>") && m.line_index == 1
+  match gunbc.host.boot_console_observation.mtcollins1_console_milestones(lines: lines_of(text: run_37069907299_setup_prompt)).sightings.first() {
+    Present { value: m } => (match m.milestone { gunbc.host.boot_console_observation.UefiConsolePromptObserved => true _ => false }) && contains(m.line as String, "Press <DEL> or <ESC>") && m.line_index == 1
     Absent => false
   }
 }
 
 test fn grub_stub_and_kernel_lines_are_their_components_milestones() -> Bool {
-  let ms = mtcollins1_console_milestones(lines: lines_of(text: run_37069907299_stub_and_banner)).sightings
-  any(ms, m => match m.milestone { EfiStubLineObserved => true _ => false })
-    && any(ms, m => match m.milestone { KernelBannerObserved => true _ => false })
+  let ms = gunbc.host.boot_console_observation.mtcollins1_console_milestones(lines: lines_of(text: run_37069907299_stub_and_banner)).sightings
+  any(ms, m => match m.milestone { gunbc.host.boot_console_observation.EfiStubLineObserved => true _ => false })
+    && any(ms, m => match m.milestone { gunbc.host.boot_console_observation.KernelBannerObserved => true _ => false })
 }
 
 test fn a_milestone_falls_in_the_checkpoint_readers_span() -> Bool {
   let lines = lines_of(text: step1_last_two_cycles)
-  let banners = filter(mtcollins1_console_milestones(lines: lines).sightings, m => match m.milestone { DramFirmwareBannerObserved => true _ => false })
-  let spans = ampere_checkpoint_console_observation(lines: lines).spans
+  let banners = filter(gunbc.host.boot_console_observation.mtcollins1_console_milestones(lines: lines).sightings, m => match m.milestone { gunbc.host.boot_console_observation.DramFirmwareBannerObserved => true _ => false })
+  let spans = gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: lines).spans
   count(banners) == 2 && map(banners, m => m.span) == map(spans, s => s.index)
 }
 
 test fn a_line_mentioning_uefi_is_not_a_milestone() -> Bool {
-  count(mtcollins1_console_milestones(lines: ["the UEFI firmware is booting", "Shell> "]).sightings) == 0
+  count(gunbc.host.boot_console_observation.mtcollins1_console_milestones(lines: ["the UEFI firmware is booting", "Shell> "]).sightings) == 0
 }

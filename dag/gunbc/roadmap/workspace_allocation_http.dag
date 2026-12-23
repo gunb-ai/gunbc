@@ -1,176 +1,163 @@
 module gunbc.roadmap.workspace_allocation_http
 
-import gunbc.roadmap.workspace_allocation_wire { workspace_create_submission, workspace_release_submission }
 
-import std.types { String, NonEmptyStr, Timestamp, Int }
-import std.access { Permit, Deny, access_refusal_reason }
-import extdeps.http.server { ServeHttpRequest, ServeHttpResponse, ServeResponseHeaderNoStore, application_json_utf8 }
-import extdeps.languages.json.emit { JsonValue, JsonObject, JsonString, json_object, json_kv, json_string, json_array, json_int, json_bool, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
-import gunbc.auth.request_authentication { RequestAccessPath, RequestAuthenticationEvidence, GoogleOidcSession, FabricServiceEvidence, HostAccountPeerEvidence, SessionStandingInvalid, AuthAbsent, DeploymentAccessPolicy, ServeActionCreateAllocation, ServeActionReleaseAllocation }
-import gunbc.workspace_allocation_admission { WorkspaceAuthorizationPolicy, workspace_write_admission, workspace_owner_admission, workspace_request_admit, WorkspaceRequestAdmitted, WorkspaceRequestAdmissionRefused, WorkspaceRequestPolicyRefused }
-import gunbc.workspace_allocation { WorkspaceRequest, workspace_profile_parse, workspace_profile_wire }
-import gunbc.workspace_allocation_store { WorkspaceAllocation, WorkspaceRunning, WorkspaceWanted, workspace_phase_wire, workspace_read_owner, WorkspaceStoreReadOk, WorkspaceStoreUnreadable, workspace_record_request_at, workspace_request_release_at, WorkspaceStoreWrite, WorkspaceStoreWritten, WorkspaceStoreConflict, WorkspaceStoreWriteRefused, workspace_allocation_json, workspace_allocation_store }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.roadmap.roadmap_allocation_location { allocation_page_path, allocation_release_route }
 
-fn workspace_http_json(status: Int, value: JsonValue) -> ServeHttpResponse {
-  ServeHttpResponse { status: status, content_type: application_json_utf8, body: serialize_json(v: value), headers: [ServeResponseHeaderNoStore] }
+fn workspace_http_json(status: Int, value: extdeps.languages.json.emit.JsonValue) -> extdeps.http.server.ServeHttpResponse {
+  extdeps.http.server.ServeHttpResponse { status: status, content_type: extdeps.http.server.application_json_utf8, body: extdeps.languages.json.emit.serialize_json(v: value), headers: [extdeps.http.server.ServeResponseHeaderNoStore] }
 }
 
-fn workspace_http_reason(status: Int, reason: String) -> ServeHttpResponse {
-  workspace_http_json(status: status, value: json_object(members: [json_kv(key: "reason", value: json_string(s: reason))]))
+fn workspace_http_reason(status: Int, reason: String) -> extdeps.http.server.ServeHttpResponse {
+  workspace_http_json(status: status, value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason))]))
 }
 
-fn workspace_http_write(result: WorkspaceStoreWrite, observed_at: Timestamp) -> ServeHttpResponse {
+fn workspace_http_write(result: gunbc.workspace_allocation_store.WorkspaceStoreWrite, observed_at: std.types.Timestamp) -> extdeps.http.server.ServeHttpResponse {
   match result {
-    WorkspaceStoreWritten { allocation } => workspace_http_json(status: 200, value: workspace_http_snapshot(allocation: allocation, now: observed_at))
-    WorkspaceStoreConflict => workspace_http_reason(status: 409, reason: "Allocation changed concurrently; retry the same request key")
-    WorkspaceStoreWriteRefused { reason } => workspace_http_reason(status: 409, reason: reason)
+    gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation } => workspace_http_json(status: 200, value: workspace_http_snapshot(allocation: allocation, now: observed_at))
+    gunbc.workspace_allocation_store.WorkspaceStoreConflict => workspace_http_reason(status: 409, reason: "Allocation changed concurrently; retry the same request key")
+    gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason } => workspace_http_reason(status: 409, reason: reason)
   }
 }
 
 fn workspace_http_create_over(
-  request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding,
-  policy: WorkspaceAuthorizationPolicy, deployment_policy: DeploymentAccessPolicy,
-  observed_at: Timestamp, new_expires_at: Timestamp, pinned_image: NonEmptyStr,
-) -> ServeHttpResponse {
-  match workspace_create_submission(body: request.body) {
+  request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  policy: gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy, deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy,
+  observed_at: std.types.Timestamp, new_expires_at: std.types.Timestamp, pinned_image: std.types.NonEmptyStr,
+) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.roadmap.workspace_allocation_wire.workspace_create_submission(body: request.body) {
     Absent => workspace_http_reason(status: 400, reason: "Expected JSON csrf_token, idempotency_key and profile")
     Present { value: submission } => match request.security.authentication {
-      GoogleOidcSession { session } => match workspace_write_admission(
+      gunbc.auth.request_authentication.GoogleOidcSession { session } => match gunbc.workspace_allocation_admission.workspace_write_admission(
         security: request.security, owner: session.principal, policy: policy, deployment_policy: deployment_policy,
-        observed_at: observed_at, route_path: allocation_page_path, action: ServeActionCreateAllocation, csrf_presented: submission.csrf_token,
+        observed_at: observed_at, route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: submission.csrf_token,
       ) {
-        Deny { refusal } => workspace_http_reason(status: 403, reason: access_refusal_reason(refusal: refusal))
-        Permit => match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: session.principal) {
-          WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
-          WorkspaceStoreReadOk { snapshot } => match first(filter(snapshot.allocations, a => a.request.idempotency_key == submission.idempotency_key.value)) {
-            Present { value: prior } => match workspace_profile_parse(value: submission.profile) {
+        std.access.Deny { refusal } => workspace_http_reason(status: 403, reason: std.access.access_refusal_reason(refusal: refusal))
+        std.access.Permit => match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: session.principal) {
+          gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
+          gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => match first(filter(snapshot.allocations, a => a.request.idempotency_key == submission.idempotency_key.value)) {
+            Present { value: prior } => match gunbc.workspace_allocation.workspace_profile_parse(value: submission.profile) {
               Present { value: selected } => if selected == prior.request.profile {
                 workspace_http_json(status: 200, value: workspace_http_snapshot(allocation: prior, now: observed_at))
               } else { workspace_http_reason(status: 409, reason: "Idempotency key already names a different size") }
               Absent => workspace_http_reason(status: 400, reason: "Choose a supported workspace profile")
             }
-            Absent => match workspace_request_admit(
+            Absent => match gunbc.workspace_allocation_admission.workspace_request_admit(
               security: request.security, policy: policy, deployment_policy: deployment_policy,
               observed_at: observed_at, expires_at: new_expires_at, csrf_presented: submission.csrf_token,
               idempotency_key: submission.idempotency_key, profile_wire: submission.profile,
               pinned_image: pinned_image,
             ) {
-              WorkspaceRequestAdmitted { request: admitted } => workspace_http_create_result(store: store, admitted: admitted, observed_at: observed_at, result: workspace_record_request_at(store: workspace_allocation_store(binding: store), request: admitted, observed_at: observed_at))
-              WorkspaceRequestAdmissionRefused { decision } => match decision {
-                Deny { refusal } => workspace_http_reason(status: 403, reason: access_refusal_reason(refusal: refusal))
-                Permit => workspace_http_reason(status: 503, reason: "Inconsistent allocation admission")
+              gunbc.workspace_allocation_admission.WorkspaceRequestAdmitted { request: admitted } => workspace_http_create_result(store: store, admitted: admitted, observed_at: observed_at, result: gunbc.workspace_allocation_store.workspace_record_request_at(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), request: admitted, observed_at: observed_at))
+              gunbc.workspace_allocation_admission.WorkspaceRequestAdmissionRefused { decision } => match decision {
+                std.access.Deny { refusal } => workspace_http_reason(status: 403, reason: std.access.access_refusal_reason(refusal: refusal))
+                std.access.Permit => workspace_http_reason(status: 503, reason: "Inconsistent allocation admission")
               }
-              WorkspaceRequestPolicyRefused { reason } => workspace_http_reason(status: 400, reason: reason as String)
+              gunbc.workspace_allocation_admission.WorkspaceRequestPolicyRefused { reason } => workspace_http_reason(status: 400, reason: reason as String)
             }
           }
         }
       }
-      FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
-      HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
-      SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
-      AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
+      gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
+      gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
+      gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
+      gunbc.auth.request_authentication.AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to request a workspace")
     }
   }
 }
 
-fn workspace_http_list_over(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding, policy: WorkspaceAuthorizationPolicy, observed_at: Timestamp) -> ServeHttpResponse {
+fn workspace_http_list_over(request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, policy: gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy, observed_at: std.types.Timestamp) -> extdeps.http.server.ServeHttpResponse {
   match request.security.authentication {
-    GoogleOidcSession { session } => match workspace_owner_admission(security: request.security, owner: session.principal, policy: policy, observed_at: observed_at, route_path: allocation_page_path, action: ServeActionCreateAllocation) {
-      Deny { refusal } => workspace_http_reason(status: 403, reason: access_refusal_reason(refusal: refusal))
-      Permit => match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: session.principal) {
-        WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
-        WorkspaceStoreReadOk { snapshot } => workspace_http_json(status: 200, value: json_array(elements: map(snapshot.allocations, a => workspace_http_snapshot(allocation: a, now: observed_at))))
+    gunbc.auth.request_authentication.GoogleOidcSession { session } => match gunbc.workspace_allocation_admission.workspace_owner_admission(security: request.security, owner: session.principal, policy: policy, observed_at: observed_at, route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation) {
+      std.access.Deny { refusal } => workspace_http_reason(status: 403, reason: std.access.access_refusal_reason(refusal: refusal))
+      std.access.Permit => match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: session.principal) {
+        gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
+        gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => workspace_http_json(status: 200, value: extdeps.languages.json.emit.json_array(elements: map(snapshot.allocations, a => workspace_http_snapshot(allocation: a, now: observed_at))))
       }
     }
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
-    HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
-    SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
-    AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
   }
 }
 
 fn workspace_http_release_over(
-  request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding,
-  policy: WorkspaceAuthorizationPolicy, deployment_policy: DeploymentAccessPolicy,
-  observed_at: Timestamp, allocation_id: NonEmptyStr,
-) -> ServeHttpResponse {
-  match workspace_release_submission(body: request.body) {
+  request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  policy: gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy, deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy,
+  observed_at: std.types.Timestamp, allocation_id: std.types.NonEmptyStr,
+) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.roadmap.workspace_allocation_wire.workspace_release_submission(body: request.body) {
     Absent => workspace_http_reason(status: 400, reason: "Expected JSON csrf_token and string generation")
     Present { value: submission } => match request.security.authentication {
-      GoogleOidcSession { session } => match workspace_write_admission(
+      gunbc.auth.request_authentication.GoogleOidcSession { session } => match gunbc.workspace_allocation_admission.workspace_write_admission(
         security: request.security, owner: session.principal, policy: policy, deployment_policy: deployment_policy,
-        observed_at: observed_at, route_path: allocation_release_route(), action: ServeActionReleaseAllocation, csrf_presented: submission.csrf_token,
+        observed_at: observed_at, route_path: gunbc.roadmap.roadmap_allocation_location.allocation_release_route(), action: gunbc.auth.request_authentication.ServeActionReleaseAllocation, csrf_presented: submission.csrf_token,
       ) {
-        Deny { refusal } => workspace_http_reason(status: 403, reason: access_refusal_reason(refusal: refusal))
-        Permit => workspace_http_write(observed_at: observed_at, result: workspace_request_release_at(store: workspace_allocation_store(binding: store), owner: session.principal, idempotency_key: allocation_id, expected_generation: submission.generation, observed_at: observed_at))
+        std.access.Deny { refusal } => workspace_http_reason(status: 403, reason: std.access.access_refusal_reason(refusal: refusal))
+        std.access.Permit => workspace_http_write(observed_at: observed_at, result: gunbc.workspace_allocation_store.workspace_request_release_at(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: session.principal, idempotency_key: allocation_id, expected_generation: submission.generation, observed_at: observed_at))
       }
-      FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
-      HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
-      SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
-      AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
+      gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
+      gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
+      gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
+      gunbc.auth.request_authentication.AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to release a workspace")
     }
   }
 }
 
-fn workspace_http_snapshot(allocation: WorkspaceAllocation, now: Timestamp) -> JsonValue {
-  let valid_clock = utc_instant_is_canonical(t: now) && utc_instant_is_canonical(t: allocation.observed_at)
-  let age = if valid_clock { utc_instant_seconds_after(later: now, earlier: allocation.observed_at) } else { -1 }
+fn workspace_http_snapshot(allocation: gunbc.workspace_allocation_store.WorkspaceAllocation, now: std.types.Timestamp) -> extdeps.languages.json.emit.JsonValue {
+  let valid_clock = gunbc.auth.approval_capability.utc_instant_is_canonical(t: now) && gunbc.auth.approval_capability.utc_instant_is_canonical(t: allocation.observed_at)
+  let age = if valid_clock { gunbc.auth.approval_capability.utc_instant_seconds_after(later: now, earlier: allocation.observed_at) } else { -1 }
   let fresh = age >= 0 && age <= 30
-  let lease_live = utc_instant_is_canonical(t: allocation.request.expires_at) && utc_instant_is_canonical(t: now) && utc_instant_seconds_after(later: allocation.request.expires_at, earlier: now) > 0
-  let ready = fresh && lease_live && allocation.phase == WorkspaceRunning && allocation.desired == WorkspaceWanted && allocation.connection != ""
-  json_object(members: [
-    json_kv(key: "id", value: json_string(s: allocation.request.idempotency_key as String)),
-    json_kv(key: "profile", value: json_string(s: workspace_profile_wire(profile: allocation.request.profile) as String)),
-    json_kv(key: "phase", value: json_string(s: workspace_phase_wire(phase: allocation.phase))),
-    json_kv(key: "recorded_at", value: json_string(s: allocation.recorded_at)),
-    json_kv(key: "retired_at", value: json_string(s: allocation.retired_at)),
-    json_kv(key: "expires_at", value: json_string(s: allocation.request.expires_at)),
-    json_kv(key: "observed_at", value: json_string(s: allocation.observed_at)),
-    json_kv(key: "observation_fresh", value: json_bool(b: fresh)),
-    json_kv(key: "ready", value: json_bool(b: ready)),
-    json_kv(key: "connection", value: json_string(s: if ready { allocation.connection } else { "" })),
-    json_kv(key: "generation", value: json_string(s: to_string(match allocation.reservation { Present { value: held } => held.generation Absent => 0 }))),
-    json_kv(key: "host", value: json_string(s: match allocation.reservation { Present { value: held } => held.slot.host as String Absent => "" })),
-    json_kv(key: "reason", value: json_string(s: allocation.reason)),
+  let lease_live = gunbc.auth.approval_capability.utc_instant_is_canonical(t: allocation.request.expires_at) && gunbc.auth.approval_capability.utc_instant_is_canonical(t: now) && gunbc.auth.approval_capability.utc_instant_seconds_after(later: allocation.request.expires_at, earlier: now) > 0
+  let ready = fresh && lease_live && allocation.phase == gunbc.workspace_allocation_store.WorkspaceRunning && allocation.desired == gunbc.workspace_allocation_store.WorkspaceWanted && allocation.connection != ""
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: allocation.request.idempotency_key as String)),
+    extdeps.languages.json.emit.json_kv(key: "profile", value: extdeps.languages.json.emit.json_string(s: gunbc.workspace_allocation.workspace_profile_wire(profile: allocation.request.profile) as String)),
+    extdeps.languages.json.emit.json_kv(key: "phase", value: extdeps.languages.json.emit.json_string(s: gunbc.workspace_allocation_store.workspace_phase_wire(phase: allocation.phase))),
+    extdeps.languages.json.emit.json_kv(key: "recorded_at", value: extdeps.languages.json.emit.json_string(s: allocation.recorded_at)),
+    extdeps.languages.json.emit.json_kv(key: "retired_at", value: extdeps.languages.json.emit.json_string(s: allocation.retired_at)),
+    extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_string(s: allocation.request.expires_at)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: allocation.observed_at)),
+    extdeps.languages.json.emit.json_kv(key: "observation_fresh", value: extdeps.languages.json.emit.json_bool(b: fresh)),
+    extdeps.languages.json.emit.json_kv(key: "ready", value: extdeps.languages.json.emit.json_bool(b: ready)),
+    extdeps.languages.json.emit.json_kv(key: "connection", value: extdeps.languages.json.emit.json_string(s: if ready { allocation.connection } else { "" })),
+    extdeps.languages.json.emit.json_kv(key: "generation", value: extdeps.languages.json.emit.json_string(s: to_string(match allocation.reservation { Present { value: held } => held.generation Absent => 0 }))),
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: match allocation.reservation { Present { value: held } => held.slot.host as String Absent => "" })),
+    extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: allocation.reason)),
   ])
 }
 
-fn workspace_http_get_over(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding,
-  policy: WorkspaceAuthorizationPolicy, observed_at: Timestamp, allocation_id: NonEmptyStr) -> ServeHttpResponse {
+fn workspace_http_get_over(request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  policy: gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy, observed_at: std.types.Timestamp, allocation_id: std.types.NonEmptyStr) -> extdeps.http.server.ServeHttpResponse {
   match request.security.authentication {
-    GoogleOidcSession { session } => match workspace_owner_admission(security: request.security, owner: session.principal, policy: policy, observed_at: observed_at, route_path: allocation_page_path, action: ServeActionCreateAllocation) {
-      Deny { refusal } => workspace_http_reason(status: 403, reason: access_refusal_reason(refusal: refusal))
-      Permit => match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: session.principal) {
-        WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
-        WorkspaceStoreReadOk { snapshot } => match first(filter(snapshot.allocations, item => item.request.idempotency_key == allocation_id)) {
+    gunbc.auth.request_authentication.GoogleOidcSession { session } => match gunbc.workspace_allocation_admission.workspace_owner_admission(security: request.security, owner: session.principal, policy: policy, observed_at: observed_at, route_path: gunbc.roadmap.roadmap_allocation_location.allocation_page_path, action: gunbc.auth.request_authentication.ServeActionCreateAllocation) {
+      std.access.Deny { refusal } => workspace_http_reason(status: 403, reason: std.access.access_refusal_reason(refusal: refusal))
+      std.access.Permit => match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: session.principal) {
+        gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
+        gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => match first(filter(snapshot.allocations, item => item.request.idempotency_key == allocation_id)) {
           Absent => workspace_http_reason(status: 404, reason: "Allocation not found")
           Present { value: found } => workspace_http_json(status: 200, value: workspace_http_snapshot(allocation: found, now: observed_at))
         }
       }
     }
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
-    HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
-    SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
-    AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
+    gunbc.auth.request_authentication.AuthAbsent => workspace_http_reason(status: 401, reason: "Sign in to view workspaces")
   }
 }
 
-fn workspace_http_create_result(store: FabricStorageBinding, admitted: WorkspaceRequest, observed_at: Timestamp, result: WorkspaceStoreWrite) -> ServeHttpResponse {
+fn workspace_http_create_result(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, admitted: gunbc.workspace_allocation.WorkspaceRequest, observed_at: std.types.Timestamp, result: gunbc.workspace_allocation_store.WorkspaceStoreWrite) -> extdeps.http.server.ServeHttpResponse {
   match result {
-    WorkspaceStoreWritten { allocation: _ } => workspace_http_write(result: result, observed_at: observed_at)
-    WorkspaceStoreConflict => workspace_http_create_committed(store: store, admitted: admitted, observed_at: observed_at, result: result)
-    WorkspaceStoreWriteRefused { reason: _ } => workspace_http_create_committed(store: store, admitted: admitted, observed_at: observed_at, result: result)
+    gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: _ } => workspace_http_write(result: result, observed_at: observed_at)
+    gunbc.workspace_allocation_store.WorkspaceStoreConflict => workspace_http_create_committed(store: store, admitted: admitted, observed_at: observed_at, result: result)
+    gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => workspace_http_create_committed(store: store, admitted: admitted, observed_at: observed_at, result: result)
   }
 }
 
-fn workspace_http_create_committed(store: FabricStorageBinding, admitted: WorkspaceRequest, observed_at: Timestamp, result: WorkspaceStoreWrite) -> ServeHttpResponse {
-  match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: admitted.owner) {
-    WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
-    WorkspaceStoreReadOk { snapshot } => match first(filter(snapshot.allocations, item => item.request.idempotency_key == admitted.idempotency_key)) {
+fn workspace_http_create_committed(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, admitted: gunbc.workspace_allocation.WorkspaceRequest, observed_at: std.types.Timestamp, result: gunbc.workspace_allocation_store.WorkspaceStoreWrite) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: admitted.owner) {
+    gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)
+    gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => match first(filter(snapshot.allocations, item => item.request.idempotency_key == admitted.idempotency_key)) {
       Present { value: committed } => if committed.request.profile == admitted.profile {
         workspace_http_json(status: 200, value: workspace_http_snapshot(allocation: committed, now: observed_at))
       } else { workspace_http_reason(status: 409, reason: "Idempotency key already names a different size") }

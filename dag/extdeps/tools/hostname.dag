@@ -1,47 +1,27 @@
 module extdeps.tools.hostname
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { List, Bool, Int, NonEmptyStr, Unit, Map }
-import std.algebra { Cons, Empty, list_append, list_snoc_item, fold_list, empty_map, map_insert }
 
-import v2.std.compilers.cli_surface {
-  CliArgumentSyntax,
-  CliSurface,
-  cli_argument_text,
-  cli_surface_arguments,
-  process_argv_expansion,
-  serialize_cli_arguments
-}
-import v2.std.compilers.lexing { LexRuleSet, LiteralPattern, ModeledLexRules, TokenRule }
-import v2.std.compilers.target_model { BoundToken, FixedToken }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome, outcome_accepted }
-import v2.std.node { Symbol }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.dns.domain_name { DnsLabel }
-import extdeps.shell.exec { ProcessObservation, process_observation }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/hostname.1.html"
   }
 }
 
-data extdeps_hostnamectl_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_hostnamectl_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/hostnamectl.html"
   }
 }
 
-fn hostname_read_argv() -> List<String> {
+fn hostname_read_argv() -> std.types.List<String> {
   [hostname_program().invocation as String]
 }
 
-fn hostname_short_read_argv() -> List<String> {
+fn hostname_short_read_argv() -> std.types.List<String> {
   ["hostname", "-s"]
 }
 
@@ -65,40 +45,40 @@ service os.Hostname {
   }
 }
 
-data hostnamectl_set_hostname_verb: NonEmptyStr = "set-hostname" as NonEmptyStr
+data hostnamectl_set_hostname_verb: std.types.NonEmptyStr = "set-hostname" as std.types.NonEmptyStr
 
-type HostnameSetInvocation { desired: DnsLabel }
+type HostnameSetInvocation { desired: extdeps.dns.domain_name.DnsLabel }
 
 type HostnameSetProcessPlan {
-  arguments: List<CliArgumentSyntax>
-  binding_spellings: Map<Symbol, String>
+  arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>
+  binding_spellings: std.types.Map<v2.std.node.Symbol, String>
 }
 
 fn hostname_set_invocation_lower(invocation: HostnameSetInvocation) -> HostnameSetProcessPlan {
   HostnameSetProcessPlan {
     arguments: [
-      CliArgumentSyntax {
-        fragments: [FixedToken { token_class: ^hostnamectl_set_hostname_subcommand }]
+      v2.std.compilers.cli_surface.CliArgumentSyntax {
+        fragments: [v2.std.compilers.target_model.FixedToken { token_class: ^hostnamectl_set_hostname_subcommand }]
       },
-      CliArgumentSyntax {
-        fragments: [BoundToken { token_class: ^hostnamectl_set_hostname_operand, binding: ^hostname_set_desired_text }]
+      v2.std.compilers.cli_surface.CliArgumentSyntax {
+        fragments: [v2.std.compilers.target_model.BoundToken { token_class: ^hostnamectl_set_hostname_operand, binding: ^hostname_set_desired_text }]
       }
     ],
-    binding_spellings: map_insert(
-      m: empty_map(),
+    binding_spellings: std.algebra.map_insert(
+      m: std.algebra.empty_map(),
       key: ^hostname_set_desired_text,
       value: invocation.desired as String
     )
   }
 }
 
-fn hostname_set_cli_lex_rules() -> ModeledLexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
+fn hostname_set_cli_lex_rules() -> v2.std.compilers.lexing.ModeledLexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
       rules: [
-        TokenRule {
+        v2.std.compilers.lexing.TokenRule {
           token_class: ^hostnamectl_set_hostname_subcommand,
-          pattern: LiteralPattern { text: hostnamectl_set_hostname_verb as String }
+          pattern: v2.std.compilers.lexing.LiteralPattern { text: hostnamectl_set_hostname_verb as String }
         }
       ],
       modes: []
@@ -106,37 +86,37 @@ fn hostname_set_cli_lex_rules() -> ModeledLexRules {
   }
 }
 
-type HostnameSetAdmittedProcessPlan sole_constructor { surface: CliSurface }
+type HostnameSetAdmittedProcessPlan sole_constructor { surface: v2.std.compilers.cli_surface.CliSurface }
 
-fn hostname_set_invocation_process_plan(invocation: HostnameSetInvocation) -> Outcome<HostnameSetAdmittedProcessPlan> {
+fn hostname_set_invocation_process_plan(invocation: HostnameSetInvocation) -> v2.std.diagnostic.Outcome<HostnameSetAdmittedProcessPlan> {
   let plan = hostname_set_invocation_lower(invocation: invocation)
-  bind_outcome(
-    o: serialize_cli_arguments(
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.cli_surface.serialize_cli_arguments(
       arguments: plan.arguments,
       lex: hostname_set_cli_lex_rules(),
       binding_spellings: plan.binding_spellings
     ),
     f: fn(surface) {
-      outcome_accepted(HostnameSetAdmittedProcessPlan { surface: surface })
+      v2.std.diagnostic.outcome_accepted(HostnameSetAdmittedProcessPlan { surface: surface })
     }
   )
 }
 
-fn hostname_set_invocation_cli_arguments(invocation: HostnameSetInvocation) -> Outcome<CliSurface> {
+fn hostname_set_invocation_cli_arguments(invocation: HostnameSetInvocation) -> v2.std.diagnostic.Outcome<v2.std.compilers.cli_surface.CliSurface> {
   let plan = hostname_set_invocation_lower(invocation: invocation)
-  serialize_cli_arguments(
+  v2.std.compilers.cli_surface.serialize_cli_arguments(
     arguments: plan.arguments,
     lex: hostname_set_cli_lex_rules(),
     binding_spellings: plan.binding_spellings
   )
 }
 
-fn hostname_set_argv(desired: DnsLabel) -> Outcome<List<String>> {
-  bind_outcome(
+fn hostname_set_argv(desired: extdeps.dns.domain_name.DnsLabel) -> v2.std.diagnostic.Outcome<std.types.List<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: hostname_set_invocation_cli_arguments(invocation: HostnameSetInvocation { desired: desired }),
     f: fn(surface) {
-      outcome_accepted(
-        list_append(
+      v2.std.diagnostic.outcome_accepted(
+        std.algebra.list_append(
           left: ["hostnamectl"],
           right: hostname_set_surface_words(surface: surface),
         )
@@ -145,12 +125,12 @@ fn hostname_set_argv(desired: DnsLabel) -> Outcome<List<String>> {
   )
 }
 
-fn hostname_set_surface_words(surface: CliSurface) -> List<String> {
-  fold_list(
-    xs: cli_surface_arguments(surface: surface),
-    empty: Empty,
+fn hostname_set_surface_words(surface: v2.std.compilers.cli_surface.CliSurface) -> std.types.List<String> {
+  std.algebra.fold_list(
+    xs: v2.std.compilers.cli_surface.cli_surface_arguments(surface: surface),
+    empty: std.algebra.Empty,
     cons: fn(acc, argument) {
-      list_snoc_item(xs: acc, item: cli_argument_text(argument: argument))
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.compilers.cli_surface.cli_argument_text(argument: argument))
     }
   )
 }
@@ -179,7 +159,7 @@ type HostnameSetOutcome
   = HostnameSetApplied
   | HostnameSetFailed { exit_code: Int, stderr: String }
 
-fn hostname_set_classify_observation(observation: ProcessObservation) -> HostnameSetOutcome {
+fn hostname_set_classify_observation(observation: extdeps.shell.exec.ProcessObservation) -> HostnameSetOutcome {
   if observation.exit_code == 0 {
     HostnameSetApplied
   } else {
@@ -187,18 +167,18 @@ fn hostname_set_classify_observation(observation: ProcessObservation) -> Hostnam
   }
 }
 
-fn hostname_set_execute_plan(plan: HostnameSetAdmittedProcessPlan) -> ProcessObservation {
-  let arguments = process_argv_expansion(surface: plan.surface)
+fn hostname_set_execute_plan(plan: HostnameSetAdmittedProcessPlan) -> extdeps.shell.exec.ProcessObservation {
+  let arguments = v2.std.compilers.cli_surface.process_argv_expansion(surface: plan.surface)
   let ran = hostnamectl.Process.Run(arguments: arguments)
-  process_observation(exit_code: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr)
+  extdeps.shell.exec.process_observation(exit_code: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr)
 }
 
-fn hostname_program() -> ProgramIdentity = uncataloged_program(invocation: "hostname")
+fn hostname_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "hostname")
 
-fn hostname_read_command() -> ArgvCommand {
-  argv_command(program: hostname_program(), arguments: [])
+fn hostname_read_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: hostname_program(), arguments: [])
 }
 
-fn hostname_short_read_command() -> ArgvCommand {
-  argv_command(program: hostname_program(), arguments: ["-s"])
+fn hostname_short_read_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: hostname_program(), arguments: ["-s"])
 }

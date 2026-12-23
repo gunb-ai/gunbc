@@ -1,29 +1,24 @@
 module extdeps.network.reach
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.network.endpoint { NetworkHost }
-import std.algebra { length }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "man.openbsd.org/ssh_config#ProxyJump",
   }
 }
 
-data reach_proxycommand_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data reach_proxycommand_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "man.openbsd.org/ssh_config#ProxyCommand",
   }
 }
 
 type Reach =
-    DirectLan { host: NetworkHost }
-  | ProxyJump { jumps: List<NetworkHost>, target: NetworkHost }
-  | FabricTunnel { target: NetworkHost }
+    DirectLan { host: extdeps.network.endpoint.NetworkHost }
+  | ProxyJump { jumps: std.types.List<extdeps.network.endpoint.NetworkHost>, target: extdeps.network.endpoint.NetworkHost }
+  | FabricTunnel { target: extdeps.network.endpoint.NetworkHost }
 
 type ReachRefusalCause =
     FabricTunnelNotOperational
@@ -33,19 +28,19 @@ type ReachRealizability =
     ReachRealizable
   | ReachRefused { cause: ReachRefusalCause }
 
-fn direct_lan(host: NetworkHost) -> Reach {
+fn direct_lan(host: extdeps.network.endpoint.NetworkHost) -> Reach {
   DirectLan { host: host }
 }
 
-fn proxy_jump(jumps: List<NetworkHost>, target: NetworkHost) -> Reach {
+fn proxy_jump(jumps: std.types.List<extdeps.network.endpoint.NetworkHost>, target: extdeps.network.endpoint.NetworkHost) -> Reach {
   ProxyJump { jumps: jumps, target: target }
 }
 
-fn fabric_tunnel(target: NetworkHost) -> Reach {
+fn fabric_tunnel(target: extdeps.network.endpoint.NetworkHost) -> Reach {
   FabricTunnel { target: target }
 }
 
-fn reach_target(reach: Reach) -> NetworkHost {
+fn reach_target(reach: Reach) -> extdeps.network.endpoint.NetworkHost {
   match reach {
     DirectLan { host: h } => h
     ProxyJump { jumps: _, target: t } => t
@@ -57,7 +52,7 @@ fn reach_realizability(reach: Reach) -> ReachRealizability {
   match reach {
     DirectLan { host: _ } => ReachRealizable
     ProxyJump { jumps: js, target: _ } =>
-      if length(xs: js) == 0 {
+      if std.algebra.length(xs: js) == 0 {
         ReachRefused { cause: ProxyJumpChainEmpty }
       } else {
         ReachRealizable

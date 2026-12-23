@@ -1,41 +1,11 @@
 module gunbc.serving.caller_backlog
 
-import std.types { Bool, String, NonEmptyStr, Int, List, EpochSecs, brand }
-import std.nat { Nat, Zero, Succ }
-import std.optional { Present, Absent }
-import std.algebra { length }
-import extdeps.languages.json.emit {
-  JsonKeyValue, JsonValue, JsonArray, JsonBool, JsonNull, JsonNumber, JsonObject, JsonString,
-  json_array, json_bool, json_int, json_kv, json_object, json_string, serialize_json,
-}
-import extdeps.languages.json.parse {
-  FieldAbsent, FieldMalformed, FieldRead, JsonDocumentParsed, JsonDocumentUnreadable,
-  json_field, json_field_bool, json_field_nat, json_field_string, parse_json_document,
-}
-import product.fabric.execution { ReservationRef }
-import product.capacity.event_chain { PartitionId }
-import product.fabric.budget { MoneyAccount, held_money_generation, money_fence_of }
-import product.capacity.lease { LeaseGrant, lease_grant_expired_at }
-import std.durable_fence { Fence, fence_admits_current }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.bytes { bytes_qualified_octets, utf8_encode_bytes }
-import std.encoding { base64_encode, UrlSafe }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
-import std.durable_compare_and_set {
-  ExpectSlotAbsent, ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasReadableAbsent, CasReadablePresent, CasObservedReadable, CasObservedUnreadable,
-  CasGeneration, cas_unreadable_slot_detail,
-}
-import gunbc.durable_cas_file_store {
-  admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
-  file_compare_and_set, DefaultAccessCreateOnly, observe_cas_slot_state, cas_key_is_slot_addressable,
-}
 
-type LogicalWorkId = NonEmptyStr where brand("LogicalWorkId")
+type LogicalWorkId = std.types.NonEmptyStr where brand("LogicalWorkId")
 
 type DispatchTurnKey {
-  dispatch_node: NonEmptyStr
-  ordinal: Nat
+  dispatch_node: std.types.NonEmptyStr
+  ordinal: std.nat.Nat
 }
 
 type WorkIdDerivation
@@ -43,16 +13,16 @@ type WorkIdDerivation
   | WorkIdKeyNotOctets { observed: Int }
 
 fn logical_work_id_of(key: DispatchTurnKey) -> WorkIdDerivation {
-  match bytes_qualified_octets(b: utf8_encode_bytes(s: serialize_json(v: json_array(elements: [json_string(s: key.dispatch_node as String), json_int(n: key.ordinal as Int)])))) {
-    QualifiedOctetsRefused { observed: o } => WorkIdKeyNotOctets { observed: o }
-    QualifiedOctetsReady { value: sealed } =>
-      WorkIdDerived { work: base64_encode(octets: sealed, variant: UrlSafe) as LogicalWorkId }
+  match std.bytes.bytes_qualified_octets(b: std.bytes.utf8_encode_bytes(s: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: key.dispatch_node as String), extdeps.languages.json.emit.json_int(n: key.ordinal as Int)])))) {
+    std.integer.QualifiedOctetsRefused { observed: o } => WorkIdKeyNotOctets { observed: o }
+    std.integer.QualifiedOctetsReady { value: sealed } =>
+      WorkIdDerived { work: std.encoding.base64_encode(octets: sealed, variant: std.encoding.UrlSafe) as LogicalWorkId }
   }
 }
 
 type RecoveryBoundDeficit {
-  probes_succeeded: Nat
-  requests_failed: Nat
+  probes_succeeded: std.nat.Nat
+  requests_failed: std.nat.Nat
 }
 
 type CallerWorkPhase
@@ -71,16 +41,16 @@ type RecoveryEvent {
 }
 
 type SeatRef {
-  partition: PartitionId
-  reservation: ReservationRef
+  partition: product.capacity.event_chain.PartitionId
+  reservation: product.fabric.execution.ReservationRef
 }
 
 fn seat_refs_agree(held: SeatRef?, expected: SeatRef?) -> Bool {
   match held {
-    Absent => match expected { Absent => true  Present { value: _ } => false }
-    Present { value: h } => match expected {
-      Absent => false
-      Present { value: e } => (h.reservation as String) == (e.reservation as String) && (h.partition as String) == (e.partition as String)
+    std.optional.Absent => match expected { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    std.optional.Present { value: h } => match expected {
+      std.optional.Absent => false
+      std.optional.Present { value: e } => (h.reservation as String) == (e.reservation as String) && (h.partition as String) == (e.partition as String)
     }
   }
 }
@@ -89,20 +59,20 @@ type CallerWorkRecord {
   work: LogicalWorkId
   seat: SeatRef?
   phase: CallerWorkPhase
-  recovery: List<RecoveryEvent>
+  recovery: std.types.List<RecoveryEvent>
 }
 
 type CallerBacklogSnapshot {
-  records: List<CallerWorkRecord>
+  records: std.types.List<CallerWorkRecord>
 }
 
-data empty_caller_backlog: CallerBacklogSnapshot = CallerBacklogSnapshot { records: [] as List<CallerWorkRecord> }
+data empty_caller_backlog: CallerBacklogSnapshot = CallerBacklogSnapshot { records: [] as std.types.List<CallerWorkRecord> }
 
 fn logical_work_eq(a: LogicalWorkId, b: LogicalWorkId) -> Bool {
   a as String == b as String
 }
 
-fn records_for(snapshot: CallerBacklogSnapshot, work: LogicalWorkId) -> List<CallerWorkRecord> {
+fn records_for(snapshot: CallerBacklogSnapshot, work: LogicalWorkId) -> std.types.List<CallerWorkRecord> {
   filter(snapshot.records, r => logical_work_eq(a: r.work, b: work))
 }
 
@@ -113,12 +83,12 @@ type CallerRecordLookup
 
 fn lookup_record(snapshot: CallerBacklogSnapshot, work: LogicalWorkId) -> CallerRecordLookup {
   let found = records_for(snapshot: snapshot, work: work)
-  if length(found) == 0 {
+  if std.algebra.length(found) == 0 {
     CallerRecordAbsent
-  } else if length(found) == 1 {
+  } else if std.algebra.length(found) == 1 {
     match found.first() {
-      Absent => CallerRecordAbsent
-      Present { value: record } => CallerRecordFound { record: record }
+      std.optional.Absent => CallerRecordAbsent
+      std.optional.Present { value: record } => CallerRecordFound { record: record }
     }
   } else {
     CallerRecordDuplicated
@@ -139,7 +109,7 @@ fn waiting_record(work: LogicalWorkId, seat: SeatRef?) -> CallerWorkRecord {
     work: work,
     seat: seat,
     phase: WorkWaiting,
-    recovery: [] as List<RecoveryEvent>,
+    recovery: [] as std.types.List<RecoveryEvent>,
   }
 }
 
@@ -229,133 +199,133 @@ fn resume_after_restart(view: ControllerView, work: LogicalWorkId) -> ResumeStan
   resume_from_snapshot(snapshot: view.durable, work: work)
 }
 
-fn encode_phase(phase: CallerWorkPhase) -> JsonValue {
+fn encode_phase(phase: CallerWorkPhase) -> extdeps.languages.json.emit.JsonValue {
   match phase {
-    WorkWaiting => json_object(members: [json_kv(key: "kind", value: json_string(s: "waiting"))])
-    WorkCompleted => json_object(members: [json_kv(key: "kind", value: json_string(s: "completed"))])
-    WorkCancelled => json_object(members: [json_kv(key: "kind", value: json_string(s: "cancelled"))])
+    WorkWaiting => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "waiting"))])
+    WorkCompleted => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "completed"))])
+    WorkCancelled => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "cancelled"))])
     WorkRecoveryBoundExceeded { deficit: d } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "recovery_bound_exceeded")),
-        json_kv(key: "probes_succeeded", value: json_int(n: d.probes_succeeded as Int)),
-        json_kv(key: "requests_failed", value: json_int(n: d.requests_failed as Int)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "recovery_bound_exceeded")),
+        extdeps.languages.json.emit.json_kv(key: "probes_succeeded", value: extdeps.languages.json.emit.json_int(n: d.probes_succeeded as Int)),
+        extdeps.languages.json.emit.json_kv(key: "requests_failed", value: extdeps.languages.json.emit.json_int(n: d.requests_failed as Int)),
       ])
   }
 }
 
-fn encode_recovery_event(event: RecoveryEvent) -> JsonValue {
+fn encode_recovery_event(event: RecoveryEvent) -> extdeps.languages.json.emit.JsonValue {
   let kind = match event.kind {
     RecoveryProbe => "probe"
     RecoveryRequest => "request"
   }
-  json_object(members: [
-    json_kv(key: "kind", value: json_string(s: kind)),
-    json_kv(key: "succeeded", value: json_bool(b: event.succeeded)),
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: kind)),
+    extdeps.languages.json.emit.json_kv(key: "succeeded", value: extdeps.languages.json.emit.json_bool(b: event.succeeded)),
   ])
 }
 
-fn encode_seat_members(seat: SeatRef?) -> List<JsonKeyValue> {
+fn encode_seat_members(seat: SeatRef?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match seat {
-    Absent => [] as List<JsonKeyValue>
-    Present { value: held } => [
-      json_kv(key: "reservation", value: json_string(s: held.reservation as String)),
-      json_kv(key: "partition", value: json_string(s: held.partition as String)),
+    std.optional.Absent => [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
+    std.optional.Present { value: held } => [
+      extdeps.languages.json.emit.json_kv(key: "reservation", value: extdeps.languages.json.emit.json_string(s: held.reservation as String)),
+      extdeps.languages.json.emit.json_kv(key: "partition", value: extdeps.languages.json.emit.json_string(s: held.partition as String)),
     ]
   }
 }
 
-fn encode_waiting_value(record: CallerWorkRecord) -> JsonValue {
-  json_object(members: concat(concat([
-    json_kv(key: "work", value: json_string(s: record.work as String)),
+fn encode_waiting_value(record: CallerWorkRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(concat([
+    extdeps.languages.json.emit.json_kv(key: "work", value: extdeps.languages.json.emit.json_string(s: record.work as String)),
   ], encode_seat_members(seat: record.seat)), [
-    json_kv(key: "phase", value: encode_phase(phase: record.phase)),
-    json_kv(key: "recovery", value: json_array(elements: fold(record.recovery, init: [] as List<JsonValue>, f: (acc, e) => concat(acc, [encode_recovery_event(event: e)])))),
+    extdeps.languages.json.emit.json_kv(key: "phase", value: encode_phase(phase: record.phase)),
+    extdeps.languages.json.emit.json_kv(key: "recovery", value: extdeps.languages.json.emit.json_array(elements: fold(record.recovery, init: [] as std.types.List<extdeps.languages.json.emit.JsonValue>, f: (acc, e) => concat(acc, [encode_recovery_event(event: e)])))),
   ]))
 }
 
 type WaitingWire
-  = WaitingWireEncoded { payload: NonEmptyStr }
-  | WaitingWireUnencodable { reason: NonEmptyStr }
+  = WaitingWireEncoded { payload: std.types.NonEmptyStr }
+  | WaitingWireUnencodable { reason: std.types.NonEmptyStr }
 
 fn encode_waiting(record: CallerWorkRecord) -> WaitingWire {
   let work_s = record.work as String
   let seat_empty = match record.seat {
-    Absent => false
-    Present { value: held } => (held.reservation as String) == "" || (held.partition as String) == ""
+    std.optional.Absent => false
+    std.optional.Present { value: held } => (held.reservation as String) == "" || (held.partition as String) == ""
   }
   if work_s == "" {
-    WaitingWireUnencodable { reason: "logical work id is empty" as NonEmptyStr }
+    WaitingWireUnencodable { reason: "logical work id is empty" as std.types.NonEmptyStr }
   } else if seat_empty {
-    WaitingWireUnencodable { reason: "seat reservation or partition is empty" as NonEmptyStr }
+    WaitingWireUnencodable { reason: "seat reservation or partition is empty" as std.types.NonEmptyStr }
   } else {
-    let text = serialize_json(v: encode_waiting_value(record: record))
+    let text = extdeps.languages.json.emit.serialize_json(v: encode_waiting_value(record: record))
     if text == "" {
-      WaitingWireUnencodable { reason: "json emit produced an empty payload" as NonEmptyStr }
+      WaitingWireUnencodable { reason: "json emit produced an empty payload" as std.types.NonEmptyStr }
     } else {
-      WaitingWireEncoded { payload: text as NonEmptyStr }
+      WaitingWireEncoded { payload: text as std.types.NonEmptyStr }
     }
   }
 }
 
-fn required_json_string(obj: JsonValue, key: String) -> String? {
-  match json_field_string(obj: obj, key: key) {
-    FieldRead { value: s } => if s == "" { none } else { Present { value: s } }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+fn required_json_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: s } => if s == "" { none } else { std.optional.Present { value: s } }
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
-fn required_json_nat(obj: JsonValue, key: String) -> Nat? {
-  match json_field_nat(obj: obj, key: key) {
-    FieldRead { value: n } => Present { value: n }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+fn required_json_nat(obj: extdeps.languages.json.emit.JsonValue, key: String) -> std.nat.Nat? {
+  match extdeps.languages.json.parse.json_field_nat(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: n } => std.optional.Present { value: n }
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
-fn required_json_bool(obj: JsonValue, key: String) -> Bool? {
-  match json_field_bool(obj: obj, key: key) {
-    FieldRead { value: b } => Present { value: b }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+fn required_json_bool(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Bool? {
+  match extdeps.languages.json.parse.json_field_bool(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: b } => std.optional.Present { value: b }
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
-fn required_json_object(obj: JsonValue, key: String) -> JsonValue? {
-  match json_field(obj: obj, key: key) {
-    FieldRead { value: v } =>
+fn required_json_object(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonObject { members: _ } => Present { value: v }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => std.optional.Present { value: v }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
       }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
-fn decode_phase(obj: JsonValue) -> CallerWorkPhase? {
-  match json_field_string(obj: obj, key: "kind") {
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
-    FieldRead { value: kind } =>
+fn decode_phase(obj: extdeps.languages.json.emit.JsonValue) -> CallerWorkPhase? {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: "kind") {
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldRead { value: kind } =>
       if kind == "waiting" {
-        Present { value: WorkWaiting }
+        std.optional.Present { value: WorkWaiting }
       } else if kind == "completed" {
-        Present { value: WorkCompleted }
+        std.optional.Present { value: WorkCompleted }
       } else if kind == "cancelled" {
-        Present { value: WorkCancelled }
+        std.optional.Present { value: WorkCancelled }
       } else if kind == "recovery_bound_exceeded" {
         match required_json_nat(obj: obj, key: "probes_succeeded") {
-          Absent => none
-          Present { value: probes } =>
+          std.optional.Absent => none
+          std.optional.Present { value: probes } =>
             match required_json_nat(obj: obj, key: "requests_failed") {
-              Absent => none
-              Present { value: requests } =>
-                Present {
+              std.optional.Absent => none
+              std.optional.Present { value: requests } =>
+                std.optional.Present {
                   value: WorkRecoveryBoundExceeded {
                     deficit: RecoveryBoundDeficit { probes_succeeded: probes, requests_failed: requests },
                   },
@@ -368,17 +338,17 @@ fn decode_phase(obj: JsonValue) -> CallerWorkPhase? {
   }
 }
 
-fn decode_recovery_event(v: JsonValue) -> RecoveryEvent? {
+fn decode_recovery_event(v: extdeps.languages.json.emit.JsonValue) -> RecoveryEvent? {
   match required_json_string(obj: v, key: "kind") {
-    Absent => none
-    Present { value: kind } =>
+    std.optional.Absent => none
+    std.optional.Present { value: kind } =>
       match required_json_bool(obj: v, key: "succeeded") {
-        Absent => none
-        Present { value: succeeded } =>
+        std.optional.Absent => none
+        std.optional.Present { value: succeeded } =>
           if kind == "probe" {
-            Present { value: RecoveryEvent { kind: RecoveryProbe, succeeded: succeeded } }
+            std.optional.Present { value: RecoveryEvent { kind: RecoveryProbe, succeeded: succeeded } }
           } else if kind == "request" {
-            Present { value: RecoveryEvent { kind: RecoveryRequest, succeeded: succeeded } }
+            std.optional.Present { value: RecoveryEvent { kind: RecoveryRequest, succeeded: succeeded } }
           } else {
             none
           }
@@ -386,31 +356,31 @@ fn decode_recovery_event(v: JsonValue) -> RecoveryEvent? {
   }
 }
 
-fn decode_recovery_events(obj: JsonValue) -> List<RecoveryEvent>? {
-  match json_field(obj: obj, key: "recovery") {
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
-    FieldRead { value: v } =>
+fn decode_recovery_events(obj: extdeps.languages.json.emit.JsonValue) -> std.types.List<RecoveryEvent>? {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "recovery") {
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: es } =>
+        extdeps.languages.json.emit.JsonArray { elements: es } =>
           fold(
             es,
-            init: Present { value: [] as List<RecoveryEvent> },
+            init: std.optional.Present { value: [] as std.types.List<RecoveryEvent> },
             f: (acc, e) =>
               match acc {
-                Absent => none
-                Present { value: xs } =>
+                std.optional.Absent => none
+                std.optional.Present { value: xs } =>
                   match decode_recovery_event(v: e) {
-                    Absent => none
-                    Present { value: event } => Present { value: concat(xs, [event]) }
+                    std.optional.Absent => none
+                    std.optional.Present { value: event } => std.optional.Present { value: concat(xs, [event]) }
                   }
               },
           )
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
   }
 }
@@ -420,46 +390,46 @@ type SeatDecoded
   | SeatDecodedPresent { seat: SeatRef }
   | SeatDecodedMalformed
 
-fn decode_seat(obj: JsonValue) -> SeatDecoded {
-  match json_field_string(obj: obj, key: "reservation") {
-    FieldAbsent => match json_field_string(obj: obj, key: "partition") {
-      FieldAbsent => SeatDecodedAbsent
-      FieldRead { value: _ } => SeatDecodedMalformed
-      FieldMalformed { cause: _ } => SeatDecodedMalformed
+fn decode_seat(obj: extdeps.languages.json.emit.JsonValue) -> SeatDecoded {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: "reservation") {
+    extdeps.languages.json.parse.FieldAbsent => match extdeps.languages.json.parse.json_field_string(obj: obj, key: "partition") {
+      extdeps.languages.json.parse.FieldAbsent => SeatDecodedAbsent
+      extdeps.languages.json.parse.FieldRead { value: _ } => SeatDecodedMalformed
+      extdeps.languages.json.parse.FieldMalformed { cause: _ } => SeatDecodedMalformed
     }
-    FieldMalformed { cause: _ } => SeatDecodedMalformed
-    FieldRead { value: r } => match required_json_string(obj: obj, key: "partition") {
-      Absent => SeatDecodedMalformed
-      Present { value: part } => if r == "" { SeatDecodedMalformed } else {
-        SeatDecodedPresent { seat: SeatRef { partition: part as PartitionId, reservation: r as ReservationRef } }
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => SeatDecodedMalformed
+    extdeps.languages.json.parse.FieldRead { value: r } => match required_json_string(obj: obj, key: "partition") {
+      std.optional.Absent => SeatDecodedMalformed
+      std.optional.Present { value: part } => if r == "" { SeatDecodedMalformed } else {
+        SeatDecodedPresent { seat: SeatRef { partition: part as product.capacity.event_chain.PartitionId, reservation: r as product.fabric.execution.ReservationRef } }
       }
     }
   }
 }
 
-fn decode_waiting_value(obj: JsonValue) -> CallerWorkRecord? {
+fn decode_waiting_value(obj: extdeps.languages.json.emit.JsonValue) -> CallerWorkRecord? {
   match required_json_string(obj: obj, key: "work") {
-    Absent => none
-    Present { value: work_s } =>
+    std.optional.Absent => none
+    std.optional.Present { value: work_s } =>
       match decode_seat(obj: obj) {
         SeatDecodedMalformed => none
         SeatDecodedAbsent => decode_waiting_rest(obj: obj, work_s: work_s, seat: none)
-        SeatDecodedPresent { seat: held } => decode_waiting_rest(obj: obj, work_s: work_s, seat: Present { value: held })
+        SeatDecodedPresent { seat: held } => decode_waiting_rest(obj: obj, work_s: work_s, seat: std.optional.Present { value: held })
       }
   }
 }
 
-fn decode_waiting_rest(obj: JsonValue, work_s: String, seat: SeatRef?) -> CallerWorkRecord? {
+fn decode_waiting_rest(obj: extdeps.languages.json.emit.JsonValue, work_s: String, seat: SeatRef?) -> CallerWorkRecord? {
   match required_json_object(obj: obj, key: "phase") {
-    Absent => none
-    Present { value: phase_obj } =>
+    std.optional.Absent => none
+    std.optional.Present { value: phase_obj } =>
       match decode_phase(obj: phase_obj) {
-        Absent => none
-        Present { value: phase } =>
+        std.optional.Absent => none
+        std.optional.Present { value: phase } =>
           match decode_recovery_events(obj: obj) {
-            Absent => none
-            Present { value: recovery } =>
-              Present {
+            std.optional.Absent => none
+            std.optional.Present { value: recovery } =>
+              std.optional.Present {
                 value: CallerWorkRecord {
                   work: work_s as LogicalWorkId,
                   seat: seat,
@@ -472,10 +442,10 @@ fn decode_waiting_rest(obj: JsonValue, work_s: String, seat: SeatRef?) -> Caller
   }
 }
 
-fn decode_waiting(payload: NonEmptyStr) -> CallerWorkRecord? {
-  match parse_json_document(s: payload as String) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: v } => decode_waiting_value(obj: v)
+fn decode_waiting(payload: std.types.NonEmptyStr) -> CallerWorkRecord? {
+  match extdeps.languages.json.parse.parse_json_document(s: payload as String) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => decode_waiting_value(obj: v)
   }
 }
 
@@ -484,71 +454,71 @@ type DurablePersistStanding
   | DurablePhasePersisted { record: CallerWorkRecord }
   | DurablePersistIdempotent { record: CallerWorkRecord }
   | DurablePersistRefusedTerminal { phase: CallerWorkPhase }
-  | DurablePersistStoreRefused { detail: NonEmptyStr }
+  | DurablePersistStoreRefused { detail: std.types.NonEmptyStr }
   | DurablePersistKeyNotSlotAddressable { work: LogicalWorkId }
-  | DurablePersistPayloadUnencodable { reason: NonEmptyStr }
+  | DurablePersistPayloadUnencodable { reason: std.types.NonEmptyStr }
   | DurablePersistUnknownWork
   | DurablePersistDuplicate
 
-fn persist_waiting_on_store(root: NonEmptyStr, record: CallerWorkRecord) -> DurablePersistStanding
+fn persist_waiting_on_store(root: std.types.NonEmptyStr, record: CallerWorkRecord) -> DurablePersistStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable"),
-    decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_idempotent_on_store"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_idempotent_on_store"),
   ]
 {
-  let key = record.work as NonEmptyStr
+  let key = record.work as std.types.NonEmptyStr
   match encode_waiting(record: record) {
     WaitingWireUnencodable { reason: reason } => DurablePersistPayloadUnencodable { reason: reason }
     WaitingWireEncoded { payload: payload } =>
-      match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: payload) {
-        DerivedPayloadKeyNotSlotAddressable { key: _ } => DurablePersistKeyNotSlotAddressable { work: record.work }
-        DerivedPayloadAdmitted { verified: v } =>
-          match file_compare_and_set(root: root, publication: DefaultAccessCreateOnly, verified: v) {
-            CasCommitted { committed: _ } => DurableWaitingPersisted { record: record }
-            CasPreconditionFailed { expected: _, observed: observed } =>
+      match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: payload) {
+        gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => DurablePersistKeyNotSlotAddressable { work: record.work }
+        gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+          match gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v) {
+            std.durable_compare_and_set.CasCommitted { committed: _ } => DurableWaitingPersisted { record: record }
+            std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: observed } =>
               match observed {
-                CasReadableAbsent => DurablePersistStoreRefused {
-                  detail: "store reported the slot absent after refusing the write" as NonEmptyStr
+                std.durable_compare_and_set.CasReadableAbsent => DurablePersistStoreRefused {
+                  detail: "store reported the slot absent after refusing the write" as std.types.NonEmptyStr
                 }
-                CasReadablePresent { version: held } =>
+                std.durable_compare_and_set.CasReadablePresent { version: held } =>
                   if held.value == payload {
                     DurablePersistIdempotent { record: record }
                   } else {
-                    DurablePersistStoreRefused { detail: "slot already holds a different record" as NonEmptyStr }
+                    DurablePersistStoreRefused { detail: "slot already holds a different record" as std.types.NonEmptyStr }
                   }
               }
-            CasStoreRefused { cause: _ } => DurablePersistStoreRefused {
-              detail: "file compare-and-set refused the persist" as NonEmptyStr
+            std.durable_compare_and_set.CasStoreRefused { cause: _ } => DurablePersistStoreRefused {
+              detail: "file compare-and-set refused the persist" as std.types.NonEmptyStr
             }
           }
       }
   }
 }
 
-fn persist_waiting_idempotent_on_store(root: NonEmptyStr, record: CallerWorkRecord) -> DurablePersistStanding
+fn persist_waiting_idempotent_on_store(root: std.types.NonEmptyStr, record: CallerWorkRecord) -> DurablePersistStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable"),
   ]
 {
-  let key = record.work as NonEmptyStr
+  let key = record.work as std.types.NonEmptyStr
   match encode_waiting(record: record) {
     WaitingWireUnencodable { reason: reason } => DurablePersistPayloadUnencodable { reason: reason }
     WaitingWireEncoded { payload: payload } =>
-      if !cas_key_is_slot_addressable(key: key) {
+      if !gunbc.durable_cas_file_store.cas_key_is_slot_addressable(key: key) {
         DurablePersistKeyNotSlotAddressable { work: record.work }
       } else {
-        match observe_cas_slot_state(root: root, key: key) {
-          CasObservedUnreadable { cause: c } => DurablePersistStoreRefused {
-            detail: cas_unreadable_slot_detail(cause: c) as NonEmptyStr
+        match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: key) {
+          std.durable_compare_and_set.CasObservedUnreadable { cause: c } => DurablePersistStoreRefused {
+            detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c) as std.types.NonEmptyStr
           }
-          CasObservedReadable { readable: readable } =>
+          std.durable_compare_and_set.CasObservedReadable { readable: readable } =>
             match readable {
-              CasReadableAbsent => persist_waiting_on_store(root: root, record: record)
-              CasReadablePresent { version: held } =>
+              std.durable_compare_and_set.CasReadableAbsent => persist_waiting_on_store(root: root, record: record)
+              std.durable_compare_and_set.CasReadablePresent { version: held } =>
                 if held.value == payload {
                   DurablePersistIdempotent { record: record }
                 } else {
-                  DurablePersistStoreRefused { detail: "slot already holds a different record" as NonEmptyStr }
+                  DurablePersistStoreRefused { detail: "slot already holds a different record" as std.types.NonEmptyStr }
                 }
             }
         }
@@ -557,29 +527,29 @@ fn persist_waiting_idempotent_on_store(root: NonEmptyStr, record: CallerWorkReco
 }
 
 type DurableSlotObservation
-  = DurableSlotPresent { record: CallerWorkRecord, generation: CasGeneration }
+  = DurableSlotPresent { record: CallerWorkRecord, generation: std.durable_compare_and_set.CasGeneration }
   | DurableSlotAbsent
-  | DurableSlotUnreadable { detail: NonEmptyStr }
+  | DurableSlotUnreadable { detail: std.types.NonEmptyStr }
   | DurableSlotUndecodable
   | DurableSlotWorkMismatch
   | DurableSlotKeyNotSlotAddressable { work: LogicalWorkId }
 
-fn observe_durable_record(root: NonEmptyStr, work: LogicalWorkId) -> DurableSlotObservation {
-  let key = work as NonEmptyStr
-  if !cas_key_is_slot_addressable(key: key) {
+fn observe_durable_record(root: std.types.NonEmptyStr, work: LogicalWorkId) -> DurableSlotObservation {
+  let key = work as std.types.NonEmptyStr
+  if !gunbc.durable_cas_file_store.cas_key_is_slot_addressable(key: key) {
     DurableSlotKeyNotSlotAddressable { work: work }
   } else {
-    match observe_cas_slot_state(root: root, key: key) {
-      CasObservedUnreadable { cause: c } => DurableSlotUnreadable {
-        detail: cas_unreadable_slot_detail(cause: c) as NonEmptyStr
+    match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: key) {
+      std.durable_compare_and_set.CasObservedUnreadable { cause: c } => DurableSlotUnreadable {
+        detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c) as std.types.NonEmptyStr
       }
-      CasObservedReadable { readable: readable } =>
+      std.durable_compare_and_set.CasObservedReadable { readable: readable } =>
         match readable {
-          CasReadableAbsent => DurableSlotAbsent
-          CasReadablePresent { version: held } =>
+          std.durable_compare_and_set.CasReadableAbsent => DurableSlotAbsent
+          std.durable_compare_and_set.CasReadablePresent { version: held } =>
             match decode_waiting(payload: held.value) {
-              Absent => DurableSlotUndecodable
-              Present { value: record } =>
+              std.optional.Absent => DurableSlotUndecodable
+              std.optional.Present { value: record } =>
                 if logical_work_eq(a: record.work, b: work) {
                   DurableSlotPresent { record: record, generation: held.generation }
                 } else {
@@ -596,44 +566,44 @@ fn singleton_snapshot(record: CallerWorkRecord) -> CallerBacklogSnapshot {
 }
 
 fn persist_derived_phase(
-  root: NonEmptyStr,
-  generation: CasGeneration,
+  root: std.types.NonEmptyStr,
+  generation: std.durable_compare_and_set.CasGeneration,
   record: CallerWorkRecord,
 ) -> DurablePersistStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "cancel_work_durable"),
-    decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "rebind_reservation_durable"),
-    decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "commit_attempt_durable"),
-    decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "note_recovery_durable"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "cancel_work_durable"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "rebind_reservation_durable"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "commit_attempt_durable"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "note_recovery_durable"),
   ]
 {
-  let key = record.work as NonEmptyStr
+  let key = record.work as std.types.NonEmptyStr
   match encode_waiting(record: record) {
     WaitingWireUnencodable { reason: reason } => DurablePersistPayloadUnencodable { reason: reason }
     WaitingWireEncoded { payload: payload } =>
-      match admit_cas_attempt_for_derived_payload(
+      match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
         key: key,
-        expected: ExpectSlotGeneration { generation: generation },
+        expected: (std.durable_compare_and_set.ExpectSlotGeneration { generation: generation }),
         proposed: payload,
       ) {
-        DerivedPayloadKeyNotSlotAddressable { key: _ } => DurablePersistKeyNotSlotAddressable { work: record.work }
-        DerivedPayloadAdmitted { verified: v } =>
-          match file_compare_and_set(root: root, publication: DefaultAccessCreateOnly, verified: v) {
-            CasCommitted { committed: _ } => DurablePhasePersisted { record: record }
-            CasPreconditionFailed { expected: _, observed: observed } =>
+        gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => DurablePersistKeyNotSlotAddressable { work: record.work }
+        gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+          match gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v) {
+            std.durable_compare_and_set.CasCommitted { committed: _ } => DurablePhasePersisted { record: record }
+            std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: observed } =>
               match observed {
-                CasReadableAbsent => DurablePersistStoreRefused {
-                  detail: "store reported the slot absent after refusing the write" as NonEmptyStr
+                std.durable_compare_and_set.CasReadableAbsent => DurablePersistStoreRefused {
+                  detail: "store reported the slot absent after refusing the write" as std.types.NonEmptyStr
                 }
-                CasReadablePresent { version: held } =>
+                std.durable_compare_and_set.CasReadablePresent { version: held } =>
                   if held.value == payload {
                     DurablePersistIdempotent { record: record }
                   } else {
-                    DurablePersistStoreRefused { detail: "slot already holds a different record" as NonEmptyStr }
+                    DurablePersistStoreRefused { detail: "slot already holds a different record" as std.types.NonEmptyStr }
                   }
               }
-            CasStoreRefused { cause: _ } => DurablePersistStoreRefused {
-              detail: "file compare-and-set refused the persist" as NonEmptyStr
+            std.durable_compare_and_set.CasStoreRefused { cause: _ } => DurablePersistStoreRefused {
+              detail: "file compare-and-set refused the persist" as std.types.NonEmptyStr
             }
           }
       }
@@ -641,7 +611,7 @@ fn persist_derived_phase(
 }
 
 fn persist_waiting_durable(
-  root: NonEmptyStr,
+  root: std.types.NonEmptyStr,
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
   seat: SeatRef?,
@@ -658,7 +628,7 @@ type DurableResumeStanding
   = DurableResumedWaiting { record: CallerWorkRecord }
   | DurableResumedTerminal { phase: CallerWorkPhase }
   | DurableResumeUnknownWork
-  | DurableResumeStoreUnreadable { detail: NonEmptyStr }
+  | DurableResumeStoreUnreadable { detail: std.types.NonEmptyStr }
   | DurableResumePayloadUndecodable
   | DurableResumeWorkMismatch
 
@@ -671,14 +641,14 @@ fn resume_standing_of(record: CallerWorkRecord) -> DurableResumeStanding {
   }
 }
 
-fn resume_waiting_durable(root: NonEmptyStr, work: LogicalWorkId) -> DurableResumeStanding {
+fn resume_waiting_durable(root: std.types.NonEmptyStr, work: LogicalWorkId) -> DurableResumeStanding {
   match observe_durable_record(root: root, work: work) {
     DurableSlotAbsent => DurableResumeUnknownWork
     DurableSlotUnreadable { detail: d } => DurableResumeStoreUnreadable { detail: d }
     DurableSlotUndecodable => DurableResumePayloadUndecodable
     DurableSlotWorkMismatch => DurableResumeWorkMismatch
     DurableSlotKeyNotSlotAddressable { work: _ } => DurableResumeStoreUnreadable {
-      detail: "work id is not a slot-addressable CAS key" as NonEmptyStr
+      detail: "work id is not a slot-addressable CAS key" as std.types.NonEmptyStr
     }
     DurableSlotPresent { record: r, generation: _ } => resume_standing_of(record: r)
   }
@@ -694,7 +664,7 @@ type ReadyOffer
 fn offer_against_ready_supply(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
-  ready: Nat,
+  ready: std.nat.Nat,
 ) -> ReadyOffer {
   match lookup_record(snapshot: snapshot, work: work) {
     CallerRecordAbsent => SupplyUnknownWork
@@ -728,7 +698,7 @@ fn apply_ready_supply_law(
   law: ReadySupplyLaw,
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
-  ready: Nat,
+  ready: std.nat.Nat,
 ) -> CallerBacklogSnapshot {
   match offer_against_ready_supply(snapshot: snapshot, work: work, ready: ready) {
     SupplyReady { record: _ } => snapshot
@@ -746,7 +716,7 @@ fn apply_ready_supply_law(
 fn apply_ready_supply(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
-  ready: Nat,
+  ready: std.nat.Nat,
 ) -> CallerBacklogSnapshot {
   apply_ready_supply_law(law: KeepWaitingAcrossZeroSupply, snapshot: snapshot, work: work, ready: ready)
 }
@@ -754,7 +724,7 @@ fn apply_ready_supply(
 fn waiting_survives_ready_supply(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
-  supplies: List<Nat>,
+  supplies: std.types.List<std.nat.Nat>,
 ) -> ResumeStanding {
   let still = fold(supplies, init: snapshot, f: (acc, n) => apply_ready_supply(snapshot: acc, work: work, ready: n))
   resume_from_snapshot(snapshot: still, work: work)
@@ -768,21 +738,21 @@ type AttemptCommit
   | AttemptDuplicate
 
 type AttemptFence
-  = ComputeCellFence { account: MoneyAccount, fence: Fence }
-  | SeatLeaseFence { grant: LeaseGrant, holder: Fence, at: EpochSecs }
+  = ComputeCellFence { account: product.fabric.budget.MoneyAccount, fence: std.durable_fence.Fence }
+  | SeatLeaseFence { grant: product.capacity.lease.LeaseGrant, holder: std.durable_fence.Fence, at: std.types.EpochSecs }
 
-fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Bool {
+fn attempt_fence_admits(fence: AttemptFence, reservation: product.fabric.execution.ReservationRef) -> Bool {
   match fence {
     ComputeCellFence { account: a, fence: p } =>
-      match held_money_generation(a: a, reference: reservation) {
-        Present { value: h } => fence_admits_current(
-          current: money_fence_of(account: a.account, reference: reservation, generation: h), presented: p)
-        Absent => false
+      match product.fabric.budget.held_money_generation(a: a, reference: reservation) {
+        std.optional.Present { value: h } => std.durable_fence.fence_admits_current(
+          current: product.fabric.budget.money_fence_of(account: a.account, reference: reservation, generation: h), presented: p)
+        std.optional.Absent => false
       }
     SeatLeaseFence { grant: g, holder: h, at: now } =>
       (g.reference as String) == (reservation as String)
-        && !lease_grant_expired_at(grant: g, at: now)
-        && fence_admits_current(current: g.fence, presented: h)
+        && !product.capacity.lease.lease_grant_expired_at(grant: g, at: now)
+        && std.durable_fence.fence_admits_current(current: g.fence, presented: h)
   }
 }
 
@@ -798,8 +768,8 @@ fn commit_attempt(
       match head.phase {
         WorkWaiting =>
           if !(match head.seat {
-            Absent => false
-            Present { value: held } => attempt_fence_admits(fence: fence, reservation: held.reservation)
+            std.optional.Absent => false
+            std.optional.Present { value: held } => attempt_fence_admits(fence: fence, reservation: held.reservation)
           }) {
             AttemptFenceRefused
           } else {
@@ -870,11 +840,11 @@ type DurableCancelStanding
   = DurableCancelled { record: CallerWorkRecord }
   | DurableCancelAlreadyTerminal { phase: CallerWorkPhase }
   | DurableCancelUnknownWork
-  | DurableCancelStoreRefused { detail: NonEmptyStr }
+  | DurableCancelStoreRefused { detail: std.types.NonEmptyStr }
   | DurableCancelKeyNotSlotAddressable { work: LogicalWorkId }
 
 fn cancel_work_durable(
-  root: NonEmptyStr,
+  root: std.types.NonEmptyStr,
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
 ) -> DurableCancelStanding {
@@ -882,17 +852,17 @@ fn cancel_work_durable(
     DurableSlotAbsent => DurableCancelUnknownWork
     DurableSlotUnreadable { detail: d } => DurableCancelStoreRefused { detail: d }
     DurableSlotUndecodable => DurableCancelStoreRefused {
-      detail: "slot payload is not a waiting record" as NonEmptyStr
+      detail: "slot payload is not a waiting record" as std.types.NonEmptyStr
     }
     DurableSlotWorkMismatch => DurableCancelStoreRefused {
-      detail: "slot payload names different work" as NonEmptyStr
+      detail: "slot payload names different work" as std.types.NonEmptyStr
     }
     DurableSlotKeyNotSlotAddressable { work: w } => DurableCancelKeyNotSlotAddressable { work: w }
     DurableSlotPresent { record: held, generation: g } =>
       match cancel_work(snapshot: singleton_snapshot(record: held), work: work) {
         CancelUnknownWork => DurableCancelUnknownWork
         CancelDuplicate => DurableCancelStoreRefused {
-          detail: "snapshot has duplicate records for this work" as NonEmptyStr
+          detail: "snapshot has duplicate records for this work" as std.types.NonEmptyStr
         }
         CancelAlreadyTerminal { phase: p } => DurableCancelAlreadyTerminal { phase: p }
         CancelledWaiting { record: next } =>
@@ -906,7 +876,7 @@ fn cancel_work_durable(
             DurablePersistPayloadUnencodable { reason: r } => DurableCancelStoreRefused { detail: r }
             DurablePersistUnknownWork => DurableCancelUnknownWork
             DurablePersistDuplicate => DurableCancelStoreRefused {
-              detail: "snapshot has duplicate records for this work" as NonEmptyStr
+              detail: "snapshot has duplicate records for this work" as std.types.NonEmptyStr
             }
           }
       }
@@ -931,7 +901,7 @@ fn rebind_reservation(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, expe
             ReservationRebound {
               record: CallerWorkRecord {
                 work: head.work,
-                seat: Present { value: next },
+                seat: std.optional.Present { value: next },
                 phase: WorkWaiting,
                 recovery: head.recovery,
               },
@@ -951,27 +921,27 @@ type DurableRebindStanding
   | DurableRebindRefusedTerminal { phase: CallerWorkPhase }
   | DurableRebindPredecessorMismatch { held: SeatRef? }
   | DurableRebindUnknownWork
-  | DurableRebindStoreRefused { detail: NonEmptyStr }
+  | DurableRebindStoreRefused { detail: std.types.NonEmptyStr }
   | DurableRebindKeyNotSlotAddressable { work: LogicalWorkId }
 
 fn rebind_reservation_durable(
-  root: NonEmptyStr,
+  root: std.types.NonEmptyStr,
   work: LogicalWorkId,
   expected: SeatRef?,
   next: SeatRef,
 ) -> DurableRebindStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.harness.harness_seat", decl_name: "harness_claim_seat"),
+    std.decl_ref.decl_ref(module_path: "gunbc.harness.harness_seat", decl_name: "harness_claim_seat"),
   ]
 {
   match observe_durable_record(root: root, work: work) {
     DurableSlotAbsent => DurableRebindUnknownWork
     DurableSlotUnreadable { detail: d } => DurableRebindStoreRefused { detail: d }
     DurableSlotUndecodable => DurableRebindStoreRefused {
-      detail: "slot payload is not a waiting record" as NonEmptyStr
+      detail: "slot payload is not a waiting record" as std.types.NonEmptyStr
     }
     DurableSlotWorkMismatch => DurableRebindStoreRefused {
-      detail: "slot payload names different work" as NonEmptyStr
+      detail: "slot payload names different work" as std.types.NonEmptyStr
     }
     DurableSlotKeyNotSlotAddressable { work: w } => DurableRebindKeyNotSlotAddressable { work: w }
     DurableSlotPresent { record: held, generation: g } =>
@@ -979,7 +949,7 @@ fn rebind_reservation_durable(
         RebindUnknownWork => DurableRebindUnknownWork
         RebindPredecessorMismatch { held: h } => DurableRebindPredecessorMismatch { held: h }
         RebindDuplicate => DurableRebindStoreRefused {
-          detail: "snapshot has duplicate records for this work" as NonEmptyStr
+          detail: "snapshot has duplicate records for this work" as std.types.NonEmptyStr
         }
         RebindRefusedTerminal { phase: p } => DurableRebindRefusedTerminal { phase: p }
         ReservationRebound { record: next } =>
@@ -993,7 +963,7 @@ fn rebind_reservation_durable(
             DurablePersistPayloadUnencodable { reason: r } => DurableRebindStoreRefused { detail: r }
             DurablePersistUnknownWork => DurableRebindUnknownWork
             DurablePersistDuplicate => DurableRebindStoreRefused {
-              detail: "snapshot has duplicate records for this work" as NonEmptyStr
+              detail: "snapshot has duplicate records for this work" as std.types.NonEmptyStr
             }
           }
       }
@@ -1005,11 +975,11 @@ type DurableAttemptStanding
   | DurableAttemptFenceRefused
   | DurableAttemptNotWaiting { phase: CallerWorkPhase }
   | DurableAttemptUnknownWork
-  | DurableAttemptStoreRefused { detail: NonEmptyStr }
+  | DurableAttemptStoreRefused { detail: std.types.NonEmptyStr }
   | DurableAttemptKeyNotSlotAddressable { work: LogicalWorkId }
 
 fn commit_attempt_durable(
-  root: NonEmptyStr,
+  root: std.types.NonEmptyStr,
   snapshot: CallerBacklogSnapshot,
   fence: AttemptFence,
   work: LogicalWorkId,
@@ -1018,10 +988,10 @@ fn commit_attempt_durable(
     DurableSlotAbsent => DurableAttemptUnknownWork
     DurableSlotUnreadable { detail: d } => DurableAttemptStoreRefused { detail: d }
     DurableSlotUndecodable => DurableAttemptStoreRefused {
-      detail: "slot payload is not a waiting record" as NonEmptyStr
+      detail: "slot payload is not a waiting record" as std.types.NonEmptyStr
     }
     DurableSlotWorkMismatch => DurableAttemptStoreRefused {
-      detail: "slot payload names different work" as NonEmptyStr
+      detail: "slot payload names different work" as std.types.NonEmptyStr
     }
     DurableSlotKeyNotSlotAddressable { work: w } => DurableAttemptKeyNotSlotAddressable { work: w }
     DurableSlotPresent { record: held, generation: g } =>
@@ -1032,7 +1002,7 @@ fn commit_attempt_durable(
       ) {
         AttemptUnknownWork => DurableAttemptUnknownWork
         AttemptDuplicate => DurableAttemptStoreRefused {
-          detail: "snapshot has duplicate records for this work" as NonEmptyStr
+          detail: "snapshot has duplicate records for this work" as std.types.NonEmptyStr
         }
         AttemptFenceRefused => DurableAttemptFenceRefused
         AttemptNotWaiting { phase: p } => DurableAttemptNotWaiting { phase: p }
@@ -1047,7 +1017,7 @@ fn commit_attempt_durable(
             DurablePersistPayloadUnencodable { reason: r } => DurableAttemptStoreRefused { detail: r }
             DurablePersistUnknownWork => DurableAttemptUnknownWork
             DurablePersistDuplicate => DurableAttemptStoreRefused {
-              detail: "snapshot has duplicate records for this work" as NonEmptyStr
+              detail: "snapshot has duplicate records for this work" as std.types.NonEmptyStr
             }
           }
       }
@@ -1058,25 +1028,25 @@ fn is_failed_request(event: RecoveryEvent) -> Bool {
   event.kind == RecoveryRequest && !event.succeeded
 }
 
-fn recovery_event_count(events: List<RecoveryEvent>, pred: fn(RecoveryEvent) -> Bool) -> Nat {
-  fold(filter(events, pred), init: Zero, f: (acc, _) => Succ { prev: acc })
+fn recovery_event_count(events: std.types.List<RecoveryEvent>, pred: fn(RecoveryEvent) -> Bool) -> std.nat.Nat {
+  fold(filter(events, pred), init: std.nat.Zero, f: (acc, _) => std.nat.Succ { prev: acc })
 }
 
-fn recovery_bound_deficit(events: List<RecoveryEvent>) -> RecoveryBoundDeficit {
+fn recovery_bound_deficit(events: std.types.List<RecoveryEvent>) -> RecoveryBoundDeficit {
   RecoveryBoundDeficit {
     probes_succeeded: recovery_event_count(events: events, pred: e => e.kind == RecoveryProbe && e.succeeded),
     requests_failed: recovery_event_count(events: events, pred: e => is_failed_request(event: e)),
   }
 }
 
-fn recovery_deficit_text(deficit: RecoveryBoundDeficit) -> NonEmptyStr {
+fn recovery_deficit_text(deficit: RecoveryBoundDeficit) -> std.types.NonEmptyStr {
   join([
     "recovery bound exhausted across the logical work's whole history; probes succeeded: ",
     to_string(deficit.probes_succeeded as Int),
     "; requests failed: ",
     to_string(deficit.requests_failed as Int),
     "; probe success is not a request completion and does not reset the bound",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 type RecoveryStanding
@@ -1090,7 +1060,7 @@ fn note_recovery(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
   event: RecoveryEvent,
-  bound: Nat,
+  bound: std.nat.Nat,
 ) -> RecoveryStanding {
   match lookup_record(snapshot: snapshot, work: work) {
     CallerRecordAbsent => RecoveryUnknownWork
@@ -1099,7 +1069,7 @@ fn note_recovery(
       match head.phase {
         WorkWaiting => {
           let next_events = concat(head.recovery, [event])
-          let next_phase = if length(next_events) >= bound && is_failed_request(event: event) {
+          let next_phase = if std.algebra.length(next_events) >= bound && is_failed_request(event: event) {
             WorkRecoveryBoundExceeded { deficit: recovery_bound_deficit(events: next_events) }
           } else {
             WorkWaiting
@@ -1135,20 +1105,20 @@ fn snapshot_after_recovery(snapshot: CallerBacklogSnapshot, standing: RecoverySt
 }
 
 fn note_recovery_durable(
-  root: NonEmptyStr,
+  root: std.types.NonEmptyStr,
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
   event: RecoveryEvent,
-  bound: Nat,
+  bound: std.nat.Nat,
 ) -> DurablePersistStanding {
   match observe_durable_record(root: root, work: work) {
     DurableSlotAbsent => DurablePersistUnknownWork
     DurableSlotUnreadable { detail: d } => DurablePersistStoreRefused { detail: d }
     DurableSlotUndecodable => DurablePersistStoreRefused {
-      detail: "slot payload is not a waiting record" as NonEmptyStr
+      detail: "slot payload is not a waiting record" as std.types.NonEmptyStr
     }
     DurableSlotWorkMismatch => DurablePersistStoreRefused {
-      detail: "slot payload names different work" as NonEmptyStr
+      detail: "slot payload names different work" as std.types.NonEmptyStr
     }
     DurableSlotKeyNotSlotAddressable { work: w } => DurablePersistKeyNotSlotAddressable { work: w }
     DurableSlotPresent { record: held, generation: g } =>
@@ -1169,35 +1139,35 @@ fn note_recovery_durable(
 
 type CallerRetryDisposition
   = RetryComeBack { work: LogicalWorkId }
-  | RetryTerminal { work: LogicalWorkId, cause: NonEmptyStr }
+  | RetryTerminal { work: LogicalWorkId, cause: std.types.NonEmptyStr }
 
 fn caller_retry_disposition(record: CallerWorkRecord) -> CallerRetryDisposition {
   match record.phase {
     WorkWaiting => RetryComeBack { work: record.work }
-    WorkCompleted => RetryTerminal { work: record.work, cause: "logical work already completed" as NonEmptyStr }
-    WorkCancelled => RetryTerminal { work: record.work, cause: "cancellation is terminal" as NonEmptyStr }
+    WorkCompleted => RetryTerminal { work: record.work, cause: "logical work already completed" as std.types.NonEmptyStr }
+    WorkCancelled => RetryTerminal { work: record.work, cause: "cancellation is terminal" as std.types.NonEmptyStr }
     WorkRecoveryBoundExceeded { deficit: d } => RetryTerminal { work: record.work, cause: recovery_deficit_text(deficit: d) }
   }
 }
 
-data persist_before_offer_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable")
-data retriable_refusal_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "caller_retry_disposition")
-data stable_turn_identity_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "resume_waiting_durable")
-data idempotent_retry_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable")
-data no_expiry_on_long_wait_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "apply_ready_supply_law")
-data durable_cancellation_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "cancel_work_durable")
-data no_double_execution_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "commit_attempt_durable")
-data no_double_execution_claim_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.harness.harness_seat", decl_name: "harness_claim_seat")
+data persist_before_offer_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable")
+data retriable_refusal_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "caller_retry_disposition")
+data stable_turn_identity_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "resume_waiting_durable")
+data idempotent_retry_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "persist_waiting_durable")
+data no_expiry_on_long_wait_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "apply_ready_supply_law")
+data durable_cancellation_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "cancel_work_durable")
+data no_double_execution_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "commit_attempt_durable")
+data no_double_execution_claim_basis_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.harness.harness_seat", decl_name: "harness_claim_seat")
 
-data persist_before_offer_basis: NonEmptyStr = declaration_ref_display_key(ref: persist_before_offer_basis_ref) as NonEmptyStr
-data retriable_refusal_basis: NonEmptyStr = declaration_ref_display_key(ref: retriable_refusal_basis_ref) as NonEmptyStr
-data stable_turn_identity_basis: NonEmptyStr = declaration_ref_display_key(ref: stable_turn_identity_basis_ref) as NonEmptyStr
-data idempotent_retry_basis: NonEmptyStr = declaration_ref_display_key(ref: idempotent_retry_basis_ref) as NonEmptyStr
-data no_expiry_on_long_wait_basis: NonEmptyStr = declaration_ref_display_key(ref: no_expiry_on_long_wait_basis_ref) as NonEmptyStr
-data durable_cancellation_basis: NonEmptyStr = declaration_ref_display_key(ref: durable_cancellation_basis_ref) as NonEmptyStr
-data no_double_execution_basis: NonEmptyStr = join([declaration_ref_display_key(ref: no_double_execution_claim_basis_ref), " + ", declaration_ref_display_key(ref: no_double_execution_basis_ref)], "") as NonEmptyStr
+data persist_before_offer_basis: std.types.NonEmptyStr = std.decl_ref.declaration_ref_display_key(ref: persist_before_offer_basis_ref) as std.types.NonEmptyStr
+data retriable_refusal_basis: std.types.NonEmptyStr = std.decl_ref.declaration_ref_display_key(ref: retriable_refusal_basis_ref) as std.types.NonEmptyStr
+data stable_turn_identity_basis: std.types.NonEmptyStr = std.decl_ref.declaration_ref_display_key(ref: stable_turn_identity_basis_ref) as std.types.NonEmptyStr
+data idempotent_retry_basis: std.types.NonEmptyStr = std.decl_ref.declaration_ref_display_key(ref: idempotent_retry_basis_ref) as std.types.NonEmptyStr
+data no_expiry_on_long_wait_basis: std.types.NonEmptyStr = std.decl_ref.declaration_ref_display_key(ref: no_expiry_on_long_wait_basis_ref) as std.types.NonEmptyStr
+data durable_cancellation_basis: std.types.NonEmptyStr = std.decl_ref.declaration_ref_display_key(ref: durable_cancellation_basis_ref) as std.types.NonEmptyStr
+data no_double_execution_basis: std.types.NonEmptyStr = join([std.decl_ref.declaration_ref_display_key(ref: no_double_execution_claim_basis_ref), " + ", std.decl_ref.declaration_ref_display_key(ref: no_double_execution_basis_ref)], "") as std.types.NonEmptyStr
 
-data caller_backlog_basis_refs: List<DeclarationRef> = [
+data caller_backlog_basis_refs: std.types.List<std.decl_ref.DeclarationRef> = [
   persist_before_offer_basis_ref,
   retriable_refusal_basis_ref,
   stable_turn_identity_basis_ref,

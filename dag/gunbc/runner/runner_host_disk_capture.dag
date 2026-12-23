@@ -1,36 +1,15 @@
 module gunbc.runner.runner_host_disk_capture
 
-import std.types { Bool, Int, List, NonEmptyStr, String, EpochSecs, checked_int_to_epoch_secs }
-import std.measure { Second, second_count }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import std.integer { int_to_decimal_string }
-import std.content_hash { sha256_hex_of_text }
-import extdeps.exec.command { shell_command_render }
-import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest }
-import extdeps.tools.gnu_coreutils { cat_command, date_utc_epoch_seconds_command }
-import extdeps.tools.util_linux_lsblk { lsblk_pairs_command }
-import extdeps.tools.util_linux_sfdisk { sfdisk_list_command }
-import extdeps.posix.shell_command_language {
-  emit_posix_redirection, PosixRedirectStdoutClobber, admit_posix_redirect_pathname, PosixRedirectPathAdmitted, PosixRedirectPathRefused,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.machine_intake.host_capture_envelope {
-  HostCaptureStage, BoundHostCaptureEnvelope, HostCaptureRunIdentity,
-  HostCaptureBound, HostCaptureOpen, HostCaptureNotBegun, HostCaptureUnbound,
-  SectionAbsent, SectionPending, SectionComplete, SectionMalformed,
-  host_capture_section_reading, host_capture_bind_following, host_capture_run_identity_same, host_capture_run_identity_field,
-}
 
-data runner_host_section_disk_lsblk_write: NonEmptyStr = "disk-lsblk-write"
-data runner_host_section_disk_lsblk: NonEmptyStr = "disk-lsblk"
-data runner_host_section_disk_lsblk_sha256: NonEmptyStr = "disk-lsblk-sha256"
-data runner_host_section_disk_sfdisk_write: NonEmptyStr = "disk-sfdisk-write"
-data runner_host_section_disk_sfdisk: NonEmptyStr = "disk-sfdisk"
-data runner_host_section_disk_sfdisk_sha256: NonEmptyStr = "disk-sfdisk-sha256"
-data runner_host_section_disk_read_at: NonEmptyStr = "disk-read-at"
+data runner_host_section_disk_lsblk_write: std.types.NonEmptyStr = "disk-lsblk-write"
+data runner_host_section_disk_lsblk: std.types.NonEmptyStr = "disk-lsblk"
+data runner_host_section_disk_lsblk_sha256: std.types.NonEmptyStr = "disk-lsblk-sha256"
+data runner_host_section_disk_sfdisk_write: std.types.NonEmptyStr = "disk-sfdisk-write"
+data runner_host_section_disk_sfdisk: std.types.NonEmptyStr = "disk-sfdisk"
+data runner_host_section_disk_sfdisk_sha256: std.types.NonEmptyStr = "disk-sfdisk-sha256"
+data runner_host_section_disk_read_at: std.types.NonEmptyStr = "disk-read-at"
 
-data runner_host_disk_section_names: List<NonEmptyStr> = [
+data runner_host_disk_section_names: std.types.List<std.types.NonEmptyStr> = [
   runner_host_section_disk_lsblk_write,
   runner_host_section_disk_lsblk,
   runner_host_section_disk_lsblk_sha256,
@@ -40,22 +19,22 @@ data runner_host_disk_section_names: List<NonEmptyStr> = [
   runner_host_section_disk_read_at,
 ]
 
-data runner_host_disk_lsblk_columns: NonEmptyStr = "NAME,TYPE,SIZE,SERIAL,MODEL,PKNAME,MOUNTPOINT,FSTYPE,PTTYPE"
+data runner_host_disk_lsblk_columns: std.types.NonEmptyStr = "NAME,TYPE,SIZE,SERIAL,MODEL,PKNAME,MOUNTPOINT,FSTYPE,PTTYPE"
 
-data runner_host_disk_lsblk_file: NonEmptyStr = "/run/gunbc-disk-lsblk.txt"
-data runner_host_disk_sfdisk_file: NonEmptyStr = "/run/gunbc-disk-sfdisk.txt"
+data runner_host_disk_lsblk_file: std.types.NonEmptyStr = "/run/gunbc-disk-lsblk.txt"
+data runner_host_disk_sfdisk_file: std.types.NonEmptyStr = "/run/gunbc-disk-sfdisk.txt"
 
 type RunnerHostDiskStages
-  = RunnerHostDiskStagesBuilt { stages: List<HostCaptureStage> }
+  = RunnerHostDiskStagesBuilt { stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> }
   | RunnerHostDiskStagesRefused { path: String }
 
-fn runner_host_disk_report_stages(write: NonEmptyStr, show: NonEmptyStr, digest: NonEmptyStr, tool: String, file: NonEmptyStr) -> RunnerHostDiskStages {
-  match admit_posix_redirect_pathname(path: file as String) {
-    PosixRedirectPathRefused { cause: _ } => RunnerHostDiskStagesRefused { path: file as String }
-    PosixRedirectPathAdmitted { path: pn } => RunnerHostDiskStagesBuilt { stages: [
-      HostCaptureStage { name: write, command: concat(tool, emit_posix_redirection(redir: PosixRedirectStdoutClobber { word: pn })) as NonEmptyStr },
-      HostCaptureStage { name: show, command: shell_command_render(command: cat_command(path: file as String)) as NonEmptyStr },
-      HostCaptureStage { name: digest, command: shell_command_render(command: sha256sum_file_command(path: file as String)) as NonEmptyStr },
+fn runner_host_disk_report_stages(write: std.types.NonEmptyStr, show: std.types.NonEmptyStr, digest: std.types.NonEmptyStr, tool: String, file: std.types.NonEmptyStr) -> RunnerHostDiskStages {
+  match extdeps.posix.shell_command_language.admit_posix_redirect_pathname(path: file as String) {
+    extdeps.posix.shell_command_language.PosixRedirectPathRefused { cause: _ } => RunnerHostDiskStagesRefused { path: file as String }
+    extdeps.posix.shell_command_language.PosixRedirectPathAdmitted { path: pn } => RunnerHostDiskStagesBuilt { stages: [
+      gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: write, command: concat(tool, extdeps.posix.shell_command_language.emit_posix_redirection(redir: extdeps.posix.shell_command_language.PosixRedirectStdoutClobber { word: pn })) as std.types.NonEmptyStr },
+      gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: show, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.cat_command(path: file as String)) as std.types.NonEmptyStr },
+      gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: digest, command: extdeps.exec.command.shell_command_render(command: extdeps.crypto.hash.sha256sum_file_command(path: file as String)) as std.types.NonEmptyStr },
     ] }
   }
 }
@@ -63,42 +42,42 @@ fn runner_host_disk_report_stages(write: NonEmptyStr, show: NonEmptyStr, digest:
 fn runner_host_disk_stages() -> RunnerHostDiskStages {
   let lsblk = runner_host_disk_report_stages(
     write: runner_host_section_disk_lsblk_write, show: runner_host_section_disk_lsblk, digest: runner_host_section_disk_lsblk_sha256,
-    tool: shell_command_render(command: lsblk_pairs_command(columns: runner_host_disk_lsblk_columns)), file: runner_host_disk_lsblk_file,
+    tool: extdeps.exec.command.shell_command_render(command: extdeps.tools.util_linux_lsblk.lsblk_pairs_command(columns: runner_host_disk_lsblk_columns)), file: runner_host_disk_lsblk_file,
   )
   let sfdisk = runner_host_disk_report_stages(
     write: runner_host_section_disk_sfdisk_write, show: runner_host_section_disk_sfdisk, digest: runner_host_section_disk_sfdisk_sha256,
-    tool: shell_command_render(command: sfdisk_list_command()), file: runner_host_disk_sfdisk_file,
+    tool: extdeps.exec.command.shell_command_render(command: extdeps.tools.util_linux_sfdisk.sfdisk_list_command()), file: runner_host_disk_sfdisk_file,
   )
   match lsblk {
     RunnerHostDiskStagesRefused { path: p } => RunnerHostDiskStagesRefused { path: p }
     RunnerHostDiskStagesBuilt { stages: l } => match sfdisk {
       RunnerHostDiskStagesRefused { path: p } => RunnerHostDiskStagesRefused { path: p }
       RunnerHostDiskStagesBuilt { stages: s } => RunnerHostDiskStagesBuilt { stages: concat(concat(l, s), [
-        HostCaptureStage { name: runner_host_section_disk_read_at, command: shell_command_render(command: date_utc_epoch_seconds_command()) as NonEmptyStr },
+        gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_disk_read_at, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.date_utc_epoch_seconds_command()) as std.types.NonEmptyStr },
       ]) }
     }
   }
 }
 
 type RunnerHostDiskRefusal
-  = DiskSectionAbsent { name: NonEmptyStr }
-  | DiskSectionUnterminated { name: NonEmptyStr }
-  | DiskSectionMalformed { name: NonEmptyStr, reason: String }
-  | DiskSectionFailed { name: NonEmptyStr, exit_code: String }
-  | DiskDigestUnreadable { name: NonEmptyStr, line: String }
-  | DiskReportDigestDiffers { name: NonEmptyStr, on_host: String, on_console: String }
+  = DiskSectionAbsent { name: std.types.NonEmptyStr }
+  | DiskSectionUnterminated { name: std.types.NonEmptyStr }
+  | DiskSectionMalformed { name: std.types.NonEmptyStr, reason: String }
+  | DiskSectionFailed { name: std.types.NonEmptyStr, exit_code: String }
+  | DiskDigestUnreadable { name: std.types.NonEmptyStr, line: String }
+  | DiskReportDigestDiffers { name: std.types.NonEmptyStr, on_host: String, on_console: String }
   | DiskReadAtUnreadable { observed: String }
-  | DiskCaptureFromAnotherBoot { accepted: HostCaptureRunIdentity, read: HostCaptureRunIdentity }
+  | DiskCaptureFromAnotherBoot { accepted: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity, read: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity }
   | DiskCaptureUnread { reason: String }
-  | DiskEnvelopeNotClosed { allowance: Second, last: String }
+  | DiskEnvelopeNotClosed { allowance: std.measure.Second, last: String }
 
 type HostClockReading {
-  boot: HostCaptureRunIdentity
-  reported_secs: EpochSecs
+  boot: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity
+  reported_secs: std.types.EpochSecs
 }
 
 type RunnerHostDiskCapture {
-  boot: HostCaptureRunIdentity
+  boot: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity
   read_at: HostClockReading
   lsblk: String
   lsblk_sha256: String
@@ -108,42 +87,42 @@ type RunnerHostDiskCapture {
 
 type RunnerHostDiskReading
   = RunnerHostDiskCaptured { capture: RunnerHostDiskCapture }
-  | RunnerHostDiskNotCaptured { boot: HostCaptureRunIdentity, refusals: List<RunnerHostDiskRefusal> }
+  | RunnerHostDiskNotCaptured { boot: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity, refusals: std.types.List<RunnerHostDiskRefusal> }
 
 type RunnerHostDiskSectionRead
-  = DiskSectionHeld { output: List<String> }
+  = DiskSectionHeld { output: std.types.List<String> }
   | DiskSectionRefused { refusal: RunnerHostDiskRefusal }
 
-fn runner_host_disk_section_read(envelope: BoundHostCaptureEnvelope, name: NonEmptyStr) -> RunnerHostDiskSectionRead {
-  match host_capture_section_reading(envelope: envelope, name: name as String) {
-    SectionAbsent => DiskSectionRefused { refusal: DiskSectionAbsent { name: name } }
-    SectionPending { output: _ } => DiskSectionRefused { refusal: DiskSectionUnterminated { name: name } }
-    SectionMalformed { reason: r } => DiskSectionRefused { refusal: DiskSectionMalformed { name: name, reason: r } }
-    SectionComplete { exit_code: c, output: out } =>
+fn runner_host_disk_section_read(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, name: std.types.NonEmptyStr) -> RunnerHostDiskSectionRead {
+  match gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: envelope, name: name as String) {
+    gunbc.machine_intake.host_capture_envelope.SectionAbsent => DiskSectionRefused { refusal: DiskSectionAbsent { name: name } }
+    gunbc.machine_intake.host_capture_envelope.SectionPending { output: _ } => DiskSectionRefused { refusal: DiskSectionUnterminated { name: name } }
+    gunbc.machine_intake.host_capture_envelope.SectionMalformed { reason: r } => DiskSectionRefused { refusal: DiskSectionMalformed { name: name, reason: r } }
+    gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: c, output: out } =>
       if c == "0" { DiskSectionHeld { output: out } } else { DiskSectionRefused { refusal: DiskSectionFailed { name: name, exit_code: c } } }
   }
 }
 
-fn runner_host_disk_section_refusals(read: RunnerHostDiskSectionRead) -> List<RunnerHostDiskRefusal> {
+fn runner_host_disk_section_refusals(read: RunnerHostDiskSectionRead) -> std.types.List<RunnerHostDiskRefusal> {
   match read {
     DiskSectionHeld { output: _ } => []
     DiskSectionRefused { refusal: r } => [r]
   }
 }
 
-fn runner_host_disk_file_text(output: List<String>) -> String {
+fn runner_host_disk_file_text(output: std.types.List<String>) -> String {
   if count(output) == 0 { "" } else { concat(join(output, "\n"), "\n") }
 }
 
 type RunnerHostDiskReport
   = DiskReportHeld { text: String, sha256: String }
-  | DiskReportRefused { refusals: List<RunnerHostDiskRefusal> }
+  | DiskReportRefused { refusals: std.types.List<RunnerHostDiskRefusal> }
 
-fn runner_host_disk_last_line(out: List<String>) -> String {
-  trim(s: fold(out, init: "", f: (acc, l) => if trim(s: l) == "" { acc } else { l }))
+fn runner_host_disk_last_line(out: std.types.List<String>) -> String {
+  std.algebra.trim(s: fold(out, init: "", f: (acc, l) => if std.algebra.trim(s: l) == "" { acc } else { l }))
 }
 
-fn runner_host_disk_report(envelope: BoundHostCaptureEnvelope, write: NonEmptyStr, show: NonEmptyStr, digest: NonEmptyStr) -> RunnerHostDiskReport {
+fn runner_host_disk_report(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, write: std.types.NonEmptyStr, show: std.types.NonEmptyStr, digest: std.types.NonEmptyStr) -> RunnerHostDiskReport {
   let w = runner_host_disk_section_read(envelope: envelope, name: write)
   let s = runner_host_disk_section_read(envelope: envelope, name: show)
   let d = runner_host_disk_section_read(envelope: envelope, name: digest)
@@ -155,10 +134,10 @@ fn runner_host_disk_report(envelope: BoundHostCaptureEnvelope, write: NonEmptySt
       DiskSectionHeld { output: digest_out } => {
         let line = runner_host_disk_last_line(out: digest_out)
         let text = runner_host_disk_file_text(output: shown)
-        let on_console = sha256_hex_of_text(text: text)
-        match sha256sum_line_digest(line: line) {
-          Absent => DiskReportRefused { refusals: concat(gates, [DiskDigestUnreadable { name: digest, line: line }]) }
-          Present { value: on_host } =>
+        let on_console = std.content_hash.sha256_hex_of_text(text: text)
+        match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
+          std.optional.Absent => DiskReportRefused { refusals: concat(gates, [DiskDigestUnreadable { name: digest, line: line }]) }
+          std.optional.Present { value: on_host } =>
             if (on_host.hex as String) != on_console {
               DiskReportRefused { refusals: concat(gates, [DiskReportDigestDiffers { name: show, on_host: on_host.hex as String, on_console: on_console }]) }
             } else if count(gates) > 0 {
@@ -172,15 +151,15 @@ fn runner_host_disk_report(envelope: BoundHostCaptureEnvelope, write: NonEmptySt
   }
 }
 
-fn runner_host_disk_report_refusals(r: RunnerHostDiskReport) -> List<RunnerHostDiskRefusal> {
+fn runner_host_disk_report_refusals(r: RunnerHostDiskReport) -> std.types.List<RunnerHostDiskRefusal> {
   match r {
     DiskReportHeld { text: _, sha256: _ } => []
     DiskReportRefused { refusals: rs } => rs
   }
 }
 
-fn runner_host_disk_capture_of(envelope: BoundHostCaptureEnvelope, accepted: HostCaptureRunIdentity) -> RunnerHostDiskReading {
-  if host_capture_run_identity_same(a: envelope.run, b: accepted) == false {
+fn runner_host_disk_capture_of(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, accepted: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity) -> RunnerHostDiskReading {
+  if gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_same(a: envelope.run, b: accepted) == false {
     RunnerHostDiskNotCaptured { boot: envelope.run, refusals: [DiskCaptureFromAnotherBoot { accepted: accepted, read: envelope.run }] }
   } else {
     let boot = envelope.run
@@ -191,10 +170,10 @@ fn runner_host_disk_capture_of(envelope: BoundHostCaptureEnvelope, accepted: Hos
     let at = match at_read {
       DiskSectionRefused { refusal: _ } => none
       DiskSectionHeld { output: _ } => match parse_int(s: at_text) {
-        Present { value: n } => if n > 0 {
-          match checked_int_to_epoch_secs(n: n) {
-            Present { value: s } => Present { value: HostClockReading { boot: boot, reported_secs: s } }
-            Absent => none
+        std.optional.Present { value: n } => if n > 0 {
+          match std.types.checked_int_to_epoch_secs(n: n) {
+            std.optional.Present { value: s } => std.optional.Present { value: HostClockReading { boot: boot, reported_secs: s } }
+            std.optional.Absent => none
           }
         } else { none }
         _ => none
@@ -202,7 +181,7 @@ fn runner_host_disk_capture_of(envelope: BoundHostCaptureEnvelope, accepted: Hos
     }
     let at_refusals = match at_read {
       DiskSectionRefused { refusal: r } => [r]
-      DiskSectionHeld { output: _ } => match at { Present { value: _ } => []  Absent => [DiskReadAtUnreadable { observed: at_text }] }
+      DiskSectionHeld { output: _ } => match at { std.optional.Present { value: _ } => []  std.optional.Absent => [DiskReadAtUnreadable { observed: at_text }] }
     }
     let refusals = concat(concat(runner_host_disk_report_refusals(r: lsblk), runner_host_disk_report_refusals(r: sfdisk)), at_refusals)
     match lsblk {
@@ -210,8 +189,8 @@ fn runner_host_disk_capture_of(envelope: BoundHostCaptureEnvelope, accepted: Hos
       DiskReportHeld { text: lt, sha256: ld } => match sfdisk {
         DiskReportRefused { refusals: _ } => RunnerHostDiskNotCaptured { boot: boot, refusals: refusals }
         DiskReportHeld { text: st, sha256: sd } => match at {
-          Absent => RunnerHostDiskNotCaptured { boot: boot, refusals: refusals }
-          Present { value: clock } => RunnerHostDiskCaptured { capture: RunnerHostDiskCapture { boot: boot, read_at: clock, lsblk: lt, lsblk_sha256: ld, sfdisk: st, sfdisk_sha256: sd } }
+          std.optional.Absent => RunnerHostDiskNotCaptured { boot: boot, refusals: refusals }
+          std.optional.Present { value: clock } => RunnerHostDiskCaptured { capture: RunnerHostDiskCapture { boot: boot, read_at: clock, lsblk: lt, lsblk_sha256: ld, sfdisk: st, sfdisk_sha256: sd } }
         }
       }
     }
@@ -222,32 +201,32 @@ type RunnerHostDiskEnvelopeState
   = RunnerHostDiskAwaiting { reason: String }
   | RunnerHostDiskSettled { reading: RunnerHostDiskReading }
 
-fn runner_host_disk_open_section(envelope: BoundHostCaptureEnvelope) -> String {
+fn runner_host_disk_open_section(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> String {
   fold(runner_host_disk_section_names, init: "", f: (acc, n) =>
     if acc != "" { acc } else {
-      match host_capture_section_reading(envelope: envelope, name: n as String) {
-        SectionPending { output: _ } => n as String
+      match gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: envelope, name: n as String) {
+        gunbc.machine_intake.host_capture_envelope.SectionPending { output: _ } => n as String
         _ => acc
       }
     })
 }
 
-fn runner_host_disk_envelope_state(capture: String, machine: NonEmptyStr, accepted: HostCaptureRunIdentity) -> RunnerHostDiskEnvelopeState {
-  match host_capture_bind_following(capture: capture, machine: machine, after: accepted) {
-    HostCaptureNotBegun => RunnerHostDiskAwaiting { reason: "the disk envelope has not begun on the console" }
-    HostCaptureOpen { envelope: e } =>
-      if host_capture_run_identity_same(a: e.run, b: accepted) == false {
+fn runner_host_disk_envelope_state(capture: String, machine: std.types.NonEmptyStr, accepted: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity) -> RunnerHostDiskEnvelopeState {
+  match gunbc.machine_intake.host_capture_envelope.host_capture_bind_following(capture: capture, machine: machine, after: accepted) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => RunnerHostDiskAwaiting { reason: "the disk envelope has not begun on the console" }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: e } =>
+      if gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_same(a: e.run, b: accepted) == false {
         RunnerHostDiskSettled { reading: RunnerHostDiskNotCaptured { boot: e.run, refusals: [DiskCaptureFromAnotherBoot { accepted: accepted, read: e.run }] } }
       } else {
         let open = runner_host_disk_open_section(envelope: e)
         RunnerHostDiskAwaiting { reason: if open == "" { "the disk envelope is open and has printed no END" } else { concat(open, " has printed no EXIT line") } }
       }
-    HostCaptureUnbound { reason: why } => RunnerHostDiskSettled { reading: RunnerHostDiskNotCaptured { boot: accepted, refusals: [DiskCaptureUnread { reason: why }] } }
-    HostCaptureBound { envelope: e } => RunnerHostDiskSettled { reading: runner_host_disk_capture_of(envelope: e, accepted: accepted) }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: why } => RunnerHostDiskSettled { reading: RunnerHostDiskNotCaptured { boot: accepted, refusals: [DiskCaptureUnread { reason: why }] } }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } => RunnerHostDiskSettled { reading: runner_host_disk_capture_of(envelope: e, accepted: accepted) }
   }
 }
 
-fn runner_host_disk_envelope_deadline(state: RunnerHostDiskEnvelopeState, accepted: HostCaptureRunIdentity, allowance: Second) -> RunnerHostDiskReading {
+fn runner_host_disk_envelope_deadline(state: RunnerHostDiskEnvelopeState, accepted: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity, allowance: std.measure.Second) -> RunnerHostDiskReading {
   match state {
     RunnerHostDiskSettled { reading: r } => r
     RunnerHostDiskAwaiting { reason: why } => RunnerHostDiskNotCaptured { boot: accepted, refusals: [DiskEnvelopeNotClosed { allowance: allowance, last: why }] }
@@ -270,9 +249,9 @@ fn runner_host_disk_refusal_text(r: RunnerHostDiskRefusal) -> String {
     DiskDigestUnreadable { name: n, line: l } => join([n as String, " printed no sha256 line: ", l], "")
     DiskReportDigestDiffers { name: n, on_host: h, on_console: c } => join(["the console bytes of ", n as String, " digest to ", c, ", the host's file to ", h, "; the console did not carry the file"], "")
     DiskReadAtUnreadable { observed: o } => concat("disk-read-at printed no positive epoch seconds: ", o)
-    DiskCaptureFromAnotherBoot { accepted: a, read: b } => join(["the disk sections are from run ", host_capture_run_identity_field(run: b), ", the host was accepted up on run ", host_capture_run_identity_field(run: a)], "")
+    DiskCaptureFromAnotherBoot { accepted: a, read: b } => join(["the disk sections are from run ", gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: b), ", the host was accepted up on run ", gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: a)], "")
     DiskCaptureUnread { reason: why } => why
-    DiskEnvelopeNotClosed { allowance: s, last: why } => join(["the disk envelope did not close within ", int_to_decimal_string(value: second_count(s: s) as Int), " s; last read: ", why], "")
+    DiskEnvelopeNotClosed { allowance: s, last: why } => join(["the disk envelope did not close within ", std.integer.int_to_decimal_string(value: std.measure.second_count(s: s) as Int), " s; last read: ", why], "")
   }
 }
 
@@ -284,8 +263,8 @@ fn runner_host_disk_capture_text(reading: RunnerHostDiskReading) -> String {
   match reading {
     RunnerHostDiskCaptured { capture: c } => join([
       runner_host_disk_capture_header, "\n",
-      host_capture_run_identity_field(run: c.boot), "\n",
-      "host_clock_reported_epoch_secs=", int_to_decimal_string(value: c.read_at.reported_secs as Int), "\n",
+      gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: c.boot), "\n",
+      "host_clock_reported_epoch_secs=", std.integer.int_to_decimal_string(value: c.read_at.reported_secs as Int), "\n",
       "lsblk_columns=", runner_host_disk_lsblk_columns as String, "\n",
       "lsblk_sha256=", c.lsblk_sha256, "\n",
       "sfdisk_sha256=", c.sfdisk_sha256, "\n",
@@ -294,7 +273,7 @@ fn runner_host_disk_capture_text(reading: RunnerHostDiskReading) -> String {
     ], "")
     RunnerHostDiskNotCaptured { boot: b, refusals: rs } => join([
       runner_host_disk_capture_header, " refused\n",
-      host_capture_run_identity_field(run: b), "\n",
+      gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: b), "\n",
       join(map(rs, r => concat(concat("refusal=", runner_host_disk_refusal_text(r: r)), "\n")), ""),
     ], "")
   }
@@ -308,7 +287,7 @@ fn runner_host_disk_artifact_write(reading: RunnerHostDiskReading, path: String)
   if path == "" {
     RunnerHostDiskArtifactNotWritten { path: path, cause: "the artifact path is empty" }
   } else {
-    let wrote = Filesystem.Write(path: path, content: runner_host_disk_capture_text(reading: reading))
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: runner_host_disk_capture_text(reading: reading))
     if wrote.success { RunnerHostDiskArtifactWritten { path: path } } else { RunnerHostDiskArtifactNotWritten { path: path, cause: wrote.error } }
   }
 }
@@ -322,16 +301,16 @@ fn runner_host_disk_summary_line(reading: RunnerHostDiskReading, write: RunnerHo
     RunnerHostDiskCaptured { capture: c } =>
       if lost == "" {
         join([
-          "disk reading captured on run ", host_capture_run_identity_field(run: c.boot), " at host clock ", int_to_decimal_string(value: c.read_at.reported_secs as Int), " s",
+          "disk reading captured on run ", gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: c.boot), " at host clock ", std.integer.int_to_decimal_string(value: c.read_at.reported_secs as Int), " s",
           " (lsblk sha256 ", c.lsblk_sha256, ", sfdisk sha256 ", c.sfdisk_sha256, ")\n",
         ], "")
       } else {
         join([
-          "**disk reading verified on run ", host_capture_run_identity_field(run: c.boot), ", but disk artifact NOT written**: ", lost, "\n",
+          "**disk reading verified on run ", gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: c.boot), ", but disk artifact NOT written**: ", lost, "\n",
         ], "")
       }
     RunnerHostDiskNotCaptured { boot: b, refusals: rs } => join([
-      "**disk reading NOT captured** on run ", host_capture_run_identity_field(run: b), ": ", join(map(rs, r => runner_host_disk_refusal_text(r: r)), "; "),
+      "**disk reading NOT captured** on run ", gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: b), ": ", join(map(rs, r => runner_host_disk_refusal_text(r: r)), "; "),
       if lost == "" { "" } else { concat("; and the refusal artifact NOT written: ", lost) },
       "\n",
     ], "")

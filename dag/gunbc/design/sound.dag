@@ -1,24 +1,17 @@
 module gunbc.design.sound
 
-import std.types { String, Int, Bool, Milliseconds }
-import std.measure { Hertz, hertz, hertz_count }
-import extdeps.web_audio {
-  OscillatorType, Sine, Square, Sawtooth, Triangle,
-  oscillator_type_wire,
-  micros_decimal_wire,
-}
 
 type SoundSpec {
-  frequency: Hertz
-  timbre: OscillatorType
-  attack: Milliseconds
-  decay: Milliseconds
+  frequency: std.measure.Hertz
+  timbre: extdeps.web_audio.OscillatorType
+  attack: std.types.Milliseconds
+  decay: std.types.Milliseconds
   peak_gain_micros: Int
 }
 
 data engage_detent_click: SoundSpec = SoundSpec {
-  frequency: hertz(2200),
-  timbre: Square,
+  frequency: std.measure.hertz(2200),
+  timbre: extdeps.web_audio.Square,
   attack: 0,
   decay: 5,
   peak_gain_micros: 120000,
@@ -26,13 +19,13 @@ data engage_detent_click: SoundSpec = SoundSpec {
 
 data sound_specs: List<SoundSpec> = [engage_detent_click]
 
-data operation_sound_max_decay_ms: Milliseconds = 60
+data operation_sound_max_decay_ms: std.types.Milliseconds = 60
 data operation_sound_max_peak_gain_micros: Int = 250000
 data operation_sound_min_hz: Int = 120
 data operation_sound_max_hz: Int = 5000
 
 fn operation_sound_envelope(s: SoundSpec) -> Bool {
-  let hz = hertz_count(h: s.frequency)
+  let hz = std.measure.hertz_count(h: s.frequency)
   s.decay <= operation_sound_max_decay_ms
     && s.attack == 0
     && s.peak_gain_micros <= operation_sound_max_peak_gain_micros
@@ -46,8 +39,8 @@ fn every_declared_sound_admissible() -> Bool {
 }
 
 data notification_chime_negative_control: SoundSpec = SoundSpec {
-  frequency: hertz(880),
-  timbre: Sine,
+  frequency: std.measure.hertz(880),
+  timbre: extdeps.web_audio.Sine,
   attack: 20,
   decay: 400,
   peak_gain_micros: 500000,
@@ -57,17 +50,17 @@ data sound_default_sounding: Bool = true
 data sound_mute_storage_key: String = "gunbc.sound.muted"
 
 fn sound_spec_frequency_wire(s: SoundSpec) -> String {
-  to_string(hertz_count(h: s.frequency))
+  to_string(std.measure.hertz_count(h: s.frequency))
 }
 
 fn sound_spec_decay_seconds_wire(s: SoundSpec) -> String {
-  micros_decimal_wire(micros: s.decay * 1000)
+  extdeps.web_audio.micros_decimal_wire(micros: s.decay * 1000)
 }
 
 fn sound_spec_peak_gain_wire(s: SoundSpec) -> String {
-  micros_decimal_wire(micros: s.peak_gain_micros)
+  extdeps.web_audio.micros_decimal_wire(micros: s.peak_gain_micros)
 }
 
 fn sound_spec_timbre_wire(s: SoundSpec) -> String {
-  oscillator_type_wire(t: s.timbre)
+  extdeps.web_audio.oscillator_type_wire(t: s.timbre)
 }

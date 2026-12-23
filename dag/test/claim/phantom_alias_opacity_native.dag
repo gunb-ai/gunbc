@@ -1,59 +1,44 @@
 module test.claim.phantom_alias_opacity_native
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.induction { SubValueUnknown }
-import v1.std.core { Node, InferredNode, Resolved, NoConnective, Required, NotAModuleItem, Unmarked, NoExprData, kernel_span }
-import v1.compiler.infer_env { TypeEnv, TypeBinding, empty_type_env, symbol_index_insert_decl, settled_type }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
-import v2.test.claim.compiler.width_literal_admission {
-  wla_marker_fixture_alone_is_accepted_holds,
-  wla_marker_keeps_its_arguments_so_another_width_does_not_inhabit_holds,
-  wla_ordinary_alias_to_the_marker_still_unfolds_holds,
-  wla_ordinary_alias_to_the_marker_keeps_the_marker_arguments_holds,
-  wla_an_unrelated_local_phantom_is_not_the_marker_holds
-}
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
-fn opacity_node(name: String, declaration: DeclarationRef?, args: List<Node>, params: List<Node>, inferred: InferredNode?) -> Node {
-  Node {
-    occurrence_identity: OccurrenceSynthetic, name: name, ident: Absent,
-    span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) },
-    children: args, connective: NoConnective, params: params, inferred: inferred,
-    return_cardinality: Required, uses: [], body: Absent, transport: Absent,
-    properties: [], type_annotation: Absent, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: Absent, module_item_kind: NotAModuleItem,
-    declaration_marker: Unmarked, declaration: declaration, expr_data: NoExprData
+fn opacity_node(name: String, declaration: std.decl_ref.DeclarationRef?, args: std.types.List<v1.std.core.Node>, params: std.types.List<v1.std.core.Node>, inferred: v1.std.core.InferredNode?) -> v1.std.core.Node {
+  v1.std.core.Node {
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, ident: std.optional.Absent,
+    span: v1.std.core.kernel_span(name: name), ident_span: std.optional.Present { value: v1.std.core.kernel_span(name: name) },
+    children: args, connective: v1.std.core.NoConnective, params: params, inferred: inferred,
+    return_cardinality: v1.std.core.Required, uses: [], body: std.optional.Absent, transport: std.optional.Absent,
+    properties: [], type_annotation: std.optional.Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: std.optional.Absent, module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked, declaration: declaration, expr_data: v1.std.core.NoExprData
   }
 }
 
-fn opacity_ref(module_path: String, name: String, args: List<Node>) -> Node {
-  opacity_node(name: name, declaration: Present { value: decl_ref(module_path: module_path, decl_name: name) }, args: args, params: [], inferred: Absent)
+fn opacity_ref(module_path: String, name: String, args: std.types.List<v1.std.core.Node>) -> v1.std.core.Node {
+  opacity_node(name: name, declaration: std.optional.Present { value: std.decl_ref.decl_ref(module_path: module_path, decl_name: name) }, args: args, params: [], inferred: std.optional.Absent)
 }
 
-fn opacity_parameter(name: String) -> Node {
-  opacity_node(name: name, declaration: Absent, args: [], params: [], inferred: Absent)
+fn opacity_parameter(name: String) -> v1.std.core.Node {
+  opacity_node(name: name, declaration: std.optional.Absent, args: [], params: [], inferred: std.optional.Absent)
 }
 
-fn opacity_args() -> List<Node> {
+fn opacity_args() -> std.types.List<v1.std.core.Node> {
   [opacity_ref(module_path: "std.nat", name: "Nat", args: []), opacity_ref(module_path: "test.opacity", name: "Width8", args: [])]
 }
 
-fn opacity_binding(name: String, params: List<Node>, rhs: Node) -> TypeBinding {
-  TypeBinding {
+fn opacity_binding(name: String, params: std.types.List<v1.std.core.Node>, rhs: v1.std.core.Node) -> v1.compiler.infer_env.TypeBinding {
+  v1.compiler.infer_env.TypeBinding {
     name: name,
-    resolved: opacity_node(name: name, declaration: Present { value: decl_ref(module_path: "test.opacity", decl_name: name) }, args: [], params: params, inferred: Present { value: Resolved { node: rhs } }),
-    provenance: SubValueUnknown,
-    alias_rhs: if count(params) == 0 { Present { value: rhs } } else { Absent }
+    resolved: opacity_node(name: name, declaration: std.optional.Present { value: std.decl_ref.decl_ref(module_path: "test.opacity", decl_name: name) }, args: [], params: params, inferred: std.optional.Present { value: v1.std.core.Resolved { node: rhs } }),
+    provenance: std.induction.SubValueUnknown,
+    alias_rhs: if count(params) == 0 { std.optional.Present { value: rhs } } else { std.optional.Absent }
   }
 }
 
-fn opacity_env(bindings: List<TypeBinding>) -> TypeEnv {
-  let e = empty_type_env()
-  TypeEnv {
+fn opacity_env(bindings: std.types.List<v1.compiler.infer_env.TypeBinding>) -> v1.compiler.infer_env.TypeEnv {
+  let e = v1.compiler.infer_env.empty_type_env()
+  v1.compiler.infer_env.TypeEnv {
     module_path: "test.opacity", bindings: e.bindings,
     str_bindings: fold(bindings, init: e.str_bindings, f: (m, b) => map_insert(m, b.name, b)),
     ancestry_str_bindings: e.ancestry_str_bindings, parents: e.parents,
@@ -61,7 +46,7 @@ fn opacity_env(bindings: List<TypeBinding>) -> TypeEnv {
     inductive_fields: e.inductive_fields, source_indices: e.source_indices,
     intern_table: e.intern_table, source_visible_names: e.source_visible_names,
     authored_import_names: e.authored_import_names,
-    symbol_index: fold(bindings, init: e.symbol_index, f: (i, b) => symbol_index_insert_decl(index: i, module_path: "test.opacity", binding: b)),
+    symbol_index: fold(bindings, init: e.symbol_index, f: (i, b) => v1.compiler.infer_env.symbol_index_insert_decl(index: i, module_path: "test.opacity", binding: b)),
     unit_variant_index: e.unit_variant_index, unit_variant_index_observed: e.unit_variant_index_observed,
     equality_by_target: e.equality_by_target
   }
@@ -76,15 +61,15 @@ fn opacity_seed_holds(generic: Bool, through_alias: Bool, canonical_phantom: Boo
   let alias_binding = opacity_binding(name: "Alias", params: [], rhs: opacity_ref(module_path: "test.opacity", name: marker_name, args: args))
   let env = opacity_env(bindings: [marker, alias_binding])
   let subject = if through_alias { opacity_ref(module_path: "test.opacity", name: "Alias", args: []) } else { opacity_ref(module_path: "test.opacity", name: marker_name, args: args) }
-  match settled_type(n: subject, source_indices: env.source_indices, env: env, fuel: 16) {
-    Absent => false
-    Present { value: s } =>
+  match v1.compiler.infer_env.settled_type(n: subject, source_indices: env.source_indices, env: env, fuel: 16) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
       if canonical_phantom {
-        s.head == decl_ref(module_path: "test.opacity", decl_name: marker_name)
+        s.head == std.decl_ref.decl_ref(module_path: "test.opacity", decl_name: marker_name)
           && map(s.args, a => a.declaration) == map(args, a => a.declaration)
           && count(filter(s.args, a => count(a.children) != 0)) == 0
       } else {
-        s.head == decl_ref(module_path: "test.foreign", decl_name: "Phantom") && count(s.args) == 0
+        s.head == std.decl_ref.decl_ref(module_path: "test.foreign", decl_name: "Phantom") && count(s.args) == 0
       }
   }
 }
@@ -94,26 +79,26 @@ type OpacityCase {
   held: Bool
 }
 
-fn opacity_cases() -> List<OpacityCase> {
+fn opacity_cases() -> std.types.List<OpacityCase> {
   [
     OpacityCase { name: "seed_parameterized_marker_retains_application", held: opacity_seed_holds(generic: true, through_alias: false, canonical_phantom: true) },
     OpacityCase { name: "seed_plain_marker_retains_identity", held: opacity_seed_holds(generic: false, through_alias: false, canonical_phantom: true) },
     OpacityCase { name: "seed_alias_to_marker_retains_application", held: opacity_seed_holds(generic: true, through_alias: true, canonical_phantom: true) },
     OpacityCase { name: "seed_foreign_phantom_remains_transparent", held: opacity_seed_holds(generic: true, through_alias: true, canonical_phantom: false) },
-    OpacityCase { name: "v2_same_marker_accepts", held: wla_marker_fixture_alone_is_accepted_holds() },
-    OpacityCase { name: "v2_cross_width_refuses", held: wla_marker_keeps_its_arguments_so_another_width_does_not_inhabit_holds() },
-    OpacityCase { name: "v2_alias_accepts", held: wla_ordinary_alias_to_the_marker_still_unfolds_holds() },
-    OpacityCase { name: "v2_alias_cross_width_refuses", held: wla_ordinary_alias_to_the_marker_keeps_the_marker_arguments_holds() },
-    OpacityCase { name: "v2_foreign_phantom_remains_transparent", held: wla_an_unrelated_local_phantom_is_not_the_marker_holds() }
+    OpacityCase { name: "v2_same_marker_accepts", held: v2.test.claim.compiler.width_literal_admission.wla_marker_fixture_alone_is_accepted_holds() },
+    OpacityCase { name: "v2_cross_width_refuses", held: v2.test.claim.compiler.width_literal_admission.wla_marker_keeps_its_arguments_so_another_width_does_not_inhabit_holds() },
+    OpacityCase { name: "v2_alias_accepts", held: v2.test.claim.compiler.width_literal_admission.wla_ordinary_alias_to_the_marker_still_unfolds_holds() },
+    OpacityCase { name: "v2_alias_cross_width_refuses", held: v2.test.claim.compiler.width_literal_admission.wla_ordinary_alias_to_the_marker_keeps_the_marker_arguments_holds() },
+    OpacityCase { name: "v2_foreign_phantom_remains_transparent", held: v2.test.claim.compiler.width_literal_admission.wla_an_unrelated_local_phantom_is_not_the_marker_holds() }
   ]
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = opacity_cases()
   let failed = filter(cases, c => !c.held)
-  NativeClaimReport {
+  std.compiler_entry.NativeClaimReport {
     stdout: join(map(cases, c => concat("case ", c.name, if c.held { " held\n" } else { " not_held\n" })), ""),
-    terminal: if count(failed) == 0 { NativeClaimHeld } else { NativeClaimNotHeld { reason: "Phantom alias reading disagrees with the preserved-application contract" } }
+    terminal: if count(failed) == 0 { std.compiler_entry.NativeClaimHeld } else { std.compiler_entry.NativeClaimNotHeld { reason: "Phantom alias reading disagrees with the preserved-application contract" } }
   }
 }
 
@@ -134,21 +119,21 @@ test fn phantom_alias_opacity_seed_foreign_phantom_remains_transparent() -> Bool
 }
 
 test fn phantom_alias_opacity_v2_same_marker_accepts() -> Bool {
-  wla_marker_fixture_alone_is_accepted_holds()
+  v2.test.claim.compiler.width_literal_admission.wla_marker_fixture_alone_is_accepted_holds()
 }
 
 test fn phantom_alias_opacity_v2_cross_width_refuses() -> Bool {
-  wla_marker_keeps_its_arguments_so_another_width_does_not_inhabit_holds()
+  v2.test.claim.compiler.width_literal_admission.wla_marker_keeps_its_arguments_so_another_width_does_not_inhabit_holds()
 }
 
 test fn phantom_alias_opacity_v2_alias_accepts() -> Bool {
-  wla_ordinary_alias_to_the_marker_still_unfolds_holds()
+  v2.test.claim.compiler.width_literal_admission.wla_ordinary_alias_to_the_marker_still_unfolds_holds()
 }
 
 test fn phantom_alias_opacity_v2_alias_cross_width_refuses() -> Bool {
-  wla_ordinary_alias_to_the_marker_keeps_the_marker_arguments_holds()
+  v2.test.claim.compiler.width_literal_admission.wla_ordinary_alias_to_the_marker_keeps_the_marker_arguments_holds()
 }
 
 test fn phantom_alias_opacity_v2_foreign_phantom_remains_transparent() -> Bool {
-  wla_an_unrelated_local_phantom_is_not_the_marker_holds()
+  v2.test.claim.compiler.width_literal_admission.wla_an_unrelated_local_phantom_is_not_the_marker_holds()
 }

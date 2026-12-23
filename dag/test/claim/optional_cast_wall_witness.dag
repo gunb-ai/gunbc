@@ -1,31 +1,28 @@
 module test.claim.optional_cast_wall_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_classes, severity_either, cmp_eq, cmp_at_least }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data reverted_call_site_source: String = "module probe_optional_cast_reverted\nimport std.types { String }\nimport gunbc.clock_read { clock_now_probed_at }\nfn receipt_line() -> String {\n  let now = clock_now_probed_at()\n  now as String\n}\n"
 
-test fn w_reverted_probed_at_call_site_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: reverted_call_site_source)), selector: selector_classes(classes: ["OptionalCastNotEliminated"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn w_reverted_probed_at_call_site_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reverted_call_site_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["OptionalCastNotEliminated"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data sanctioned_call_site_source: String = "module probe_optional_cast_sanctioned\nimport std.types { String }\nimport gunbc.clock_read { clock_now_probed_at, probed_at_word }\nfn receipt_line() -> String {\n  let now = clock_now_probed_at()\n  probed_at_word(reading: now) as String\n}\n"
 
-test fn w_sanctioned_probed_at_call_site_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sanctioned_call_site_source)), selector: selector_classes(classes: ["OptionalCastNotEliminated"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_sanctioned_probed_at_call_site_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sanctioned_call_site_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["OptionalCastNotEliminated"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data required_source_control: String = "module probe_optional_cast_required\nimport std.types { String, NonEmptyStr }\nfn ok(ts: NonEmptyStr) -> String { ts as String }\n"
 
-test fn w_required_source_cast_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: required_source_control)), selector: selector_classes(classes: ["OptionalCastNotEliminated"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_required_source_cast_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: required_source_control)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["OptionalCastNotEliminated"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data non_text_target_source: String = "module probe_optional_cast_non_text\nimport std.types { Int }\nfn maybe_count() -> Int? { none }\nfn leaked() -> Int { maybe_count() as Int }\n"
 
-test fn w_optional_cast_to_a_non_text_target_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: non_text_target_source)), selector: selector_classes(classes: ["OptionalCastNotEliminated"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn w_optional_cast_to_a_non_text_target_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: non_text_target_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["OptionalCastNotEliminated"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

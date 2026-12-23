@@ -1,42 +1,37 @@
 module extdeps.tools.util_linux_flock
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { NonEmptyStr, String, Int, List }
-import std.measure { Second, second_count }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/flock.1.html"
   }
 }
 
-fn flock_program() -> ProgramIdentity = uncataloged_program(invocation: "flock")
+fn flock_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "flock")
 
-fn flock_exclusive_nonblocking_words(lock_path: NonEmptyStr, conflict_exit_code: Int, command: List<String>) -> List<String> {
+fn flock_exclusive_nonblocking_words(lock_path: std.types.NonEmptyStr, conflict_exit_code: Int, command: std.types.List<String>) -> std.types.List<String> {
   concat(
     [flock_program().invocation as String, "--exclusive", "--nonblock", "--no-fork", "--conflict-exit-code", to_string(value: conflict_exit_code), lock_path as String],
     command,
   )
 }
 
-data flock_absolute_path: NonEmptyStr = "/usr/bin/flock"
+data flock_absolute_path: std.types.NonEmptyStr = "/usr/bin/flock"
 
 fn flock_exclusive_wait_words(
-  lock_path: NonEmptyStr,
-  wait: Second,
+  lock_path: std.types.NonEmptyStr,
+  wait: std.measure.Second,
   conflict_exit_code: Int,
-  command: List<String>,
-) -> List<String> {
+  command: std.types.List<String>,
+) -> std.types.List<String> {
   concat(
     [
       flock_absolute_path as String,
       "--exclusive",
       "--wait",
-      to_string(value: second_count(s: wait)),
+      to_string(value: std.measure.second_count(s: wait)),
       "--conflict-exit-code",
       to_string(value: conflict_exit_code),
       lock_path as String,

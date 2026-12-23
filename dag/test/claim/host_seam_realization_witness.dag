@@ -1,124 +1,75 @@
 module test.claim.host_seam_realization_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { string_contains }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.primitive_projection {
-  HostRealizedSeam,
-  ModeledProjection,
-  PrimitiveIdentity,
-  PrimitiveProjection,
-  primitive_identity_runtime_name,
-  primitive_identity_slug,
-  primitive_projection_roster,
-}
-import std.host_seam_realization {
-  HostSeamRealization,
-  host_seam_declaration_ambiguity,
-  host_seam_declaration_is_ambiguous,
-  host_seam_declaration_is_host_realized,
-  host_seam_matching_host_row_count,
-  host_seam_matching_row_count,
-  host_seam_realization_for_declaration,
-  host_seam_realization_rows,
-}
-import extdeps.languages.rust.emit {
-  RustHostSeamBridge,
-  AmbiguousHostSeam,
-  HostSeamRealizationAbsent,
-  NotAHostSeam,
-  SeamRealized,
-  rust_host_seam_ambiguity_refusal_message,
-  rust_host_bridge_exists_by_runtime_name,
-  rust_host_seam_bridge_decision,
-  rust_host_seam_bridge_selection,
-  RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
-  rust_host_seam_call_decision_with_rows,
-  rust_host_seam_call_refusal,
-  rust_host_seam_definition_refusal,
-  rust_host_seam_missing_realization_refusal_message,
-  rust_host_seam_bridge_by_declaration,
-  rust_seam_bridge_for_declaration,
-  rust_seam_bridge_for_declaration_with_rows,
-  rust_host_seam_call_ambiguity_refusal_reason,
-  rust_host_seam_call_ambiguity_refusal_reason_for_emission,
-}
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, inline_fixture_module, row_with_emitted_text,
-  single_module_fixture,
-}
-
-fn seam_decl(module_path: String, decl_name: String) -> DeclarationRef {
-  decl_ref(module_path: module_path, decl_name: decl_name)
+fn seam_decl(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)
 }
 
 fn every_rostered_declaration_carries_exactly_one_row() -> Bool {
-  primitive_projection_roster()
+  std.primitive_projection.primitive_projection_roster()
     |> fold(init: true, f: fn(all_ok, row) {
-      all_ok && host_seam_declaration_ambiguity(declaration: row.declaration) == 1
+      all_ok && std.host_seam_realization.host_seam_declaration_ambiguity(declaration: row.declaration) == 1
     })
 }
 
-fn counted_row_count(rows: List<PrimitiveProjection>, declaration: DeclarationRef) -> Bool {
-  host_seam_matching_row_count(rows: rows, declaration: declaration) == 2
+fn counted_row_count(rows: std.types.List<std.primitive_projection.PrimitiveProjection>, declaration: std.decl_ref.DeclarationRef) -> Bool {
+  std.host_seam_realization.host_seam_matching_row_count(rows: rows, declaration: declaration) == 2
 }
 
-fn one_row_count(rows: List<PrimitiveProjection>, declaration: DeclarationRef) -> Bool {
-  host_seam_matching_row_count(rows: rows, declaration: declaration) == 1
+fn one_row_count(rows: std.types.List<std.primitive_projection.PrimitiveProjection>, declaration: std.decl_ref.DeclarationRef) -> Bool {
+  std.host_seam_realization.host_seam_matching_row_count(rows: rows, declaration: declaration) == 1
 }
 
-fn seam_row_for(primitive_name: String, declaration: DeclarationRef) -> PrimitiveProjection {
-  PrimitiveProjection {
-    primitive: primitive_identity_slug(name: primitive_name),
+fn seam_row_for(primitive_name: String, declaration: std.decl_ref.DeclarationRef) -> std.primitive_projection.PrimitiveProjection {
+  std.primitive_projection.PrimitiveProjection {
+    primitive: std.primitive_projection.primitive_identity_slug(name: primitive_name),
     declaration: declaration,
-    fidelity: HostRealizedSeam,
+    fidelity: std.primitive_projection.HostRealizedSeam,
   }
 }
 
-fn modeled_row_for(primitive_name: String, declaration: DeclarationRef) -> PrimitiveProjection {
-  PrimitiveProjection {
-    primitive: primitive_identity_slug(name: primitive_name),
+fn modeled_row_for(primitive_name: String, declaration: std.decl_ref.DeclarationRef) -> std.primitive_projection.PrimitiveProjection {
+  std.primitive_projection.PrimitiveProjection {
+    primitive: std.primitive_projection.primitive_identity_slug(name: primitive_name),
     declaration: declaration,
-    fidelity: ModeledProjection,
+    fidelity: std.primitive_projection.ModeledProjection,
   }
 }
 
 test fn a_rostered_seam_is_returned_by_its_declaration_identity() -> Bool {
-  match host_seam_realization_for_declaration(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) {
+  match std.host_seam_realization.host_seam_realization_for_declaration(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) {
     Present { value: seam } =>
-      primitive_identity_runtime_name(identity: seam.primitive) == "chars"
+      std.primitive_projection.primitive_identity_runtime_name(identity: seam.primitive) == "chars"
         && declaration_paths_match(left: seam.declaration, right: seam_decl(module_path: "std.host_text", decl_name: "chars"))
     Absent => false
   }
 }
 
-fn declaration_paths_match(left: DeclarationRef, right: DeclarationRef) -> Bool {
+fn declaration_paths_match(left: std.decl_ref.DeclarationRef, right: std.decl_ref.DeclarationRef) -> Bool {
   left.module_path == right.module_path && left.decl_name == right.decl_name
 }
 
 test fn the_same_leaf_spelling_in_another_module_is_not_a_seam() -> Bool {
   let stranger = seam_decl(module_path: "test.fixture.unrostered", decl_name: "chars")
-  !host_seam_declaration_is_host_realized(declaration: stranger)
-    && match host_seam_realization_for_declaration(declaration: stranger) {
+  !std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: stranger)
+    && match std.host_seam_realization.host_seam_realization_for_declaration(declaration: stranger) {
       Absent => true
       Present { value: _ } => false
     }
-    && match rust_host_seam_bridge_by_declaration(declaration: stranger) {
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(declaration: stranger) {
       Absent => true
       Present { value: _ } => false
     }
-    && match rust_seam_bridge_for_declaration(declaration: stranger) {
+    && match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: stranger) {
       Absent => true
       Present { value: _ } => false
     }
-    && host_seam_declaration_is_host_realized(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars"))
+    && std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars"))
 }
 
 test fn an_unrostered_declaration_gets_no_bridge_from_the_join() -> Bool {
   let stranger = seam_decl(module_path: "test.fixture.unrostered", decl_name: "bytes_octets")
-  match rust_seam_bridge_for_declaration(declaration: stranger) {
-    Absent => match rust_host_seam_bridge_by_declaration(declaration: stranger) {
+  match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: stranger) {
+    Absent => match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(declaration: stranger) {
       Absent => true
       Present { value: _ } => false
     }
@@ -127,7 +78,7 @@ test fn an_unrostered_declaration_gets_no_bridge_from_the_join() -> Bool {
 }
 
 test fn the_bridge_symbol_comes_from_the_rows_identity_not_the_declarations_spelling() -> Bool {
-  match rust_host_seam_bridge_by_declaration(declaration: seam_decl(module_path: "std.algebra", decl_name: "list_push")) {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(declaration: seam_decl(module_path: "std.algebra", decl_name: "list_push")) {
     Present { value: bridge } => bridge.bridge_name == "rc_list_push"
     Absent => false
   }
@@ -150,90 +101,90 @@ test fn distinct_declarations_sharing_one_primitive_are_not_a_conflict() -> Bool
     seam_row_for(primitive_name: "string_length", declaration: utf8_length)]
   one_row_count(rows: family, declaration: text_length)
     && one_row_count(rows: family, declaration: utf8_length)
-    && host_seam_matching_host_row_count(rows: family, declaration: text_length) == 1
-    && host_seam_matching_host_row_count(rows: family, declaration: utf8_length) == 1
+    && std.host_seam_realization.host_seam_matching_host_row_count(rows: family, declaration: text_length) == 1
+    && std.host_seam_realization.host_seam_matching_host_row_count(rows: family, declaration: utf8_length) == 1
 }
 
 test fn an_admitted_declaration_carries_exactly_one_row() -> Bool {
-  host_seam_declaration_ambiguity(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) == 1
-    && !host_seam_declaration_is_ambiguous(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars"))
+  std.host_seam_realization.host_seam_declaration_ambiguity(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) == 1
+    && !std.host_seam_realization.host_seam_declaration_is_ambiguous(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars"))
 }
 
-fn ambiguous_declaration() -> DeclarationRef {
+fn ambiguous_declaration() -> std.decl_ref.DeclarationRef {
   seam_decl(module_path: "test.fixture.ambiguous", decl_name: "two_rows")
 }
 
-fn two_rows_for_one_declaration() -> List<PrimitiveProjection> {
+fn two_rows_for_one_declaration() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [seam_row_for(primitive_name: "list_push", declaration: ambiguous_declaration()),
     seam_row_for(primitive_name: "chars", declaration: ambiguous_declaration())]
 }
 
-fn swapped_rows_for_one_declaration() -> List<PrimitiveProjection> {
+fn swapped_rows_for_one_declaration() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [seam_row_for(primitive_name: "chars", declaration: ambiguous_declaration()),
     seam_row_for(primitive_name: "list_push", declaration: ambiguous_declaration())]
 }
 
-fn one_row_for_one_declaration() -> List<PrimitiveProjection> {
+fn one_row_for_one_declaration() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [seam_row_for(primitive_name: "list_push", declaration: ambiguous_declaration())]
 }
 
-fn mixed_fidelity_declaration() -> DeclarationRef {
+fn mixed_fidelity_declaration() -> std.decl_ref.DeclarationRef {
   seam_decl(module_path: "test.fixture.mixed_fidelity", decl_name: "one_declaration_two_fidelities")
 }
 
-fn modeled_first_mixed_rows() -> List<PrimitiveProjection> {
+fn modeled_first_mixed_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration()),
     seam_row_for(primitive_name: "chars", declaration: mixed_fidelity_declaration())]
 }
 
-fn seam_first_mixed_rows() -> List<PrimitiveProjection> {
+fn seam_first_mixed_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [seam_row_for(primitive_name: "chars", declaration: mixed_fidelity_declaration()),
     modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
 }
 
-fn only_the_modeled_row() -> List<PrimitiveProjection> {
+fn only_the_modeled_row() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
 }
 
-fn only_the_seam_row() -> List<PrimitiveProjection> {
+fn only_the_seam_row() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [seam_row_for(primitive_name: "chars", declaration: mixed_fidelity_declaration())]
 }
 
-fn projected_call_to_ambiguous_declaration() -> RustHostSeamCallShape {
-  CarriesDeclaration { declaration: ambiguous_declaration() }
+fn projected_call_to_ambiguous_declaration() -> extdeps.languages.rust.emit.RustHostSeamCallShape {
+  extdeps.languages.rust.emit.CarriesDeclaration { declaration: ambiguous_declaration() }
 }
 
 test fn a_projected_call_with_one_row_selects_its_bridge() -> Bool {
-  match rust_host_seam_call_decision_with_rows(
+  match extdeps.languages.rust.emit.rust_host_seam_call_decision_with_rows(
     call_shape: projected_call_to_ambiguous_declaration(),
     projection_rows: one_row_for_one_declaration(),
   ) {
-    Present { value: SeamRealized { bridge: bridge } } =>
+    Present { value: extdeps.languages.rust.emit.SeamRealized { bridge: bridge } } =>
       bridge.bridge_name == "rc_list_push"
         && bridge.passes_by_ref == false
         && bridge.wraps_result == false
-        && declaration_ref_eq(a: bridge.declaration, b: ambiguous_declaration())
+        && std.decl_ref.declaration_ref_eq(a: bridge.declaration, b: ambiguous_declaration())
     _ => false
   }
 }
 
 test fn a_projected_call_with_two_rows_refuses_and_selects_no_bridge() -> Bool {
-  match rust_host_seam_call_decision_with_rows(
+  match extdeps.languages.rust.emit.rust_host_seam_call_decision_with_rows(
     call_shape: projected_call_to_ambiguous_declaration(),
     projection_rows: two_rows_for_one_declaration(),
   ) {
-    Present { value: AmbiguousHostSeam { declaration: refused, row_count: row_count } } =>
-      declaration_ref_eq(a: refused, b: ambiguous_declaration()) && row_count == 2
+    Present { value: extdeps.languages.rust.emit.AmbiguousHostSeam { declaration: refused, row_count: row_count } } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: ambiguous_declaration()) && row_count == 2
     _ => false
   }
 }
 
 test fn a_projected_call_pair_refuses_whichever_row_is_first() -> Bool {
-  match rust_host_seam_call_decision_with_rows(
+  match extdeps.languages.rust.emit.rust_host_seam_call_decision_with_rows(
     call_shape: projected_call_to_ambiguous_declaration(),
     projection_rows: swapped_rows_for_one_declaration(),
   ) {
-    Present { value: AmbiguousHostSeam { row_count: row_count } } => row_count == 2
+    Present { value: extdeps.languages.rust.emit.AmbiguousHostSeam { row_count: row_count } } => row_count == 2
     _ => false
   }
 }
@@ -242,9 +193,9 @@ fn projected_seam_call_fixture() -> String {
   "module test.claim.host_seam_projected_call\nimport std.host_text { string_length }\nimport std.nat { Nat }\n\nfn probe(text: String) -> Nat {\n  string_length(text: text)\n}\n"
 }
 
-test fn the_projected_seam_call_emits_its_identity_bridge() -> CompileFixtureRow {
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(projected_seam_call_fixture())),
+test fn the_projected_seam_call_emits_its_identity_bridge() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(projected_seam_call_fixture())),
     "src/test_claim_host_seam_projected_call.rs",
     ["v1_rt::string_length("],
     ["crate::std_host_text::string_length(", "compile_error!("]
@@ -255,9 +206,9 @@ fn carried_sibling_seam_fixture() -> String {
   "module test.claim.host_seam_carried_sibling\nimport std.host_text { concat_separated }\nimport std.algebra { FreeMonoid }\n\nfn join_probe(fields: FreeMonoid<String>, separator: String) -> String {\n  concat_separated(fields: fields, separator: separator)\n}\n"
 }
 
-test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> CompileFixtureRow {
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(carried_sibling_seam_fixture())),
+test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carried_sibling_seam_fixture())),
     "src/test_claim_host_seam_carried_sibling.rs",
     ["v1_rt::concat_separated("],
     ["v1_rt::unrealized_host_seam::<", "crate::std_host_text::concat_separated(", "compile_error!("]
@@ -268,9 +219,9 @@ fn unbridged_seam_call_fixture() -> String {
   "module test.claim.host_seam_unbridged_call\nimport std.integer { Int }\nimport std.realization_measurement { observed_peak_resident_bytes }\n\nfn peak_probe() -> Int {\n  observed_peak_resident_bytes()\n}\n"
 }
 
-test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> CompileFixtureRow {
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(unbridged_seam_call_fixture())),
+test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unbridged_seam_call_fixture())),
     "src/test_claim_host_seam_unbridged_call.rs",
     ["v1_rt::unrealized_host_seam::<", "observed_peak_resident_bytes"],
     ["v1_rt::observed_peak_resident_bytes(", "compile_error!("]
@@ -281,9 +232,9 @@ fn unrostered_self_call_definition_fixture() -> String {
   "module test.claim.host_seam_unrostered_self_call\nimport std.types { String }\nfn unrostered_self_call_seam(x: String) -> String { unrostered_self_call_seam(x: x) }\nfn probe(x: String) -> String { unrostered_self_call_seam(x: x) }\n"
 }
 
-test fn an_unrostered_self_call_definition_refuses_as_not_a_host_seam() -> CompileFixtureRow {
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(unrostered_self_call_definition_fixture())),
+test fn an_unrostered_self_call_definition_refuses_as_not_a_host_seam() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unrostered_self_call_definition_fixture())),
     "src/test_claim_host_seam_unrostered_self_call.rs",
     [
       "panic!(\"unrealized host seam 'test.claim.host_seam_unrostered_self_call.unrostered_self_call_seam'",
@@ -302,8 +253,8 @@ test fn an_unrostered_self_call_definition_refuses_as_not_a_host_seam() -> Compi
 }
 
 test fn a_call_shape_with_no_declaration_yields_no_decision() -> Bool {
-  match rust_host_seam_call_decision_with_rows(
-    call_shape: CarriesNoDeclaration,
+  match extdeps.languages.rust.emit.rust_host_seam_call_decision_with_rows(
+    call_shape: extdeps.languages.rust.emit.CarriesNoDeclaration,
     projection_rows: one_row_for_one_declaration(),
   ) {
     Absent => true
@@ -312,7 +263,7 @@ test fn a_call_shape_with_no_declaration_yields_no_decision() -> Bool {
 }
 
 test fn a_definition_with_modeled_projection_row_keeps_its_bridge() -> Bool {
-  match rust_seam_bridge_for_declaration(
+  match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(
     declaration: seam_decl(module_path: "std.algebra", decl_name: "map_insert")
   ) {
     Present { value: bridge } =>
@@ -325,81 +276,81 @@ test fn a_definition_with_modeled_projection_row_keeps_its_bridge() -> Bool {
 }
 
 test fn an_ambiguous_roster_refuses_before_a_bridge_is_chosen() -> Bool {
-  match rust_host_seam_bridge_decision(
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
     declaration: ambiguous_declaration(),
     projection_rows: two_rows_for_one_declaration(),
   ) {
-    AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
-      declaration_ref_eq(a: refused, b: ambiguous_declaration()) && row_count == 2 && host_row_count == 2
+    extdeps.languages.rust.emit.AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: ambiguous_declaration()) && row_count == 2 && host_row_count == 2
     _ => false
   }
 }
 
 test fn the_ambiguity_refusal_is_located_and_realizes_nothing() -> Bool {
-  let refusal = rust_host_seam_call_refusal(
+  let refusal = extdeps.languages.rust.emit.rust_host_seam_call_refusal(
     scope_module: "test.claim.probe",
-    reason: rust_host_seam_ambiguity_refusal_message(
+    reason: extdeps.languages.rust.emit.rust_host_seam_ambiguity_refusal_message(
       declaration: ambiguous_declaration(), row_count: 2, host_row_count: 2),
   )
-  string_contains(s: refusal, pattern: "compile_error!")
-    && string_contains(s: refusal, pattern: "EMIT REFUSED: test.claim.probe")
-    && string_contains(s: refusal, pattern: "test.fixture.ambiguous.two_rows")
-    && string_contains(s: refusal, pattern: "carries 2 projection rows")
-    && string_contains(s: refusal, pattern: "2 of them HostRealizedSeam")
-    && !string_contains(s: refusal, pattern: "v1_rt::")
-    && !string_contains(s: refusal, pattern: "two_rows(")
+  std.algebra.string_contains(s: refusal, pattern: "compile_error!")
+    && std.algebra.string_contains(s: refusal, pattern: "EMIT REFUSED: test.claim.probe")
+    && std.algebra.string_contains(s: refusal, pattern: "test.fixture.ambiguous.two_rows")
+    && std.algebra.string_contains(s: refusal, pattern: "carries 2 projection rows")
+    && std.algebra.string_contains(s: refusal, pattern: "2 of them HostRealizedSeam")
+    && !std.algebra.string_contains(s: refusal, pattern: "v1_rt::")
+    && !std.algebra.string_contains(s: refusal, pattern: "two_rows(")
 }
 
 test fn the_definition_refusal_compiles_as_a_refusal_not_as_recursion() -> Bool {
-  let refusal = rust_host_seam_definition_refusal(
-    reason: rust_host_seam_ambiguity_refusal_message(
+  let refusal = extdeps.languages.rust.emit.rust_host_seam_definition_refusal(
+    reason: extdeps.languages.rust.emit.rust_host_seam_ambiguity_refusal_message(
       declaration: ambiguous_declaration(), row_count: 2, host_row_count: 2),
   )
-  string_contains(s: refusal, pattern: "panic!")
-    && string_contains(s: refusal, pattern: "test.fixture.ambiguous.two_rows")
-    && !string_contains(s: refusal, pattern: "v1_rt::")
-    && !string_contains(s: refusal, pattern: "two_rows(")
+  std.algebra.string_contains(s: refusal, pattern: "panic!")
+    && std.algebra.string_contains(s: refusal, pattern: "test.fixture.ambiguous.two_rows")
+    && !std.algebra.string_contains(s: refusal, pattern: "v1_rt::")
+    && !std.algebra.string_contains(s: refusal, pattern: "two_rows(")
 }
 
 test fn a_single_row_roster_selects_the_bridge_the_identity_carries() -> Bool {
-  match rust_host_seam_bridge_decision(
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
     declaration: ambiguous_declaration(),
     projection_rows: one_row_for_one_declaration(),
   ) {
-    SeamRealized { bridge: bridge } =>
-      bridge.bridge_name == "rc_list_push" && declaration_ref_eq(a: bridge.declaration, b: ambiguous_declaration())
+    extdeps.languages.rust.emit.SeamRealized { bridge: bridge } =>
+      bridge.bridge_name == "rc_list_push" && std.decl_ref.declaration_ref_eq(a: bridge.declaration, b: ambiguous_declaration())
     _ => false
   }
 }
 
 test fn a_mixed_fidelity_pair_refuses_whichever_row_is_first() -> Bool {
-  match rust_host_seam_bridge_decision(
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
     declaration: mixed_fidelity_declaration(),
     projection_rows: modeled_first_mixed_rows(),
   ) {
-    AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
-      declaration_ref_eq(a: refused, b: mixed_fidelity_declaration()) && row_count == 2 && host_row_count == 1
+    extdeps.languages.rust.emit.AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration()) && row_count == 2 && host_row_count == 1
     _ => false
   }
-    && match rust_host_seam_bridge_decision(
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
       declaration: mixed_fidelity_declaration(),
       projection_rows: seam_first_mixed_rows(),
     ) {
-      AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
-        declaration_ref_eq(a: refused, b: mixed_fidelity_declaration()) && row_count == 2 && host_row_count == 1
+      extdeps.languages.rust.emit.AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
+        std.decl_ref.declaration_ref_eq(a: refused, b: mixed_fidelity_declaration()) && row_count == 2 && host_row_count == 1
       _ => false
     }
 }
 
 test fn the_definition_route_selects_no_bridge_for_the_mixed_pair() -> Bool {
-  match rust_seam_bridge_for_declaration_with_rows(
+  match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration_with_rows(
     declaration: mixed_fidelity_declaration(),
     projection_rows: modeled_first_mixed_rows(),
   ) {
     Absent => true
     Present { value: _ } => false
   }
-    && match rust_seam_bridge_for_declaration_with_rows(
+    && match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration_with_rows(
       declaration: mixed_fidelity_declaration(),
       projection_rows: seam_first_mixed_rows(),
     ) {
@@ -409,25 +360,25 @@ test fn the_definition_route_selects_no_bridge_for_the_mixed_pair() -> Bool {
 }
 
 test fn each_half_of_the_mixed_pair_is_individually_realizable() -> Bool {
-  match rust_host_seam_bridge_decision(
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
     declaration: mixed_fidelity_declaration(),
     projection_rows: only_the_seam_row(),
   ) {
-    SeamRealized { bridge: seam_side } => seam_side.bridge_name == "chars"
+    extdeps.languages.rust.emit.SeamRealized { bridge: seam_side } => seam_side.bridge_name == "chars"
     _ => false
   }
-    && match rust_seam_bridge_for_declaration_with_rows(
+    && match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration_with_rows(
       declaration: mixed_fidelity_declaration(),
       projection_rows: only_the_modeled_row(),
     ) {
       Present { value: modeled_side } => modeled_side.bridge_name == "rc_list_push"
       Absent => false
     }
-    && match rust_host_seam_bridge_decision(
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
       declaration: mixed_fidelity_declaration(),
       projection_rows: only_the_modeled_row(),
     ) {
-      NotAHostSeam { declaration: left } => declaration_ref_eq(a: left, b: mixed_fidelity_declaration())
+      extdeps.languages.rust.emit.NotAHostSeam { declaration: left } => std.decl_ref.declaration_ref_eq(a: left, b: mixed_fidelity_declaration())
       _ => false
     }
 }
@@ -435,11 +386,11 @@ test fn each_half_of_the_mixed_pair_is_individually_realizable() -> Bool {
 test fn a_row_without_its_bridge_refuses_naming_the_identity() -> Bool {
   let stranded = seam_decl(module_path: "test.fixture.stranded", decl_name: "no_bridge_row")
   let rows = [seam_row_for(primitive_name: "no_such_bridge_identity_zz", declaration: stranded)]
-  match rust_host_seam_bridge_decision(declaration: stranded, projection_rows: rows) {
-    HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
-      declaration_ref_eq(a: refused, b: stranded)
-        && string_contains(
-          s: rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: missing),
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(declaration: stranded, projection_rows: rows) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: stranded)
+        && std.algebra.string_contains(
+          s: extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: missing),
           pattern: "no_such_bridge_identity_zz")
     _ => false
   }
@@ -447,34 +398,34 @@ test fn a_row_without_its_bridge_refuses_naming_the_identity() -> Bool {
 
 test fn the_production_seam_selection_reaches_the_decision_with_the_real_roster() -> Bool {
   let starts_with = seam_decl(module_path: "std.host_text", decl_name: "starts_with")
-  match rust_host_seam_bridge_selection(declaration: starts_with) {
-    SeamRealized { bridge: decision_bridge } =>
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: starts_with) {
+    extdeps.languages.rust.emit.SeamRealized { bridge: decision_bridge } =>
       decision_bridge.bridge_name == "starts_with"
         && decision_bridge.passes_by_ref == false
         && decision_bridge.wraps_result == false
-        && rust_host_bridge_exists_by_runtime_name(runtime_name: decision_bridge.bridge_name)
+        && extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: decision_bridge.bridge_name)
     _ => false
   }
 }
 
 test fn a_stranger_spelling_reaches_no_bridge_on_the_production_selection() -> Bool {
   let stranger = seam_decl(module_path: "test.fixture.stranger", decl_name: "contains")
-  match rust_host_seam_bridge_selection(declaration: stranger) {
-    NotAHostSeam { declaration: refused_declaration } =>
-      declaration_ref_eq(a: refused_declaration, b: stranger)
-        && rust_host_bridge_exists_by_runtime_name(runtime_name: "contains")
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: stranger) {
+    extdeps.languages.rust.emit.NotAHostSeam { declaration: refused_declaration } =>
+      std.decl_ref.declaration_ref_eq(a: refused_declaration, b: stranger)
+        && extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: "contains")
     _ => false
   }
 }
 
 test fn an_absent_bridge_row_routes_the_missing_realization_message_through_the_definition_route() -> Bool {
   let stranded = seam_decl(module_path: "std.operation_argv", decl_name: "shell_materialize_operation_argv")
-  match rust_seam_bridge_for_declaration(declaration: stranded) {
+  match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: stranded) {
     Absent =>
       extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: stranded)
-        == rust_host_seam_missing_realization_refusal_message(
+        == extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
           declaration: stranded,
-          primitive: primitive_identity_slug(name: "shell_materialize_operation_argv")
+          primitive: std.primitive_projection.primitive_identity_slug(name: "shell_materialize_operation_argv")
         )
     Present { value: _ } => false
   }
@@ -482,7 +433,7 @@ test fn an_absent_bridge_row_routes_the_missing_realization_message_through_the_
 
 test fn a_bridged_rostered_declaration_reads_no_refusal_from_the_definition_route() -> Bool {
   let bridged = seam_decl(module_path: "std.host_text", decl_name: "starts_with")
-  match rust_seam_bridge_for_declaration(declaration: bridged) {
+  match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: bridged) {
     Present { value: bridge } =>
       bridge.bridge_name == "starts_with"
         && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: bridged) == ""
@@ -493,112 +444,111 @@ test fn a_bridged_rostered_declaration_reads_no_refusal_from_the_definition_rout
 test fn an_unrostered_declaration_routes_the_missing_roster_row_message_through_the_definition_route() -> Bool {
   let stranger = seam_decl(module_path: "test.fixture.stranger", decl_name: "contains")
   let refusal = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: stranger)
-  match rust_host_seam_bridge_selection(declaration: stranger) {
-    NotAHostSeam { declaration: refused_declaration } =>
-      declaration_ref_eq(a: refused_declaration, b: stranger)
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: stranger) {
+    extdeps.languages.rust.emit.NotAHostSeam { declaration: refused_declaration } =>
+      std.decl_ref.declaration_ref_eq(a: refused_declaration, b: stranger)
         && refusal
           == extdeps.languages.rust.emit.rust_host_seam_unrostered_self_call_refusal_message(
             declaration: stranger
           )
-        && string_contains(s: refusal, pattern: "test.fixture.stranger.contains")
-        && string_contains(s: refusal, pattern: "not a host seam")
-        && string_contains(s: refusal, pattern: "std.primitive_projection")
-        && !string_contains(s: refusal, pattern: "lower the")
-        && !string_contains(s: refusal, pattern: "or delete its consumers")
+        && std.algebra.string_contains(s: refusal, pattern: "test.fixture.stranger.contains")
+        && std.algebra.string_contains(s: refusal, pattern: "not a host seam")
+        && std.algebra.string_contains(s: refusal, pattern: "std.primitive_projection")
+        && !std.algebra.string_contains(s: refusal, pattern: "lower the")
+        && !std.algebra.string_contains(s: refusal, pattern: "or delete its consumers")
     _ => false
   }
 }
 
-
 test fn the_early_collection_dispatch_refuses_the_mixed_pair_in_either_order() -> Bool {
-  let modeled_first_refusal = rust_host_seam_call_ambiguity_refusal_reason(
-    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+  let modeled_first_refusal = extdeps.languages.rust.emit.rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: mixed_fidelity_declaration() },
     projection_rows: modeled_first_mixed_rows())
-  let seam_first_refusal = rust_host_seam_call_ambiguity_refusal_reason(
-    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+  let seam_first_refusal = extdeps.languages.rust.emit.rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: mixed_fidelity_declaration() },
     projection_rows: seam_first_mixed_rows())
-  string_contains(s: modeled_first_refusal, pattern: "ambiguous host seam ")
-    && string_contains(s: modeled_first_refusal, pattern: "one_declaration_two_fidelities")
-    && string_contains(s: modeled_first_refusal, pattern: "carries 2 projection rows")
-    && string_contains(s: modeled_first_refusal, pattern: "1 of them HostRealizedSeam")
-    && string_contains(s: seam_first_refusal, pattern: "carries 2 projection rows")
-    && string_contains(s: seam_first_refusal, pattern: "1 of them HostRealizedSeam")
-    && !string_contains(s: modeled_first_refusal, pattern: "v1_rt::")
-    && !string_contains(s: seam_first_refusal, pattern: "v1_rt::")
+  std.algebra.string_contains(s: modeled_first_refusal, pattern: "ambiguous host seam ")
+    && std.algebra.string_contains(s: modeled_first_refusal, pattern: "one_declaration_two_fidelities")
+    && std.algebra.string_contains(s: modeled_first_refusal, pattern: "carries 2 projection rows")
+    && std.algebra.string_contains(s: modeled_first_refusal, pattern: "1 of them HostRealizedSeam")
+    && std.algebra.string_contains(s: seam_first_refusal, pattern: "carries 2 projection rows")
+    && std.algebra.string_contains(s: seam_first_refusal, pattern: "1 of them HostRealizedSeam")
+    && !std.algebra.string_contains(s: modeled_first_refusal, pattern: "v1_rt::")
+    && !std.algebra.string_contains(s: seam_first_refusal, pattern: "v1_rt::")
 }
 
 test fn the_early_collection_dispatch_emits_no_refusal_for_one_valid_row() -> Bool {
-  let single_seam = rust_host_seam_call_ambiguity_refusal_reason(
-    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+  let single_seam = extdeps.languages.rust.emit.rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: mixed_fidelity_declaration() },
     projection_rows: only_the_seam_row())
-  let single_modeled = rust_host_seam_call_ambiguity_refusal_reason(
-    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+  let single_modeled = extdeps.languages.rust.emit.rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: mixed_fidelity_declaration() },
     projection_rows: only_the_modeled_row())
-  let production_seam = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
-    call_shape: CarriesDeclaration { declaration: seam_decl(module_path: "std.host_text", decl_name: "chars") })
-  let unrostered_stranger = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
-    call_shape: CarriesDeclaration { declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "chars") })
+  let production_seam = extdeps.languages.rust.emit.rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: seam_decl(module_path: "std.host_text", decl_name: "chars") })
+  let unrostered_stranger = extdeps.languages.rust.emit.rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "chars") })
   single_seam == "" && single_modeled == "" && production_seam == "" && unrostered_stranger == ""
 }
 
-fn string_contains_seam_row() -> PrimitiveProjection {
+fn string_contains_seam_row() -> std.primitive_projection.PrimitiveProjection {
   seam_row_for(primitive_name: "string_contains", declaration: mixed_fidelity_declaration())
 }
 
-fn string_seam_modeled_first_rows() -> List<PrimitiveProjection> {
+fn string_seam_modeled_first_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration()),
     string_contains_seam_row()]
 }
 
-fn string_seam_first_rows() -> List<PrimitiveProjection> {
+fn string_seam_first_rows() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [string_contains_seam_row(),
     modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
 }
 
 test fn the_literal_definition_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
-  rust_seam_bridge_for_declaration_with_rows(
+  extdeps.languages.rust.emit.rust_seam_bridge_for_declaration_with_rows(
     declaration: mixed_fidelity_declaration(),
     projection_rows: string_seam_modeled_first_rows()) == none
-    && rust_seam_bridge_for_declaration_with_rows(
+    && extdeps.languages.rust.emit.rust_seam_bridge_for_declaration_with_rows(
       declaration: mixed_fidelity_declaration(),
       projection_rows: string_seam_first_rows()) == none
 }
 
 test fn the_literal_definition_fires_only_for_the_single_seam_row() -> Bool {
-  match rust_host_seam_bridge_decision(
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
     declaration: mixed_fidelity_declaration(),
     projection_rows: [string_contains_seam_row()],
   ) {
-    SeamRealized { bridge: bridge } =>
+    extdeps.languages.rust.emit.SeamRealized { bridge: bridge } =>
       bridge.bridge_name == "string_contains"
-        && declaration_ref_eq(a: bridge.declaration, b: mixed_fidelity_declaration())
+        && std.decl_ref.declaration_ref_eq(a: bridge.declaration, b: mixed_fidelity_declaration())
     _ => false
   }
-    && match rust_host_seam_bridge_decision(
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
       declaration: mixed_fidelity_declaration(),
       projection_rows: only_the_modeled_row(),
     ) {
-      NotAHostSeam { declaration: unrostered } =>
-        declaration_ref_eq(a: unrostered, b: mixed_fidelity_declaration())
-      SeamRealized { bridge: _ } => false
+      extdeps.languages.rust.emit.NotAHostSeam { declaration: unrostered } =>
+        std.decl_ref.declaration_ref_eq(a: unrostered, b: mixed_fidelity_declaration())
+      extdeps.languages.rust.emit.SeamRealized { bridge: _ } => false
       _ => false
     }
-    && rust_host_seam_bridge_by_declaration(
+    && extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(
       declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains")) == none
-    && match rust_host_seam_bridge_by_declaration(
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(
       declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) {
       Present { value: bridge } => bridge.bridge_name == "chars"
       Absent => false
     }
 }
 
-fn host_text_family_declaration(declaration: DeclarationRef) -> Bool {
+fn host_text_family_declaration(declaration: std.decl_ref.DeclarationRef) -> Bool {
   declaration.module_path == "std.host_text" || declaration.module_path == "std.bytes"
 }
 
-fn family_realized_count(declarations: List<DeclarationRef>) -> Int {
+fn family_realized_count(declarations: std.types.List<std.decl_ref.DeclarationRef>) -> Int {
   fold(declarations, init: 0, f: fn(n, d) {
-    match rust_host_seam_bridge_by_declaration(declaration: d) {
+    match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(declaration: d) {
       Present { value: bridge } => if bridge.bridge_name == "" { n } else { n + 1 }
       Absent => n
     }
@@ -606,11 +556,11 @@ fn family_realized_count(declarations: List<DeclarationRef>) -> Int {
 }
 
 test fn every_host_text_family_seam_realizes_its_bridge_by_identity() -> Bool {
-  let family = primitive_projection_roster()
+  let family = std.primitive_projection.primitive_projection_roster()
     |> filter(row => host_text_family_declaration(declaration: row.declaration))
     |> map(row => row.declaration)
   let seams = fold(family, init: [], f: fn(acc, d) {
-    if host_seam_declaration_is_host_realized(declaration: d) { concat(acc, [d]) } else { acc }
+    if std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: d) { concat(acc, [d]) } else { acc }
   })
   let total = fold(seams, init: 0, f: fn(n, d) { n + 1 })
   total > 0 && family_realized_count(declarations: seams) == total

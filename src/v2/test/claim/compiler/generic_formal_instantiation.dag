@@ -1,12 +1,7 @@
 module v2.test.claim.compiler.generic_formal_instantiation
 
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble, fmi_infer_tree, fmi_reason }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool }
-import v2.std.node { Symbol }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data gfi_prelude: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn g<T>(a: List<T>, b: List<T>) -> List<T> {\n  a\n}\n\nfn h<T>(a: List<List<T>>, b: T) -> T {\n  b\n}\n\n"
 
@@ -31,29 +26,29 @@ data gfi_alias_of_refined_admits_refined: String = gfi_refine_prelude + "fn k(x:
 data gfi_one_instance: String = gfi_prelude + "fn k(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  g(a, b)\n}\n"
 data gfi_nested_agrees: String = gfi_prelude + "fn k(a: List<List<Int>>, b: Int) -> Int {\n  h(a, b)\n}\n"
 
-fn gfi_reason(src: String) -> Symbol {
-  match fmi_assemble(src: src) {
-    Rejected { diagnostics: _ } => ^gfi_assembly_refused
-    Accepted { value: tree, diagnostics: _ } => fmi_reason(o: fmi_infer_tree(tree: tree))
+fn gfi_reason(src: String) -> v2.std.node.Symbol {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^gfi_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree))
   }
 }
 
-fn gfi_not_a_list_reason() -> Symbol { gfi_reason(src: gfi_not_a_list) }
-fn gfi_two_instances_reason() -> Symbol { gfi_reason(src: gfi_two_instances) }
-fn gfi_nested_mismatch_reason() -> Symbol { gfi_reason(src: gfi_nested_mismatch) }
-fn gfi_one_instance_reason() -> Symbol { gfi_reason(src: gfi_one_instance) }
-fn gfi_nested_agrees_reason() -> Symbol { gfi_reason(src: gfi_nested_agrees) }
-fn gfi_refined_carrier_reason() -> Symbol { gfi_reason(src: gfi_refined_carrier) }
-fn gfi_record_wrapper_generic_reason() -> Symbol { gfi_reason(src: gfi_record_wrapper_generic) }
-fn gfi_record_wrapper_plain_reason() -> Symbol { gfi_reason(src: gfi_record_wrapper_plain) }
-fn gfi_plain_alias_agrees_reason() -> Symbol { gfi_reason(src: gfi_plain_alias_agrees) }
-fn gfi_plain_alias_disagrees_reason() -> Symbol { gfi_reason(src: gfi_plain_alias_disagrees) }
-fn gfi_refined_refuses_raw_plain_reason() -> Symbol { gfi_reason(src: gfi_refined_refuses_raw_plain) }
-fn gfi_refined_refuses_raw_generic_reason() -> Symbol { gfi_reason(src: gfi_refined_refuses_raw_generic) }
-fn gfi_alias_of_refined_refuses_raw_reason() -> Symbol { gfi_reason(src: gfi_alias_of_refined_refuses_raw) }
-fn gfi_alias_of_refined_admits_refined_reason() -> Symbol { gfi_reason(src: gfi_alias_of_refined_admits_refined) }
-fn gfi_alias_agrees_reason() -> Symbol { gfi_reason(src: gfi_alias_agrees) }
-fn gfi_alias_disagrees_reason() -> Symbol { gfi_reason(src: gfi_alias_disagrees) }
+fn gfi_not_a_list_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_not_a_list) }
+fn gfi_two_instances_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_two_instances) }
+fn gfi_nested_mismatch_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_nested_mismatch) }
+fn gfi_one_instance_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_one_instance) }
+fn gfi_nested_agrees_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_nested_agrees) }
+fn gfi_refined_carrier_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_refined_carrier) }
+fn gfi_record_wrapper_generic_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_record_wrapper_generic) }
+fn gfi_record_wrapper_plain_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_record_wrapper_plain) }
+fn gfi_plain_alias_agrees_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_plain_alias_agrees) }
+fn gfi_plain_alias_disagrees_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_plain_alias_disagrees) }
+fn gfi_refined_refuses_raw_plain_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_refined_refuses_raw_plain) }
+fn gfi_refined_refuses_raw_generic_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_refined_refuses_raw_generic) }
+fn gfi_alias_of_refined_refuses_raw_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_alias_of_refined_refuses_raw) }
+fn gfi_alias_of_refined_admits_refined_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_alias_of_refined_admits_refined) }
+fn gfi_alias_agrees_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_alias_agrees) }
+fn gfi_alias_disagrees_reason() -> v2.std.node.Symbol { gfi_reason(src: gfi_alias_disagrees) }
 
 test fn gfi_non_list_argument_at_a_list_formal_refuses() -> Bool {
   gfi_not_a_list_reason() == ^application_argument_does_not_inhabit

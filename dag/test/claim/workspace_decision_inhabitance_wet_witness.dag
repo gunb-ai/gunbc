@@ -1,48 +1,32 @@
 module test.claim.workspace_decision_inhabitance_wet_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import std.durable_compare_and_set { ExpectSlotAbsent }
-import extdeps.shell
-import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
-import gunbc.workspace_allocation { WorkspaceRequest, LargeWorkspace }
-import gunbc.workspace_allocation_store {
-  WorkspaceAllocationStore,
-  workspace_allocation_store, workspace_record_request, workspace_read_owner, workspace_create_decision,
-  WorkspaceStoreWritten, WorkspaceStoreReadOk, WorkspaceStoreUnreadable, WorkspaceCreateReplay, WorkspaceCreateRefused, WorkspaceCreateNew,
-}
-import gunbc.workspace_request_consumer { workspace_consumer_select, WorkspaceConsumerIdle, WorkspaceConsumerPrepare }
-import test.claim.workspace_allocation_lifecycle_witness { allocation_test_request }
-import test.claim.fabric.fabric_storage_fixture {
-  FabricWetStoreReady, fabric_wet_store, fabric_fixture_instance,
-}
 
-fn inhabit_with_store(body: fn(WorkspaceAllocationStore) -> Bool) -> Bool {
-  let directory = shell.Mktemp.Dir()
-  let observed = if !directory.success { false } else { match fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: directory.path as String)) {
-    FabricWetStoreReady { store: ops } => body(workspace_allocation_store(binding: FabricStorageLocalFiles { operations: ops }))
+fn inhabit_with_store(body: fn(gunbc.workspace_allocation_store.WorkspaceAllocationStore) -> Bool) -> Bool {
+  let directory = extdeps.shell.shell.Mktemp.Dir()
+  let observed = if !directory.success { false } else { match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: directory.path as String)) {
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => body(gunbc.workspace_allocation_store.workspace_allocation_store(binding: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }))
     other => false
   } }
-  let cleaned = shell.Remove.RecursiveForce(path: directory.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: directory.path)
   observed && cleaned.success
 }
 
 test fn the_real_owner_snapshot_read_inhabits_the_shape_the_create_decision_witness_supplies() -> Bool {
   inhabit_with_store(store => {
-    let request = allocation_test_request(key: "inhabit-1" as NonEmptyStr)
-    let changed = WorkspaceRequest { owner: request.owner, idempotency_key: request.idempotency_key, profile: LargeWorkspace,
+    let request = test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "inhabit-1" as std.types.NonEmptyStr)
+    let changed = gunbc.workspace_allocation.WorkspaceRequest { owner: request.owner, idempotency_key: request.idempotency_key, profile: gunbc.workspace_allocation.LargeWorkspace,
       image: request.image, public_key_ref: request.public_key_ref, expires_at: request.expires_at, policy: request.policy }
-    let before = match workspace_read_owner(store: store, owner: request.owner) {
-      WorkspaceStoreUnreadable { reason: _ } => false
-      WorkspaceStoreReadOk { snapshot: empty } => count(empty.allocations) == 0 && empty.expected == ExpectSlotAbsent
-        && match workspace_create_decision(snapshot: empty, request: request) { WorkspaceCreateNew { allocation: _ } => true  other => false }
+    let before = match gunbc.workspace_allocation_store.workspace_read_owner(store: store, owner: request.owner) {
+      gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: _ } => false
+      gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: empty } => count(empty.allocations) == 0 && empty.expected == std.durable_compare_and_set.ExpectSlotAbsent
+        && match gunbc.workspace_allocation_store.workspace_create_decision(snapshot: empty, request: request) { gunbc.workspace_allocation_store.WorkspaceCreateNew { allocation: _ } => true  other => false }
     }
-    let recorded = match workspace_record_request(store: store, request: request) { WorkspaceStoreWritten { allocation: _ } => true  other => false }
-    let after = match workspace_read_owner(store: store, owner: request.owner) {
-      WorkspaceStoreUnreadable { reason: _ } => false
-      WorkspaceStoreReadOk { snapshot: held } => count(held.allocations) == 1 && held.expected != ExpectSlotAbsent
-        && match workspace_create_decision(snapshot: held, request: request) { WorkspaceCreateReplay { allocation: _ } => true  other => false }
-        && match workspace_create_decision(snapshot: held, request: changed) { WorkspaceCreateRefused { reason: _ } => true  other => false }
+    let recorded = match gunbc.workspace_allocation_store.workspace_record_request(store: store, request: request) { gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: _ } => true  other => false }
+    let after = match gunbc.workspace_allocation_store.workspace_read_owner(store: store, owner: request.owner) {
+      gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: _ } => false
+      gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: held } => count(held.allocations) == 1 && held.expected != std.durable_compare_and_set.ExpectSlotAbsent
+        && match gunbc.workspace_allocation_store.workspace_create_decision(snapshot: held, request: request) { gunbc.workspace_allocation_store.WorkspaceCreateReplay { allocation: _ } => true  other => false }
+        && match gunbc.workspace_allocation_store.workspace_create_decision(snapshot: held, request: changed) { gunbc.workspace_allocation_store.WorkspaceCreateRefused { reason: _ } => true  other => false }
     }
     before && recorded && after
   })
@@ -50,14 +34,14 @@ test fn the_real_owner_snapshot_read_inhabits_the_shape_the_create_decision_witn
 
 test fn the_real_allocation_store_read_inhabits_the_reading_the_consumer_witness_supplies() -> Bool {
   inhabit_with_store(store => {
-    let request = allocation_test_request(key: "inhabit-2" as NonEmptyStr)
-    let idle = match workspace_consumer_select(read: workspace_read_owner(store: store, owner: request.owner), observed_at: "2026-09-27T12:00:00Z") {
-      WorkspaceConsumerIdle => true
+    let request = test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "inhabit-2" as std.types.NonEmptyStr)
+    let idle = match gunbc.workspace_request_consumer.workspace_consumer_select(read: gunbc.workspace_allocation_store.workspace_read_owner(store: store, owner: request.owner), observed_at: "2026-09-27T12:00:00Z") {
+      gunbc.workspace_request_consumer.WorkspaceConsumerIdle => true
       other => false
     }
-    let recorded = match workspace_record_request(store: store, request: request) { WorkspaceStoreWritten { allocation: _ } => true  other => false }
-    let prepare = match workspace_consumer_select(read: workspace_read_owner(store: store, owner: request.owner), observed_at: "2026-09-27T12:00:00Z") {
-      WorkspaceConsumerPrepare { allocation: held } => held.request.idempotency_key == request.idempotency_key
+    let recorded = match gunbc.workspace_allocation_store.workspace_record_request(store: store, request: request) { gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: _ } => true  other => false }
+    let prepare = match gunbc.workspace_request_consumer.workspace_consumer_select(read: gunbc.workspace_allocation_store.workspace_read_owner(store: store, owner: request.owner), observed_at: "2026-09-27T12:00:00Z") {
+      gunbc.workspace_request_consumer.WorkspaceConsumerPrepare { allocation: held } => held.request.idempotency_key == request.idempotency_key
       other => false
     }
     idle && recorded && prepare

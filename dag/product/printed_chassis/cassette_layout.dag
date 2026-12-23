@@ -1,54 +1,43 @@
 module product.printed_chassis.cassette_layout
-import std.types {Int,List,NonEmptyStr}
-import std.optional {Present,Absent}
-import std.measure {Micrometer, micrometer, micrometer_count, millimeter_count}
-import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
-import extdeps.printing.fdm {BuildEnvelope,build_envelope_x,build_envelope_y}
-import product.printing.print_recipe {PrintRecipe,a1_mini_petg_functional_v2,recipe_brim_width}
-import product.printed_chassis.tray_panel_features {side_panel_overhang_um,front_handle_overhang_um}
-import product.printed_chassis.puzzle_join {JoinSize,join_protrusion}
-import product.printed_chassis.bed_partition {AxisPrintAllowance,allocate_axis,AxisAllocated,AxisAllocationInvalid,AxisAllocationNoFit}
-import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutlineKnown,BoardOutlinePending}
-import extdeps.boards.asrock_rack {asrock_altrad8ud_extent_along_rear_io,asrock_altrad8ud_extent_depth}
-type CassetteLayout {board_width:Micrometer,board_depth:Micrometer,edge_margin:Micrometer,tray_width:Micrometer,tray_depth:Micrometer}
+type CassetteLayout {board_width:std.measure.Micrometer,board_depth:std.measure.Micrometer,edge_margin:std.measure.Micrometer,tray_width:std.measure.Micrometer,tray_depth:std.measure.Micrometer}
 type LayoutReading = LayoutKnown {layout:CassetteLayout} | LayoutNeedsBoardOutline
-fn layout_for(profile:CassetteProfile,edge_margin:Micrometer) -> LayoutReading {
- match profile.outline {BoardOutlinePending=>LayoutNeedsBoardOutline BoardOutlineKnown {width:w,depth:d,standing:_}=>LayoutKnown {layout:layout_from_outline(width_um:w,depth_um:d,edge_margin_um:edge_margin)}}
+fn layout_for(profile:product.printed_chassis.cassette_profile.CassetteProfile,edge_margin:std.measure.Micrometer) -> LayoutReading {
+ match profile.outline {product.printed_chassis.cassette_profile.BoardOutlinePending=>LayoutNeedsBoardOutline product.printed_chassis.cassette_profile.BoardOutlineKnown {width:w,depth:d,standing:_}=>LayoutKnown {layout:layout_from_outline(width_um:w,depth_um:d,edge_margin_um:edge_margin)}}
 }
-fn layout_from_outline(width_um:Micrometer,depth_um:Micrometer,edge_margin_um:Micrometer) -> CassetteLayout {
- CassetteLayout {board_width:width_um,board_depth:depth_um,edge_margin:edge_margin_um,tray_width:micrometer(count: micrometer_count(m: width_um)+2*micrometer_count(m: edge_margin_um)),tray_depth:micrometer(count: micrometer_count(m: depth_um)+2*micrometer_count(m: edge_margin_um))}
+fn layout_from_outline(width_um:std.measure.Micrometer,depth_um:std.measure.Micrometer,edge_margin_um:std.measure.Micrometer) -> CassetteLayout {
+ CassetteLayout {board_width:width_um,board_depth:depth_um,edge_margin:edge_margin_um,tray_width:std.measure.micrometer(count: std.measure.micrometer_count(m: width_um)+2*std.measure.micrometer_count(m: edge_margin_um)),tray_depth:std.measure.micrometer(count: std.measure.micrometer_count(m: depth_um)+2*std.measure.micrometer_count(m: edge_margin_um))}
 }
 fn current_layout() -> CassetteLayout {
- layout_from_outline(width_um:asrock_altrad8ud_extent_along_rear_io,depth_um:asrock_altrad8ud_extent_depth,edge_margin_um:micrometer(count: 14000))
+ layout_from_outline(width_um:extdeps.boards.asrock_rack.asrock_altrad8ud_extent_along_rear_io,depth_um:extdeps.boards.asrock_rack.asrock_altrad8ud_extent_depth,edge_margin_um:std.measure.micrometer(count: 14000))
 }
 
-type TrayPrintProcess {printer:NonEmptyStr,envelope:BuildEnvelope,recipe:PrintRecipe,edge_clearance_each_side_um:Micrometer}
-data a1_mini_tray_process:TrayPrintProcess = TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:a1_mini_build_envelope,recipe:a1_mini_petg_functional_v2,edge_clearance_each_side_um:micrometer(count: 500)}
+type TrayPrintProcess {printer:std.types.NonEmptyStr,envelope:extdeps.printing.fdm.BuildEnvelope,recipe:product.printing.print_recipe.PrintRecipe,edge_clearance_each_side_um:std.measure.Micrometer}
+data a1_mini_tray_process:TrayPrintProcess = TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope,recipe:product.printing.print_recipe.a1_mini_petg_functional_v2,edge_clearance_each_side_um:std.measure.micrometer(count: 500)}
 
-type TrayPrintPolicy {along_width:AxisPrintAllowance,along_depth:AxisPrintAllowance}
-fn envelope_print_policy(envelope:BuildEnvelope,brim_each_side_um:Micrometer,edge_clearance_each_side_um:Micrometer,join:JoinSize) -> TrayPrintPolicy {
+type TrayPrintPolicy {along_width:product.printed_chassis.bed_partition.AxisPrintAllowance,along_depth:product.printed_chassis.bed_partition.AxisPrintAllowance}
+fn envelope_print_policy(envelope:extdeps.printing.fdm.BuildEnvelope,brim_each_side_um:std.measure.Micrometer,edge_clearance_each_side_um:std.measure.Micrometer,join:product.printed_chassis.puzzle_join.JoinSize) -> TrayPrintPolicy {
  TrayPrintPolicy {
- along_width:AxisPrintAllowance {bed_um:micrometer(count: 1000*millimeter_count(m:build_envelope_x(e:envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:side_panel_overhang_um(),outer_high_um:side_panel_overhang_um(),internal_low_um:micrometer(count: 0),internal_high_um:join_protrusion(size:join)},
- along_depth:AxisPrintAllowance {bed_um:micrometer(count: 1000*millimeter_count(m:build_envelope_y(e:envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:micrometer(count: 0),outer_high_um:front_handle_overhang_um(),internal_low_um:micrometer(count: 0),internal_high_um:join_protrusion(size:join)}
+ along_width:product.printed_chassis.bed_partition.AxisPrintAllowance {bed_um:std.measure.micrometer(count: 1000*std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_x(e:envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:product.printed_chassis.tray_panel_features.side_panel_overhang_um(),outer_high_um:product.printed_chassis.tray_panel_features.side_panel_overhang_um(),internal_low_um:std.measure.micrometer(count: 0),internal_high_um:product.printed_chassis.puzzle_join.join_protrusion(size:join)},
+ along_depth:product.printed_chassis.bed_partition.AxisPrintAllowance {bed_um:std.measure.micrometer(count: 1000*std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_y(e:envelope))),brim_each_side_um:brim_each_side_um,edge_clearance_each_side_um:edge_clearance_each_side_um,outer_low_um:std.measure.micrometer(count: 0),outer_high_um:product.printed_chassis.tray_panel_features.front_handle_overhang_um(),internal_low_um:std.measure.micrometer(count: 0),internal_high_um:product.printed_chassis.puzzle_join.join_protrusion(size:join)}
  }
 }
-type TrayPolicyReading = TrayPolicyKnown {policy:TrayPrintPolicy} | TrayPolicyRecipeWithoutBrim {recipe:NonEmptyStr}
-fn process_print_policy(process:TrayPrintProcess,join:JoinSize) -> TrayPolicyReading {
- match recipe_brim_width(r:process.recipe) {
- Present {value:b}=>TrayPolicyKnown {policy:envelope_print_policy(envelope:process.envelope,brim_each_side_um:b,edge_clearance_each_side_um:process.edge_clearance_each_side_um,join:join)}
- Absent=>TrayPolicyRecipeWithoutBrim {recipe:process.recipe.name}
+type TrayPolicyReading = TrayPolicyKnown {policy:TrayPrintPolicy} | TrayPolicyRecipeWithoutBrim {recipe:std.types.NonEmptyStr}
+fn process_print_policy(process:TrayPrintProcess,join:product.printed_chassis.puzzle_join.JoinSize) -> TrayPolicyReading {
+ match product.printing.print_recipe.recipe_brim_width(r:process.recipe) {
+ std.optional.Present {value:b}=>TrayPolicyKnown {policy:envelope_print_policy(envelope:process.envelope,brim_each_side_um:b,edge_clearance_each_side_um:process.edge_clearance_each_side_um,join:join)}
+ std.optional.Absent=>TrayPolicyRecipeWithoutBrim {recipe:process.recipe.name}
  }
 }
-type TrayCell {index:Int,column:Int,row:Int,x0_um:Micrometer,x1_um:Micrometer,z0_um:Micrometer,z1_um:Micrometer,print_width_um:Micrometer,print_depth_um:Micrometer}
+type TrayCell {index:Int,column:Int,row:Int,x0_um:std.measure.Micrometer,x1_um:std.measure.Micrometer,z0_um:std.measure.Micrometer,z1_um:std.measure.Micrometer,print_width_um:std.measure.Micrometer,print_depth_um:std.measure.Micrometer}
 type TrayEdge = AcrossColumns {donor:Int,receiver:Int} | AcrossRows {donor:Int,receiver:Int}
-type TrayPartition {columns:Int,rows:Int,cells:List<TrayCell>,edges:List<TrayEdge>,policy:TrayPrintPolicy}
+type TrayPartition {columns:Int,rows:Int,cells:std.types.List<TrayCell>,edges:std.types.List<TrayEdge>,policy:TrayPrintPolicy}
 type TrayPartitionReading = TrayPartitionKnown {partition:TrayPartition} | TrayPartitionInvalid | TrayPartitionNeedsOutline
 fn partition_layout(layout:CassetteLayout,policy:TrayPrintPolicy) -> TrayPartitionReading {
- match allocate_axis(span_um:layout.tray_width,allowance:policy.along_width) {
- AxisAllocationInvalid=>TrayPartitionInvalid AxisAllocationNoFit=>TrayPartitionInvalid
- AxisAllocated {cells:xs}=>match allocate_axis(span_um:layout.tray_depth,allowance:policy.along_depth) {
- AxisAllocationInvalid=>TrayPartitionInvalid AxisAllocationNoFit=>TrayPartitionInvalid
- AxisAllocated {cells:zs}=>{
+ match product.printed_chassis.bed_partition.allocate_axis(span_um:layout.tray_width,allowance:policy.along_width) {
+ product.printed_chassis.bed_partition.AxisAllocationInvalid=>TrayPartitionInvalid product.printed_chassis.bed_partition.AxisAllocationNoFit=>TrayPartitionInvalid
+ product.printed_chassis.bed_partition.AxisAllocated {cells:xs}=>match product.printed_chassis.bed_partition.allocate_axis(span_um:layout.tray_depth,allowance:policy.along_depth) {
+ product.printed_chassis.bed_partition.AxisAllocationInvalid=>TrayPartitionInvalid product.printed_chassis.bed_partition.AxisAllocationNoFit=>TrayPartitionInvalid
+ product.printed_chassis.bed_partition.AxisAllocated {cells:zs}=>{
  let cols=count(xs)
  let rows=count(zs)
  let cells=flat_map(enumerate(zs),r=>map(enumerate(xs),c=>TrayCell {index:r.first*cols+c.first,column:c.first,row:r.first,x0_um:c.second.start_um,x1_um:c.second.end_um,z0_um:r.second.start_um,z1_um:r.second.end_um,print_width_um:c.second.occupied_with_process_um,print_depth_um:r.second.occupied_with_process_um}))
@@ -58,7 +47,7 @@ fn partition_layout(layout:CassetteLayout,policy:TrayPrintPolicy) -> TrayPartiti
  }
  }
 }
-fn partition_profile(profile:CassetteProfile,edge_margin:Micrometer,policy:TrayPrintPolicy) -> TrayPartitionReading {
+fn partition_profile(profile:product.printed_chassis.cassette_profile.CassetteProfile,edge_margin:std.measure.Micrometer,policy:TrayPrintPolicy) -> TrayPartitionReading {
  match layout_for(profile:profile,edge_margin:edge_margin) {
  LayoutKnown {layout:l}=>partition_layout(layout:l,policy:policy)
  LayoutNeedsBoardOutline=>TrayPartitionNeedsOutline

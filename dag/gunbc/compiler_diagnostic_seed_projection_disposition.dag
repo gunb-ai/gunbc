@@ -1,37 +1,19 @@
 module gunbc.compiler_diagnostic_seed_projection_disposition
 
-import gunbc.capability_origin { CapabilityOrigin, ModeledCapability, NoNewCapability }
-import gunbc.compiler_diagnostic_seed_projection {
-  CoproductProjectionAnchor,
-  compiler_diagnostic_dag_authority,
-  compiler_diagnostic_seed_projection_anchors
-}
-import gunbc.seed_growth_admission {
-  ExistingSeedItemModified,
-  GeneratedInstead,
-  GrowthRefused,
-  HandRustDeleted,
-  RetainedKernel,
-  SeedBridgeAuthorized,
-  SeedGrowthChangeDisposition
-}
-import std.decl_ref { DeclarationRef }
-import std.types { List, String }
-import std.algebra { Cons, Empty, fold_list, fold_list_right, length, list_map }
 
-data compiler_diagnostic_seed_projection_dispositions: List<SeedGrowthChangeDisposition> = list_map(xs: compiler_diagnostic_seed_projection_anchors, f: anchor_disposition)
+data compiler_diagnostic_seed_projection_dispositions: std.types.List<gunbc.seed_growth_admission.SeedGrowthChangeDisposition> = std.algebra.list_map(xs: gunbc.compiler_diagnostic_seed_projection.compiler_diagnostic_seed_projection_anchors, f: anchor_disposition)
 
-fn anchor_disposition(a: CoproductProjectionAnchor) -> SeedGrowthChangeDisposition {
-  ExistingSeedItemModified {
+fn anchor_disposition(a: gunbc.compiler_diagnostic_seed_projection.CoproductProjectionAnchor) -> gunbc.seed_growth_admission.SeedGrowthChangeDisposition {
+  gunbc.seed_growth_admission.ExistingSeedItemModified {
     item: a.item,
-    dag_authority: compiler_diagnostic_dag_authority(),
+    dag_authority: gunbc.compiler_diagnostic_seed_projection.compiler_diagnostic_dag_authority(),
     capability_origin: a.origin,
     current_boundary: a.boundary as String
   }
 }
 
 type SeedProjectionReceiptVerdict
-  = SeedProjectionReceiptWellFormed { items: List<String> }
+  = SeedProjectionReceiptWellFormed { items: std.types.List<String> }
   | SeedProjectionReceiptRefused { detail: String }
 
 type DispositionJudgment
@@ -42,30 +24,30 @@ type DispositionItemKey
   = NoProjectedItem
   | ProjectedItem { key: String }
 
-fn disposition_judgment(d: SeedGrowthChangeDisposition) -> DispositionJudgment {
+fn disposition_judgment(d: gunbc.seed_growth_admission.SeedGrowthChangeDisposition) -> DispositionJudgment {
   match d {
-    SeedBridgeAuthorized => DispositionRefused { detail: "SeedBridgeAuthorized is not a coproduct-projection disposition: an authorized bridge ADDS a seed item, and extending a coproduct adds none" }
-    GeneratedInstead => DispositionRefused { detail: "GeneratedInstead is not a coproduct-projection disposition: the total match is hand-Rust, not emitted" }
-    HandRustDeleted => DispositionRefused { detail: "HandRustDeleted is not a coproduct-projection disposition: an extension modifies the total match, it does not delete it" }
-    RetainedKernel => DispositionRefused { detail: "RetainedKernel is not a coproduct-projection disposition: the match dissolves with the seed rather than being retained" }
-    GrowthRefused => DispositionRefused { detail: "GrowthRefused is not a coproduct-projection disposition: the arms are forced by the .dag change and are not refusable growth" }
-    ExistingSeedItemModified { item: item, dag_authority: authority, capability_origin: origin, current_boundary: _ } =>
+    gunbc.seed_growth_admission.SeedBridgeAuthorized => DispositionRefused { detail: "SeedBridgeAuthorized is not a coproduct-projection disposition: an authorized bridge ADDS a seed item, and extending a coproduct adds none" }
+    gunbc.seed_growth_admission.GeneratedInstead => DispositionRefused { detail: "GeneratedInstead is not a coproduct-projection disposition: the total match is hand-Rust, not emitted" }
+    gunbc.seed_growth_admission.HandRustDeleted => DispositionRefused { detail: "HandRustDeleted is not a coproduct-projection disposition: an extension modifies the total match, it does not delete it" }
+    gunbc.seed_growth_admission.RetainedKernel => DispositionRefused { detail: "RetainedKernel is not a coproduct-projection disposition: the match dissolves with the seed rather than being retained" }
+    gunbc.seed_growth_admission.GrowthRefused => DispositionRefused { detail: "GrowthRefused is not a coproduct-projection disposition: the arms are forced by the .dag change and are not refusable growth" }
+    gunbc.seed_growth_admission.ExistingSeedItemModified { item: item, dag_authority: authority, capability_origin: origin, current_boundary: _ } =>
       modified_row_judgment(item: item, authority: authority, origin: origin)
   }
 }
 
-fn modified_row_judgment(item: DeclarationRef, authority: DeclarationRef, origin: CapabilityOrigin) -> DispositionJudgment {
+fn modified_row_judgment(item: std.decl_ref.DeclarationRef, authority: std.decl_ref.DeclarationRef, origin: gunbc.capability_origin.CapabilityOrigin) -> DispositionJudgment {
   match origin {
-    ModeledCapability { origin: _ } =>
+    gunbc.capability_origin.ModeledCapability { origin: _ } =>
       DispositionRefused {
         detail: concat(
           concat("'", item.decl_name),
           "' claims ModeledCapability: the seed projection of a coproduct originates no semantics, so a modelled capability filed here is a different claim wearing this receipt's name"
         )
       }
-    NoNewCapability =>
-      if authority.decl_name == compiler_diagnostic_dag_authority().decl_name
-        && authority.module_path == compiler_diagnostic_dag_authority().module_path {
+    gunbc.capability_origin.NoNewCapability =>
+      if authority.decl_name == gunbc.compiler_diagnostic_seed_projection.compiler_diagnostic_dag_authority().decl_name
+        && authority.module_path == gunbc.compiler_diagnostic_seed_projection.compiler_diagnostic_dag_authority().module_path {
         DispositionAccepted
       } else {
         DispositionRefused {
@@ -78,53 +60,53 @@ fn modified_row_judgment(item: DeclarationRef, authority: DeclarationRef, origin
   }
 }
 
-fn disposition_item_key(d: SeedGrowthChangeDisposition) -> DispositionItemKey {
+fn disposition_item_key(d: gunbc.seed_growth_admission.SeedGrowthChangeDisposition) -> DispositionItemKey {
   match d {
-    SeedBridgeAuthorized => NoProjectedItem
-    GeneratedInstead => NoProjectedItem
-    HandRustDeleted => NoProjectedItem
-    RetainedKernel => NoProjectedItem
-    GrowthRefused => NoProjectedItem
-    ExistingSeedItemModified { item: item, dag_authority: _, capability_origin: _, current_boundary: _ } =>
+    gunbc.seed_growth_admission.SeedBridgeAuthorized => NoProjectedItem
+    gunbc.seed_growth_admission.GeneratedInstead => NoProjectedItem
+    gunbc.seed_growth_admission.HandRustDeleted => NoProjectedItem
+    gunbc.seed_growth_admission.RetainedKernel => NoProjectedItem
+    gunbc.seed_growth_admission.GrowthRefused => NoProjectedItem
+    gunbc.seed_growth_admission.ExistingSeedItemModified { item: item, dag_authority: _, capability_origin: _, current_boundary: _ } =>
       ProjectedItem { key: concat(concat(item.module_path, " "), item.decl_name) }
   }
 }
 
-fn projected_item_keys(rows: List<SeedGrowthChangeDisposition>) -> List<String> {
-  fold_list_right(
-    xs: list_map(xs: rows, f: disposition_item_key),
-    empty: Empty,
+fn projected_item_keys(rows: std.types.List<gunbc.seed_growth_admission.SeedGrowthChangeDisposition>) -> std.types.List<String> {
+  std.algebra.fold_list_right(
+    xs: std.algebra.list_map(xs: rows, f: disposition_item_key),
+    empty: std.algebra.Empty,
     snoc: fn(acc, k) {
       match k {
         NoProjectedItem => acc
-        ProjectedItem { key: key } => Cons { head: key, tail: acc }
+        ProjectedItem { key: key } => std.algebra.Cons { head: key, tail: acc }
       }
     }
   )
 }
 
-fn seed_projection_refusals(rows: List<SeedGrowthChangeDisposition>) -> List<String> {
-  fold_list_right(
-    xs: list_map(xs: rows, f: disposition_judgment),
-    empty: Empty,
+fn seed_projection_refusals(rows: std.types.List<gunbc.seed_growth_admission.SeedGrowthChangeDisposition>) -> std.types.List<String> {
+  std.algebra.fold_list_right(
+    xs: std.algebra.list_map(xs: rows, f: disposition_judgment),
+    empty: std.algebra.Empty,
     snoc: fn(acc, j) {
       match j {
         DispositionAccepted => acc
-        DispositionRefused { detail: detail } => Cons { head: detail, tail: acc }
+        DispositionRefused { detail: detail } => std.algebra.Cons { head: detail, tail: acc }
       }
     }
   )
 }
 
-fn seed_projection_receipt_verdict_of(rows: List<SeedGrowthChangeDisposition>) -> SeedProjectionReceiptVerdict {
+fn seed_projection_receipt_verdict_of(rows: std.types.List<gunbc.seed_growth_admission.SeedGrowthChangeDisposition>) -> SeedProjectionReceiptVerdict {
   let refusals = seed_projection_refusals(rows: rows)
-  if length(xs: rows) == 0 {
+  if std.algebra.length(xs: rows) == 0 {
     SeedProjectionReceiptRefused { detail: "the receipt names no seed item: a coproduct whose projection modifies nothing is not a receipt, it is an empty claim" }
-  } else if length(xs: refusals) == 0 {
+  } else if std.algebra.length(xs: refusals) == 0 {
     SeedProjectionReceiptWellFormed { items: projected_item_keys(rows: rows) }
   } else {
     SeedProjectionReceiptRefused {
-      detail: fold_list(xs: refusals, empty: "", cons: fn(acc, r) { concat(acc, concat(r, "; ")) })
+      detail: std.algebra.fold_list(xs: refusals, empty: "", cons: fn(acc, r) { concat(acc, concat(r, "; ")) })
     }
   }
 }

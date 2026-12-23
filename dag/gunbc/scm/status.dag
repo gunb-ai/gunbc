@@ -1,81 +1,56 @@
 module gunbc.scm.status
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.minted_identity { minted_id_ordinal }
-import v2.std.node { Symbol }
-import gunbc.scm.object_store { CorpusManifestObjectRef, CorpusManifestEntry }
-import gunbc.scm.staging {
-  StagingRefusal,
-  StageStanding,
-  StageMatchesBase,
-  StageDiffersFromBase,
-  StageWithNoBase,
-  NoCandidateAndNoBase,
-  StageStandingRefused,
-  StagedEntries,
-  StagedEntriesRefused,
-  staged_entries,
-  stage_standing,
-}
-import gunbc.scm.repository_envelope { RepositoryEnvelope, commit_at_reference }
-import gunbc.scm.proposal {
-  Requirement,
-  RequireBinding,
-  RequireBindingAbsent,
-  Proposal,
-  requirement_role,
-}
 
 type StatusCheckout
   = NothingCheckedOut
-  | CheckedOutCommit { root: CorpusManifestObjectRef, message: String }
+  | CheckedOutCommit { root: gunbc.scm.object_store.CorpusManifestObjectRef, message: String }
   | CheckedOutCommitMissing { reference: RepositoryCommitRef }
 
 type StagedRole
-  = StagedBinding { role: Symbol }
-  | StagedAbsence { role: Symbol }
+  = StagedBinding { role: v2.std.node.Symbol }
+  | StagedAbsence { role: v2.std.node.Symbol }
 
 type CorpusStage
-  = CorpusStageReadable { standing: StageStanding, paths: List<NonEmptyStr> }
-  | CorpusStageUnreadable { cause: StagingRefusal }
+  = CorpusStageReadable { standing: gunbc.scm.staging.StageStanding, paths: std.types.List<std.types.NonEmptyStr> }
+  | CorpusStageUnreadable { cause: gunbc.scm.staging.StagingRefusal }
 
 type RepositoryStatus {
   checkout: StatusCheckout
   commit_count: Int
-  staged: List<StagedRole>
+  staged: std.types.List<StagedRole>
   corpus: CorpusStage
 }
 
-fn status_checkout_of(envelope: RepositoryEnvelope) -> StatusCheckout {
+fn status_checkout_of(envelope: gunbc.scm.repository_envelope.RepositoryEnvelope) -> StatusCheckout {
   match envelope.checked_out {
     Absent => NothingCheckedOut
     Present { value: reference } =>
-      match commit_at_reference(commits: envelope.commits, reference: reference) {
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: envelope.commits, reference: reference) {
         Present { value: c } => CheckedOutCommit { root: c.root, message: c.message }
         Absent => CheckedOutCommitMissing { reference: reference }
       }
   }
 }
 
-fn staged_role_of(requirement: Requirement) -> StagedRole {
+fn staged_role_of(requirement: gunbc.scm.proposal.Requirement) -> StagedRole {
   match requirement {
-    RequireBinding { role: role, value: _ } => StagedBinding { role: role }
-    RequireBindingAbsent { role: role } => StagedAbsence { role: role }
+    gunbc.scm.proposal.RequireBinding { role: role, value: _ } => StagedBinding { role: role }
+    gunbc.scm.proposal.RequireBindingAbsent { role: role } => StagedAbsence { role: role }
   }
 }
 
-fn corpus_stage_of(envelope: RepositoryEnvelope) -> CorpusStage {
-  match staged_entries(repository: envelope) {
-    StagedEntriesRefused { cause: c } => CorpusStageUnreadable { cause: c }
-    StagedEntries { entries: entries } =>
+fn corpus_stage_of(envelope: gunbc.scm.repository_envelope.RepositoryEnvelope) -> CorpusStage {
+  match gunbc.scm.staging.staged_entries(repository: envelope) {
+    gunbc.scm.staging.StagedEntriesRefused { cause: c } => CorpusStageUnreadable { cause: c }
+    gunbc.scm.staging.StagedEntries { entries: entries } =>
       CorpusStageReadable {
-        standing: stage_standing(repository: envelope),
+        standing: gunbc.scm.staging.stage_standing(repository: envelope),
         paths: map(entries, e => e.path),
       }
   }
 }
 
-fn repository_status(envelope: RepositoryEnvelope, pending: Proposal) -> RepositoryStatus {
+fn repository_status(envelope: gunbc.scm.repository_envelope.RepositoryEnvelope, pending: gunbc.scm.proposal.Proposal) -> RepositoryStatus {
   RepositoryStatus {
     checkout: status_checkout_of(envelope: envelope),
     commit_count: count(envelope.commits),
@@ -107,7 +82,7 @@ fn render_status_checkout(checkout: StatusCheckout) -> String {
       concat(
         "the checked-out selection names commit ",
         concat(
-          to_string(value: minted_id_ordinal(id: reference.identity)),
+          to_string(value: std.minted_identity.minted_id_ordinal(id: reference.identity)),
           ", which this repository does not contain",
         ),
       )
@@ -118,7 +93,7 @@ fn render_commit_count(commit_count: Int) -> String {
   if commit_count == 1 { "1 commit" } else { concat(to_string(value: commit_count), " commits") }
 }
 
-fn render_staged(staged: List<StagedRole>) -> List<String> {
+fn render_staged(staged: std.types.List<StagedRole>) -> std.types.List<String> {
   if count(staged) == 0 {
     ["  no roles staged"]
   } else {
@@ -126,19 +101,19 @@ fn render_staged(staged: List<StagedRole>) -> List<String> {
   }
 }
 
-fn render_stage_standing(standing: StageStanding) -> String {
+fn render_stage_standing(standing: gunbc.scm.staging.StageStanding) -> String {
   match standing {
-    NoCandidateAndNoBase => "no corpus staged"
-    StageWithNoBase { candidate: _ } => "a corpus is staged and this repository has no commits yet"
-    StageMatchesBase { candidate: _ } => "no changes staged relative to the checked-out commit"
-    StageDiffersFromBase { candidate: _, committed: _ } =>
+    gunbc.scm.staging.NoCandidateAndNoBase => "no corpus staged"
+    gunbc.scm.staging.StageWithNoBase { candidate: _ } => "a corpus is staged and this repository has no commits yet"
+    gunbc.scm.staging.StageMatchesBase { candidate: _ } => "no changes staged relative to the checked-out commit"
+    gunbc.scm.staging.StageDiffersFromBase { candidate: _, committed: _ } =>
       "changes staged relative to the checked-out commit"
-    StageStandingRefused { cause: _ } =>
+    gunbc.scm.staging.StageStandingRefused { cause: _ } =>
       "the staged corpus cannot be compared against the checked-out commit"
   }
 }
 
-fn render_corpus_size(paths: List<NonEmptyStr>) -> String {
+fn render_corpus_size(paths: std.types.List<std.types.NonEmptyStr>) -> String {
   if count(paths) == 1 {
     "  candidate corpus: 1 path"
   } else {
@@ -146,17 +121,17 @@ fn render_corpus_size(paths: List<NonEmptyStr>) -> String {
   }
 }
 
-fn corpus_size_lines(standing: StageStanding, paths: List<NonEmptyStr>) -> List<String> {
+fn corpus_size_lines(standing: gunbc.scm.staging.StageStanding, paths: std.types.List<std.types.NonEmptyStr>) -> std.types.List<String> {
   match standing {
-    NoCandidateAndNoBase => []
-    StageStandingRefused { cause: _ } => []
-    StageMatchesBase { candidate: _ } => [render_corpus_size(paths: paths)]
-    StageDiffersFromBase { candidate: _, committed: _ } => [render_corpus_size(paths: paths)]
-    StageWithNoBase { candidate: _ } => [render_corpus_size(paths: paths)]
+    gunbc.scm.staging.NoCandidateAndNoBase => []
+    gunbc.scm.staging.StageStandingRefused { cause: _ } => []
+    gunbc.scm.staging.StageMatchesBase { candidate: _ } => [render_corpus_size(paths: paths)]
+    gunbc.scm.staging.StageDiffersFromBase { candidate: _, committed: _ } => [render_corpus_size(paths: paths)]
+    gunbc.scm.staging.StageWithNoBase { candidate: _ } => [render_corpus_size(paths: paths)]
   }
 }
 
-fn render_corpus_stage(corpus: CorpusStage) -> List<String> {
+fn render_corpus_stage(corpus: CorpusStage) -> std.types.List<String> {
   match corpus {
     CorpusStageUnreadable { cause: _ } =>
       ["the staged corpus cannot be read from this repository's object store"]
@@ -168,7 +143,7 @@ fn render_corpus_stage(corpus: CorpusStage) -> List<String> {
   }
 }
 
-fn repository_status_lines(status: RepositoryStatus) -> List<String> {
+fn repository_status_lines(status: RepositoryStatus) -> std.types.List<String> {
   concat(
     concat(
       [

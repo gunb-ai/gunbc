@@ -1,58 +1,33 @@
 module gunbc.scm.repository_slot
 
-import std.types { String, NonEmptyStr }
-import std.content_hash { content_hash_of_value }
-import std.durable_compare_and_set {
-  CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration,
-  CasGeneration, CasSlotVersion, CasReadableSlot, CasReadableAbsent, CasReadablePresent,
-  CasUnreadableSlot,
-  CasOutcome, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasStoreFailure,
-  CasSlotObservation, CasObservedReadable, CasObservedUnreadable,
-  cas_attempt,
-}
-import gunbc.durable_cas_file_store {
-  DefaultAccessCreateOnly,
-  DerivedPayloadAdmission, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
-  admit_cas_attempt_for_derived_payload, file_compare_and_set, observe_cas_slot_state,
-}
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, JsonDocumentGap,
-}
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryEncodeRefusal, RepositoryEncoded, RepositoryEncodeRefused, encode_repository_checked,
-  RepositoryDecodeRefusal, RepositoryDecoded, RepositoryDecodeRefused, decode_repository,
-}
 
 type RepositorySlot {
-  root: NonEmptyStr
-  key: NonEmptyStr
+  root: std.types.NonEmptyStr
+  key: std.types.NonEmptyStr
 }
 
 type LoadedRepositoryGeneration sole_constructor {
   slot: RepositorySlot
-  generation: CasGeneration
-  envelope: RepositoryEnvelope
+  generation: std.durable_compare_and_set.CasGeneration
+  envelope: gunbc.scm.repository_envelope.RepositoryEnvelope
 }
 
 type RepositoryPublication
-  = RepositoryPublished { generation: CasGeneration }
-  | RepositoryPublicationSuperseded { expected: CasExpectation, observed: CasReadableSlot<NonEmptyStr> }
-  | RepositoryPublicationStoreUnavailable { cause: CasStoreFailure }
-  | RepositoryPublicationEncodeRefused { cause: RepositoryEncodeRefusal }
-  | RepositoryPublicationKeyNotAddressable { key: NonEmptyStr }
+  = RepositoryPublished { generation: std.durable_compare_and_set.CasGeneration }
+  | RepositoryPublicationSuperseded { expected: std.durable_compare_and_set.CasExpectation, observed: std.durable_compare_and_set.CasReadableSlot<std.types.NonEmptyStr> }
+  | RepositoryPublicationStoreUnavailable { cause: std.durable_compare_and_set.CasStoreFailure }
+  | RepositoryPublicationEncodeRefused { cause: gunbc.scm.repository_envelope.RepositoryEncodeRefusal }
+  | RepositoryPublicationKeyNotAddressable { key: std.types.NonEmptyStr }
 
 type PreparedRepositoryPublication sole_constructor {
   slot: RepositorySlot
-  expected: CasExpectation
-  document: NonEmptyStr
+  expected: std.durable_compare_and_set.CasExpectation
+  document: std.types.NonEmptyStr
 }
 
 type RepositoryPublicationPreparation
   = PublicationPrepared(PreparedRepositoryPublication)
-  | PublicationEncodeRefused { cause: RepositoryEncodeRefusal }
+  | PublicationEncodeRefused { cause: gunbc.scm.repository_envelope.RepositoryEncodeRefusal }
 
 type PublicationSubject
   = CreateUnheldSlot { slot: RepositorySlot }
@@ -60,14 +35,14 @@ type PublicationSubject
 
 fn prepare_repository_creation(
   slot: RepositorySlot,
-  repo: RepositoryEnvelope,
+  repo: gunbc.scm.repository_envelope.RepositoryEnvelope,
 ) -> RepositoryPublicationPreparation {
   prepare_publication(subject: CreateUnheldSlot { slot: slot }, repo: repo)
 }
 
 fn prepare_repository_advance(
   loaded: LoadedRepositoryGeneration,
-  repo: RepositoryEnvelope,
+  repo: gunbc.scm.repository_envelope.RepositoryEnvelope,
 ) -> RepositoryPublicationPreparation {
   prepare_publication(subject: AdvanceObservedGeneration { loaded: loaded }, repo: repo)
 }
@@ -79,38 +54,38 @@ fn subject_slot(subject: PublicationSubject) -> RepositorySlot {
   }
 }
 
-fn subject_expectation(subject: PublicationSubject) -> CasExpectation {
+fn subject_expectation(subject: PublicationSubject) -> std.durable_compare_and_set.CasExpectation {
   match subject {
-    CreateUnheldSlot { slot: _ } => ExpectSlotAbsent
+    CreateUnheldSlot { slot: _ } => std.durable_compare_and_set.ExpectSlotAbsent
     AdvanceObservedGeneration { loaded: loaded } =>
-      ExpectSlotGeneration { generation: loaded.generation }
+      std.durable_compare_and_set.ExpectSlotGeneration { generation: loaded.generation }
   }
 }
 
 fn prepare_publication(
   subject: PublicationSubject,
-  repo: RepositoryEnvelope,
+  repo: gunbc.scm.repository_envelope.RepositoryEnvelope,
 ) -> RepositoryPublicationPreparation {
-  match encode_repository_checked(repo: repo) {
-    RepositoryEncodeRefused { cause: cause } => PublicationEncodeRefused { cause: cause }
-    RepositoryEncoded { value: v } =>
+  match gunbc.scm.repository_envelope.encode_repository_checked(repo: repo) {
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: cause } => PublicationEncodeRefused { cause: cause }
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: v } =>
       PublicationPrepared(
         PreparedRepositoryPublication {
           slot: subject_slot(subject: subject),
           expected: subject_expectation(subject: subject),
-          document: serialize_json(v: v) as NonEmptyStr,
+          document: extdeps.languages.json.emit.serialize_json(v: v) as std.types.NonEmptyStr,
         }
       )
   }
 }
 
-fn publish_new_repository(slot: RepositorySlot, repo: RepositoryEnvelope) -> RepositoryPublication {
+fn publish_new_repository(slot: RepositorySlot, repo: gunbc.scm.repository_envelope.RepositoryEnvelope) -> RepositoryPublication {
   execute_preparation(prepared: prepare_repository_creation(slot: slot, repo: repo))
 }
 
 fn republish_repository(
   loaded: LoadedRepositoryGeneration,
-  repo: RepositoryEnvelope,
+  repo: gunbc.scm.repository_envelope.RepositoryEnvelope,
 ) -> RepositoryPublication {
   execute_preparation(prepared: prepare_repository_advance(loaded: loaded, repo: repo))
 }
@@ -123,23 +98,23 @@ fn execute_preparation(prepared: RepositoryPublicationPreparation) -> Repository
 }
 
 fn publish_prepared(preparation: PreparedRepositoryPublication) -> RepositoryPublication {
-  match admit_cas_attempt_for_derived_payload(
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
     key: preparation.slot.key,
     expected: preparation.expected,
     proposed: preparation.document,
   ) {
-    DerivedPayloadKeyNotSlotAddressable { key: k } => RepositoryPublicationKeyNotAddressable { key: k }
-    DerivedPayloadAdmitted { verified: verified } =>
-      match file_compare_and_set(
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: k } => RepositoryPublicationKeyNotAddressable { key: k }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } =>
+      match gunbc.durable_cas_file_store.file_compare_and_set(
         root: preparation.slot.root,
-        publication: DefaultAccessCreateOnly,
+        publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly,
         verified: verified,
       ) {
-        CasCommitted { committed: committed } =>
+        std.durable_compare_and_set.CasCommitted { committed: committed } =>
           RepositoryPublished { generation: committed.generation }
-        CasPreconditionFailed { expected: e, observed: o } =>
+        std.durable_compare_and_set.CasPreconditionFailed { expected: e, observed: o } =>
           RepositoryPublicationSuperseded { expected: e, observed: o }
-        CasStoreRefused { cause: c } => RepositoryPublicationStoreUnavailable { cause: c }
+        std.durable_compare_and_set.CasStoreRefused { cause: c } => RepositoryPublicationStoreUnavailable { cause: c }
       }
   }
 }
@@ -147,17 +122,17 @@ fn publish_prepared(preparation: PreparedRepositoryPublication) -> RepositoryPub
 type RepositorySlotRead
   = RepositorySlotAbsent
   | RepositorySlotHead(LoadedRepositoryGeneration)
-  | RepositorySlotStoreUnreadable { cause: CasUnreadableSlot }
-  | RepositorySlotDocumentUnparseable { generation: CasGeneration, gap: JsonDocumentGap }
-  | RepositorySlotDocumentRefused { generation: CasGeneration, cause: RepositoryDecodeRefusal }
+  | RepositorySlotStoreUnreadable { cause: std.durable_compare_and_set.CasUnreadableSlot }
+  | RepositorySlotDocumentUnparseable { generation: std.durable_compare_and_set.CasGeneration, gap: extdeps.languages.json.parse.JsonDocumentGap }
+  | RepositorySlotDocumentRefused { generation: std.durable_compare_and_set.CasGeneration, cause: gunbc.scm.repository_envelope.RepositoryDecodeRefusal }
 
 fn read_repository_slot(slot: RepositorySlot) -> RepositorySlotRead {
-  match observe_cas_slot_state(root: slot.root, key: slot.key) {
-    CasObservedUnreadable { cause: c } => RepositorySlotStoreUnreadable { cause: c }
-    CasObservedReadable { readable: readable } =>
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: slot.root, key: slot.key) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } => RepositorySlotStoreUnreadable { cause: c }
+    std.durable_compare_and_set.CasObservedReadable { readable: readable } =>
       match readable {
-        CasReadableAbsent => RepositorySlotAbsent
-        CasReadablePresent { version: version } =>
+        std.durable_compare_and_set.CasReadableAbsent => RepositorySlotAbsent
+        std.durable_compare_and_set.CasReadablePresent { version: version } =>
           decode_slot_document(slot: slot, generation: version.generation, document: version.value)
       }
   }
@@ -165,19 +140,19 @@ fn read_repository_slot(slot: RepositorySlot) -> RepositorySlotRead {
 
 fn decode_slot_document(
   slot: RepositorySlot,
-  generation: CasGeneration,
-  document: NonEmptyStr,
+  generation: std.durable_compare_and_set.CasGeneration,
+  document: std.types.NonEmptyStr,
 ) -> RepositorySlotRead {
-  match parse_json_document(s: document as String) {
-    JsonDocumentUnreadable { gap: gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: document as String) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       RepositorySlotDocumentUnparseable { generation: generation, gap: gap }
-    JsonDocumentParsed { value: v } =>
-      match decode_repository(v: v) {
-        RepositoryDecoded { envelope: envelope } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+      match gunbc.scm.repository_envelope.decode_repository(v: v) {
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: envelope } =>
           RepositorySlotHead(
             LoadedRepositoryGeneration { slot: slot, generation: generation, envelope: envelope }
           )
-        RepositoryDecodeRefused { cause: cause } =>
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: cause } =>
           RepositorySlotDocumentRefused { generation: generation, cause: cause }
       }
   }

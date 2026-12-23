@@ -1,75 +1,20 @@
 module gunbc.srv3.srv3_os_install_diagnostic
 
-import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_srv3 }
-import std.types { NonEmptyStr, Bool, Int, String, Milliseconds, List }
-import std.measure { ByteSize, byte_size, Millisecond }
-import std.disposition { Disposition, Terminal }
-import extdeps.bmc.types {
-  RedfishPowerState,
-  RedfishBootSourceOverrideTarget,
-  RedfishBootSourceOverrideEnabled,
-  BootTargetCd,
-  BootTargetNone,
-  BootTargetPxe,
-  BootTargetHdd,
-  BootTargetUsb,
-  BootTargetBiosSetup,
-  BootTargetDiags,
-  BootTargetUefiHttp,
-  BootOverrideOnce,
-  BootOverrideDisabled,
-  BootOverrideContinuous,
-  On,
-  Off,
-  PoweringOn,
-  PoweringOff,
-}
-import extdeps.bmc.webui.nbd_proxy_serve { srv3_nbd_proxy_local_port }
-import extdeps.bmc.webui.nbd_proxy {
-  VmSlotIndexEndpoint,
-  bmcweb_nbd_proxy_ws_path,
-}
-import extdeps.boards.asrock_rack {
-  asrock_srv3_live_bmc_host,
-  asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint,
-}
-import extdeps.dhcp.v4 {
-  DhcpLeaseObservation,
-  DynamicDhcpLease,
-  StaticDhcpReservation,
-  Active,
-  Inactive,
-  Expired,
-}
-import extdeps.router.verizon_cr1000a { Cr1000aDhcpLeaseTable }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
-import gunbc.network_identity_subsumption {
-  network_identity_subsumes_fleet_slot,
-  lease_table_has_os_up_subsumption,
-  srv3_pre_install_lease_table,
-  srv3_post_install_lease_table_fixture,
-  srv3_bmc_static_lease_row,
-}
-import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuilt }
-import product.host_identity { HostIdentity }
-import gunbc.srv3.srv3_actuate_shell_paths {
-  srv3_bmcweb_token_path,
-}
 
-data gunbc_srv3_os_install_diagnostic_scope_disposition: Disposition = Terminal {
+data gunbc_srv3_os_install_diagnostic_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "srv3 OS install actuation diagnostic fold — multi-surface observation (nbd serve, BMC session, Redfish system boot/power, virtual media, SOL console, router DHCP lease, weak KVM) over InstallAttemptIntent → InstallDiagnosticVerdict; KVM frozen/keyboard-dead is weak evidence only."
 }
 
-data srv3_os_install_diagnostic_runbook_section: NonEmptyStr = "docs/runbooks/srv3-os-install-actuate.md#install-debug-diagnostic-fold"
+data srv3_os_install_diagnostic_runbook_section: std.types.NonEmptyStr = "docs/runbooks/srv3-os-install-actuate.md#install-debug-diagnostic-fold"
 
-data srv3_install_hang_no_installer_progress_ms: Milliseconds = 900000
+data srv3_install_hang_no_installer_progress_ms: std.types.Milliseconds = 900000
 
-data srv3_install_hang_no_router_lease_ms: Milliseconds = 4500000
+data srv3_install_hang_no_router_lease_ms: std.types.Milliseconds = 4500000
 
 type OsInstallHangStallCause
   = HangStallWithinBudget
-  | HangStallInstallerProgressSilent { elapsed_ms: Millisecond }
-  | HangStallRouterLeaseAbsent { elapsed_ms: Millisecond }
+  | HangStallInstallerProgressSilent { elapsed_ms: std.measure.Millisecond }
+  | HangStallRouterLeaseAbsent { elapsed_ms: std.measure.Millisecond }
 
 type HangStallCauseFoldAcc {
   dominant: OsInstallHangStallCause
@@ -84,7 +29,7 @@ fn hang_stall_cause_priority(cause: OsInstallHangStallCause) -> Int {
   }
 }
 
-fn cause_fold_dominant_hang_stall(causes: List<OsInstallHangStallCause>) -> OsInstallHangStallCause {
+fn cause_fold_dominant_hang_stall(causes: std.types.List<OsInstallHangStallCause>) -> OsInstallHangStallCause {
   fold(
     causes,
     init: HangStallCauseFoldAcc {
@@ -111,7 +56,7 @@ type OsInstallObservationSurface
   | ObserveRouterLease
   | ObserveKvmWeak
 
-data bmc_install_debug_checklist_surfaces: List<OsInstallObservationSurface> = [
+data bmc_install_debug_checklist_surfaces: std.types.List<OsInstallObservationSurface> = [
   ObserveNbdServe,
   ObserveBmcSession,
   ObserveRedfishSystem,
@@ -122,28 +67,28 @@ data bmc_install_debug_checklist_surfaces: List<OsInstallObservationSurface> = [
 ]
 
 type OsInstallAttemptIntent {
-  target_host: HostIdentity
-  actuator_host: HostIdentity
-  bmc_endpoint: NonEmptyStr
-  iso_path: NonEmptyStr
-  iso_sha256: NonEmptyStr
-  expected_hostname: NonEmptyStr
-  boot_source: RedfishBootSourceOverrideTarget
-  boot_override: RedfishBootSourceOverrideEnabled
+  target_host: product.host_identity.HostIdentity
+  actuator_host: product.host_identity.HostIdentity
+  bmc_endpoint: std.types.NonEmptyStr
+  iso_path: std.types.NonEmptyStr
+  iso_sha256: std.types.NonEmptyStr
+  expected_hostname: std.types.NonEmptyStr
+  boot_source: extdeps.bmc.types.RedfishBootSourceOverrideTarget
+  boot_override: extdeps.bmc.types.RedfishBootSourceOverrideEnabled
   serve_port: Int
 }
 
-fn srv3_os_install_attempt_intent_for(image: UbuntuSeededInstallMediaBuilt, iso_path: NonEmptyStr) -> OsInstallAttemptIntent {
+fn srv3_os_install_attempt_intent_for(image: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, iso_path: std.types.NonEmptyStr) -> OsInstallAttemptIntent {
   OsInstallAttemptIntent {
-    target_host: operator_host_srv3,
-    actuator_host: operator_host_srv1,
-    bmc_endpoint: asrock_srv3_live_bmc_host,
+    target_host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    actuator_host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    bmc_endpoint: extdeps.boards.asrock_rack.asrock_srv3_live_bmc_host,
     iso_path: iso_path,
     iso_sha256: image.output_digest,
-    expected_hostname: allocated_canonical_hostname(allocation: fleet_machine_srv3) as NonEmptyStr,
-    boot_source: BootTargetCd,
-    boot_override: BootOverrideOnce,
-    serve_port: srv3_nbd_proxy_local_port,
+    expected_hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv3) as std.types.NonEmptyStr,
+    boot_source: extdeps.bmc.types.BootTargetCd,
+    boot_override: extdeps.bmc.types.BootOverrideOnce,
+    serve_port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port,
   }
 }
 
@@ -163,7 +108,7 @@ type BmcSessionTokenObservation
 
 type IsoServeReadinessObservation
   = IsoMissing
-  | IsoPresent { observed_sha256: NonEmptyStr }
+  | IsoPresent { observed_sha256: std.types.NonEmptyStr }
 
 type NbdServeReadinessVerdict
   = ServeAbsent
@@ -182,9 +127,9 @@ type RedfishBootProgressLastState
   | BootProgressOsRunning
 
 type RedfishSystemBootObservation {
-  power_state: RedfishPowerState
-  boot_override_enabled: RedfishBootSourceOverrideEnabled
-  boot_override_target: RedfishBootSourceOverrideTarget
+  power_state: extdeps.bmc.types.RedfishPowerState
+  boot_override_enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled
+  boot_override_target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
   boot_progress: RedfishBootProgressLastState
 }
 
@@ -199,7 +144,7 @@ type RedfishSystemBootVerdict
 
 type BmcVirtualMediaObservation {
   inserted_or_connected: Bool
-  image_or_endpoint: NonEmptyStr?
+  image_or_endpoint: std.types.NonEmptyStr?
   connected_to_expected_port: Bool
   bmc_session_valid: Bool
 }
@@ -212,8 +157,8 @@ type BmcVirtualMediaVerdict
   | BmcSessionExpired
 
 type SolConsoleContentObservation {
-  bytes_captured: ByteSize
-  duration_ms: Milliseconds
+  bytes_captured: std.measure.ByteSize
+  duration_ms: std.types.Milliseconds
   contains_grub: Bool
   contains_subiquity: Bool
   contains_autoinstall: Bool
@@ -259,9 +204,9 @@ type OsInstallActuationObservations {
   redfish_system: RedfishSystemBootObservation
   virtual_media: BmcVirtualMediaObservation
   sol_console: SolConsoleContentObservation
-  router_lease_table: Cr1000aDhcpLeaseTable
+  router_lease_table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable
   kvm: KvmObservation
-  elapsed_since_boot_once_ms: Milliseconds
+  elapsed_since_boot_once_ms: std.types.Milliseconds
 }
 
 type InstallDiagnosticVerdict
@@ -299,9 +244,9 @@ type NbdServeObservation
     }
 
 type RedfishBootObservation {
-  power_state: RedfishPowerState
-  boot_override_enabled: RedfishBootSourceOverrideEnabled
-  boot_override_target: RedfishBootSourceOverrideTarget
+  power_state: extdeps.bmc.types.RedfishPowerState
+  boot_override_enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled
+  boot_override_target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
   boot_progress: RedfishBootProgressLastState
 }
 
@@ -311,9 +256,9 @@ type Srv3InstallDebugObservation {
   redfish_boot: RedfishBootObservation
   virtual_media_session: VirtualMediaSessionObservation
   sol: SolConsoleContentObservation?
-  router_lease_table: Cr1000aDhcpLeaseTable?
+  router_lease_table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable?
   kvm: KvmObservation?
-  elapsed_since_boot_once_ms: Milliseconds?
+  elapsed_since_boot_once_ms: std.types.Milliseconds?
 }
 
 type Srv3InstallDiagnostic
@@ -378,23 +323,23 @@ fn nbd_serve_readiness_is_ready(verdict: NbdServeReadinessVerdict) -> Bool {
 }
 
 fn redfish_power_on_boot_verdict(
-  target: RedfishBootSourceOverrideTarget,
-  enabled: RedfishBootSourceOverrideEnabled,
+  target: extdeps.bmc.types.RedfishBootSourceOverrideTarget,
+  enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled,
 ) -> RedfishSystemBootVerdict {
   match enabled {
-    BootOverrideDisabled => BootOverrideDisabledAfterAttempt
-    BootOverrideOnce =>
+    extdeps.bmc.types.BootOverrideDisabled => BootOverrideDisabledAfterAttempt
+    extdeps.bmc.types.BootOverrideOnce =>
       match target {
-        BootTargetCd => BootOverrideCdOnceArmed
-        BootTargetNone => PowerOnFirmware
-        BootTargetPxe => PowerOnFirmware
-        BootTargetHdd => PowerOnFirmware
-        BootTargetUsb => PowerOnFirmware
-        BootTargetBiosSetup => PowerOnFirmware
-        BootTargetDiags => PowerOnFirmware
-        BootTargetUefiHttp => PowerOnFirmware
+        extdeps.bmc.types.BootTargetCd => BootOverrideCdOnceArmed
+        extdeps.bmc.types.BootTargetNone => PowerOnFirmware
+        extdeps.bmc.types.BootTargetPxe => PowerOnFirmware
+        extdeps.bmc.types.BootTargetHdd => PowerOnFirmware
+        extdeps.bmc.types.BootTargetUsb => PowerOnFirmware
+        extdeps.bmc.types.BootTargetBiosSetup => PowerOnFirmware
+        extdeps.bmc.types.BootTargetDiags => PowerOnFirmware
+        extdeps.bmc.types.BootTargetUefiHttp => PowerOnFirmware
       }
-    BootOverrideContinuous => PowerOnFirmware
+    extdeps.bmc.types.BootOverrideContinuous => PowerOnFirmware
   }
 }
 
@@ -405,23 +350,23 @@ fn classify_redfish_system_boot(obs: RedfishSystemBootObservation) -> RedfishSys
     BootProgressSetupEntered => BootProgressSetupEnteredVerdict
     BootProgressNone =>
       match obs.power_state {
-        Off => PowerOff
-        On => redfish_power_on_boot_verdict(
+        extdeps.bmc.types.Off => PowerOff
+        extdeps.bmc.types.On => redfish_power_on_boot_verdict(
           target: obs.boot_override_target,
           enabled: obs.boot_override_enabled,
         )
-        PoweringOn => PowerOnFirmware
-        PoweringOff => PowerOnFirmware
+        extdeps.bmc.types.PoweringOn => PowerOnFirmware
+        extdeps.bmc.types.PoweringOff => PowerOnFirmware
       }
     BootProgressUnknown =>
       match obs.power_state {
-        Off => PowerOff
-        On => redfish_power_on_boot_verdict(
+        extdeps.bmc.types.Off => PowerOff
+        extdeps.bmc.types.On => redfish_power_on_boot_verdict(
           target: obs.boot_override_target,
           enabled: obs.boot_override_enabled,
         )
-        PoweringOn => PowerOnFirmware
-        PoweringOff => PowerOnFirmware
+        extdeps.bmc.types.PoweringOn => PowerOnFirmware
+        extdeps.bmc.types.PoweringOff => PowerOnFirmware
       }
   }
 }
@@ -482,8 +427,8 @@ fn classify_sol_console(obs: SolConsoleContentObservation) -> SolConsoleDiagnost
 }
 
 fn router_table_has_wrong_dynamic_hostname(
-  table: Cr1000aDhcpLeaseTable,
-  fleet_slot: HostIdentity,
+  table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable,
+  fleet_slot: product.host_identity.HostIdentity,
 ) -> Bool {
   fold(
     table.rows,
@@ -491,18 +436,18 @@ fn router_table_has_wrong_dynamic_hostname(
     f: (acc, row) =>
       acc
         || match row.lease {
-          DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: Active } =>
-            !network_identity_subsumes_fleet_slot(fleet_slot: fleet_slot, lease: row.lease)
-          DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: _ } => false
-          DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: Inactive } => false
-          DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: Expired } => false
-          StaticDhcpReservation { reservation_label: _, status: _ } => false
+          extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: extdeps.dhcp.v4.Active } =>
+            !gunbc.network_identity_subsumption.network_identity_subsumes_fleet_slot(fleet_slot: fleet_slot, lease: row.lease)
+          extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: _ } => false
+          extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: extdeps.dhcp.v4.Inactive } => false
+          extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: extdeps.dhcp.v4.Expired } => false
+          extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: _ } => false
         },
   )
 }
 
 fn router_table_is_only_static_reservations(
-  table: Cr1000aDhcpLeaseTable,
+  table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable,
 ) -> Bool {
   fold(
     table.rows,
@@ -510,17 +455,17 @@ fn router_table_is_only_static_reservations(
     f: (acc, row) =>
       acc
         && match row.lease {
-          StaticDhcpReservation { reservation_label: _, status: _ } => true
-          DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => false
+          extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: _ } => true
+          extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => false
         },
   )
 }
 
 fn classify_router_lease_table(
-  table: Cr1000aDhcpLeaseTable,
-  fleet_slot: HostIdentity,
+  table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable,
+  fleet_slot: product.host_identity.HostIdentity,
 ) -> RouterLeaseDiagnosticVerdict {
-  if lease_table_has_os_up_subsumption(table: table, fleet_slot: fleet_slot) {
+  if gunbc.network_identity_subsumption.lease_table_has_os_up_subsumption(table: table, fleet_slot: fleet_slot) {
     Srv3OsLeasePresent
   } else {
     if router_table_is_only_static_reservations(table: table) {
@@ -950,9 +895,9 @@ data srv3_remote_bmc_probe_observation: Srv3InstallDebugObservation = Srv3Instal
   actuator_serve: ServeUnknown,
   bmc_websocket: WebsocketUpgradeAccepted,
   redfish_boot: RedfishBootObservation {
-    power_state: On,
-    boot_override_enabled: BootOverrideDisabled,
-    boot_override_target: BootTargetNone,
+    power_state: extdeps.bmc.types.On,
+    boot_override_enabled: extdeps.bmc.types.BootOverrideDisabled,
+    boot_override_target: extdeps.bmc.types.BootTargetNone,
     boot_progress: BootProgressNone,
   },
   virtual_media_session: VirtualMediaSessionUnknown,
@@ -995,19 +940,19 @@ fn srv3_install_debug_observation_from_actuation(
 
 fn redfish_boot_override_is_disabled_none(obs: RedfishBootObservation) -> Bool {
   match obs.boot_override_enabled {
-    BootOverrideDisabled =>
+    extdeps.bmc.types.BootOverrideDisabled =>
       match obs.boot_override_target {
-        BootTargetNone => true
-        BootTargetPxe => false
-        BootTargetHdd => false
-        BootTargetCd => false
-        BootTargetUsb => false
-        BootTargetBiosSetup => false
-        BootTargetDiags => false
-        BootTargetUefiHttp => false
+        extdeps.bmc.types.BootTargetNone => true
+        extdeps.bmc.types.BootTargetPxe => false
+        extdeps.bmc.types.BootTargetHdd => false
+        extdeps.bmc.types.BootTargetCd => false
+        extdeps.bmc.types.BootTargetUsb => false
+        extdeps.bmc.types.BootTargetBiosSetup => false
+        extdeps.bmc.types.BootTargetDiags => false
+        extdeps.bmc.types.BootTargetUefiHttp => false
       }
-    BootOverrideOnce => false
-    BootOverrideContinuous => false
+    extdeps.bmc.types.BootOverrideOnce => false
+    extdeps.bmc.types.BootOverrideContinuous => false
   }
 }
 
@@ -1041,7 +986,7 @@ fn sol_console_from_optional(sol: SolConsoleContentObservation?) -> SolConsoleCo
     Present { value: v } => v
     Absent =>
       SolConsoleContentObservation {
-        bytes_captured: byte_size(0),
+        bytes_captured: std.measure.byte_size(0),
         duration_ms: 0,
         contains_grub: false,
         contains_subiquity: false,
@@ -1053,14 +998,14 @@ fn sol_console_from_optional(sol: SolConsoleContentObservation?) -> SolConsoleCo
   }
 }
 
-fn router_table_from_optional(table: Cr1000aDhcpLeaseTable?) -> Cr1000aDhcpLeaseTable {
+fn router_table_from_optional(table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable?) -> extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable {
   match table {
     Present { value: v } => v
-    Absent => srv3_pre_install_lease_table
+    Absent => gunbc.network_identity_subsumption.srv3_pre_install_lease_table
   }
 }
 
-fn elapsed_ms_from_optional(elapsed: Milliseconds?) -> Milliseconds {
+fn elapsed_ms_from_optional(elapsed: std.types.Milliseconds?) -> std.types.Milliseconds {
   match elapsed {
     Present { value: v } => v
     Absent => 0
@@ -1103,7 +1048,7 @@ fn diagnose_srv3_install_when_router_not_installed(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: Milliseconds,
+  elapsed: std.types.Milliseconds,
 ) -> Srv3InstallDiagnostic {
   match observation.actuator_serve {
     ServeUnknown =>
@@ -1133,7 +1078,7 @@ fn diagnose_srv3_install_when_serve_observed(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: Milliseconds,
+  elapsed: std.types.Milliseconds,
 ) -> Srv3InstallDiagnostic {
   match observation.bmc_websocket {
     WebsocketUnavailable => BmcWebsocketUnavailable
@@ -1193,7 +1138,7 @@ fn diagnose_srv3_install_when_serve_ready(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: Milliseconds,
+  elapsed: std.types.Milliseconds,
 ) -> Srv3InstallDiagnostic {
   match redfish {
     BootOverrideCdOnceArmed => InstallerProbablyRunning
@@ -1277,7 +1222,7 @@ fn diagnose_srv3_install_post_boot(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: Milliseconds,
+  elapsed: std.types.Milliseconds,
 ) -> Srv3InstallDiagnostic {
   if sol_has_autoinstall_evidence(verdict: sol) {
     if elapsed < srv3_install_hang_no_router_lease_ms {
@@ -1460,32 +1405,32 @@ fn parse_redfish_boot_observation(stdout: String) -> RedfishBootObservation {
   if string_contains(s: stdout, pattern: "boot_enabled=Once") {
     if string_contains(s: stdout, pattern: "boot_target=Cd") {
       RedfishBootObservation {
-        power_state: On,
-        boot_override_enabled: BootOverrideOnce,
-        boot_override_target: BootTargetCd,
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideOnce,
+        boot_override_target: extdeps.bmc.types.BootTargetCd,
         boot_progress: BootProgressNone,
       }
     } else {
       RedfishBootObservation {
-        power_state: On,
-        boot_override_enabled: BootOverrideOnce,
-        boot_override_target: BootTargetNone,
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideOnce,
+        boot_override_target: extdeps.bmc.types.BootTargetNone,
         boot_progress: BootProgressNone,
       }
     }
   } else {
     if string_contains(s: stdout, pattern: "boot_enabled=Disabled") {
       RedfishBootObservation {
-        power_state: On,
-        boot_override_enabled: BootOverrideDisabled,
-        boot_override_target: BootTargetNone,
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideDisabled,
+        boot_override_target: extdeps.bmc.types.BootTargetNone,
         boot_progress: BootProgressNone,
       }
     } else {
       RedfishBootObservation {
-        power_state: On,
-        boot_override_enabled: BootOverrideDisabled,
-        boot_override_target: BootTargetNone,
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideDisabled,
+        boot_override_target: extdeps.bmc.types.BootTargetNone,
         boot_progress: BootProgressUnknown,
       }
     }
@@ -1516,7 +1461,7 @@ fn parse_serve_port_observation(stdout: String, intent: OsInstallAttemptIntent) 
   }
 }
 
-fn parse_observe_iso_sha256_observed(stdout: String) -> NonEmptyStr? {
+fn parse_observe_iso_sha256_observed(stdout: String) -> std.types.NonEmptyStr? {
   let parts = split(s: stdout, delimiter: "iso_sha256_observed=")
   if parts.length() <= 1 {
     none
@@ -1533,7 +1478,7 @@ fn parse_observe_iso_sha256_observed(stdout: String) -> NonEmptyStr? {
         if token.length() == 0 {
           none
         } else {
-          Present { value: token as NonEmptyStr }
+          Present { value: token as std.types.NonEmptyStr }
         }
     }
     }
@@ -1585,7 +1530,7 @@ fn parse_actuator_serve_observation(stdout: String, intent: OsInstallAttemptInte
 fn parse_sol_console_observation(stdout: String) -> SolConsoleContentObservation {
   if string_contains(s: stdout, pattern: "surface=sol status=silent") {
     SolConsoleContentObservation {
-      bytes_captured: byte_size(0),
+      bytes_captured: std.measure.byte_size(0),
       duration_ms: 0,
       contains_grub: false,
       contains_subiquity: false,
@@ -1596,7 +1541,7 @@ fn parse_sol_console_observation(stdout: String) -> SolConsoleContentObservation
     }
   } else {
     SolConsoleContentObservation {
-      bytes_captured: byte_size(1),
+      bytes_captured: std.measure.byte_size(1),
       duration_ms: 0,
       contains_grub: string_contains(s: stdout, pattern: "marker=grub"),
       contains_subiquity: string_contains(s: stdout, pattern: "marker=subiquity"),
@@ -1655,7 +1600,7 @@ fn install_serve_session_active(observation: Srv3InstallDebugObservation) -> Boo
   }
 }
 
-fn parse_elapsed_boot_once_ms_observation(stdout: String) -> Milliseconds? {
+fn parse_elapsed_boot_once_ms_observation(stdout: String) -> std.types.Milliseconds? {
   let parts = split(s: stdout, delimiter: "surface=elapsed boot_once_ms=")
   match parts.length() <= 1 {
     true => Absent

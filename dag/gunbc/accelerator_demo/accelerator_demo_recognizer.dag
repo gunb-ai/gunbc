@@ -1,10 +1,7 @@
 module gunbc.accelerator_demo.accelerator_demo_recognizer
-import gunbc.accelerator_demo.accelerator_demo_plan { AcceleratorRecognitionOutcome, CarriesEffects, NotElementwisePure }
-import gunbc.accelerator_demo.accelerator_demo_program { AcceleratorDemoProgram, relu_mul_add_effectful_program, relu_mul_add_gather_program, relu_mul_add_pure_program }
-import std.numerical_contract { NumericalContract }
 
 
-fn recognize_accelerator_program(program: AcceleratorDemoProgram) -> AcceleratorRecognitionOutcome {
+fn recognize_accelerator_program(program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram) -> gunbc.accelerator_demo.accelerator_demo_plan.AcceleratorRecognitionOutcome {
   recognize_accelerator_program_with_contract(
     program: program,
     contract: std.numerical_contract.integer_exact_contract(),
@@ -13,10 +10,10 @@ fn recognize_accelerator_program(program: AcceleratorDemoProgram) -> Accelerator
 }
 
 fn recognize_accelerator_program_with_contract(
-  program: AcceleratorDemoProgram,
-  contract: NumericalContract,
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram,
+  contract: std.numerical_contract.NumericalContract,
   insist_on_fma_fused_kernel: Bool
-) -> AcceleratorRecognitionOutcome {
+) -> gunbc.accelerator_demo.accelerator_demo_plan.AcceleratorRecognitionOutcome {
   match program {
     PureElementwiseMap { ops: ops } =>
       if gunbc.accelerator_demo.accelerator_demo_program.pure_elementwise_ops_shape_recognizable(ops: ops) {
@@ -25,28 +22,28 @@ fn recognize_accelerator_program_with_contract(
           insist_on_fma_fused_kernel: insist_on_fma_fused_kernel
         )
       } else {
-        gunbc.accelerator_demo.accelerator_demo_plan.Refused { reason: NotElementwisePure }
+        gunbc.accelerator_demo.accelerator_demo_plan.Refused { reason: gunbc.accelerator_demo.accelerator_demo_plan.NotElementwisePure }
       }
     EffectfulElementwiseMap { ops: _ } =>
-      gunbc.accelerator_demo.accelerator_demo_plan.Refused { reason: CarriesEffects }
+      gunbc.accelerator_demo.accelerator_demo_plan.Refused { reason: gunbc.accelerator_demo.accelerator_demo_plan.CarriesEffects }
     DataDependentGatherMap { ops: _ } =>
-      gunbc.accelerator_demo.accelerator_demo_plan.Refused { reason: NotElementwisePure }
+      gunbc.accelerator_demo.accelerator_demo_plan.Refused { reason: gunbc.accelerator_demo.accelerator_demo_plan.NotElementwisePure }
   }
 }
 
 fn witness_pure_program_structurally_recognized() -> Bool {
-  match recognize_accelerator_program(program: relu_mul_add_pure_program) {
+  match recognize_accelerator_program(program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program) {
     Recognized { plan: _, kernel_step: _, contract: _, fidelity: _, target_medium: _ } => true
     Refused { reason: _ } => false
   }
 }
 
 fn witness_effectful_program_structurally_refused() -> Bool {
-  match recognize_accelerator_program(program: relu_mul_add_effectful_program) {
+  match recognize_accelerator_program(program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_effectful_program) {
     Recognized { plan: _, kernel_step: _, contract: _, fidelity: _, target_medium: _ } => false
     Refused { reason: r } => match r {
-      CarriesEffects => true
-      NotElementwisePure => false
+      gunbc.accelerator_demo.accelerator_demo_plan.CarriesEffects => true
+      gunbc.accelerator_demo.accelerator_demo_plan.NotElementwisePure => false
       FmaContractionViolatesContract => false
       AcceleratorUnsupportedNumericalDomain => false
     }
@@ -54,11 +51,11 @@ fn witness_effectful_program_structurally_refused() -> Bool {
 }
 
 fn witness_gather_program_structurally_refused() -> Bool {
-  match recognize_accelerator_program(program: relu_mul_add_gather_program) {
+  match recognize_accelerator_program(program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_gather_program) {
     Recognized { plan: _, kernel_step: _, contract: _, fidelity: _, target_medium: _ } => false
     Refused { reason: r } => match r {
-      NotElementwisePure => true
-      CarriesEffects => false
+      gunbc.accelerator_demo.accelerator_demo_plan.NotElementwisePure => true
+      gunbc.accelerator_demo.accelerator_demo_plan.CarriesEffects => false
       FmaContractionViolatesContract => false
       AcceleratorUnsupportedNumericalDomain => false
     }

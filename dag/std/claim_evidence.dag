@@ -1,25 +1,18 @@
 module std.claim_evidence
 
-import std.types { Bool, List, NonEmptyStr, brand }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.assurance.claim_evidence {
-  sacm_claim_evidence_authority,
-  w3c_prov_dm_authority,
-  belnap_four_valued_information_authority,
-}
 
-data claim_evidence_grounding_authorities: List<ExternalAuthority> = [
-  sacm_claim_evidence_authority,
-  w3c_prov_dm_authority,
-  belnap_four_valued_information_authority,
+data claim_evidence_grounding_authorities: std.types.List<extdeps.external_authority.ExternalAuthority> = [
+  extdeps.assurance.claim_evidence.sacm_claim_evidence_authority,
+  extdeps.assurance.claim_evidence.w3c_prov_dm_authority,
+  extdeps.assurance.claim_evidence.belnap_four_valued_information_authority,
 ]
 
-type RecordedFactId = NonEmptyStr where brand("RecordedFactId")
-type ClaimId = NonEmptyStr where brand("ClaimId")
-type InferenceRuleId = NonEmptyStr where brand("InferenceRuleId")
-type ProvEntityId = NonEmptyStr where brand("ProvEntityId")
-type ProvActivityId = NonEmptyStr where brand("ProvActivityId")
-type ProvAgentId = NonEmptyStr where brand("ProvAgentId")
+type RecordedFactId = std.types.NonEmptyStr where brand("RecordedFactId")
+type ClaimId = std.types.NonEmptyStr where brand("ClaimId")
+type InferenceRuleId = std.types.NonEmptyStr where brand("InferenceRuleId")
+type ProvEntityId = std.types.NonEmptyStr where brand("ProvEntityId")
+type ProvActivityId = std.types.NonEmptyStr where brand("ProvActivityId")
+type ProvAgentId = std.types.NonEmptyStr where brand("ProvAgentId")
 
 type RecordedFact<F> {
   id: RecordedFactId
@@ -43,12 +36,12 @@ type EvidenceProvenance {
 
 type EvidenceFreshness<C> {
   maximum_conclusion: C
-  basis: NonEmptyStr
+  basis: std.types.NonEmptyStr
 }
 
 type EvidenceFidelity<Boundary> {
   boundary: Boundary
-  losses: List<NonEmptyStr>
+  losses: std.types.List<std.types.NonEmptyStr>
 }
 
 type EvidenceDirection
@@ -86,7 +79,7 @@ type EvidenceInsufficiency<F, C, Independence> {
   claim: C
   inference_rule: InferenceRuleId
   probe_independence: Independence
-  reason: NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
 type EvidenceInference<F, C, A, FidelityBoundary, Independence>
@@ -129,7 +122,7 @@ fn insufficient_evidence_inference<F, C, A, FidelityBoundary, Independence>(
 
 fn evidence_inference_links<F, C, A, FidelityBoundary, Independence>(
   inference: EvidenceInference<F, C, A, FidelityBoundary, Independence>,
-) -> List<EvidenceLink<F, C, A, FidelityBoundary, Independence>> {
+) -> std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>> {
   evidence_inference_fold(
     inference: inference,
     fold: EvidenceInferenceFold {
@@ -141,7 +134,7 @@ fn evidence_inference_links<F, C, A, FidelityBoundary, Independence>(
 
 fn evidence_inference_insufficiencies<F, C, A, FidelityBoundary, Independence>(
   inference: EvidenceInference<F, C, A, FidelityBoundary, Independence>,
-) -> List<EvidenceInsufficiency<F, C, Independence>> {
+) -> std.types.List<EvidenceInsufficiency<F, C, Independence>> {
   evidence_inference_fold(
     inference: inference,
     fold: EvidenceInferenceFold {
@@ -152,12 +145,12 @@ fn evidence_inference_insufficiencies<F, C, A, FidelityBoundary, Independence>(
 }
 
 type ClaimAssessment<F, C, A, FidelityBoundary, Independence> {
-  evidence: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>
+  evidence: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>
 }
 
 fn claim_assessment_from_links<F, C, A, FidelityBoundary, Independence>(
   claim: C,
-  links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+  links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
 ) -> ClaimAssessment<F, C, A, FidelityBoundary, Independence> {
   ClaimAssessment {
     evidence: links
@@ -319,8 +312,8 @@ fn evidence_admission_assessment<F, C, A, FidelityBoundary, Independence>(
 fn evidence_admitted_links<F, C, A, FidelityBoundary, Independence>(
   policy: EvidenceAdmissionPolicy<F, C, A, FidelityBoundary, Independence>,
   claim: C,
-  links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-) -> List<EvidenceLink<F, C, A, FidelityBoundary, Independence>> {
+  links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+) -> std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>> {
   links
     |> flat_map(link =>
       evidence_admission_assessment_fold(
@@ -339,7 +332,7 @@ fn evidence_admitted_links<F, C, A, FidelityBoundary, Independence>(
 
 type ClaimReadinessPolicy<F, C, A, FidelityBoundary, Independence> {
   first_required: C
-  remaining_required: List<C>
+  remaining_required: std.types.List<C>
   evidence_admission: EvidenceAdmissionPolicy<F, C, A, FidelityBoundary, Independence>
 }
 
@@ -364,7 +357,7 @@ fn claim_readiness_assessment_fold<C, R>(
 
 fn claim_supported_without_challenge_after_admission<F, C, A, FidelityBoundary, Independence>(
   claim: C,
-  links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+  links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
   policy: EvidenceAdmissionPolicy<F, C, A, FidelityBoundary, Independence>,
 ) -> Bool {
   let admitted = evidence_admitted_links(
@@ -383,8 +376,8 @@ fn claim_supported_without_challenge_after_admission<F, C, A, FidelityBoundary, 
 
 fn claim_readiness_assessment<F, C, A, FidelityBoundary, Independence>(
   policy: ClaimReadinessPolicy<F, C, A, FidelityBoundary, Independence>,
-  links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-) -> List<ClaimReadinessAssessment<C>> {
+  links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+) -> std.types.List<ClaimReadinessAssessment<C>> {
   append(
     [policy.first_required],
     items: policy.remaining_required,
@@ -402,7 +395,7 @@ fn claim_readiness_assessment<F, C, A, FidelityBoundary, Independence>(
 }
 
 fn claim_readiness_is_ready<C>(
-  assessment: List<ClaimReadinessAssessment<C>>,
+  assessment: std.types.List<ClaimReadinessAssessment<C>>,
 ) -> Bool {
   count(assessment) > 0
     && all(assessment, row =>
@@ -419,47 +412,47 @@ fn claim_readiness_is_ready<C>(
 type ClaimRequirementReadiness<F, C, A, FidelityBoundary, Independence>
   = ClaimRequirementReady {
       claim: C,
-      supporting: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+      supporting: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
     }
   | ClaimRequirementMissing {
       claim: C,
     }
   | ClaimRequirementChallenged {
       claim: C,
-      challenging: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+      challenging: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
     }
   | ClaimRequirementConflicted {
       claim: C,
-      supporting: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-      challenging: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+      supporting: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+      challenging: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
     }
   | ClaimRequirementEvidenceRefused {
       claim: C,
-      supporting: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-      challenging: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-      refusals: List<EvidenceAdmissionRefusal>,
+      supporting: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+      challenging: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+      refusals: std.types.List<EvidenceAdmissionRefusal>,
     }
 
 type ClaimRequirementReadinessFold<F, C, A, FidelityBoundary, Independence, R> {
   ready: fn(
     C,
-    List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+    std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
   ) -> R
   missing: fn(C) -> R
   challenged: fn(
     C,
-    List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+    std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
   ) -> R
   conflicted: fn(
     C,
-    List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-    List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+    std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+    std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
   ) -> R
   evidence_refused: fn(
     C,
-    List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-    List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-    List<EvidenceAdmissionRefusal>,
+    std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+    std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+    std.types.List<EvidenceAdmissionRefusal>,
   ) -> R
 }
 
@@ -489,8 +482,8 @@ fn claim_requirement_readiness_fold<F, C, A, FidelityBoundary, Independence, R>(
 fn evidence_admission_refusals<F, C, A, FidelityBoundary, Independence>(
   policy: EvidenceAdmissionPolicy<F, C, A, FidelityBoundary, Independence>,
   claim: C,
-  links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
-) -> List<EvidenceAdmissionRefusal> {
+  links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+) -> std.types.List<EvidenceAdmissionRefusal> {
   links |> flat_map(link =>
     evidence_admission_assessment_fold(
       assessment: evidence_admission_assessment(
@@ -509,7 +502,7 @@ fn evidence_admission_refusals<F, C, A, FidelityBoundary, Independence>(
 fn claim_requirement_readiness<F, C, A, FidelityBoundary, Independence>(
   policy: EvidenceAdmissionPolicy<F, C, A, FidelityBoundary, Independence>,
   claim: C,
-  links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+  links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
 ) -> ClaimRequirementReadiness<F, C, A, FidelityBoundary, Independence> {
   let relevant = links |> filter(link =>
     link.freshness.maximum_conclusion == claim
@@ -573,13 +566,13 @@ fn claim_requirement_readiness<F, C, A, FidelityBoundary, Independence>(
 type ClaimReadinessReceipt<F, C, A, FidelityBoundary, Independence> {
   policy: ClaimReadinessPolicy<F, C, A, FidelityBoundary, Independence>
   first_required: ClaimRequirementReadiness<F, C, A, FidelityBoundary, Independence>
-  remaining_required: List<ClaimRequirementReadiness<F, C, A, FidelityBoundary, Independence>>
-  submitted_links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>
+  remaining_required: std.types.List<ClaimRequirementReadiness<F, C, A, FidelityBoundary, Independence>>
+  submitted_links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>
 }
 
 fn claim_readiness_receipt<F, C, A, FidelityBoundary, Independence>(
   policy: ClaimReadinessPolicy<F, C, A, FidelityBoundary, Independence>,
-  links: List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
+  links: std.types.List<EvidenceLink<F, C, A, FidelityBoundary, Independence>>,
 ) -> ClaimReadinessReceipt<F, C, A, FidelityBoundary, Independence> {
   ClaimReadinessReceipt {
     policy: policy,
@@ -599,4 +592,4 @@ fn claim_readiness_receipt<F, C, A, FidelityBoundary, Independence>(
   }
 }
 
-data claim_evidence_boundary_note: NonEmptyStr = "A recorded fact becomes descriptive claim evidence only through an explicit EvidenceLink. Freshness owns the exact maximum conclusion it qualifies, so there is no independently writable attempt bound that can disagree with the claim's bound. ClaimAssessment is the four-valued information view and is not an admission receipt: final readiness consumes raw links and re-admits every link through the named domain EvidenceAdmissionPolicy, which must check fact relation, inference rule, authority, provenance, freshness, fidelity, probe independence, and their whole-link relation. A caller-authored EvidenceApplicable or ClaimReadinessSatisfied wrapper therefore cannot satisfy the relational ClaimReadinessReceipt. EvidenceAdmissionAssessment preserves the exact refused dimension. ClaimRequirementReadiness preserves support-only, challenge-only, both, neither, and admission-refused as distinct variants together with the complete claim and admitted links. ClaimInformationState is the product of two independent assessment bits, so conflict and insufficiency cannot collapse into chronology or a Boolean last observation. The older ClaimReadinessAssessment remains a convenience projection; consumers that establish a cross-stage construction boundary must consume ClaimReadinessReceipt."
+data claim_evidence_boundary_note: std.types.NonEmptyStr = "A recorded fact becomes descriptive claim evidence only through an explicit EvidenceLink. Freshness owns the exact maximum conclusion it qualifies, so there is no independently writable attempt bound that can disagree with the claim's bound. ClaimAssessment is the four-valued information view and is not an admission receipt: final readiness consumes raw links and re-admits every link through the named domain EvidenceAdmissionPolicy, which must check fact relation, inference rule, authority, provenance, freshness, fidelity, probe independence, and their whole-link relation. A caller-authored EvidenceApplicable or ClaimReadinessSatisfied wrapper therefore cannot satisfy the relational ClaimReadinessReceipt. EvidenceAdmissionAssessment preserves the exact refused dimension. ClaimRequirementReadiness preserves support-only, challenge-only, both, neither, and admission-refused as distinct variants together with the complete claim and admitted links. ClaimInformationState is the product of two independent assessment bits, so conflict and insufficiency cannot collapse into chronology or a Boolean last observation. The older ClaimReadinessAssessment remains a convenience projection; consumers that establish a cross-stage construction boundary must consume ClaimReadinessReceipt."

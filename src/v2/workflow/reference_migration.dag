@@ -1,66 +1,11 @@
 module v2.workflow.reference_migration
 
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_read_outcome,
-  FilesystemReadOutcome,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_write_outcome,
-  FilesystemWriteRefused,
-  FilesystemWritten
-}
-import std.types { Bool, Int, List, Map, String }
-import std.algebra {
-  Cons,
-  Empty,
-  fold_list,
-  int_total_order,
-  is_empty,
-  length,
-  list_map,
-  list_reverse,
-  list_sort_by_key,
-  map_contains_key,
-  map_insert,
-  empty_map,
-  string_contains,
-}
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
-import std.integer { int_to_decimal_string }
-import std.optional { Absent, Optional, Present }
-import std.unicode.char_class { unicode_char_code_point }
-import std.unicode.types { unicode_scalar_utf8_octet_count }
 
-import std.content_hash { sha256_hex_of_text }
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import std.annotation_reference {
-  AnnotationReference,
-  MalformedReferenceMarker,
-  annotation_reference_marker,
-  annotation_references,
-  annotation_references_text,
-}
-import v2.cli.reference_check { ReferenceSite, reference_verdicts, site_head }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.module_acquisition {
-  AcquisitionEnv,
-  AcquisitionEnvReady,
-  AcquisitionEnvUnprepared,
-  SourceRootBinding,
-  acquisition_env,
-}
-import v2.compiler.tokenize { tokenize_artifact_prepared }
-import v2.std.compilers.lexing { LexArtifact, Token, UnboundSourceAnnotation, lex_artifact_annotations, lex_artifact_semantic_tokens }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_intern_lexeme }
-import gunbc.generated_artifact_registry { committed_generated_artifact_paths }
 
-fn reference_migration_env(bindings: List<SourceRootBinding>) -> Optional<AcquisitionEnv> {
-  match acquisition_env(layout: repository_storage_layout(), bindings: bindings) {
-    AcquisitionEnvReady { env: env } => Present { value: env }
-    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+fn reference_migration_env(bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>) -> std.optional.Optional<v2.compiler.module_acquisition.AcquisitionEnv> {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings) {
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => std.optional.Present { value: env }
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
   }
 }
 
@@ -71,22 +16,22 @@ type MigrationFile {
 }
 
 fn migration_file(path: String, content: String) -> MigrationFile {
-  MigrationFile { path: path, content: content, digest: sha256_hex_of_text(text: content) }
+  MigrationFile { path: path, content: content, digest: std.content_hash.sha256_hex_of_text(text: content) }
 }
 
 fn migration_file_octets(file: MigrationFile) -> MigrationOctetTable {
-  migration_octet_table_of(octets: bytes_octets(b: utf8_encode_bytes(s: file.content)))
+  migration_octet_table_of(octets: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: file.content)))
 }
 
 type MigrationOctetTable {
   octet_total: Int
   scalar_total: Int
-  continuation: List<Int>
+  continuation: std.types.List<Int>
 }
 
 type MigrationTableScan {
   octet_index: Int
-  continuation: List<Int>
+  continuation: std.types.List<Int>
 }
 
 type MigrationScalarScan {
@@ -94,24 +39,24 @@ type MigrationScalarScan {
   inside: Bool
 }
 
-fn migration_octet_table_of(octets: List<Int>) -> MigrationOctetTable {
-  let scan = fold_list(xs: octets, empty: MigrationTableScan { octet_index: 0, continuation: Empty }, cons: fn(acc, o) {
+fn migration_octet_table_of(octets: std.types.List<Int>) -> MigrationOctetTable {
+  let scan = std.algebra.fold_list(xs: octets, empty: MigrationTableScan { octet_index: 0, continuation: std.algebra.Empty }, cons: fn(acc, o) {
     if o >= 128 && o < 192 {
-      MigrationTableScan { octet_index: acc.octet_index + 1, continuation: Cons { head: acc.octet_index, tail: acc.continuation } }
+      MigrationTableScan { octet_index: acc.octet_index + 1, continuation: std.algebra.Cons { head: acc.octet_index, tail: acc.continuation } }
     } else {
       MigrationTableScan { octet_index: acc.octet_index + 1, continuation: acc.continuation }
     }
   })
-  let positions = list_reverse(xs: scan.continuation)
+  let positions = std.algebra.list_reverse(xs: scan.continuation)
 
-  MigrationOctetTable { octet_total: scan.octet_index, scalar_total: scan.octet_index - length(xs: positions), continuation: positions }
+  MigrationOctetTable { octet_total: scan.octet_index, scalar_total: scan.octet_index - std.algebra.length(xs: positions), continuation: positions }
 }
 
 fn migration_scalar_index(table: MigrationOctetTable, octet_index: Int) -> Int {
   if octet_index < 0 || octet_index > table.octet_total {
     0 - 1
   } else {
-    let scan = fold_list(xs: table.continuation, empty: MigrationScalarScan { before: 0, inside: false }, cons: fn(acc, c) {
+    let scan = std.algebra.fold_list(xs: table.continuation, empty: MigrationScalarScan { before: 0, inside: false }, cons: fn(acc, c) {
       if c < octet_index {
         MigrationScalarScan { before: acc.before + 1, inside: acc.inside }
       } else if c == octet_index {
@@ -132,7 +77,7 @@ fn migration_octet_slice(content: String, octets: MigrationOctetTable, start: In
 }
 
 type MigrationOwnership {
-  generated_paths: List<String>
+  generated_paths: std.types.List<String>
 }
 
 fn migration_ownership_authored() -> MigrationOwnership {
@@ -140,10 +85,10 @@ fn migration_ownership_authored() -> MigrationOwnership {
 }
 
 fn migration_ownership_from_registry() -> MigrationOwnership {
-  migration_ownership_with(paths: committed_generated_artifact_paths())
+  migration_ownership_with(paths: gunbc.generated_artifact_registry.committed_generated_artifact_paths())
 }
 
-fn migration_ownership_with(paths: List<String>) -> MigrationOwnership {
+fn migration_ownership_with(paths: std.types.List<String>) -> MigrationOwnership {
   MigrationOwnership { generated_paths: paths }
 }
 
@@ -152,7 +97,7 @@ fn migration_path_is_generated(ownership: MigrationOwnership, path: String) -> B
 }
 
 type MigrationSubject
-  = SubjectMarked { reference: DeclarationRef }
+  = SubjectMarked { reference: std.decl_ref.DeclarationRef }
   | SubjectCitation { document: String, label: String }
 
 type MigrationDeleteExtent = DeleteOccurrence | DeleteSentence | DeleteComment
@@ -167,7 +112,7 @@ type MigrationRule {
   replacement: MigrationReplacement
 }
 
-fn migration_rule_for_reference(reference: DeclarationRef, coordinate: String) -> MigrationRule {
+fn migration_rule_for_reference(reference: std.decl_ref.DeclarationRef, coordinate: String) -> MigrationRule {
   MigrationRule { subject: SubjectMarked { reference: reference }, replacement: ReplacementCoordinate { coordinate: coordinate } }
 }
 
@@ -185,45 +130,45 @@ fn migration_rule_delete_for_citation(document: String, label: String, extent: M
 
 fn migration_subject_key(subject: MigrationSubject) -> String {
   match subject {
-    SubjectMarked { reference: r } => annotation_reference_marker + declaration_ref_display_key(ref: r)
+    SubjectMarked { reference: r } => std.annotation_reference.annotation_reference_marker + std.decl_ref.declaration_ref_display_key(ref: r)
     SubjectCitation { document: d, label: l } => "cite:" + d + " " + l
   }
 }
 
-fn migration_rules_for_subject(rules: List<MigrationRule>, subject: MigrationSubject) -> List<MigrationRule> {
+fn migration_rules_for_subject(rules: std.types.List<MigrationRule>, subject: MigrationSubject) -> std.types.List<MigrationRule> {
   let key = migration_subject_key(subject: subject)
-  list_reverse(xs: fold_list(xs: rules, empty: Empty, cons: fn(acc, rule) {
-    if migration_subject_key(subject: rule.subject) == key { Cons { head: rule, tail: acc } } else { acc }
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: rules, empty: std.algebra.Empty, cons: fn(acc, rule) {
+    if migration_subject_key(subject: rule.subject) == key { std.algebra.Cons { head: rule, tail: acc } } else { acc }
   }))
 }
 
-fn migration_reference_from_coordinate(coordinate: String) -> Optional<DeclarationRef> {
-  let extraction = annotation_references_text(text: annotation_reference_marker + coordinate, start: 0)
+fn migration_reference_from_coordinate(coordinate: String) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  let extraction = std.annotation_reference.annotation_references_text(text: std.annotation_reference.annotation_reference_marker + coordinate, start: 0)
   match extraction.malformed {
-    Cons { head: _, tail: _ } => Absent
-    Empty =>
+    std.algebra.Cons { head: _, tail: _ } => std.optional.Absent
+    std.algebra.Empty =>
       match extraction.references {
-        Cons { head: r, tail: rest } => match rest { Empty => Present { value: r.reference }, _ => Absent }
-        Empty => Absent
+        std.algebra.Cons { head: r, tail: rest } => match rest { std.algebra.Empty => std.optional.Present { value: r.reference }, _ => std.optional.Absent }
+        std.algebra.Empty => std.optional.Absent
       }
   }
 }
 
-fn migration_marker_of(reference: DeclarationRef) -> String {
-  annotation_reference_marker + declaration_ref_display_key(ref: reference)
+fn migration_marker_of(reference: std.decl_ref.DeclarationRef) -> String {
+  std.annotation_reference.annotation_reference_marker + std.decl_ref.declaration_ref_display_key(ref: reference)
 }
 
-fn migration_round_trips(reference: DeclarationRef) -> Bool {
-  match migration_reference_from_coordinate(coordinate: declaration_ref_display_key(ref: reference)) {
-    Present { value: read } => read == reference
-    Absent => false
+fn migration_round_trips(reference: std.decl_ref.DeclarationRef) -> Bool {
+  match migration_reference_from_coordinate(coordinate: std.decl_ref.declaration_ref_display_key(ref: reference)) {
+    std.optional.Present { value: read } => read == reference
+    std.optional.Absent => false
   }
 }
 
 type MigrationContextPolicy {
-  documents: List<String>
-  external_specifications: List<String>
-  literal_example_markers: List<String>
+  documents: std.types.List<String>
+  external_specifications: std.types.List<String>
+  literal_example_markers: std.types.List<String>
 }
 
 fn migration_context_policy_none() -> MigrationContextPolicy {
@@ -243,7 +188,7 @@ type MigrationOccurrenceScope
   | ScopeProgramText { token_class: String }
 
 type MigrationOccurrenceForm
-  = FormMarked { reference: DeclarationRef }
+  = FormMarked { reference: std.decl_ref.DeclarationRef }
   | FormCitation { document: String, label: String, external: Bool }
 
 type MigrationOccurrence {
@@ -258,7 +203,7 @@ type MigrationDisposition
   = ProposedEdit { edit: MigrationEdit }
   | Delete { edit: MigrationEdit }
   | NonCitation { reason: String }
-  | NeedsResolution { reason: String, candidates: List<String> }
+  | NeedsResolution { reason: String, candidates: std.types.List<String> }
   | ProducerChangeRequired { reason: String }
   | InProgramText { reason: String }
 
@@ -270,7 +215,7 @@ type MigrationEdit {
   end: Int
   expected: String
   replacement: String
-  target: Optional<DeclarationRef>
+  target: std.optional.Optional<std.decl_ref.DeclarationRef>
 }
 
 type MigrationFinding {
@@ -283,50 +228,50 @@ type MigrationFinding {
 
 type MigrationMalformed {
   file: String
-  marker: MalformedReferenceMarker
+  marker: std.annotation_reference.MalformedReferenceMarker
 }
 
 type MigrationPlan {
-  population: List<MigrationFile>
-  findings: List<MigrationFinding>
-  malformed: List<MigrationMalformed>
-  unread: List<String>
+  population: std.types.List<MigrationFile>
+  findings: std.types.List<MigrationFinding>
+  malformed: std.types.List<MigrationMalformed>
+  unread: std.types.List<String>
 }
 
-fn migration_plan_of(population: List<MigrationFile>) -> MigrationPlan {
-  MigrationPlan { population: population, findings: Empty, malformed: [], unread: [] }
+fn migration_plan_of(population: std.types.List<MigrationFile>) -> MigrationPlan {
+  MigrationPlan { population: population, findings: std.algebra.Empty, malformed: [], unread: [] }
 }
 
-fn migration_finding_edit(finding: MigrationFinding) -> Optional<MigrationEdit> {
+fn migration_finding_edit(finding: MigrationFinding) -> std.optional.Optional<MigrationEdit> {
   match finding.disposition {
-    ProposedEdit { edit: e } => Present { value: e }
-    Delete { edit: e } => Present { value: e }
-    _ => Absent
+    ProposedEdit { edit: e } => std.optional.Present { value: e }
+    Delete { edit: e } => std.optional.Present { value: e }
+    _ => std.optional.Absent
   }
 }
 
-fn migration_plan_edits(plan: MigrationPlan) -> List<MigrationEdit> {
-  list_reverse(xs: fold_list(xs: plan.findings, empty: Empty, cons: fn(acc, finding) {
+fn migration_plan_edits(plan: MigrationPlan) -> std.types.List<MigrationEdit> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: plan.findings, empty: std.algebra.Empty, cons: fn(acc, finding) {
     match migration_finding_edit(finding: finding) {
-      Present { value: e } => Cons { head: e, tail: acc }
-      Absent => acc
+      std.optional.Present { value: e } => std.algebra.Cons { head: e, tail: acc }
+      std.optional.Absent => acc
     }
   }))
 }
 
 fn migration_plan_edit_count(plan: MigrationPlan) -> Int {
-  length(xs: migration_plan_edits(plan: plan))
+  std.algebra.length(xs: migration_plan_edits(plan: plan))
 }
 
 fn migration_plan_open_count(plan: MigrationPlan) -> Int {
-  fold_list(xs: plan.findings, empty: 0, cons: fn(acc, finding) {
+  std.algebra.fold_list(xs: plan.findings, empty: 0, cons: fn(acc, finding) {
     match finding.disposition {
       NeedsResolution { reason: _, candidates: _ } => acc + 1
       ProducerChangeRequired { reason: _ } => acc + 1
       InProgramText { reason: _ } => acc + 1
       _ => acc
     }
-  }) + length(xs: plan.malformed) + length(xs: plan.unread)
+  }) + std.algebra.length(xs: plan.malformed) + std.algebra.length(xs: plan.unread)
 }
 
 fn migration_plan_complete(plan: MigrationPlan) -> Bool {
@@ -334,47 +279,47 @@ fn migration_plan_complete(plan: MigrationPlan) -> Bool {
 }
 
 fn migration_edit_id(file: String, start: Int, end: Int) -> String {
-  file + "@" + int_to_decimal_string(value: start) + "-" + int_to_decimal_string(value: end)
+  file + "@" + std.integer.int_to_decimal_string(value: start) + "-" + std.integer.int_to_decimal_string(value: end)
 }
 
 type MigrationDiscovery {
-  occurrences: List<MigrationOccurrence>
-  lines_by_region: List<MigrationRegionLines>
-  malformed: List<MigrationMalformed>
-  unread: Optional<String>
+  occurrences: std.types.List<MigrationOccurrence>
+  lines_by_region: std.types.List<MigrationRegionLines>
+  malformed: std.types.List<MigrationMalformed>
+  unread: std.optional.Optional<String>
 }
 
-fn migration_discover(env: AcquisitionEnv, ownership: MigrationOwnership, policy: MigrationContextPolicy, documents: List<String>, file: MigrationFile) -> MigrationDiscovery {
+fn migration_discover(env: v2.compiler.module_acquisition.AcquisitionEnv, ownership: MigrationOwnership, policy: MigrationContextPolicy, documents: std.types.List<String>, file: MigrationFile) -> MigrationDiscovery {
   let octets = migration_file_octets(file: file)
   if migration_path_is_generated(ownership: ownership, path: file.path) {
     migration_discover_generated(policy: policy, documents: documents, file: file)
   } else {
-    match tokenize_artifact_prepared(text: file.content, file: symbol_intern_lexeme(lexeme: file.path), prepared: env.lex) {
-      Rejected { diagnostics: _ } =>
+    match v2.compiler.tokenize.tokenize_artifact_prepared(text: file.content, file: v2.std.node.symbol_intern_lexeme(lexeme: file.path), prepared: env.lex) {
+      v2.std.diagnostic.Rejected { diagnostics: _ } =>
         MigrationDiscovery {
           occurrences: [],
           lines_by_region: [],
           malformed: [],
-          unread: Present { value: file.path + ": not lexed, so neither its commentary nor its string data was observed" },
+          unread: std.optional.Present { value: file.path + ": not lexed, so neither its commentary nor its string data was observed" },
         }
-      Accepted { value: artifact, diagnostics: _ } => migration_discover_authored(artifact: artifact, file: file, octets: octets, policy: policy, documents: documents)
+      v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => migration_discover_authored(artifact: artifact, file: file, octets: octets, policy: policy, documents: documents)
     }
   }
 }
 
-fn migration_discover_authored(artifact: LexArtifact, file: MigrationFile, octets: MigrationOctetTable, policy: MigrationContextPolicy, documents: List<String>) -> MigrationDiscovery {
-  let commentary = migration_comment_scan(file: file, octets: octets, policy: policy, documents: documents, annotations: lex_artifact_annotations(artifact: artifact))
+fn migration_discover_authored(artifact: v2.std.compilers.lexing.LexArtifact, file: MigrationFile, octets: MigrationOctetTable, policy: MigrationContextPolicy, documents: std.types.List<String>) -> MigrationDiscovery {
+  let commentary = migration_comment_scan(file: file, octets: octets, policy: policy, documents: documents, annotations: v2.std.compilers.lexing.lex_artifact_annotations(artifact: artifact))
   let comment = migration_comment_occurrences(scan: commentary)
-  let program = migration_program_occurrences(file: file, policy: policy, documents: documents, tokens: lex_artifact_semantic_tokens(artifact: artifact).all)
+  let program = migration_program_occurrences(file: file, policy: policy, documents: documents, tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact).all)
   let seen = comment + program
   MigrationDiscovery {
     occurrences: seen + migration_outside_occurrences(seen: seen, file: file, policy: policy, documents: documents),
     lines_by_region: commentary.lines_by_region,
-    malformed: migration_comment_malformed(file: file.path, octets: octets, annotations: lex_artifact_annotations(artifact: artifact)),
-    unread: Absent,
+    malformed: migration_comment_malformed(file: file.path, octets: octets, annotations: v2.std.compilers.lexing.lex_artifact_annotations(artifact: artifact)),
+    unread: std.optional.Absent,
   }
 }
-fn migration_outside_occurrences(seen: List<MigrationOccurrence>, file: MigrationFile, policy: MigrationContextPolicy, documents: List<String>) -> List<MigrationOccurrence> {
+fn migration_outside_occurrences(seen: std.types.List<MigrationOccurrence>, file: MigrationFile, policy: MigrationContextPolicy, documents: std.types.List<String>) -> std.types.List<MigrationOccurrence> {
   let whole = migration_span_occurrences(
     file: file.path,
     text: file.content,
@@ -385,11 +330,11 @@ fn migration_outside_occurrences(seen: List<MigrationOccurrence>, file: Migratio
   )
   let keys = migration_extent_keys(occurrences: seen)
 
-  list_reverse(xs: fold_list(xs: whole, empty: Empty, cons: fn(acc, occ) { migration_outside_step(acc: acc, keys: keys, occ: occ) }))
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: whole, empty: std.algebra.Empty, cons: fn(acc, occ) { migration_outside_step(acc: acc, keys: keys, occ: occ) }))
 }
 
-fn migration_outside_step(acc: List<MigrationOccurrence>, keys: List<MigrationExtentKey>, occ: MigrationOccurrence) -> List<MigrationOccurrence> {
-  if migration_extent_overlaps_any(keys: keys, start: occ.start, end: occ.end) { acc } else { Cons { head: occ, tail: acc } }
+fn migration_outside_step(acc: std.types.List<MigrationOccurrence>, keys: std.types.List<MigrationExtentKey>, occ: MigrationOccurrence) -> std.types.List<MigrationOccurrence> {
+  if migration_extent_overlaps_any(keys: keys, start: occ.start, end: occ.end) { acc } else { std.algebra.Cons { head: occ, tail: acc } }
 }
 
 type MigrationExtentKey {
@@ -397,12 +342,12 @@ type MigrationExtentKey {
   end: Int
 }
 
-fn migration_extent_keys(occurrences: List<MigrationOccurrence>) -> List<MigrationExtentKey> {
-  list_map(xs: occurrences, f: fn(o) { MigrationExtentKey { start: o.start, end: o.end } })
+fn migration_extent_keys(occurrences: std.types.List<MigrationOccurrence>) -> std.types.List<MigrationExtentKey> {
+  std.algebra.list_map(xs: occurrences, f: fn(o) { MigrationExtentKey { start: o.start, end: o.end } })
 }
 
-fn migration_extent_overlaps_any(keys: List<MigrationExtentKey>, start: Int, end: Int) -> Bool {
-  fold_list(xs: keys, empty: false, cons: fn(acc, k) { acc || (k.end > start && k.start < end) })
+fn migration_extent_overlaps_any(keys: std.types.List<MigrationExtentKey>, start: Int, end: Int) -> Bool {
+  std.algebra.fold_list(xs: keys, empty: false, cons: fn(acc, k) { acc || (k.end > start && k.start < end) })
 }
 
 
@@ -412,31 +357,31 @@ type MigrationRegion {
   region_end: Int
 }
 
-fn migration_comment_regions(annotations: List<UnboundSourceAnnotation>, content: String, octets: MigrationOctetTable) -> List<MigrationRegion> {
-  let run = fold_list(
-    xs: list_sort_by_key(xs: annotations, key: fn(a) { a.start }, order: int_total_order()),
-    empty: Empty,
+fn migration_comment_regions(annotations: std.types.List<v2.std.compilers.lexing.UnboundSourceAnnotation>, content: String, octets: MigrationOctetTable) -> std.types.List<MigrationRegion> {
+  let run = std.algebra.fold_list(
+    xs: std.algebra.list_sort_by_key(xs: annotations, key: fn(a) { a.start }, order: std.algebra.int_total_order()),
+    empty: std.algebra.Empty,
     cons: fn(acc, a) { migration_region_step(acc: acc, content: content, octets: octets, a: a) }
   )
 
-  list_reverse(xs: run)
+  std.algebra.list_reverse(xs: run)
 }
-fn migration_region_step(acc: List<MigrationRegion>, content: String, octets: MigrationOctetTable, a: UnboundSourceAnnotation) -> List<MigrationRegion> {
+fn migration_region_step(acc: std.types.List<MigrationRegion>, content: String, octets: MigrationOctetTable, a: v2.std.compilers.lexing.UnboundSourceAnnotation) -> std.types.List<MigrationRegion> {
   match acc {
-    Cons { head: last, tail: rest } =>
+    std.algebra.Cons { head: last, tail: rest } =>
       if migration_whitespace_between(content: content, octets: octets, start: last.region_end, end: a.start) {
-        Cons { head: MigrationRegion { region_start: last.region_start, region_end: a.end }, tail: rest }
+        std.algebra.Cons { head: MigrationRegion { region_start: last.region_start, region_end: a.end }, tail: rest }
       } else {
-        Cons { head: MigrationRegion { region_start: a.start, region_end: a.end }, tail: acc }
+        std.algebra.Cons { head: MigrationRegion { region_start: a.start, region_end: a.end }, tail: acc }
       }
-    Empty => Cons { head: MigrationRegion { region_start: a.start, region_end: a.end }, tail: Empty }
+    std.algebra.Empty => std.algebra.Cons { head: MigrationRegion { region_start: a.start, region_end: a.end }, tail: std.algebra.Empty }
   }
 }
 
 fn migration_whitespace_between(content: String, octets: MigrationOctetTable, start: Int, end: Int) -> Bool {
   let between = migration_octet_slice(content: content, octets: octets, start: start, end: end)
-  fold_list(xs: unicode_scalar_unfold(s: between), empty: true, cons: fn(acc, c) {
-    let code = unicode_char_code_point(c: c)
+  std.algebra.fold_list(xs: std.coercion.unicode_scalar_unfold(s: between), empty: true, cons: fn(acc, c) {
+    let code = std.unicode.char_class.unicode_char_code_point(c: c)
     acc && (code == 32 || code == 9 || code == 10 || code == 13)
   })
 }
@@ -444,54 +389,54 @@ fn migration_whitespace_between(content: String, octets: MigrationOctetTable, st
 type MigrationRegionLines {
   region_start: Int
   region_end: Int
-  lines: List<MigrationLine>
+  lines: std.types.List<MigrationLine>
 }
 
 type MigrationCommentScan {
-  occurrences: List<MigrationOccurrence>
-  lines_by_region: List<MigrationRegionLines>
+  occurrences: std.types.List<MigrationOccurrence>
+  lines_by_region: std.types.List<MigrationRegionLines>
 }
 
-fn migration_comment_scan(file: MigrationFile, octets: MigrationOctetTable, policy: MigrationContextPolicy, documents: List<String>, annotations: List<UnboundSourceAnnotation>) -> MigrationCommentScan {
-  fold_list(
+fn migration_comment_scan(file: MigrationFile, octets: MigrationOctetTable, policy: MigrationContextPolicy, documents: std.types.List<String>, annotations: std.types.List<v2.std.compilers.lexing.UnboundSourceAnnotation>) -> MigrationCommentScan {
+  std.algebra.fold_list(
     xs: migration_comment_regions(annotations: annotations, content: file.content, octets: octets),
-    empty: MigrationCommentScan { occurrences: Empty, lines_by_region: Empty },
+    empty: MigrationCommentScan { occurrences: std.algebra.Empty, lines_by_region: std.algebra.Empty },
     cons: fn(acc, region) {
       let text = migration_octet_slice(content: file.content, octets: octets, start: region.region_start, end: region.region_end)
       let lines = migration_lines_of(text: text, base: region.region_start)
       MigrationCommentScan {
-        occurrences: fold_list(xs: migration_span_occurrences(file: file.path, text: text, base: region.region_start, policy: policy, documents: documents, scope: ScopeCommentary { region_start: region.region_start, region_end: region.region_end }), empty: acc.occurrences, cons: fn(inner, occurrence) { Cons { head: occurrence, tail: inner } }),
-        lines_by_region: Cons { head: MigrationRegionLines { region_start: region.region_start, region_end: region.region_end, lines: lines }, tail: acc.lines_by_region },
+        occurrences: std.algebra.fold_list(xs: migration_span_occurrences(file: file.path, text: text, base: region.region_start, policy: policy, documents: documents, scope: ScopeCommentary { region_start: region.region_start, region_end: region.region_end }), empty: acc.occurrences, cons: fn(inner, occurrence) { std.algebra.Cons { head: occurrence, tail: inner } }),
+        lines_by_region: std.algebra.Cons { head: MigrationRegionLines { region_start: region.region_start, region_end: region.region_end, lines: lines }, tail: acc.lines_by_region },
       }
     }
   )
 }
 
-fn migration_comment_occurrences(scan: MigrationCommentScan) -> List<MigrationOccurrence> {
-  list_reverse(xs: scan.occurrences)
+fn migration_comment_occurrences(scan: MigrationCommentScan) -> std.types.List<MigrationOccurrence> {
+  std.algebra.list_reverse(xs: scan.occurrences)
 }
 
-fn migration_comment_malformed(file: String, octets: MigrationOctetTable, annotations: List<UnboundSourceAnnotation>) -> List<MigrationMalformed> {
-  list_reverse(xs: fold_list(xs: annotations, empty: Empty, cons: fn(acc, a) {
-    fold_list(xs: list_map(xs: annotation_references(text: a.lexeme, start: a.start).malformed, f: fn(m) {
-      MigrationMalformed { file: file, marker: MalformedReferenceMarker { text: m.text, start: m.start, end: m.end } }
-    }), empty: acc, cons: fn(inner, m) { Cons { head: m, tail: inner } })
+fn migration_comment_malformed(file: String, octets: MigrationOctetTable, annotations: std.types.List<v2.std.compilers.lexing.UnboundSourceAnnotation>) -> std.types.List<MigrationMalformed> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: annotations, empty: std.algebra.Empty, cons: fn(acc, a) {
+    std.algebra.fold_list(xs: std.algebra.list_map(xs: std.annotation_reference.annotation_references(text: a.lexeme, start: a.start).malformed, f: fn(m) {
+      MigrationMalformed { file: file, marker: std.annotation_reference.MalformedReferenceMarker { text: m.text, start: m.start, end: m.end } }
+    }), empty: acc, cons: fn(inner, m) { std.algebra.Cons { head: m, tail: inner } })
   }))
 }
 
-fn migration_program_occurrences(file: MigrationFile, policy: MigrationContextPolicy, documents: List<String>, tokens: List<Token>) -> List<MigrationOccurrence> {
+fn migration_program_occurrences(file: MigrationFile, policy: MigrationContextPolicy, documents: std.types.List<String>, tokens: std.types.List<v2.std.compilers.lexing.Token>) -> std.types.List<MigrationOccurrence> {
   let octets = migration_file_octets(file: file)
-  list_reverse(xs: fold_list(xs: tokens, empty: MigrationProgramScan { occurrences: Empty, cursor: 0 }, cons: fn(acc, token) {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: tokens, empty: MigrationProgramScan { occurrences: std.algebra.Empty, cursor: 0 }, cons: fn(acc, token) {
     migration_program_step(acc: acc, file: file, octets: octets, policy: policy, documents: documents, token: token)
   }).occurrences)
 }
 
 type MigrationProgramScan {
-  occurrences: List<MigrationOccurrence>
+  occurrences: std.types.List<MigrationOccurrence>
   cursor: Int
 }
 
-fn migration_program_step(acc: MigrationProgramScan, file: MigrationFile, octets: MigrationOctetTable, policy: MigrationContextPolicy, documents: List<String>, token: Token) -> MigrationProgramScan {
+fn migration_program_step(acc: MigrationProgramScan, file: MigrationFile, octets: MigrationOctetTable, policy: MigrationContextPolicy, documents: std.types.List<String>, token: v2.std.compilers.lexing.Token) -> MigrationProgramScan {
   if !migration_token_is_string(token: token) {
     acc
   } else {
@@ -501,14 +446,14 @@ fn migration_program_step(acc: MigrationProgramScan, file: MigrationFile, octets
       acc
     } else {
       MigrationProgramScan {
-        occurrences: fold_list(xs: migration_span_occurrences(
+        occurrences: std.algebra.fold_list(xs: migration_span_occurrences(
           file: file.path,
           text: token.lexeme,
           base: base,
           policy: policy,
           documents: documents,
           scope: ScopeProgramText { token_class: migration_token_class_name(token: token) },
-        ), empty: acc.occurrences, cons: fn(inner, occurrence) { Cons { head: occurrence, tail: inner } }),
+        ), empty: acc.occurrences, cons: fn(inner, occurrence) { std.algebra.Cons { head: occurrence, tail: inner } }),
         cursor: base + width,
       }
     }
@@ -526,10 +471,10 @@ fn migration_lexeme_octet_from(content: String, octets: MigrationOctetTable, lex
 }
 
 fn migration_octet_width(text: String) -> Int {
-  fold_list(xs: unicode_scalar_unfold(s: text), empty: 0, cons: fn(acc, c) { acc + unicode_scalar_utf8_octet_count(code_point: unicode_char_code_point(c: c)) })
+  std.algebra.fold_list(xs: std.coercion.unicode_scalar_unfold(s: text), empty: 0, cons: fn(acc, c) { acc + std.unicode.types.unicode_scalar_utf8_octet_count(code_point: std.unicode.char_class.unicode_char_code_point(c: c)) })
 }
 
-fn migration_discover_generated(policy: MigrationContextPolicy, documents: List<String>, file: MigrationFile) -> MigrationDiscovery {
+fn migration_discover_generated(policy: MigrationContextPolicy, documents: std.types.List<String>, file: MigrationFile) -> MigrationDiscovery {
   MigrationDiscovery {
     occurrences: migration_span_occurrences(
       file: file.path,
@@ -541,11 +486,11 @@ fn migration_discover_generated(policy: MigrationContextPolicy, documents: List<
     ),
     lines_by_region: [],
     malformed: [],
-    unread: Absent,
+    unread: std.optional.Absent,
   }
 }
 
-fn migration_span_occurrences(file: String, text: String, base: Int, policy: MigrationContextPolicy, documents: List<String>, scope: MigrationOccurrenceScope) -> List<MigrationOccurrence> {
+fn migration_span_occurrences(file: String, text: String, base: Int, policy: MigrationContextPolicy, documents: std.types.List<String>, scope: MigrationOccurrenceScope) -> std.types.List<MigrationOccurrence> {
   if !migration_text_can_hold_reference(text: text, policy: policy, documents: documents) {
     []
   } else {
@@ -553,22 +498,22 @@ fn migration_span_occurrences(file: String, text: String, base: Int, policy: Mig
   }
 }
 
-fn migration_text_can_hold_reference(text: String, policy: MigrationContextPolicy, documents: List<String>) -> Bool {
-  (string_contains(s: text, pattern: annotation_reference_marker) && string_contains(s: text, pattern: "::"))
-    || string_contains(s: text, pattern: "§")
-    || fold_list(xs: documents + policy.documents + policy.external_specifications, empty: false, cons: fn(acc, token) {
-        acc || (token != "" && string_contains(s: text, pattern: token))
+fn migration_text_can_hold_reference(text: String, policy: MigrationContextPolicy, documents: std.types.List<String>) -> Bool {
+  (std.algebra.string_contains(s: text, pattern: std.annotation_reference.annotation_reference_marker) && std.algebra.string_contains(s: text, pattern: "::"))
+    || std.algebra.string_contains(s: text, pattern: "§")
+    || std.algebra.fold_list(xs: documents + policy.documents + policy.external_specifications, empty: false, cons: fn(acc, token) {
+        acc || (token != "" && std.algebra.string_contains(s: text, pattern: token))
       })
 }
 
-fn migration_span_readings(file: String, text: String, base: Int, policy: MigrationContextPolicy, documents: List<String>, scope: MigrationOccurrenceScope) -> List<MigrationOccurrence> {
-  let extraction = annotation_references_text(text: text, start: base)
-  let marked = list_map(xs: extraction.references, f: fn(r) {
+fn migration_span_readings(file: String, text: String, base: Int, policy: MigrationContextPolicy, documents: std.types.List<String>, scope: MigrationOccurrenceScope) -> std.types.List<MigrationOccurrence> {
+  let extraction = std.annotation_reference.annotation_references_text(text: text, start: base)
+  let marked = std.algebra.list_map(xs: extraction.references, f: fn(r) {
     MigrationOccurrence { file: file, start: r.start, end: r.end, form: FormMarked { reference: r.reference }, scope: scope }
   })
   let citations = migration_read_citations(text: text, base: base, policy: policy, documents: documents)
   marked
-    + list_map(xs: citations, f: fn(read) {
+    + std.algebra.list_map(xs: citations, f: fn(read) {
         MigrationOccurrence {
           file: file,
           start: read.start,
@@ -579,14 +524,14 @@ fn migration_span_readings(file: String, text: String, base: Int, policy: Migrat
       })
 }
 
-fn migration_token_is_string(token: Token) -> Bool {
+fn migration_token_is_string(token: v2.std.compilers.lexing.Token) -> Bool {
   token.class == ^dag_token_string_literal
     || token.class == ^dag_token_string_template_head
     || token.class == ^dag_token_string_template_middle
     || token.class == ^dag_token_string_template_tail
 }
 
-fn migration_token_class_name(token: Token) -> String {
+fn migration_token_class_name(token: v2.std.compilers.lexing.Token) -> String {
   if token.class == ^dag_token_string_literal { "string literal" }
   else if token.class == ^dag_token_string_template_head || token.class == ^dag_token_string_template_middle || token.class == ^dag_token_string_template_tail { "string template" }
   else { "token" }
@@ -620,15 +565,15 @@ type MigrationWordScan {
   gap_start: Int
   gap_scalar_start: Int
   gap_soft: Bool
-  words: List<MigrationWord>
+  words: std.types.List<MigrationWord>
 }
 
-fn migration_string_list_contains(xs: List<String>, value: String) -> Bool {
-  fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || x == value })
+fn migration_string_list_contains(xs: std.types.List<String>, value: String) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || x == value })
 }
 
-fn migration_words(scalars: List<Char>, base: Int) -> List<MigrationWord> {
-  let scan = fold_list(xs: scalars, empty: migration_word_initial(base: base), cons: fn(acc, c) { migration_word_step(acc: acc, c: c) })
+fn migration_words(scalars: std.types.List<Char>, base: Int) -> std.types.List<MigrationWord> {
+  let scan = std.algebra.fold_list(xs: scalars, empty: migration_word_initial(base: base), cons: fn(acc, c) { migration_word_step(acc: acc, c: c) })
   let all = if scan.in_word {
     [
       MigrationWord {
@@ -645,7 +590,7 @@ fn migration_words(scalars: List<Char>, base: Int) -> List<MigrationWord> {
     scan.words
   }
 
-  list_reverse(xs: all)
+  std.algebra.list_reverse(xs: all)
 }
 
 fn migration_word_initial(base: Int) -> MigrationWordScan {
@@ -658,13 +603,13 @@ fn migration_word_initial(base: Int) -> MigrationWordScan {
     gap_start: base,
     gap_scalar_start: 0,
     gap_soft: true,
-    words: Empty,
+    words: std.algebra.Empty,
   }
 }
 
 fn migration_word_step(acc: MigrationWordScan, c: Char) -> MigrationWordScan {
-  let code = unicode_char_code_point(c: c)
-  let width = unicode_scalar_utf8_octet_count(code_point: code)
+  let code = std.unicode.char_class.unicode_char_code_point(c: c)
+  let width = std.unicode.types.unicode_scalar_utf8_octet_count(code_point: code)
 
   if migration_code_is_identifier(code) {
     MigrationWordScan {
@@ -688,7 +633,7 @@ fn migration_word_step(acc: MigrationWordScan, c: Char) -> MigrationWordScan {
       gap_start: acc.position,
       gap_scalar_start: acc.scalar_position,
       gap_soft: true,
-      words: Cons {
+      words: std.algebra.Cons {
         head: MigrationWord {
           start: acc.word_start,
           end: acc.position,
@@ -730,35 +675,35 @@ type MigrationCitationPhase
   | PhaseSection { document: String, start: Int, external: Bool, backtick_open: Bool }
 
 type MigrationCitationState {
-  pending: Optional<MigrationCitationRead>
+  pending: std.optional.Optional<MigrationCitationRead>
   phase: MigrationCitationPhase
-  found: List<MigrationCitationRead>
+  found: std.types.List<MigrationCitationRead>
   last_gap: String
 }
 
-fn migration_read_citations(text: String, base: Int, policy: MigrationContextPolicy, documents: List<String>) -> List<MigrationCitationRead> {
-  let scalars = unicode_scalar_unfold(s: text)
+fn migration_read_citations(text: String, base: Int, policy: MigrationContextPolicy, documents: std.types.List<String>) -> std.types.List<MigrationCitationRead> {
+  let scalars = std.coercion.unicode_scalar_unfold(s: text)
   let words = migration_words(scalars: scalars, base: base)
-  let state = fold_list(
+  let state = std.algebra.fold_list(
     xs: words,
-    empty: MigrationCitationState { pending: Absent, phase: PhaseIdle, found: Empty, last_gap: "" },
+    empty: MigrationCitationState { pending: std.optional.Absent, phase: PhaseIdle, found: std.algebra.Empty, last_gap: "" },
     cons: fn(acc, word) { migration_citation_step(acc: acc, word: word, text: text, policy: policy, documents: documents) }
   )
-  list_reverse(xs: migration_citation_drain(state: state, gap: migration_tail_gap(text: text, words: words, scalar_total: length(xs: scalars))).found)
+  std.algebra.list_reverse(xs: migration_citation_drain(state: state, gap: migration_tail_gap(text: text, words: words, scalar_total: std.algebra.length(xs: scalars))).found)
 }
 
-fn migration_tail_gap(text: String, words: List<MigrationWord>, scalar_total: Int) -> String {
+fn migration_tail_gap(text: String, words: std.types.List<MigrationWord>, scalar_total: Int) -> String {
   substring(s: text, start: migration_last_word_scalar_end(words: words, seen: 0), end: scalar_total)
 }
 
-fn migration_last_word_scalar_end(words: List<MigrationWord>, seen: Int) -> Int {
+fn migration_last_word_scalar_end(words: std.types.List<MigrationWord>, seen: Int) -> Int {
   match words {
-    Cons { head: h, tail: t } => migration_last_word_scalar_end(words: t, seen: h.scalar_end)
-    Empty => seen
+    std.algebra.Cons { head: h, tail: t } => migration_last_word_scalar_end(words: t, seen: h.scalar_end)
+    std.algebra.Empty => seen
   }
 }
 
-fn migration_citation_step(acc: MigrationCitationState, word: MigrationWord, text: String, policy: MigrationContextPolicy, documents: List<String>) -> MigrationCitationState {
+fn migration_citation_step(acc: MigrationCitationState, word: MigrationWord, text: String, policy: MigrationContextPolicy, documents: std.types.List<String>) -> MigrationCitationState {
   let gap = substring(s: text, start: word.gap_scalar_start, end: word.scalar_start)
   let word_text = substring(s: text, start: word.scalar_start, end: word.scalar_end)
   let carried = migration_citation_continue(state: acc, word: word, word_text: word_text, gap: gap)
@@ -767,17 +712,17 @@ fn migration_citation_step(acc: MigrationCitationState, word: MigrationWord, tex
 }
 fn migration_citation_continue(state: MigrationCitationState, word: MigrationWord, word_text: String, gap: String) -> MigrationCitationState {
   match state.pending {
-    Present { value: read } =>
+    std.optional.Present { value: read } =>
       if migration_word_is_label(word_text: word_text) && word.soft_before && migration_gap_is_range(gap: gap) {
         MigrationCitationState {
-          pending: Present { value: MigrationCitationRead { start: read.start, end: word.end, document: read.document, label: read.label + "-" + word_text, external: read.external, backtick_open: read.backtick_open } },
+          pending: std.optional.Present { value: MigrationCitationRead { start: read.start, end: word.end, document: read.document, label: read.label + "-" + word_text, external: read.external, backtick_open: read.backtick_open } },
           phase: state.phase,
           found: state.found,
           last_gap: gap,
         }
       } else if migration_citation_continues_sub_item(read: read, word_text: word_text, gap: gap) {
         MigrationCitationState {
-          pending: Present { value: MigrationCitationRead { start: read.start, end: word.end, document: read.document, label: read.label + "." + word_text, external: read.external, backtick_open: read.backtick_open } },
+          pending: std.optional.Present { value: MigrationCitationRead { start: read.start, end: word.end, document: read.document, label: read.label + "." + word_text, external: read.external, backtick_open: read.backtick_open } },
           phase: state.phase,
           found: state.found,
           last_gap: gap,
@@ -785,7 +730,7 @@ fn migration_citation_continue(state: MigrationCitationState, word: MigrationWor
       } else {
         state
       }
-    Absent => state
+    std.optional.Absent => state
   }
 }
 
@@ -794,48 +739,48 @@ fn migration_citation_continues_sub_item(read: MigrationCitationRead, word_text:
 }
 
 fn migration_gap_is_range(gap: String) -> Bool {
-  string_contains(s: gap, pattern: "-") || string_contains(s: gap, pattern: "–") || string_contains(s: gap, pattern: "—")
+  std.algebra.string_contains(s: gap, pattern: "-") || std.algebra.string_contains(s: gap, pattern: "–") || std.algebra.string_contains(s: gap, pattern: "—")
 }
 
-fn migration_citation_open(state: MigrationCitationState, word: MigrationWord, word_text: String, gap: String, policy: MigrationContextPolicy, documents: List<String>) -> MigrationCitationState {
+fn migration_citation_open(state: MigrationCitationState, word: MigrationWord, word_text: String, gap: String, policy: MigrationContextPolicy, documents: std.types.List<String>) -> MigrationCitationState {
   let drained = migration_citation_drain(state: state, gap: gap)
   if migration_string_list_contains(xs: documents + policy.documents, value: word_text) {
-    MigrationCitationState { pending: Absent, phase: PhaseDocument { document: word_text, start: word.start, external: false, backtick_open: migration_gap_ends_with(gap: gap, code: 96) }, found: drained.found, last_gap: gap }
+    MigrationCitationState { pending: std.optional.Absent, phase: PhaseDocument { document: word_text, start: word.start, external: false, backtick_open: migration_gap_ends_with(gap: gap, code: 96) }, found: drained.found, last_gap: gap }
   } else if migration_string_list_contains(xs: policy.external_specifications, value: word_text) {
-    MigrationCitationState { pending: Absent, phase: PhaseDocument { document: word_text, start: word.start, external: true, backtick_open: migration_gap_ends_with(gap: gap, code: 96) }, found: drained.found, last_gap: gap }
+    MigrationCitationState { pending: std.optional.Absent, phase: PhaseDocument { document: word_text, start: word.start, external: true, backtick_open: migration_gap_ends_with(gap: gap, code: 96) }, found: drained.found, last_gap: gap }
   } else if (word_text == "section" || word_text == "sections") && word.soft_before {
     match drained.phase {
       PhaseDocument { document: d, start: s, external: e, backtick_open: b } =>
-        MigrationCitationState { pending: Absent, phase: PhaseSection { document: d, start: s, external: e, backtick_open: b }, found: drained.found, last_gap: gap }
-      _ => MigrationCitationState { pending: Absent, phase: PhaseIdle, found: drained.found, last_gap: gap }
+        MigrationCitationState { pending: std.optional.Absent, phase: PhaseSection { document: d, start: s, external: e, backtick_open: b }, found: drained.found, last_gap: gap }
+      _ => MigrationCitationState { pending: std.optional.Absent, phase: PhaseIdle, found: drained.found, last_gap: gap }
     }
   } else if migration_word_is_label(word_text: word_text) && word.soft_before {
     match drained.phase {
       PhaseDocument { document: d, start: s, external: e, backtick_open: b } =>
-        MigrationCitationState { pending: Present { value: MigrationCitationRead { start: s, end: word.end, document: d, label: word_text, external: e, backtick_open: b } }, phase: PhaseIdle, found: drained.found, last_gap: gap }
+        MigrationCitationState { pending: std.optional.Present { value: MigrationCitationRead { start: s, end: word.end, document: d, label: word_text, external: e, backtick_open: b } }, phase: PhaseIdle, found: drained.found, last_gap: gap }
       PhaseSection { document: d, start: s, external: e, backtick_open: b } =>
-        MigrationCitationState { pending: Present { value: MigrationCitationRead { start: s, end: word.end, document: d, label: word_text, external: e, backtick_open: b } }, phase: PhaseIdle, found: drained.found, last_gap: gap }
+        MigrationCitationState { pending: std.optional.Present { value: MigrationCitationRead { start: s, end: word.end, document: d, label: word_text, external: e, backtick_open: b } }, phase: PhaseIdle, found: drained.found, last_gap: gap }
       PhaseIdle =>
-        if string_contains(s: gap, pattern: "§") {
-          MigrationCitationState { pending: Present { value: MigrationCitationRead { start: word.start, end: word.end, document: "", label: word_text, external: false, backtick_open: false } }, phase: PhaseIdle, found: drained.found, last_gap: gap }
+        if std.algebra.string_contains(s: gap, pattern: "§") {
+          MigrationCitationState { pending: std.optional.Present { value: MigrationCitationRead { start: word.start, end: word.end, document: "", label: word_text, external: false, backtick_open: false } }, phase: PhaseIdle, found: drained.found, last_gap: gap }
         } else {
-          MigrationCitationState { pending: Absent, phase: PhaseIdle, found: drained.found, last_gap: gap }
+          MigrationCitationState { pending: std.optional.Absent, phase: PhaseIdle, found: drained.found, last_gap: gap }
         }
     }
   } else {
-    MigrationCitationState { pending: Absent, phase: PhaseIdle, found: drained.found, last_gap: gap }
+    MigrationCitationState { pending: std.optional.Absent, phase: PhaseIdle, found: drained.found, last_gap: gap }
   }
 }
 
 fn migration_citation_drain(state: MigrationCitationState, gap: String) -> MigrationCitationState {
   match state.pending {
-    Present { value: read } => MigrationCitationState {
-      pending: Absent,
+    std.optional.Present { value: read } => MigrationCitationState {
+      pending: std.optional.Absent,
       phase: state.phase,
-      found: Cons { head: migration_citation_close(read: read, gap: gap), tail: state.found },
+      found: std.algebra.Cons { head: migration_citation_close(read: read, gap: gap), tail: state.found },
       last_gap: state.last_gap,
     }
-    Absent => state
+    std.optional.Absent => state
   }
 }
 
@@ -852,7 +797,7 @@ fn migration_gap_ends_with(gap: String, code: Int) -> Bool {
 }
 
 fn migration_word_begins_with_digit(word_text: String) -> Bool {
-  let first = migration_first_code(codes: list_map(xs: unicode_scalar_unfold(s: word_text), f: fn(c) { unicode_char_code_point(c: c) }))
+  let first = migration_first_code(codes: std.algebra.list_map(xs: std.coercion.unicode_scalar_unfold(s: word_text), f: fn(c) { std.unicode.char_class.unicode_char_code_point(c: c) }))
   first >= 48 && first <= 57
 }
 
@@ -861,40 +806,40 @@ fn migration_gap_starts_with(gap: String, code: Int) -> Bool {
 }
 
 fn migration_gap_edge(gap: String, code: Int, from_end: Bool) -> Bool {
-  let codes = list_map(xs: unicode_scalar_unfold(s: migration_gap_trim(gap: gap)), f: fn(c) { unicode_char_code_point(c: c) })
+  let codes = std.algebra.list_map(xs: std.coercion.unicode_scalar_unfold(s: migration_gap_trim(gap: gap)), f: fn(c) { std.unicode.char_class.unicode_char_code_point(c: c) })
   if from_end { migration_last_code(codes: codes, seen: 0 - 1) == code } else { migration_first_code(codes: codes) == code }
 }
 
 fn migration_gap_trim(gap: String) -> String {
-  unicode_scalar_fold(xs: list_reverse(xs: fold_list(xs: unicode_scalar_unfold(s: gap), empty: Empty, cons: fn(acc, c) {
-    let code = unicode_char_code_point(c: c)
-    if code == 32 || code == 9 { acc } else { Cons { head: c, tail: acc } }
+  std.coercion.unicode_scalar_fold(xs: std.algebra.list_reverse(xs: std.algebra.fold_list(xs: std.coercion.unicode_scalar_unfold(s: gap), empty: std.algebra.Empty, cons: fn(acc, c) {
+    let code = std.unicode.char_class.unicode_char_code_point(c: c)
+    if code == 32 || code == 9 { acc } else { std.algebra.Cons { head: c, tail: acc } }
   })))
 }
 
-fn migration_last_code(codes: List<Int>, seen: Int) -> Int {
+fn migration_last_code(codes: std.types.List<Int>, seen: Int) -> Int {
   match codes {
-    Cons { head: h, tail: t } => migration_last_code(codes: t, seen: h)
-    Empty => seen
+    std.algebra.Cons { head: h, tail: t } => migration_last_code(codes: t, seen: h)
+    std.algebra.Empty => seen
   }
 }
 
-fn migration_first_code(codes: List<Int>) -> Int {
+fn migration_first_code(codes: std.types.List<Int>) -> Int {
   match codes {
-    Cons { head: h, tail: _ } => h
-    Empty => 0 - 1
+    std.algebra.Cons { head: h, tail: _ } => h
+    std.algebra.Empty => 0 - 1
   }
 }
 
 fn migration_word_is_label(word_text: String) -> Bool {
-  migration_label_go(scalars: unicode_scalar_unfold(s: word_text), digits: false, letters: 0)
+  migration_label_go(scalars: std.coercion.unicode_scalar_unfold(s: word_text), digits: false, letters: 0)
 }
 
-fn migration_label_go(scalars: List<Char>, digits: Bool, letters: Int) -> Bool {
+fn migration_label_go(scalars: std.types.List<Char>, digits: Bool, letters: Int) -> Bool {
   match scalars {
-    Empty => digits && letters <= 1
-    Cons { head: h, tail: t } =>
-      let code = unicode_char_code_point(c: h)
+    std.algebra.Empty => digits && letters <= 1
+    std.algebra.Cons { head: h, tail: t } =>
+      let code = std.unicode.char_class.unicode_char_code_point(c: h)
       if code >= 48 && code <= 57 { migration_label_go(scalars: t, digits: true, letters: letters) }
       else if letters == 0 && digits && code >= 97 && code <= 122 { migration_label_go(scalars: t, digits: digits, letters: 1) }
       else { false }
@@ -907,7 +852,7 @@ type MigrationLine {
   blank: Bool
 }
 
-fn migration_lines(content: String, octets: MigrationOctetTable, region: MigrationOccurrenceScope) -> List<MigrationLine> {
+fn migration_lines(content: String, octets: MigrationOctetTable, region: MigrationOccurrenceScope) -> std.types.List<MigrationLine> {
   match region {
     ScopeCommentary { region_start: from, region_end: to } => migration_lines_of(text: migration_octet_slice(content: content, octets: octets, start: from, end: to), base: from)
     _ => []
@@ -918,27 +863,27 @@ type MigrationLineScan {
   position: Int
   line_start: Int
   blank: Bool
-  lines: List<MigrationLine>
+  lines: std.types.List<MigrationLine>
 }
 
-fn migration_lines_of(text: String, base: Int) -> List<MigrationLine> {
-  let scan = fold_list(xs: unicode_scalar_unfold(s: text), empty: migration_line_initial(base: base), cons: fn(acc, c) { migration_line_step(acc: acc, c: c) })
-  list_reverse(xs: Cons { head: MigrationLine { start: scan.line_start, end: scan.position, blank: scan.blank }, tail: scan.lines })
+fn migration_lines_of(text: String, base: Int) -> std.types.List<MigrationLine> {
+  let scan = std.algebra.fold_list(xs: std.coercion.unicode_scalar_unfold(s: text), empty: migration_line_initial(base: base), cons: fn(acc, c) { migration_line_step(acc: acc, c: c) })
+  std.algebra.list_reverse(xs: std.algebra.Cons { head: MigrationLine { start: scan.line_start, end: scan.position, blank: scan.blank }, tail: scan.lines })
 }
 
 fn migration_line_initial(base: Int) -> MigrationLineScan {
-  MigrationLineScan { position: base, line_start: base, blank: true, lines: Empty }
+  MigrationLineScan { position: base, line_start: base, blank: true, lines: std.algebra.Empty }
 }
 
 fn migration_line_step(acc: MigrationLineScan, c: Char) -> MigrationLineScan {
-  let code = unicode_char_code_point(c: c)
+  let code = std.unicode.char_class.unicode_char_code_point(c: c)
   let width = migration_code_width(code: code)
   if code == 10 {
     MigrationLineScan {
       position: acc.position + width,
       line_start: acc.position + width,
       blank: true,
-      lines: Cons { head: MigrationLine { start: acc.line_start, end: acc.position, blank: acc.blank }, tail: acc.lines },
+      lines: std.algebra.Cons { head: MigrationLine { start: acc.line_start, end: acc.position, blank: acc.blank }, tail: acc.lines },
     }
   } else {
     MigrationLineScan {
@@ -951,77 +896,77 @@ fn migration_line_step(acc: MigrationLineScan, c: Char) -> MigrationLineScan {
 }
 
 fn migration_code_width(code: Int) -> Int {
-  unicode_scalar_utf8_octet_count(code_point: code)
+  std.unicode.types.unicode_scalar_utf8_octet_count(code_point: code)
 }
 
 fn migration_code_is_space(code: Int) -> Bool {
   code == 32 || code == 9 || code == 13
 }
 
-fn migration_line_at(lines: List<MigrationLine>, index: Int) -> Optional<MigrationLine> {
-  if index < 0 || index >= length(xs: lines) { Absent } else { Present { value: migration_line_go(lines: lines, index: index) } }
+fn migration_line_at(lines: std.types.List<MigrationLine>, index: Int) -> std.optional.Optional<MigrationLine> {
+  if index < 0 || index >= std.algebra.length(xs: lines) { std.optional.Absent } else { std.optional.Present { value: migration_line_go(lines: lines, index: index) } }
 }
 
-fn migration_line_go(lines: List<MigrationLine>, index: Int) -> MigrationLine {
+fn migration_line_go(lines: std.types.List<MigrationLine>, index: Int) -> MigrationLine {
   match lines {
-    Cons { head: h, tail: t } => if index == 0 { h } else { migration_line_go(lines: t, index: index - 1) }
-    Empty => MigrationLine { start: 0, end: 0, blank: true }
+    std.algebra.Cons { head: h, tail: t } => if index == 0 { h } else { migration_line_go(lines: t, index: index - 1) }
+    std.algebra.Empty => MigrationLine { start: 0, end: 0, blank: true }
   }
 }
 
-fn migration_line_index_of(lines: List<MigrationLine>, at: Int) -> Int {
+fn migration_line_index_of(lines: std.types.List<MigrationLine>, at: Int) -> Int {
   migration_line_index_go(lines: lines, at: at, position: 0)
 }
 
-fn migration_line_index_go(lines: List<MigrationLine>, at: Int, position: Int) -> Int {
+fn migration_line_index_go(lines: std.types.List<MigrationLine>, at: Int, position: Int) -> Int {
   match lines {
-    Cons { head: h, tail: t } => if at >= h.start && at < h.end { position } else { migration_line_index_go(lines: t, at: at, position: position + 1) }
-    Empty => 0 - 1
+    std.algebra.Cons { head: h, tail: t } => if at >= h.start && at < h.end { position } else { migration_line_index_go(lines: t, at: at, position: position + 1) }
+    std.algebra.Empty => 0 - 1
   }
 }
 
-fn migration_paragraph_extent(lines: List<MigrationLine>, index: Int) -> Optional<MigrationExtent> {
-  if index < 0 { Absent } else {
+fn migration_paragraph_extent(lines: std.types.List<MigrationLine>, index: Int) -> std.optional.Optional<MigrationExtent> {
+  if index < 0 { std.optional.Absent } else {
     match migration_line_at(lines: lines, index: index) {
-      Absent => Absent
-      Present { value: first } =>
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: first } =>
         match migration_paragraph_top(lines: lines, index: index, seen: first) {
-          Absent => Absent
-          Present { value: top } =>
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: top } =>
             match migration_paragraph_bottom(lines: lines, index: index, seen: first) {
-              Absent => Absent
-              Present { value: bottom } => Present { value: MigrationExtent { start: top.start, end: bottom.end } }
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: bottom } => std.optional.Present { value: MigrationExtent { start: top.start, end: bottom.end } }
             }
         }
     }
   }
 }
 
-fn migration_paragraph_top(lines: List<MigrationLine>, index: Int, seen: MigrationLine) -> Optional<MigrationLine> {
+fn migration_paragraph_top(lines: std.types.List<MigrationLine>, index: Int, seen: MigrationLine) -> std.optional.Optional<MigrationLine> {
   match migration_line_at(lines: lines, index: index) {
-    Absent => Present { value: seen }
-    Present { value: line } => if line.blank { Present { value: seen } } else { migration_paragraph_top(lines: lines, index: index - 1, seen: line) }
+    std.optional.Absent => std.optional.Present { value: seen }
+    std.optional.Present { value: line } => if line.blank { std.optional.Present { value: seen } } else { migration_paragraph_top(lines: lines, index: index - 1, seen: line) }
   }
 }
 
-fn migration_paragraph_bottom(lines: List<MigrationLine>, index: Int, seen: MigrationLine) -> Optional<MigrationLine> {
+fn migration_paragraph_bottom(lines: std.types.List<MigrationLine>, index: Int, seen: MigrationLine) -> std.optional.Optional<MigrationLine> {
   match migration_line_at(lines: lines, index: index) {
-    Absent => Present { value: seen }
-    Present { value: line } => if line.blank { Present { value: seen } } else { migration_paragraph_bottom(lines: lines, index: index + 1, seen: line) }
+    std.optional.Absent => std.optional.Present { value: seen }
+    std.optional.Present { value: line } => if line.blank { std.optional.Present { value: seen } } else { migration_paragraph_bottom(lines: lines, index: index + 1, seen: line) }
   }
 }
 
-fn migration_paragraph_text(lines: List<MigrationLine>, at: Int, content: String, octets: MigrationOctetTable) -> Optional<String> {
+fn migration_paragraph_text(lines: std.types.List<MigrationLine>, at: Int, content: String, octets: MigrationOctetTable) -> std.optional.Optional<String> {
   match migration_paragraph_extent(lines: lines, index: migration_line_index_of(lines: lines, at: at)) {
-    Absent => Absent
-    Present { value: extent } => Present { value: migration_octet_slice(content: content, octets: octets, start: extent.start, end: extent.end) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: extent } => std.optional.Present { value: migration_octet_slice(content: content, octets: octets, start: extent.start, end: extent.end) }
   }
 }
 
-fn migration_paragraph_start(lines: List<MigrationLine>, at: Int) -> Int {
+fn migration_paragraph_start(lines: std.types.List<MigrationLine>, at: Int) -> Int {
   match migration_paragraph_extent(lines: lines, index: migration_line_index_of(lines: lines, at: at)) {
-    Present { value: extent } => extent.start
-    Absent => at
+    std.optional.Present { value: extent } => extent.start
+    std.optional.Absent => at
   }
 }
 
@@ -1030,53 +975,53 @@ type MigrationExtent {
   end: Int
 }
 
-fn migration_sentence(lines: List<MigrationLine>, at: Int, content: String, octets: MigrationOctetTable) -> Optional<MigrationExtent> {
+fn migration_sentence(lines: std.types.List<MigrationLine>, at: Int, content: String, octets: MigrationOctetTable) -> std.optional.Optional<MigrationExtent> {
   match migration_paragraph_extent(lines: lines, index: migration_line_index_of(lines: lines, at: at)) {
-    Absent => Absent
-    Present { value: paragraph } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: paragraph } =>
       let text = migration_octet_slice(content: content, octets: octets, start: paragraph.start, end: paragraph.end)
-      let bounds = list_reverse(xs: migration_sentence_bounds(codes: unicode_scalar_unfold(s: text), position: paragraph.start, pending: 0 - 1, boundaries: [paragraph.start]))
+      let bounds = std.algebra.list_reverse(xs: migration_sentence_bounds(codes: std.coercion.unicode_scalar_unfold(s: text), position: paragraph.start, pending: 0 - 1, boundaries: [paragraph.start]))
       match migration_sentence_of(bounds: bounds, at: at, paragraph_end: paragraph.end) {
-        Absent => Absent
-        Present { value: sentence } =>
-          if sentence.start <= at && at < sentence.end { Present { value: sentence } } else { Absent }
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: sentence } =>
+          if sentence.start <= at && at < sentence.end { std.optional.Present { value: sentence } } else { std.optional.Absent }
       }
   }
 }
 
-fn migration_sentence_bounds(codes: List<Char>, position: Int, pending: Int, boundaries: List<Int>) -> List<Int> {
+fn migration_sentence_bounds(codes: std.types.List<Char>, position: Int, pending: Int, boundaries: std.types.List<Int>) -> std.types.List<Int> {
   match codes {
-    Empty => Cons { head: position, tail: boundaries }
-    Cons { head: h, tail: t } =>
-      let code = unicode_char_code_point(c: h)
+    std.algebra.Empty => std.algebra.Cons { head: position, tail: boundaries }
+    std.algebra.Cons { head: h, tail: t } =>
+      let code = std.unicode.char_class.unicode_char_code_point(c: h)
       let width = migration_code_width(code: code)
       if code == 46 || code == 33 || code == 63 {
         migration_sentence_bounds(codes: t, position: position + width, pending: position + width, boundaries: boundaries)
       } else if migration_code_is_space(code: code) && pending == position {
-        migration_sentence_bounds(codes: t, position: position + width, pending: 0 - 1, boundaries: Cons { head: position, tail: boundaries })
+        migration_sentence_bounds(codes: t, position: position + width, pending: 0 - 1, boundaries: std.algebra.Cons { head: position, tail: boundaries })
       } else {
         migration_sentence_bounds(codes: t, position: position + width, pending: 0 - 1, boundaries: boundaries)
       }
   }
 }
 
-fn migration_sentence_of(bounds: List<Int>, at: Int, paragraph_end: Int) -> Optional<MigrationExtent> {
+fn migration_sentence_of(bounds: std.types.List<Int>, at: Int, paragraph_end: Int) -> std.optional.Optional<MigrationExtent> {
   let lower = migration_last_below(bounds: bounds, at: at, seen: 0 - 1)
   let upper = migration_first_above(bounds: bounds, at: at, seen: paragraph_end)
-  if lower < 0 || upper < lower { Absent } else { Present { value: MigrationExtent { start: lower, end: upper } } }
+  if lower < 0 || upper < lower { std.optional.Absent } else { std.optional.Present { value: MigrationExtent { start: lower, end: upper } } }
 }
 
-fn migration_last_below(bounds: List<Int>, at: Int, seen: Int) -> Int {
+fn migration_last_below(bounds: std.types.List<Int>, at: Int, seen: Int) -> Int {
   match bounds {
-    Cons { head: h, tail: t } => migration_last_below(bounds: t, at: at, seen: if h <= at { h } else { seen })
-    Empty => seen
+    std.algebra.Cons { head: h, tail: t } => migration_last_below(bounds: t, at: at, seen: if h <= at { h } else { seen })
+    std.algebra.Empty => seen
   }
 }
 
-fn migration_first_above(bounds: List<Int>, at: Int, seen: Int) -> Int {
+fn migration_first_above(bounds: std.types.List<Int>, at: Int, seen: Int) -> Int {
   match bounds {
-    Cons { head: h, tail: t } => if h > at { h } else { migration_first_above(bounds: t, at: at, seen: seen) }
-    Empty => seen
+    std.algebra.Cons { head: h, tail: t } => if h > at { h } else { migration_first_above(bounds: t, at: at, seen: seen) }
+    std.algebra.Empty => seen
   }
 }
 
@@ -1086,29 +1031,29 @@ type MigrationTargetFailure {
   reason: String
 }
 
-fn migration_judge_targets(env: AcquisitionEnv, candidates: List<DeclarationRef>) -> List<MigrationTargetFailure> {
-  let sites = list_map(xs: migration_numbered(candidates: candidates), f: fn(pair) {
-    ReferenceSite { file: "@migration-target", site: AnnotationReference { reference: pair.reference, start: pair.index, end: pair.index + 1 } }
+fn migration_judge_targets(env: v2.compiler.module_acquisition.AcquisitionEnv, candidates: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<MigrationTargetFailure> {
+  let sites = std.algebra.list_map(xs: migration_numbered(candidates: candidates), f: fn(pair) {
+    v2.cli.reference_check.ReferenceSite { file: "@migration-target", site: std.annotation_reference.AnnotationReference { reference: pair.reference, start: pair.index, end: pair.index + 1 } }
   })
-  let verdicts = reference_verdicts(env: env, sites: sites)
-  list_reverse(xs: fold_list(xs: sites, empty: Empty, cons: fn(acc, site) {
-    match migration_first_containing(lines: verdicts.lines, head: site_head(site: site)) {
-      Present { value: line } => Cons { head: MigrationTargetFailure { index: site.site.start, reason: line }, tail: acc }
-      Absent => acc
+  let verdicts = v2.cli.reference_check.reference_verdicts(env: env, sites: sites)
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: sites, empty: std.algebra.Empty, cons: fn(acc, site) {
+    match migration_first_containing(lines: verdicts.lines, head: v2.cli.reference_check.site_head(site: site)) {
+      std.optional.Present { value: line } => std.algebra.Cons { head: MigrationTargetFailure { index: site.site.start, reason: line }, tail: acc }
+      std.optional.Absent => acc
     }
   }))
 }
 
 type MigrationNumbered {
   index: Int
-  reference: DeclarationRef
+  reference: std.decl_ref.DeclarationRef
 }
 
-fn migration_numbered(candidates: List<DeclarationRef>) -> List<MigrationNumbered> {
-  let total = length(xs: candidates)
-  let reversed = fold_list(xs: candidates, empty: Empty, cons: fn(acc, reference) { Cons { head: reference, tail: acc } })
-  let scan = fold_list(xs: reversed, empty: MigrationNumberedScan { index: total - 1, out: Empty }, cons: fn(acc, reference) {
-    MigrationNumberedScan { index: acc.index - 1, out: Cons { head: MigrationNumbered { index: acc.index, reference: reference }, tail: acc.out } }
+fn migration_numbered(candidates: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<MigrationNumbered> {
+  let total = std.algebra.length(xs: candidates)
+  let reversed = std.algebra.fold_list(xs: candidates, empty: std.algebra.Empty, cons: fn(acc, reference) { std.algebra.Cons { head: reference, tail: acc } })
+  let scan = std.algebra.fold_list(xs: reversed, empty: MigrationNumberedScan { index: total - 1, out: std.algebra.Empty }, cons: fn(acc, reference) {
+    MigrationNumberedScan { index: acc.index - 1, out: std.algebra.Cons { head: MigrationNumbered { index: acc.index, reference: reference }, tail: acc.out } }
   })
 
   scan.out
@@ -1116,59 +1061,59 @@ fn migration_numbered(candidates: List<DeclarationRef>) -> List<MigrationNumbere
 
 type MigrationNumberedScan {
   index: Int
-  out: List<MigrationNumbered>
+  out: std.types.List<MigrationNumbered>
 }
 
-fn migration_first_containing(lines: List<String>, head: String) -> Optional<String> {
+fn migration_first_containing(lines: std.types.List<String>, head: String) -> std.optional.Optional<String> {
   match lines {
-    Cons { head: line, tail: rest } => if string_contains(s: line, pattern: head) { Present { value: line } } else { migration_first_containing(lines: rest, head: head) }
-    Empty => Absent
+    std.algebra.Cons { head: line, tail: rest } => if std.algebra.string_contains(s: line, pattern: head) { std.optional.Present { value: line } } else { migration_first_containing(lines: rest, head: head) }
+    std.algebra.Empty => std.optional.Absent
   }
 }
 
-fn migration_candidate_index(candidates: List<DeclarationRef>, reference: DeclarationRef) -> Int {
-  fold_list(xs: migration_numbered(candidates: candidates), empty: 0 - 1, cons: fn(acc, pair) {
+fn migration_candidate_index(candidates: std.types.List<std.decl_ref.DeclarationRef>, reference: std.decl_ref.DeclarationRef) -> Int {
+  std.algebra.fold_list(xs: migration_numbered(candidates: candidates), empty: 0 - 1, cons: fn(acc, pair) {
     if acc >= 0 { acc } else if pair.reference == reference { pair.index } else { acc }
   })
 }
 
-fn migration_target_failure(failures: List<MigrationTargetFailure>, index: Int) -> Optional<String> {
+fn migration_target_failure(failures: std.types.List<MigrationTargetFailure>, index: Int) -> std.optional.Optional<String> {
   match failures {
-    Cons { head: f, tail: rest } => if f.index == index { Present { value: f.reason } } else { migration_target_failure(failures: rest, index: index) }
-    Empty => Absent
+    std.algebra.Cons { head: f, tail: rest } => if f.index == index { std.optional.Present { value: f.reason } } else { migration_target_failure(failures: rest, index: index) }
+    std.algebra.Empty => std.optional.Absent
   }
 }
 
-fn migration_rule_targets(rules: List<MigrationRule>) -> List<DeclarationRef> {
-  list_reverse(xs: fold_list(xs: rules, empty: Empty, cons: fn(acc, rule) {
+fn migration_rule_targets(rules: std.types.List<MigrationRule>) -> std.types.List<std.decl_ref.DeclarationRef> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: rules, empty: std.algebra.Empty, cons: fn(acc, rule) {
     match rule.replacement {
       ReplacementCoordinate { coordinate: c } =>
         match migration_reference_from_coordinate(coordinate: c) {
-          Present { value: r } => if migration_list_has_reference(references: acc, reference: r) { acc } else { Cons { head: r, tail: acc } }
-          Absent => acc
+          std.optional.Present { value: r } => if migration_list_has_reference(references: acc, reference: r) { acc } else { std.algebra.Cons { head: r, tail: acc } }
+          std.optional.Absent => acc
         }
       _ => acc
     }
   }))
 }
 
-fn migration_list_has_reference(references: List<DeclarationRef>, reference: DeclarationRef) -> Bool {
-  fold_list(xs: references, empty: false, cons: fn(acc, r) { acc || r == reference })
+fn migration_list_has_reference(references: std.types.List<std.decl_ref.DeclarationRef>, reference: std.decl_ref.DeclarationRef) -> Bool {
+  std.algebra.fold_list(xs: references, empty: false, cons: fn(acc, r) { acc || r == reference })
 }
 
-fn migration_declared_documents(rules: List<MigrationRule>) -> List<String> {
-  let scan = fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
+fn migration_declared_documents(rules: std.types.List<MigrationRule>) -> std.types.List<String> {
+  let scan = std.algebra.fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
     match rule.subject {
       SubjectCitation { document: d, label: _ } => migration_dedup_push(acc: acc, value: d)
       SubjectMarked { reference: _ } => acc
     }
   })
 
-  list_reverse(xs: scan.values)
+  std.algebra.list_reverse(xs: scan.values)
 }
 
-fn migration_suggest_candidates(rules: List<MigrationRule>, document: String, needle: String) -> List<String> {
-  let scan = fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
+fn migration_suggest_candidates(rules: std.types.List<MigrationRule>, document: String, needle: String) -> std.types.List<String> {
+  let scan = std.algebra.fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
     let same_document = match rule.subject {
       SubjectCitation { document: d, label: _ } => d == document
       SubjectMarked { reference: _ } => document == ""
@@ -1176,40 +1121,40 @@ fn migration_suggest_candidates(rules: List<MigrationRule>, document: String, ne
     match rule.replacement {
       ReplacementCoordinate { coordinate: c } =>
         if same_document { migration_dedup_push(acc: acc, value: c) }
-        else if !is_empty(xs: needle) && string_contains(s: c, pattern: needle) { migration_dedup_push(acc: acc, value: c) }
+        else if !std.algebra.is_empty(xs: needle) && std.algebra.string_contains(s: c, pattern: needle) { migration_dedup_push(acc: acc, value: c) }
         else { acc }
       ReplacementKeyword { keyword: k } => if same_document { migration_dedup_push(acc: acc, value: k) } else { acc }
       ReplacementDelete { extent: _ } => acc
     }
   })
 
-  list_reverse(xs: scan.values)
+  std.algebra.list_reverse(xs: scan.values)
 }
 
 type MigrationDedup {
-  seen: Map<String, Bool>
-  values: List<String>
+  seen: std.types.Map<String, Bool>
+  values: std.types.List<String>
 }
 
 fn migration_dedup_initial() -> MigrationDedup {
-  MigrationDedup { seen: empty_map(), values: Empty }
+  MigrationDedup { seen: std.algebra.empty_map(), values: std.algebra.Empty }
 }
 
 fn migration_dedup_push(acc: MigrationDedup, value: String) -> MigrationDedup {
-  if map_contains_key(m: acc.seen, key: value) { acc } else {
-    MigrationDedup { seen: map_insert(m: acc.seen, key: value, value: true), values: Cons { head: value, tail: acc.values } }
+  if std.algebra.map_contains_key(m: acc.seen, key: value) { acc } else {
+    MigrationDedup { seen: std.algebra.map_insert(m: acc.seen, key: value, value: true), values: std.algebra.Cons { head: value, tail: acc.values } }
   }
 }
 
 type MigrationRequest {
-  env: AcquisitionEnv
-  population: List<MigrationFile>
-  rules: List<MigrationRule>
+  env: v2.compiler.module_acquisition.AcquisitionEnv
+  population: std.types.List<MigrationFile>
+  rules: std.types.List<MigrationRule>
   ownership: MigrationOwnership
   policy: MigrationContextPolicy
 }
 
-fn migration_request(env: AcquisitionEnv, population: List<MigrationFile>, rules: List<MigrationRule>, ownership: MigrationOwnership, policy: MigrationContextPolicy) -> MigrationRequest {
+fn migration_request(env: v2.compiler.module_acquisition.AcquisitionEnv, population: std.types.List<MigrationFile>, rules: std.types.List<MigrationRule>, ownership: MigrationOwnership, policy: MigrationContextPolicy) -> MigrationRequest {
   MigrationRequest { env: env, population: population, rules: rules, ownership: ownership, policy: policy }
 }
 
@@ -1217,18 +1162,18 @@ fn reference_migration_plan(request: MigrationRequest) -> MigrationPlan {
   let documents = migration_declared_documents(rules: request.rules)
   let candidates = migration_rule_targets(rules: request.rules)
   let judged = migration_judge_targets(env: request.env, candidates: candidates)
-  let folded = fold_list(
+  let folded = std.algebra.fold_list(
     xs: request.population,
     empty: migration_plan_of(population: request.population),
     cons: fn(plan, file) { migration_plan_file(plan: plan, request: request, documents: documents, candidates: candidates, judged: judged, file: file) }
   )
-  MigrationPlan { population: folded.population, findings: list_reverse(xs: folded.findings), malformed: folded.malformed, unread: folded.unread }
+  MigrationPlan { population: folded.population, findings: std.algebra.list_reverse(xs: folded.findings), malformed: folded.malformed, unread: folded.unread }
 }
 
-fn migration_plan_file(plan: MigrationPlan, request: MigrationRequest, documents: List<String>, candidates: List<DeclarationRef>, judged: List<MigrationTargetFailure>, file: MigrationFile) -> MigrationPlan {
+fn migration_plan_file(plan: MigrationPlan, request: MigrationRequest, documents: std.types.List<String>, candidates: std.types.List<std.decl_ref.DeclarationRef>, judged: std.types.List<MigrationTargetFailure>, file: MigrationFile) -> MigrationPlan {
   let discovery = migration_discover(env: request.env, ownership: request.ownership, policy: request.policy, documents: documents, file: file)
   let octets = migration_file_octets(file: file)
-  fold_list(
+  std.algebra.fold_list(
     xs: discovery.occurrences,
     empty: MigrationPlan {
       population: plan.population,
@@ -1238,10 +1183,10 @@ fn migration_plan_file(plan: MigrationPlan, request: MigrationRequest, documents
     },
     cons: fn(accumulator, occurrence) {
       match migration_classify(file: file, octets: octets, lines_by_region: discovery.lines_by_region, occurrence: occurrence, request: request, candidates: candidates, judged: judged) {
-        Absent => accumulator
-        Present { value: disposition } => MigrationPlan {
+        std.optional.Absent => accumulator
+        std.optional.Present { value: disposition } => MigrationPlan {
           population: accumulator.population,
-          findings: Cons {
+          findings: std.algebra.Cons {
             head: MigrationFinding {
               file: occurrence.file,
               start: occurrence.start,
@@ -1259,25 +1204,25 @@ fn migration_plan_file(plan: MigrationPlan, request: MigrationRequest, documents
   )
 }
 
-fn migration_unread_line(unread: Optional<String>) -> List<String> {
+fn migration_unread_line(unread: std.optional.Optional<String>) -> std.types.List<String> {
   match unread {
-    Present { value: line } => [line]
-    Absent => []
+    std.optional.Present { value: line } => [line]
+    std.optional.Absent => []
   }
 }
 
-fn migration_classify(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: List<MigrationRegionLines>, occurrence: MigrationOccurrence, request: MigrationRequest, candidates: List<DeclarationRef>, judged: List<MigrationTargetFailure>) -> Optional<MigrationDisposition> {
+fn migration_classify(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: std.types.List<MigrationRegionLines>, occurrence: MigrationOccurrence, request: MigrationRequest, candidates: std.types.List<std.decl_ref.DeclarationRef>, judged: std.types.List<MigrationTargetFailure>) -> std.optional.Optional<MigrationDisposition> {
   if migration_path_is_generated(ownership: request.ownership, path: file.path) {
-    Present { value: ProducerChangeRequired { reason: "registered generated output (not lexed): the owning producer must change and be regenerated" } }
+    std.optional.Present { value: ProducerChangeRequired { reason: "registered generated output (not lexed): the owning producer must change and be regenerated" } }
   } else if !migration_in_commentary(scope: occurrence.scope) {
-    Present { value: InProgramText { reason: migration_program_text_reason(scope: occurrence.scope) } }
+    std.optional.Present { value: InProgramText { reason: migration_program_text_reason(scope: occurrence.scope) } }
   } else {
     match occurrence.form {
       FormMarked { reference: r } => migration_by_rule(file: file, octets: octets, lines_by_region: lines_by_region, occurrence: occurrence, subject: SubjectMarked { reference: r }, document: "", request: request, candidates: candidates, judged: judged)
       FormCitation { document: d, label: l, external: e } =>
         match migration_non_citation(file: file, octets: octets, lines_by_region: lines_by_region, occurrence: occurrence, document: d, policy: request.policy) {
-          Present { value: reason } => Present { value: NonCitation { reason: reason } }
-          Absent => migration_by_rule(file: file, octets: octets, lines_by_region: lines_by_region, occurrence: occurrence, subject: SubjectCitation { document: d, label: l }, document: d, request: request, candidates: candidates, judged: judged)
+          std.optional.Present { value: reason } => std.optional.Present { value: NonCitation { reason: reason } }
+          std.optional.Absent => migration_by_rule(file: file, octets: octets, lines_by_region: lines_by_region, occurrence: occurrence, subject: SubjectCitation { document: d, label: l }, document: d, request: request, candidates: candidates, judged: judged)
         }
     }
   }
@@ -1297,47 +1242,47 @@ fn migration_program_text_reason(scope: MigrationOccurrenceScope) -> String {
   }
 }
 
-fn migration_non_citation(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: List<MigrationRegionLines>, occurrence: MigrationOccurrence, document: String, policy: MigrationContextPolicy) -> Optional<String> {
-  if !is_empty(xs: document) && migration_string_list_contains(xs: policy.external_specifications, value: document) {
-    Present { value: "external specification: " + document + " is not a document this migration owns" }
+fn migration_non_citation(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: std.types.List<MigrationRegionLines>, occurrence: MigrationOccurrence, document: String, policy: MigrationContextPolicy) -> std.optional.Optional<String> {
+  if !std.algebra.is_empty(xs: document) && migration_string_list_contains(xs: policy.external_specifications, value: document) {
+    std.optional.Present { value: "external specification: " + document + " is not a document this migration owns" }
   } else {
     let lines = migration_region_lines(lines_by_region: lines_by_region, scope: occurrence.scope, content: file.content, octets: octets)
     let start = migration_paragraph_start(lines: lines, at: occurrence.start)
     match migration_paragraph_text(lines: lines, at: occurrence.start, content: file.content, octets: octets) {
-      Absent => Absent
-      Present { value: paragraph } =>
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: paragraph } =>
         if migration_within_fence(paragraph: paragraph, at: occurrence.start, paragraph_start: start) {
-          Present { value: "literal example: the citation sits inside a fenced region of the comment" }
+          std.optional.Present { value: "literal example: the citation sits inside a fenced region of the comment" }
         } else if migration_within_quote(paragraph: paragraph, at: occurrence.start, paragraph_start: start) {
-          Present { value: "quoted history: the citation sits inside a quoted span of the paragraph" }
+          std.optional.Present { value: "quoted history: the citation sits inside a quoted span of the paragraph" }
         } else if migration_paragraph_declares_example(paragraph: paragraph, markers: policy.literal_example_markers) {
-          Present { value: "literal example: the paragraph declares a list of spellings" }
+          std.optional.Present { value: "literal example: the paragraph declares a list of spellings" }
         } else {
-          Absent
+          std.optional.Absent
         }
     }
   }
 }
 
-fn migration_region_lines(lines_by_region: List<MigrationRegionLines>, scope: MigrationOccurrenceScope, content: String, octets: MigrationOctetTable) -> List<MigrationLine> {
+fn migration_region_lines(lines_by_region: std.types.List<MigrationRegionLines>, scope: MigrationOccurrenceScope, content: String, octets: MigrationOctetTable) -> std.types.List<MigrationLine> {
   match scope {
     ScopeCommentary { region_start: from, region_end: _ } =>
       match migration_region_lines_for(entries: lines_by_region, start: from) {
-        Present { value: found } => found
-        Absent => migration_lines(content: content, octets: octets, region: scope)
+        std.optional.Present { value: found } => found
+        std.optional.Absent => migration_lines(content: content, octets: octets, region: scope)
       }
     _ => []
   }
 }
 
-fn migration_region_lines_for(entries: List<MigrationRegionLines>, start: Int) -> Optional<List<MigrationLine>> {
+fn migration_region_lines_for(entries: std.types.List<MigrationRegionLines>, start: Int) -> std.optional.Optional<std.types.List<MigrationLine>> {
   match entries {
-    Cons { head: h, tail: t } => if h.region_start == start { Present { value: h.lines } } else { migration_region_lines_for(entries: t, start: start) }
-    Empty => Absent
+    std.algebra.Cons { head: h, tail: t } => if h.region_start == start { std.optional.Present { value: h.lines } } else { migration_region_lines_for(entries: t, start: start) }
+    std.algebra.Empty => std.optional.Absent
   }
 }
 fn migration_count_before(text: String, needle: String, before: Int) -> Int {
-  length(xs: split(s: migration_octet_slice(content: text, octets: migration_octet_table_of(octets: bytes_octets(b: utf8_encode_bytes(s: text))), start: 0, end: before), delimiter: needle)) - 1
+  std.algebra.length(xs: split(s: migration_octet_slice(content: text, octets: migration_octet_table_of(octets: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text))), start: 0, end: before), delimiter: needle)) - 1
 }
 
 fn migration_within_fence(paragraph: String, at: Int, paragraph_start: Int) -> Bool {
@@ -1348,37 +1293,37 @@ fn migration_within_quote(paragraph: String, at: Int, paragraph_start: Int) -> B
   migration_count_before(text: paragraph, needle: "\"", before: at - paragraph_start) % 2 == 1
 }
 
-fn migration_paragraph_declares_example(paragraph: String, markers: List<String>) -> Bool {
-  fold_list(xs: markers, empty: false, cons: fn(acc, marker) { acc || string_contains(s: paragraph, pattern: marker) })
+fn migration_paragraph_declares_example(paragraph: String, markers: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(xs: markers, empty: false, cons: fn(acc, marker) { acc || std.algebra.string_contains(s: paragraph, pattern: marker) })
 }
 
-fn migration_by_rule(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: List<MigrationRegionLines>, occurrence: MigrationOccurrence, subject: MigrationSubject, document: String, request: MigrationRequest, candidates: List<DeclarationRef>, judged: List<MigrationTargetFailure>) -> Optional<MigrationDisposition> {
+fn migration_by_rule(file: MigrationFile, octets: MigrationOctetTable, lines_by_region: std.types.List<MigrationRegionLines>, occurrence: MigrationOccurrence, subject: MigrationSubject, document: String, request: MigrationRequest, candidates: std.types.List<std.decl_ref.DeclarationRef>, judged: std.types.List<MigrationTargetFailure>) -> std.optional.Optional<MigrationDisposition> {
   let matched = migration_rules_for_subject(rules: request.rules, subject: subject)
   match matched {
-    Empty =>
+    std.algebra.Empty =>
       match occurrence.form {
-        FormMarked { reference: _ } => Absent
+        FormMarked { reference: _ } => std.optional.Absent
         FormCitation { document: d, label: l, external: _ } =>
-          Present { value: NeedsResolution { reason: migration_unmapped_reason(document: d, label: l), candidates: migration_suggest_candidates(rules: request.rules, document: d, needle: l) } }
+          std.optional.Present { value: NeedsResolution { reason: migration_unmapped_reason(document: d, label: l), candidates: migration_suggest_candidates(rules: request.rules, document: d, needle: l) } }
       }
-    Cons { head: rule, tail: rest } =>
-      if !is_empty(xs: rest) && !migration_rules_agree(rules: matched) {
-        Present { value: NeedsResolution { reason: "the declared mapping gives this occurrence more than one replacement", candidates: migration_rule_spellings(rules: matched) } }
+    std.algebra.Cons { head: rule, tail: rest } =>
+      if !std.algebra.is_empty(xs: rest) && !migration_rules_agree(rules: matched) {
+        std.optional.Present { value: NeedsResolution { reason: "the declared mapping gives this occurrence more than one replacement", candidates: migration_rule_spellings(rules: matched) } }
       } else {
-        Present { value: migration_by_replacement(file: file, octets: octets, occurrence: occurrence, rule: rule, document: document, request: request, candidates: candidates, judged: judged) }
+        std.optional.Present { value: migration_by_replacement(file: file, octets: octets, occurrence: occurrence, rule: rule, document: document, request: request, candidates: candidates, judged: judged) }
       }
   }
 }
 
 fn migration_unmapped_reason(document: String, label: String) -> String {
-  if is_empty(xs: document) { "no document token: §" + label + " cites a document nothing names, so nothing may be chosen for it" }
+  if std.algebra.is_empty(xs: document) { "no document token: §" + label + " cites a document nothing names, so nothing may be chosen for it" }
   else { "no rule maps " + document + " " + label + ": a replacement is declared, never inferred from a target that disappeared" }
 }
 
-fn migration_rules_agree(rules: List<MigrationRule>) -> Bool {
+fn migration_rules_agree(rules: std.types.List<MigrationRule>) -> Bool {
   match rules {
-    Cons { head: first, tail: rest } => fold_list(xs: rest, empty: true, cons: fn(acc, rule) { acc && migration_replacements_equal(left: first.replacement, right: rule.replacement) })
-    Empty => true
+    std.algebra.Cons { head: first, tail: rest } => std.algebra.fold_list(xs: rest, empty: true, cons: fn(acc, rule) { acc && migration_replacements_equal(left: first.replacement, right: rule.replacement) })
+    std.algebra.Empty => true
   }
 }
 
@@ -1398,8 +1343,8 @@ fn migration_extents_equal(left: MigrationDeleteExtent, right: MigrationDeleteEx
   }
 }
 
-fn migration_rule_spellings(rules: List<MigrationRule>) -> List<String> {
-  let scan = fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
+fn migration_rule_spellings(rules: std.types.List<MigrationRule>) -> std.types.List<String> {
+  let scan = std.algebra.fold_list(xs: rules, empty: migration_dedup_initial(), cons: fn(acc, rule) {
     match rule.replacement {
       ReplacementCoordinate { coordinate: c } => migration_dedup_push(acc: acc, value: c)
       ReplacementKeyword { keyword: k } => migration_dedup_push(acc: acc, value: k)
@@ -1407,21 +1352,21 @@ fn migration_rule_spellings(rules: List<MigrationRule>) -> List<String> {
     }
   })
 
-  list_reverse(xs: scan.values)
+  std.algebra.list_reverse(xs: scan.values)
 }
 
-fn migration_by_replacement(file: MigrationFile, octets: MigrationOctetTable, occurrence: MigrationOccurrence, rule: MigrationRule, document: String, request: MigrationRequest, candidates: List<DeclarationRef>, judged: List<MigrationTargetFailure>) -> MigrationDisposition {
+fn migration_by_replacement(file: MigrationFile, octets: MigrationOctetTable, occurrence: MigrationOccurrence, rule: MigrationRule, document: String, request: MigrationRequest, candidates: std.types.List<std.decl_ref.DeclarationRef>, judged: std.types.List<MigrationTargetFailure>) -> MigrationDisposition {
   match rule.replacement {
     ReplacementCoordinate { coordinate: c } =>
       match migration_reference_from_coordinate(coordinate: c) {
-        Absent => NeedsResolution { reason: "the rule's coordinate is not a reference the one extractor reads: " + c, candidates: migration_suggest_candidates(rules: request.rules, document: document, needle: c) }
-        Present { value: target } =>
+        std.optional.Absent => NeedsResolution { reason: "the rule's coordinate is not a reference the one extractor reads: " + c, candidates: migration_suggest_candidates(rules: request.rules, document: document, needle: c) }
+        std.optional.Present { value: target } =>
           if !migration_round_trips(reference: target) {
             NeedsResolution { reason: "the replacement text does not read back as the target it names: " + c, candidates: [] }
           } else {
             match migration_target_failure(failures: judged, index: migration_candidate_index(candidates: candidates, reference: target)) {
-              Present { value: line } => NeedsResolution { reason: "the replacement target does not resolve: " + line, candidates: migration_suggest_candidates(rules: request.rules, document: document, needle: c) }
-              Absent => ProposedEdit { edit: migration_edit_of(file: file, octets: octets, occurrence: occurrence, replacement: migration_marker_of(reference: target), target: Present { value: target }) }
+              std.optional.Present { value: line } => NeedsResolution { reason: "the replacement target does not resolve: " + line, candidates: migration_suggest_candidates(rules: request.rules, document: document, needle: c) }
+              std.optional.Absent => ProposedEdit { edit: migration_edit_of(file: file, octets: octets, occurrence: occurrence, replacement: migration_marker_of(reference: target), target: std.optional.Present { value: target }) }
             }
           }
       }
@@ -1429,13 +1374,13 @@ fn migration_by_replacement(file: MigrationFile, octets: MigrationOctetTable, oc
       NeedsResolution { reason: "a keyword names no target: " + k + " may only suggest candidates", candidates: migration_suggest_candidates(rules: request.rules, document: document, needle: k) }
     ReplacementDelete { extent: extent } =>
       match migration_delete_extent(file: file, octets: octets, occurrence: occurrence, extent: extent) {
-        Absent => NeedsResolution { reason: "the deletion extent the rule chose is not a whole extent of this comment", candidates: [] }
-        Present { value: bounded } => Delete { edit: migration_edit_of(file: file, octets: octets, occurrence: MigrationOccurrence { file: occurrence.file, start: bounded.start, end: bounded.end, form: occurrence.form, scope: occurrence.scope }, replacement: "", target: Absent) }
+        std.optional.Absent => NeedsResolution { reason: "the deletion extent the rule chose is not a whole extent of this comment", candidates: [] }
+        std.optional.Present { value: bounded } => Delete { edit: migration_edit_of(file: file, octets: octets, occurrence: MigrationOccurrence { file: occurrence.file, start: bounded.start, end: bounded.end, form: occurrence.form, scope: occurrence.scope }, replacement: "", target: std.optional.Absent) }
       }
   }
 }
 
-fn migration_edit_of(file: MigrationFile, octets: MigrationOctetTable, occurrence: MigrationOccurrence, replacement: String, target: Optional<DeclarationRef>) -> MigrationEdit {
+fn migration_edit_of(file: MigrationFile, octets: MigrationOctetTable, occurrence: MigrationOccurrence, replacement: String, target: std.optional.Optional<std.decl_ref.DeclarationRef>) -> MigrationEdit {
   MigrationEdit {
     id: migration_edit_id(file: file.path, start: occurrence.start, end: occurrence.end),
     file: file.path,
@@ -1448,13 +1393,13 @@ fn migration_edit_of(file: MigrationFile, octets: MigrationOctetTable, occurrenc
   }
 }
 
-fn migration_delete_extent(file: MigrationFile, octets: MigrationOctetTable, occurrence: MigrationOccurrence, extent: MigrationDeleteExtent) -> Optional<MigrationExtent> {
+fn migration_delete_extent(file: MigrationFile, octets: MigrationOctetTable, occurrence: MigrationOccurrence, extent: MigrationDeleteExtent) -> std.optional.Optional<MigrationExtent> {
   match extent {
-    DeleteOccurrence => Present { value: MigrationExtent { start: occurrence.start, end: occurrence.end } }
+    DeleteOccurrence => std.optional.Present { value: MigrationExtent { start: occurrence.start, end: occurrence.end } }
     DeleteComment =>
       match occurrence.scope {
-        ScopeCommentary { region_start: from, region_end: to } => Present { value: MigrationExtent { start: from, end: to } }
-        _ => Absent
+        ScopeCommentary { region_start: from, region_end: to } => std.optional.Present { value: MigrationExtent { start: from, end: to } }
+        _ => std.optional.Absent
       }
     DeleteSentence => migration_sentence(lines: migration_lines(content: file.content, octets: octets, region: occurrence.scope), at: occurrence.start, content: file.content, octets: octets)
   }
@@ -1466,21 +1411,21 @@ type MigrationApplyRefusal {
 }
 
 type MigrationApplyOutcome
-  = Applied { written: List<String>, contents: List<MigrationFile> }
-  | Refused { refusals: List<MigrationApplyRefusal> }
+  = Applied { written: std.types.List<String>, contents: std.types.List<MigrationFile> }
+  | Refused { refusals: std.types.List<MigrationApplyRefusal> }
 
 fn migration_refusal(id: String, reason: String) -> MigrationApplyOutcome {
   Refused { refusals: [MigrationApplyRefusal { id: id, reason: reason }] }
 }
 
-fn reference_migration_apply(request: MigrationRequest, plan: MigrationPlan, current: List<MigrationFile>, selected: List<String>) -> MigrationApplyOutcome {
+fn reference_migration_apply(request: MigrationRequest, plan: MigrationPlan, current: std.types.List<MigrationFile>, selected: std.types.List<String>) -> MigrationApplyOutcome {
   let chosen = migration_edits_of(plan: plan, selected: selected)
   let missing = migration_missing_ids(plan: plan, selected: selected)
-  if !is_empty(xs: missing) {
-    Refused { refusals: list_map(xs: missing, f: fn(id) { MigrationApplyRefusal { id: id, reason: "no such proposed edit in this plan" } }) }
+  if !std.algebra.is_empty(xs: missing) {
+    Refused { refusals: std.algebra.list_map(xs: missing, f: fn(id) { MigrationApplyRefusal { id: id, reason: "no such proposed edit in this plan" } }) }
   } else {
     let refusals = migration_guard_refusals(request: request, chosen: chosen, current: current)
-    if !is_empty(xs: refusals) {
+    if !std.algebra.is_empty(xs: refusals) {
       Refused { refusals: refusals }
     } else {
       migration_write_outcome(chosen: chosen, current: current, touched: migration_paths_of_edits(chosen: chosen))
@@ -1488,58 +1433,58 @@ fn reference_migration_apply(request: MigrationRequest, plan: MigrationPlan, cur
   }
 }
 
-fn migration_edits_of(plan: MigrationPlan, selected: List<String>) -> List<MigrationEdit> {
-  list_reverse(xs: fold_list(xs: selected, empty: Empty, cons: fn(acc, id) {
+fn migration_edits_of(plan: MigrationPlan, selected: std.types.List<String>) -> std.types.List<MigrationEdit> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: selected, empty: std.algebra.Empty, cons: fn(acc, id) {
     match migration_edit_by_id(plan: plan, id: id) {
-      Present { value: edit } => Cons { head: edit, tail: acc }
-      Absent => acc
+      std.optional.Present { value: edit } => std.algebra.Cons { head: edit, tail: acc }
+      std.optional.Absent => acc
     }
   }))
 }
 
-fn migration_missing_ids(plan: MigrationPlan, selected: List<String>) -> List<String> {
-  list_reverse(xs: fold_list(xs: selected, empty: Empty, cons: fn(acc, id) {
+fn migration_missing_ids(plan: MigrationPlan, selected: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: selected, empty: std.algebra.Empty, cons: fn(acc, id) {
     match migration_edit_by_id(plan: plan, id: id) {
-      Absent => Cons { head: id, tail: acc }
-      Present { value: _ } => acc
+      std.optional.Absent => std.algebra.Cons { head: id, tail: acc }
+      std.optional.Present { value: _ } => acc
     }
   }))
 }
 
-fn migration_paths_of_edits(chosen: List<MigrationEdit>) -> List<String> {
-  let scan = fold_list(xs: chosen, empty: migration_dedup_initial(), cons: fn(acc, edit) {
-    if map_contains_key(m: acc.seen, key: edit.file) { acc } else { migration_dedup_push(acc: acc, value: edit.file) }
+fn migration_paths_of_edits(chosen: std.types.List<MigrationEdit>) -> std.types.List<String> {
+  let scan = std.algebra.fold_list(xs: chosen, empty: migration_dedup_initial(), cons: fn(acc, edit) {
+    if std.algebra.map_contains_key(m: acc.seen, key: edit.file) { acc } else { migration_dedup_push(acc: acc, value: edit.file) }
   })
 
-  list_reverse(xs: scan.values)
+  std.algebra.list_reverse(xs: scan.values)
 }
 
-fn migration_edit_by_id(plan: MigrationPlan, id: String) -> Optional<MigrationEdit> {
-  fold_list(xs: plan.findings, empty: Absent, cons: fn(acc, finding) { migration_edit_by_id_step(acc: acc, finding: finding, id: id) })
+fn migration_edit_by_id(plan: MigrationPlan, id: String) -> std.optional.Optional<MigrationEdit> {
+  std.algebra.fold_list(xs: plan.findings, empty: std.optional.Absent, cons: fn(acc, finding) { migration_edit_by_id_step(acc: acc, finding: finding, id: id) })
 }
 
-fn migration_edit_by_id_step(acc: Optional<MigrationEdit>, finding: MigrationFinding, id: String) -> Optional<MigrationEdit> {
+fn migration_edit_by_id_step(acc: std.optional.Optional<MigrationEdit>, finding: MigrationFinding, id: String) -> std.optional.Optional<MigrationEdit> {
   match acc {
-    Present { value: _ } => acc
-    Absent => match migration_finding_edit(finding: finding) {
-      Present { value: e } => if e.id == id { Present { value: e } } else { Absent }
-      Absent => Absent
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => match migration_finding_edit(finding: finding) {
+      std.optional.Present { value: e } => if e.id == id { std.optional.Present { value: e } } else { std.optional.Absent }
+      std.optional.Absent => std.optional.Absent
     }
   }
 }
 
-fn migration_guard_refusals(request: MigrationRequest, chosen: List<MigrationEdit>, current: List<MigrationFile>) -> List<MigrationApplyRefusal> {
-  let per_edit = list_reverse(xs: fold_list(xs: chosen, empty: Empty, cons: fn(acc, edit) {
-    fold_list(xs: migration_guard_one(request: request, edit: edit, current: current), empty: acc, cons: fn(inner, refusal) { Cons { head: refusal, tail: inner } })
+fn migration_guard_refusals(request: MigrationRequest, chosen: std.types.List<MigrationEdit>, current: std.types.List<MigrationFile>) -> std.types.List<MigrationApplyRefusal> {
+  let per_edit = std.algebra.list_reverse(xs: std.algebra.fold_list(xs: chosen, empty: std.algebra.Empty, cons: fn(acc, edit) {
+    std.algebra.fold_list(xs: migration_guard_one(request: request, edit: edit, current: current), empty: acc, cons: fn(inner, refusal) { std.algebra.Cons { head: refusal, tail: inner } })
   }))
 
   per_edit + migration_overlap_refusals(chosen: chosen)
 }
 
-fn migration_guard_one(request: MigrationRequest, edit: MigrationEdit, current: List<MigrationFile>) -> List<MigrationApplyRefusal> {
+fn migration_guard_one(request: MigrationRequest, edit: MigrationEdit, current: std.types.List<MigrationFile>) -> std.types.List<MigrationApplyRefusal> {
   match migration_current_file(current: current, path: edit.file) {
-    Absent => [MigrationApplyRefusal { id: edit.id, reason: "the file is no longer in the population" }]
-    Present { value: file } =>
+    std.optional.Absent => [MigrationApplyRefusal { id: edit.id, reason: "the file is no longer in the population" }]
+    std.optional.Present { value: file } =>
       if migration_path_is_generated(ownership: request.ownership, path: edit.file) {
         [MigrationApplyRefusal { id: edit.id, reason: "a registered generated output is never written by this surface" }]
       } else if file.digest != edit.digest {
@@ -1554,24 +1499,24 @@ fn migration_guard_one(request: MigrationRequest, edit: MigrationEdit, current: 
   }
 }
 
-fn migration_current_file(current: List<MigrationFile>, path: String) -> Optional<MigrationFile> {
-  fold_list(xs: current, empty: Absent, cons: fn(acc, file) { migration_current_file_step(acc: acc, file: file, path: path) })
+fn migration_current_file(current: std.types.List<MigrationFile>, path: String) -> std.optional.Optional<MigrationFile> {
+  std.algebra.fold_list(xs: current, empty: std.optional.Absent, cons: fn(acc, file) { migration_current_file_step(acc: acc, file: file, path: path) })
 }
 
-fn migration_current_file_step(acc: Optional<MigrationFile>, file: MigrationFile, path: String) -> Optional<MigrationFile> {
+fn migration_current_file_step(acc: std.optional.Optional<MigrationFile>, file: MigrationFile, path: String) -> std.optional.Optional<MigrationFile> {
   match acc {
-    Present { value: _ } => acc
-    Absent => if file.path == path { Present { value: file } } else { Absent }
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if file.path == path { std.optional.Present { value: file } } else { std.optional.Absent }
   }
 }
 
-fn migration_overlap_refusals(chosen: List<MigrationEdit>) -> List<MigrationApplyRefusal> {
-  list_reverse(xs: fold_list(xs: chosen, empty: Empty, cons: fn(acc, first) {
-    fold_list(xs: chosen, empty: acc, cons: fn(inner, second) {
+fn migration_overlap_refusals(chosen: std.types.List<MigrationEdit>) -> std.types.List<MigrationApplyRefusal> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: chosen, empty: std.algebra.Empty, cons: fn(acc, first) {
+    std.algebra.fold_list(xs: chosen, empty: acc, cons: fn(inner, second) {
       if first.id == second.id {
         inner
       } else if first.file == second.file && second.start < first.end && first.start < second.end {
-        Cons { head: MigrationApplyRefusal { id: first.id, reason: "overlapping edit with " + second.id }, tail: inner }
+        std.algebra.Cons { head: MigrationApplyRefusal { id: first.id, reason: "overlapping edit with " + second.id }, tail: inner }
       } else {
         inner
       }
@@ -1581,41 +1526,41 @@ fn migration_overlap_refusals(chosen: List<MigrationEdit>) -> List<MigrationAppl
 
 fn migration_target_still_resolves(request: MigrationRequest, edit: MigrationEdit) -> Bool {
   match edit.target {
-    Absent => true
-    Present { value: target } =>
-      match migration_reference_from_coordinate(coordinate: declaration_ref_display_key(ref: target)) {
-        Present { value: read } => read == target && is_empty(xs: migration_judge_targets(env: request.env, candidates: [read]))
-        Absent => false
+    std.optional.Absent => true
+    std.optional.Present { value: target } =>
+      match migration_reference_from_coordinate(coordinate: std.decl_ref.declaration_ref_display_key(ref: target)) {
+        std.optional.Present { value: read } => read == target && std.algebra.is_empty(xs: migration_judge_targets(env: request.env, candidates: [read]))
+        std.optional.Absent => false
       }
   }
 }
 
-fn migration_write_outcome(chosen: List<MigrationEdit>, current: List<MigrationFile>, touched: List<String>) -> MigrationApplyOutcome {
-  let outcomes = list_map(xs: touched, f: fn(path) {
+fn migration_write_outcome(chosen: std.types.List<MigrationEdit>, current: std.types.List<MigrationFile>, touched: std.types.List<String>) -> MigrationApplyOutcome {
+  let outcomes = std.algebra.list_map(xs: touched, f: fn(path) {
     match migration_current_file(current: current, path: path) {
-      Present { value: file } => migration_splice_file(file: file, chosen: chosen)
-      Absent => migration_refusal(id: path, reason: "the file is no longer in the population")
+      std.optional.Present { value: file } => migration_splice_file(file: file, chosen: chosen)
+      std.optional.Absent => migration_refusal(id: path, reason: "the file is no longer in the population")
     }
   })
-  let refused = list_reverse(xs: fold_list(xs: outcomes, empty: Empty, cons: fn(acc, outcome) {
+  let refused = std.algebra.list_reverse(xs: std.algebra.fold_list(xs: outcomes, empty: std.algebra.Empty, cons: fn(acc, outcome) {
     match outcome {
-      Refused { refusals: r } => fold_list(xs: r, empty: acc, cons: fn(inner, refusal) { Cons { head: refusal, tail: inner } })
+      Refused { refusals: r } => std.algebra.fold_list(xs: r, empty: acc, cons: fn(inner, refusal) { std.algebra.Cons { head: refusal, tail: inner } })
       Applied { written: _, contents: _ } => acc
     }
   }))
-  if !is_empty(xs: refused) {
+  if !std.algebra.is_empty(xs: refused) {
     Refused { refusals: refused }
   } else {
     Applied {
-      written: list_reverse(xs: fold_list(xs: outcomes, empty: Empty, cons: fn(acc, outcome) {
+      written: std.algebra.list_reverse(xs: std.algebra.fold_list(xs: outcomes, empty: std.algebra.Empty, cons: fn(acc, outcome) {
         match outcome {
-          Applied { written: written, contents: _ } => fold_list(xs: written, empty: acc, cons: fn(inner, path) { Cons { head: path, tail: inner } })
+          Applied { written: written, contents: _ } => std.algebra.fold_list(xs: written, empty: acc, cons: fn(inner, path) { std.algebra.Cons { head: path, tail: inner } })
           Refused { refusals: _ } => acc
         }
       })),
-      contents: list_reverse(xs: fold_list(xs: outcomes, empty: Empty, cons: fn(acc, outcome) {
+      contents: std.algebra.list_reverse(xs: std.algebra.fold_list(xs: outcomes, empty: std.algebra.Empty, cons: fn(acc, outcome) {
         match outcome {
-          Applied { written: _, contents: contents } => fold_list(xs: contents, empty: acc, cons: fn(inner, file) { Cons { head: file, tail: inner } })
+          Applied { written: _, contents: contents } => std.algebra.fold_list(xs: contents, empty: acc, cons: fn(inner, file) { std.algebra.Cons { head: file, tail: inner } })
           Refused { refusals: _ } => acc
         }
       })),
@@ -1623,16 +1568,16 @@ fn migration_write_outcome(chosen: List<MigrationEdit>, current: List<MigrationF
   }
 }
 
-fn migration_splice_file(file: MigrationFile, chosen: List<MigrationEdit>) -> MigrationApplyOutcome {
-  let edits = list_sort_by_key(xs: migration_for_file(chosen: chosen, path: file.path), key: fn(edit) { edit.start }, order: int_total_order())
+fn migration_splice_file(file: MigrationFile, chosen: std.types.List<MigrationEdit>) -> MigrationApplyOutcome {
+  let edits = std.algebra.list_sort_by_key(xs: migration_for_file(chosen: chosen, path: file.path), key: fn(edit) { edit.start }, order: std.algebra.int_total_order())
   let octets = migration_file_octets(file: file)
-  let folded = fold_list(
+  let folded = std.algebra.fold_list(
     xs: edits,
-    empty: MigrationSpliceState { base_octet: 0, base_scalar: 0, pieces: Empty, refusals: Empty, rewrites: 0 },
+    empty: MigrationSpliceState { base_octet: 0, base_scalar: 0, pieces: std.algebra.Empty, refusals: std.algebra.Empty, rewrites: 0 },
     cons: fn(acc, edit) { migration_splice_step(acc: acc, file: file, octets: octets, edit: edit) }
   )
-  if !is_empty(xs: folded.refusals) {
-    Refused { refusals: list_reverse(xs: folded.refusals) }
+  if !std.algebra.is_empty(xs: folded.refusals) {
+    Refused { refusals: std.algebra.list_reverse(xs: folded.refusals) }
   } else {
     Applied {
       written: [file.path],
@@ -1641,22 +1586,22 @@ fn migration_splice_file(file: MigrationFile, chosen: List<MigrationEdit>) -> Mi
   }
 }
 
-fn migration_for_file(chosen: List<MigrationEdit>, path: String) -> List<MigrationEdit> {
-  list_reverse(xs: fold_list(xs: chosen, empty: Empty, cons: fn(acc, edit) { if edit.file == path { Cons { head: edit, tail: acc } } else { acc } }))
+fn migration_for_file(chosen: std.types.List<MigrationEdit>, path: String) -> std.types.List<MigrationEdit> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: chosen, empty: std.algebra.Empty, cons: fn(acc, edit) { if edit.file == path { std.algebra.Cons { head: edit, tail: acc } } else { acc } }))
 }
 
 type MigrationSpliceState {
   base_octet: Int
   base_scalar: Int
-  pieces: List<String>
-  refusals: List<MigrationApplyRefusal>
+  pieces: std.types.List<String>
+  refusals: std.types.List<MigrationApplyRefusal>
   rewrites: Int
 }
 
-fn migration_pieces_join(reversed_pieces: List<String>, tail: String) -> String {
-  let pieces = list_reverse(xs: reversed_pieces) + [tail]
-  unicode_scalar_fold(xs: list_reverse(xs: fold_list(xs: pieces, empty: Empty, cons: fn(acc, piece) {
-    fold_list(xs: unicode_scalar_unfold(s: piece), empty: acc, cons: fn(inner, c) { Cons { head: c, tail: inner } })
+fn migration_pieces_join(reversed_pieces: std.types.List<String>, tail: String) -> String {
+  let pieces = std.algebra.list_reverse(xs: reversed_pieces) + [tail]
+  std.coercion.unicode_scalar_fold(xs: std.algebra.list_reverse(xs: std.algebra.fold_list(xs: pieces, empty: std.algebra.Empty, cons: fn(acc, piece) {
+    std.algebra.fold_list(xs: std.coercion.unicode_scalar_unfold(s: piece), empty: acc, cons: fn(inner, c) { std.algebra.Cons { head: c, tail: inner } })
   })))
 }
 
@@ -1667,7 +1612,7 @@ fn migration_splice_step(acc: MigrationSpliceState, file: MigrationFile, octets:
     base_octet: acc.base_octet,
     base_scalar: acc.base_scalar,
     pieces: acc.pieces,
-    refusals: Cons { head: MigrationApplyRefusal { id: edit.id, reason: "the extent is out of order, is not on scalar boundaries, or no longer holds the text the plan recorded" }, tail: acc.refusals },
+    refusals: std.algebra.Cons { head: MigrationApplyRefusal { id: edit.id, reason: "the extent is out of order, is not on scalar boundaries, or no longer holds the text the plan recorded" }, tail: acc.refusals },
     rewrites: acc.rewrites,
   }
   if edit.start < acc.base_octet || from < 0 || to < from || migration_octet_slice(content: file.content, octets: octets, start: edit.start, end: edit.end) != edit.expected {
@@ -1676,7 +1621,7 @@ fn migration_splice_step(acc: MigrationSpliceState, file: MigrationFile, octets:
     MigrationSpliceState {
       base_octet: edit.end,
       base_scalar: to,
-      pieces: Cons { head: substring(s: file.content, start: acc.base_scalar, end: from) + edit.replacement, tail: acc.pieces },
+      pieces: std.algebra.Cons { head: substring(s: file.content, start: acc.base_scalar, end: from) + edit.replacement, tail: acc.pieces },
       refusals: acc.refusals,
       rewrites: acc.rewrites + 1,
     }
@@ -1687,31 +1632,31 @@ fn migration_tail(content: String, from_scalar: Int, scalar_total: Int) -> Strin
   substring(s: content, start: from_scalar, end: scalar_total)
 }
 type MigrationPopulationRead {
-  files: List<MigrationFile>
-  unread: List<String>
+  files: std.types.List<MigrationFile>
+  unread: std.types.List<String>
 }
 
-fn migration_read_population(paths: List<String>) -> MigrationPopulationRead {
-  let scan = fold_list(xs: paths, empty: migration_population_read_empty(), cons: fn(acc, path) {
-    let read = Filesystem.Read(path: path)
-    migration_read_outcome(acc: acc, path: path, outcome: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+fn migration_read_population(paths: std.types.List<String>) -> MigrationPopulationRead {
+  let scan = std.algebra.fold_list(xs: paths, empty: migration_population_read_empty(), cons: fn(acc, path) {
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    migration_read_outcome(acc: acc, path: path, outcome: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
   })
-  MigrationPopulationRead { files: list_reverse(xs: scan.files), unread: list_reverse(xs: scan.unread) }
+  MigrationPopulationRead { files: std.algebra.list_reverse(xs: scan.files), unread: std.algebra.list_reverse(xs: scan.unread) }
 }
 
 fn migration_population_read_empty() -> MigrationPopulationRead {
-  MigrationPopulationRead { files: Empty, unread: Empty }
+  MigrationPopulationRead { files: std.algebra.Empty, unread: std.algebra.Empty }
 }
 
-fn migration_read_outcome(acc: MigrationPopulationRead, path: String, outcome: FilesystemReadOutcome) -> MigrationPopulationRead {
+fn migration_read_outcome(acc: MigrationPopulationRead, path: String, outcome: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> MigrationPopulationRead {
   match outcome {
-    FilesystemReadSucceeded { content: content } => MigrationPopulationRead {
-      files: Cons { head: migration_file(path: path, content: content), tail: acc.files },
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: content } => MigrationPopulationRead {
+      files: std.algebra.Cons { head: migration_file(path: path, content: content), tail: acc.files },
       unread: acc.unread,
     }
-    FilesystemReadRefused { error: error } => MigrationPopulationRead {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: error } => MigrationPopulationRead {
       files: acc.files,
-      unread: Cons {
+      unread: std.algebra.Cons {
         head: path + ": could not be read (" + migration_host_reason(error: error) + "), so the population planned is smaller than the population named",
         tail: acc.unread,
       },
@@ -1720,14 +1665,14 @@ fn migration_read_outcome(acc: MigrationPopulationRead, path: String, outcome: F
 }
 
 fn migration_host_reason(error: String) -> String {
-  if is_empty(xs: error) { "the host reported no reason" } else { error }
+  if std.algebra.is_empty(xs: error) { "the host reported no reason" } else { error }
 }
 
-fn migration_plan_report_unread(plan: MigrationPlan, unread: List<String>) -> MigrationPlan {
+fn migration_plan_report_unread(plan: MigrationPlan, unread: std.types.List<String>) -> MigrationPlan {
   MigrationPlan { population: plan.population, findings: plan.findings, malformed: plan.malformed, unread: plan.unread + unread }
 }
 
-fn reference_migration_plan_bound(env: AcquisitionEnv, paths: List<String>, rules: List<MigrationRule>, policy: MigrationContextPolicy) -> MigrationPlan {
+fn reference_migration_plan_bound(env: v2.compiler.module_acquisition.AcquisitionEnv, paths: std.types.List<String>, rules: std.types.List<MigrationRule>, policy: MigrationContextPolicy) -> MigrationPlan {
   let read = migration_read_population(paths: paths)
   migration_plan_report_unread(
     plan: reference_migration_plan_with_ownership(env: env, population: read.files, rules: rules, policy: policy, ownership: migration_ownership_from_registry()),
@@ -1735,23 +1680,23 @@ fn reference_migration_plan_bound(env: AcquisitionEnv, paths: List<String>, rule
   )
 }
 
-fn reference_migration_apply_bound(env: AcquisitionEnv, paths: List<String>, rules: List<MigrationRule>, policy: MigrationContextPolicy, plan: MigrationPlan, selected: List<String>) -> MigrationApplyOutcome {
+fn reference_migration_apply_bound(env: v2.compiler.module_acquisition.AcquisitionEnv, paths: std.types.List<String>, rules: std.types.List<MigrationRule>, policy: MigrationContextPolicy, plan: MigrationPlan, selected: std.types.List<String>) -> MigrationApplyOutcome {
   let read = migration_read_population(paths: paths)
   reference_migration_apply_files(request: migration_request(env: env, population: read.files, rules: rules, ownership: migration_ownership_from_registry(), policy: policy), plan: plan, selected: selected)
 }
 
-fn reference_migration_plan_with_ownership(env: AcquisitionEnv, population: List<MigrationFile>, rules: List<MigrationRule>, policy: MigrationContextPolicy, ownership: MigrationOwnership) -> MigrationPlan {
+fn reference_migration_plan_with_ownership(env: v2.compiler.module_acquisition.AcquisitionEnv, population: std.types.List<MigrationFile>, rules: std.types.List<MigrationRule>, policy: MigrationContextPolicy, ownership: MigrationOwnership) -> MigrationPlan {
   reference_migration_plan(request: migration_request(env: env, population: population, rules: rules, ownership: ownership, policy: policy))
 }
 
-fn reference_migration_apply_with_ownership(env: AcquisitionEnv, population: List<MigrationFile>, rules: List<MigrationRule>, policy: MigrationContextPolicy, ownership: MigrationOwnership, plan: MigrationPlan, selected: List<String>) -> MigrationApplyOutcome {
+fn reference_migration_apply_with_ownership(env: v2.compiler.module_acquisition.AcquisitionEnv, population: std.types.List<MigrationFile>, rules: std.types.List<MigrationRule>, policy: MigrationContextPolicy, ownership: MigrationOwnership, plan: MigrationPlan, selected: std.types.List<String>) -> MigrationApplyOutcome {
   reference_migration_apply(request: migration_request(env: env, population: population, rules: rules, ownership: ownership, policy: policy), plan: plan, current: population, selected: selected)
 }
 
-fn reference_migration_apply_files(request: MigrationRequest, plan: MigrationPlan, selected: List<String>) -> MigrationApplyOutcome {
+fn reference_migration_apply_files(request: MigrationRequest, plan: MigrationPlan, selected: std.types.List<String>) -> MigrationApplyOutcome {
   let touched = migration_paths_of_edits(chosen: migration_edits_of(plan: plan, selected: selected))
   let reread = migration_reread(paths: touched)
-  if !is_empty(xs: reread.refusals) {
+  if !std.algebra.is_empty(xs: reread.refusals) {
     Refused { refusals: reread.refusals }
   } else {
     let outcome = reference_migration_apply(request: request, plan: plan, current: reread.files, selected: selected)
@@ -1763,31 +1708,31 @@ fn reference_migration_apply_files(request: MigrationRequest, plan: MigrationPla
 }
 
 type MigrationReread {
-  files: List<MigrationFile>
-  refusals: List<MigrationApplyRefusal>
+  files: std.types.List<MigrationFile>
+  refusals: std.types.List<MigrationApplyRefusal>
 }
 
-fn migration_reread(paths: List<String>) -> MigrationReread {
-  let scan = fold_list(xs: paths, empty: migration_reread_empty(), cons: fn(acc, path) {
-    let read = Filesystem.Read(path: path)
-    migration_reread_outcome(acc: acc, path: path, outcome: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+fn migration_reread(paths: std.types.List<String>) -> MigrationReread {
+  let scan = std.algebra.fold_list(xs: paths, empty: migration_reread_empty(), cons: fn(acc, path) {
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    migration_reread_outcome(acc: acc, path: path, outcome: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
   })
-  MigrationReread { files: list_reverse(xs: scan.files), refusals: list_reverse(xs: scan.refusals) }
+  MigrationReread { files: std.algebra.list_reverse(xs: scan.files), refusals: std.algebra.list_reverse(xs: scan.refusals) }
 }
 
 fn migration_reread_empty() -> MigrationReread {
-  MigrationReread { files: Empty, refusals: Empty }
+  MigrationReread { files: std.algebra.Empty, refusals: std.algebra.Empty }
 }
 
-fn migration_reread_outcome(acc: MigrationReread, path: String, outcome: FilesystemReadOutcome) -> MigrationReread {
+fn migration_reread_outcome(acc: MigrationReread, path: String, outcome: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> MigrationReread {
   match outcome {
-    FilesystemReadSucceeded { content: content } => MigrationReread {
-      files: Cons { head: migration_file(path: path, content: content), tail: acc.files },
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: content } => MigrationReread {
+      files: std.algebra.Cons { head: migration_file(path: path, content: content), tail: acc.files },
       refusals: acc.refusals,
     }
-    FilesystemReadRefused { error: error } => MigrationReread {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: error } => MigrationReread {
       files: acc.files,
-      refusals: Cons {
+      refusals: std.algebra.Cons {
         head: MigrationApplyRefusal { id: path, reason: "the current content of " + path + " could not be read (" + migration_host_reason(error: error) + "), so nothing could be checked against it" },
         tail: acc.refusals,
       },
@@ -1795,28 +1740,28 @@ fn migration_reread_outcome(acc: MigrationReread, path: String, outcome: Filesys
   }
 }
 
-fn migration_write(contents: List<MigrationFile>, paths: List<String>) -> MigrationApplyOutcome {
-  let failed = list_reverse(xs: fold_list(xs: contents, empty: Empty, cons: fn(acc, file) {
-    let wrote = Filesystem.Write(path: file.path, content: file.content)
-    match filesystem_write_outcome(path: file.path, success: wrote.success, error: wrote.error) {
-      FilesystemWritten { path: _ } => acc
-      FilesystemWriteRefused { path: path, error: error } => Cons {
+fn migration_write(contents: std.types.List<MigrationFile>, paths: std.types.List<String>) -> MigrationApplyOutcome {
+  let failed = std.algebra.list_reverse(xs: std.algebra.fold_list(xs: contents, empty: std.algebra.Empty, cons: fn(acc, file) {
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: file.path, content: file.content)
+    match extdeps.filesystem.filesystem_io.filesystem_write_outcome(path: file.path, success: wrote.success, error: wrote.error) {
+      extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => acc
+      extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: path, error: error } => std.algebra.Cons {
         head: MigrationApplyRefusal { id: path, reason: "the write was refused (" + migration_host_reason(error: error) + ")" },
         tail: acc,
       }
     }
   }))
-  if !is_empty(xs: failed) { Refused { refusals: failed } } else { Applied { written: paths, contents: contents } }
+  if !std.algebra.is_empty(xs: failed) { Refused { refusals: failed } } else { Applied { written: paths, contents: contents } }
 }
 
-fn migration_plan_render(plan: MigrationPlan) -> List<String> {
-  list_reverse(xs: fold_list(xs: plan.findings, empty: Empty, cons: fn(acc, finding) {
-    Cons {
-      head: finding.file + "@" + int_to_decimal_string(value: finding.start) + "-" + int_to_decimal_string(value: finding.end) + " " + migration_disposition_text(disposition: finding.disposition) + " " + finding.spelling,
+fn migration_plan_render(plan: MigrationPlan) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: plan.findings, empty: std.algebra.Empty, cons: fn(acc, finding) {
+    std.algebra.Cons {
+      head: finding.file + "@" + std.integer.int_to_decimal_string(value: finding.start) + "-" + std.integer.int_to_decimal_string(value: finding.end) + " " + migration_disposition_text(disposition: finding.disposition) + " " + finding.spelling,
       tail: acc,
     }
   }))
-    + list_map(xs: plan.malformed, f: fn(m) { m.file + ": malformed marker " + m.marker.text })
+    + std.algebra.list_map(xs: plan.malformed, f: fn(m) { m.file + ": malformed marker " + m.marker.text })
     + plan.unread
 }
 
@@ -1831,14 +1776,14 @@ fn migration_disposition_text(disposition: MigrationDisposition) -> String {
   }
 }
 
-fn migration_candidate_text(candidates: List<String>) -> String {
-  if is_empty(xs: candidates) {
+fn migration_candidate_text(candidates: std.types.List<String>) -> String {
+  if std.algebra.is_empty(xs: candidates) {
     ""
   } else {
-    unicode_scalar_fold(xs: list_reverse(xs: fold_list(
+    std.coercion.unicode_scalar_fold(xs: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: candidates,
-      empty: list_reverse(xs: unicode_scalar_unfold(s: "; candidates:")),
-      cons: fn(acc, candidate) { fold_list(xs: unicode_scalar_unfold(s: " " + candidate), empty: acc, cons: fn(inner, c) { Cons { head: c, tail: inner } }) }
+      empty: std.algebra.list_reverse(xs: std.coercion.unicode_scalar_unfold(s: "; candidates:")),
+      cons: fn(acc, candidate) { std.algebra.fold_list(xs: std.coercion.unicode_scalar_unfold(s: " " + candidate), empty: acc, cons: fn(inner, c) { std.algebra.Cons { head: c, tail: inner } }) }
     )))
   }
 }

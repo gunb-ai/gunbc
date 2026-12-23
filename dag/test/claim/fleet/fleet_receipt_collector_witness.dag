@@ -1,53 +1,46 @@
 module test.claim.fleet.fleet_receipt_collector_witness
 
-import gunbc.fleet.fleet_enrollment { fleet_enrollments }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.srv3.srv3_os_install_diagnostic { srv3_install_hang_no_router_lease_ms }
-import gunbc.fleet.fleet_converge_cli { ConvergeCliReceipt, converge_cli_receipt_line, converge_cli_receipt_converged }
-import gunbc.fleet.fleet_receipt_collector { parse_converge_receipt_line, classify_receipt_stdout, converge_revision_observed_hex, collected_receipts_only, collected_line, ReceiptCollected, ReceiptUnparseable }
-import gunbc.fleet.fleet_convergence_verdict { fleet_convergence_verdict, FleetConverged, FleetNotConverged }
-import gunbc.host.host_converge { VerdictConverged, converge_verdict_label }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_receipt_line_round_trips_and_refuses_malformed() -> Bool {
-  let r = ConvergeCliReceipt { host: "srv2", applied: 3, drifted: 1, verdict: VerdictConverged, reason: none }
-  match parse_converge_receipt_line(line: converge_cli_receipt_line(r: r)) {
+  let r = gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt { host: "srv2", applied: 3, drifted: 1, verdict: gunbc.host.host_converge.VerdictConverged, reason: none }
+  match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: gunbc.fleet.fleet_converge_cli.converge_cli_receipt_line(r: r)) {
     Present { value: back } =>
       back.host == "srv2"
         && back.applied == 3
         && back.drifted == 1
-        && converge_cli_receipt_converged(r: back)
+        && gunbc.fleet.fleet_converge_cli.converge_cli_receipt_converged(r: back)
     Absent => false
   }
-    && match parse_converge_receipt_line(line: "not-a-receipt host=srv2 applied=0 drifted=0 verdict=converged") {
+    && match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: "not-a-receipt host=srv2 applied=0 drifted=0 verdict=converged") {
       Present { value: _ } => false
       Absent => true
     }
-    && match parse_converge_receipt_line(line: "converge-receipt host=srv2 applied=0 drifted=0 verdict=plausible") {
+    && match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: "converge-receipt host=srv2 applied=0 drifted=0 verdict=plausible") {
       Present { value: _ } => false
       Absent => true
     }
-    && match parse_converge_receipt_line(line: "converge-receipt host=srv2 verdict=converged") {
+    && match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: "converge-receipt host=srv2 verdict=converged") {
       Present { value: _ } => false
       Absent => true
     }
 }
 
 test fn witness_parse_preserves_non_converged_verdicts() -> Bool {
-  match parse_converge_receipt_line(line: "converge-receipt host=srv1 applied=0 drifted=2 verdict=drifted") {
+  match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: "converge-receipt host=srv1 applied=0 drifted=2 verdict=drifted") {
     Present { value: r } =>
-      !converge_cli_receipt_converged(r: r)
+      !gunbc.fleet.fleet_converge_cli.converge_cli_receipt_converged(r: r)
         && r.drifted == 2
-        && converge_verdict_label(v: r.verdict) == "drifted"
+        && gunbc.host.host_converge.converge_verdict_label(v: r.verdict) == "drifted"
     Absent => false
   }
-    && match parse_converge_receipt_line(line: "converge-receipt host=srv1 applied=0 drifted=0 verdict=absent") {
+    && match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: "converge-receipt host=srv1 applied=0 drifted=0 verdict=absent") {
       Present { value: r } =>
-        !converge_cli_receipt_converged(r: r) && converge_verdict_label(v: r.verdict) == "absent"
+        !gunbc.fleet.fleet_converge_cli.converge_cli_receipt_converged(r: r) && gunbc.host.host_converge.converge_verdict_label(v: r.verdict) == "absent"
       Absent => false
     }
-    && match parse_converge_receipt_line(line: "converge-receipt host=srv1 applied=x drifted=0 verdict=converged") {
+    && match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: "converge-receipt host=srv1 applied=x drifted=0 verdict=converged") {
       Present { value: _ } => false
       Absent => true
     }
@@ -55,22 +48,22 @@ test fn witness_parse_preserves_non_converged_verdicts() -> Bool {
 
 test fn witness_only_collected_rows_enter_the_fold_registry() -> Bool {
   let collected = [
-    ReceiptCollected {
+    gunbc.fleet.fleet_receipt_collector.ReceiptCollected {
       host: "srv1",
-      receipt: ConvergeCliReceipt { host: "srv1", applied: 1, drifted: 0, verdict: VerdictConverged, reason: none },
+      receipt: gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt { host: "srv1", applied: 1, drifted: 0, verdict: gunbc.host.host_converge.VerdictConverged, reason: none },
     },
     gunbc.fleet.fleet_receipt_collector.ReceiptAbsent { host: "srv2", cause: "No such file or directory" },
-    ReceiptUnparseable { host: "srv3", line: "converge-receipt host=srv3 verdict=???" },
+    gunbc.fleet.fleet_receipt_collector.ReceiptUnparseable { host: "srv3", line: "converge-receipt host=srv3 verdict=???" },
   ]
-  let rows = collected_receipts_only(collected: collected)
+  let rows = gunbc.fleet.fleet_receipt_collector.collected_receipts_only(collected: collected)
   length(rows) == 1
     && match rows.first() {
       Present { value: r } => r.host == "srv1"
       Absent => false
     }
-    && string_contains(s: collected_line(c: gunbc.fleet.fleet_receipt_collector.ReceiptAbsent { host: "srv2", cause: "x" }), pattern: "outcome=absent")
+    && string_contains(s: gunbc.fleet.fleet_receipt_collector.collected_line(c: gunbc.fleet.fleet_receipt_collector.ReceiptAbsent { host: "srv2", cause: "x" }), pattern: "outcome=absent")
     && string_contains(
-      s: collected_line(c: ReceiptUnparseable { host: "srv3", line: "y" }),
+      s: gunbc.fleet.fleet_receipt_collector.collected_line(c: gunbc.fleet.fleet_receipt_collector.ReceiptUnparseable { host: "srv3", line: "y" }),
       pattern: "outcome=unparseable"
     )
 }
@@ -84,33 +77,33 @@ test fn witness_converged_receipt_refused_unless_backed_by_observed_revision() -
     "converge-receipt host=srv1 applied=0 drifted=0 verdict=converged", "\n",
     "converge-revision verdict=unobserved cause=ls-remote refused: no route", "\n",
   ], "")
-  match classify_receipt_stdout(host: "srv1", raw: honest) {
-    ReceiptCollected { host: h, receipt: _ } => h == "srv1"
+  match gunbc.fleet.fleet_receipt_collector.classify_receipt_stdout(host: "srv1", raw: honest) {
+    gunbc.fleet.fleet_receipt_collector.ReceiptCollected { host: h, receipt: _ } => h == "srv1"
     _ => false
   }
-    && length(collected_receipts_only(collected: [classify_receipt_stdout(host: "srv1", raw: honest)])) == 1
-    && match classify_receipt_stdout(host: "srv1", raw: stale) {
+    && length(gunbc.fleet.fleet_receipt_collector.collected_receipts_only(collected: [gunbc.fleet.fleet_receipt_collector.classify_receipt_stdout(host: "srv1", raw: honest)])) == 1
+    && match gunbc.fleet.fleet_receipt_collector.classify_receipt_stdout(host: "srv1", raw: stale) {
       ReceiptConvergedUnbacked { host: h, line: _ } => h == "srv1"
       _ => false
     }
-    && length(collected_receipts_only(collected: [classify_receipt_stdout(host: "srv1", raw: stale)])) == 0
+    && length(gunbc.fleet.fleet_receipt_collector.collected_receipts_only(collected: [gunbc.fleet.fleet_receipt_collector.classify_receipt_stdout(host: "srv1", raw: stale)])) == 0
     && string_contains(
-      s: collected_line(c: classify_receipt_stdout(host: "srv1", raw: stale)),
+      s: gunbc.fleet.fleet_receipt_collector.collected_line(c: gunbc.fleet.fleet_receipt_collector.classify_receipt_stdout(host: "srv1", raw: stale)),
       pattern: "outcome=converged-unbacked"
     )
-    && match converge_revision_observed_hex(raw: honest) { Present { value: _ } => true Absent => false }
-    && match converge_revision_observed_hex(raw: stale) { Present { value: _ } => false Absent => true }
+    && match gunbc.fleet.fleet_receipt_collector.converge_revision_observed_hex(raw: honest) { Present { value: _ } => true Absent => false }
+    && match gunbc.fleet.fleet_receipt_collector.converge_revision_observed_hex(raw: stale) { Present { value: _ } => false Absent => true }
 }
 
 test fn witness_partial_collection_never_yields_fleet_converged() -> Bool {
-  let rows = collected_receipts_only(collected: [
-    ReceiptCollected {
+  let rows = gunbc.fleet.fleet_receipt_collector.collected_receipts_only(collected: [
+    gunbc.fleet.fleet_receipt_collector.ReceiptCollected {
       host: "srv1",
-      receipt: ConvergeCliReceipt { host: "srv1", applied: 1, drifted: 0, verdict: VerdictConverged, reason: none },
+      receipt: gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt { host: "srv1", applied: 1, drifted: 0, verdict: gunbc.host.host_converge.VerdictConverged, reason: none },
     },
   ])
-  match fleet_convergence_verdict(enrollments: fleet_enrollments, receipts: rows) {
-    FleetConverged { host_count: _ } => false
-    FleetNotConverged { standings: s } => length(s) > 0
+  match gunbc.fleet.fleet_convergence_verdict.fleet_convergence_verdict(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, receipts: rows) {
+    gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: _ } => false
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: s } => length(s) > 0
   }
 }

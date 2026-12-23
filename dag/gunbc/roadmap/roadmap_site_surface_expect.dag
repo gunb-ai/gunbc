@@ -1,27 +1,8 @@
 module gunbc.roadmap.roadmap_site_surface_expect
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import extdeps.languages.json.grammar { json_text_trim_trailing_lf }
-import extdeps.languages.json.parse {
-  json_text_parseable,
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
-import std.optional { Absent, Present }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_object, serialize_json }
-import extdeps.http.server { media_type_wire_label, application_json_utf8 }
-import gunbc.roadmap.roadmap_site_surface_types { RoadmapSiteSurfaceBundle, RoadmapSiteSurfaceArtifact, HealthzEffectiveRead, HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused }
-import std.algebra { list_append }
 
 fn roadmap_site_healthz_json_string_parses(body: String) -> Bool {
-  json_text_parseable(s: json_text_trim_trailing_lf(body: body))
+  extdeps.languages.json.parse.json_text_parseable(s: extdeps.languages.json.grammar.json_text_trim_trailing_lf(body: body))
 }
 
 data healthz_surface_status_key: String = "status"
@@ -29,18 +10,18 @@ data healthz_surface_service_key: String = "service"
 data healthz_surface_artifacts_key: String = "artifacts"
 data healthz_surface_projection_member_count: Int = 3
 
-fn healthz_projected_member_or_empty(doc: JsonValue, key: String) -> List<JsonKeyValue> {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } => [json_kv(key: key, value: v)]
-    JsonMemberAbsent => []
-    JsonMemberDuplicated { count: _ } => []
-    JsonMemberNotAnObject => []
+fn healthz_projected_member_or_empty(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } => [extdeps.languages.json.emit.json_kv(key: key, value: v)]
+    extdeps.languages.json.parse.JsonMemberAbsent => []
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => []
+    extdeps.languages.json.parse.JsonMemberNotAnObject => []
   }
 }
 
-fn healthz_projected_members(doc: JsonValue) -> List<JsonKeyValue> {
-  list_append(
-    list_append(
+fn healthz_projected_members(doc: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  std.algebra.list_append(
+    std.algebra.list_append(
       healthz_projected_member_or_empty(doc: doc, key: healthz_surface_status_key),
       healthz_projected_member_or_empty(doc: doc, key: healthz_surface_service_key),
     ),
@@ -53,23 +34,23 @@ type HealthzSurfaceProjection
   | HealthzBodyUnreadable
   | HealthzSurfaceMembersIncomplete { present: Int }
 
-fn healthz_projection_of_doc(doc: JsonValue) -> HealthzSurfaceProjection {
+fn healthz_projection_of_doc(doc: extdeps.languages.json.emit.JsonValue) -> HealthzSurfaceProjection {
   let members = healthz_projected_members(doc: doc)
   if length(members) == healthz_surface_projection_member_count {
-    HealthzSurfaceProjected { surface: serialize_json(v: json_object(members: members)) }
+    HealthzSurfaceProjected { surface: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: members)) }
   } else {
     HealthzSurfaceMembersIncomplete { present: length(members) }
   }
 }
 
 fn healthz_surface_projection(body: String) -> HealthzSurfaceProjection {
-  match parse_json_document(s: json_text_trim_trailing_lf(body: body)) {
-    JsonDocumentUnreadable { gap: _ } => HealthzBodyUnreadable
-    JsonDocumentParsed { value: doc } => healthz_projection_of_doc(doc: doc)
+  match extdeps.languages.json.parse.parse_json_document(s: extdeps.languages.json.grammar.json_text_trim_trailing_lf(body: body)) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => HealthzBodyUnreadable
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => healthz_projection_of_doc(doc: doc)
   }
 }
 
-fn roadmap_site_healthz_surface_is_current(bundle: RoadmapSiteSurfaceBundle, observed_body: String) -> Bool {
+fn roadmap_site_healthz_surface_is_current(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle, observed_body: String) -> Bool {
   match healthz_surface_projection(body: observed_body) {
     HealthzBodyUnreadable => false
     HealthzSurfaceMembersIncomplete { present: _ } => false
@@ -88,15 +69,15 @@ fn healthz_body_json_well_formed(body: String) -> Bool {
     && !ends_with(s: body, suffix: "}}}")
 }
 
-fn site_artifact_digest_from_body(body: String) -> Fnv1a64Structural {
-  content_hash_atom(value: body as NonEmptyStr)
+fn site_artifact_digest_from_body(body: String) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: body as std.types.NonEmptyStr)
 }
 
-fn artifact_digest_matches_body(artifact: RoadmapSiteSurfaceArtifact) -> Bool {
+fn artifact_digest_matches_body(artifact: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact) -> Bool {
   artifact.digest == site_artifact_digest_from_body(body: artifact.body)
 }
 
-fn healthz_round_trip_receipt_holds(bundle: RoadmapSiteSurfaceBundle) -> Bool {
+fn healthz_round_trip_receipt_holds(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle) -> Bool {
   healthz_body_json_well_formed(body: bundle.healthz_body)
     && artifact_digest_matches_body(artifact: bundle.dispatch_json)
     && artifact_digest_matches_body(artifact: bundle.daily_html)
@@ -107,40 +88,40 @@ fn healthz_round_trip_receipt_holds(bundle: RoadmapSiteSurfaceBundle) -> Bool {
     && string_contains(s: bundle.healthz_body, pattern: bundle.dispatch_json.url_path as String)
 }
 
-fn healthz_read_grounds(bundle: RoadmapSiteSurfaceBundle, read: HealthzEffectiveRead) -> Bool {
+fn healthz_read_grounds(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle, read: gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead) -> Bool {
   match read {
-    HealthzProbeRefused { probe_error: _ } => false
-    HealthzAnsweredUnhealthy { status: _, detail: _ } => false
-    HealthzBodyRead { body: observed_body } =>
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: _ } => false
+    gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status: _, detail: _ } => false
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: observed_body } =>
       roadmap_site_healthz_json_string_parses(body: observed_body)
         && roadmap_site_healthz_surface_is_current(bundle: bundle, observed_body: observed_body)
   }
 }
 
-fn fresh_surface_read_grounds(bundle: RoadmapSiteSurfaceBundle, read: HealthzEffectiveRead) -> Bool {
+fn fresh_surface_read_grounds(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle, read: gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead) -> Bool {
   healthz_read_grounds(bundle: bundle, read: read)
 }
 
-fn stale_surface_read_does_not_ground(bundle: RoadmapSiteSurfaceBundle, stale_body: String) -> Bool {
+fn stale_surface_read_does_not_ground(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle, stale_body: String) -> Bool {
   roadmap_site_healthz_json_string_parses(body: stale_body)
     && !roadmap_site_healthz_surface_is_current(bundle: bundle, observed_body: stale_body)
     && !healthz_read_grounds(
       bundle: bundle,
-      read: HealthzBodyRead { body: stale_body },
+      read: gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: stale_body },
     )
 }
 
-fn healthz_surface_tolerates_transport_trailing_lf(bundle: RoadmapSiteSurfaceBundle) -> Bool {
+fn healthz_surface_tolerates_transport_trailing_lf(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle) -> Bool {
   roadmap_site_healthz_surface_is_current(
     bundle: bundle,
     observed_body: concat(bundle.healthz_body, "\n"),
   )
 }
 
-fn healthz_route_json_ok(bundle: RoadmapSiteSurfaceBundle) -> Bool {
+fn healthz_route_json_ok(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle) -> Bool {
   healthz_body_json_well_formed(body: bundle.healthz_body)
     && !healthz_body_json_well_formed(body: concat(bundle.healthz_body, "}"))
     && ends_with(s: concat(bundle.healthz_body, "}"), suffix: "}}}")
     && string_contains(s: bundle.healthz_body, pattern: "\"status\": \"ok\"")
-    && media_type_wire_label(m: application_json_utf8) == "application/json; charset=utf-8"
+    && extdeps.http.server.media_type_wire_label(m: extdeps.http.server.application_json_utf8) == "application/json; charset=utf-8"
 }

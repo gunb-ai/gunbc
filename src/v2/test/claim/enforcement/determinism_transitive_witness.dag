@@ -1,110 +1,80 @@
 module v2.test.claim.enforcement.determinism_transitive_witness
 
-import std.types { List }
-import v2.lens.determinism {
-  determinism_findings,
-  determinism_transitive_findings,
-  determinism_transitive_holds
-}
-import std.algebra { list_snoc_item, contains, fold_list, length }
-import v2.std.diagnostic { Diagnostic }
-import v2.std.fn_index { FnArrowDecl, FnArrowParam, callees_from_decl }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import std.optional { Absent, Optional, Present }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node {
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Node,
-  Positional,
-  Transform,
-  TypeNode,
-  symbol_intern_lexeme,
-  symbol_lexeme,
-  NotADeclaration
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data determinism_live_subject_roots: List<String> = []
+data determinism_live_subject_roots: std.types.List<String> = []
 
-data determinism_live_empty_modules: List<String> = []
+data determinism_live_empty_modules: std.types.List<String> = []
 
-fn determinism_live_closure_modules() -> List<String> {
+fn determinism_live_closure_modules() -> std.types.List<String> {
   determinism_live_empty_modules
 }
 
-fn shape_gap_callee_atom() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^map_keys } },
+fn shape_gap_callee_atom() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^map_keys } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn shape_gap_transform_shaped_call() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: [ Edge { label: Positional, target: shape_gap_callee_atom(), declaration: NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn shape_gap_transform_shaped_call() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: shape_gap_callee_atom(), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn shape_gap_conj_shaped_call() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [ Edge { label: Positional, target: shape_gap_callee_atom(), declaration: NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn shape_gap_conj_shaped_call() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: shape_gap_callee_atom(), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn the_determinism_lens_fires_on_a_transform_shaped_call() -> Bool {
-  length(xs: determinism_findings(root: shape_gap_transform_shaped_call())) > 0
+  std.algebra.length(xs: v2.lens.determinism.determinism_findings(root: shape_gap_transform_shaped_call())) > 0
 }
 
 test fn the_determinism_lens_is_blind_to_the_conj_shape_the_marshal_no_longer_emits() -> Bool {
-  length(xs: determinism_findings(root: shape_gap_conj_shaped_call())) == 0
+  std.algebra.length(xs: v2.lens.determinism.determinism_findings(root: shape_gap_conj_shaped_call())) == 0
 }
 
-data fixture_modules: List<String> = ["fix.det.entry", "fix.det.reached", "fix.det.unreached"]
+data fixture_modules: std.types.List<String> = ["fix.det.entry", "fix.det.reached", "fix.det.unreached"]
 
-fn atom_node(lexeme: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+fn atom_node(lexeme: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: lexeme) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn call_node(callee: String) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: [ Edge { label: Positional, target: atom_node(lexeme: callee), declaration: NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn call_node(callee: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: atom_node(lexeme: callee), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn body_referencing(callee: String) -> Node {
+fn body_referencing(callee: String) -> v2.std.node.Node {
   call_node(callee: callee)
 }
 
-fn body_invoking_primitive(primitive: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [ Edge { label: Positional, target: call_node(callee: primitive), declaration: NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn body_invoking_primitive(primitive: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: call_node(callee: primitive), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn calling_decl(qualified_name: String, name: String, callee: String) -> FnArrowDecl {
-  FnArrowDecl {
+fn calling_decl(qualified_name: String, name: String, callee: String) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: qualified_name,
     name: name,
@@ -113,8 +83,8 @@ fn calling_decl(qualified_name: String, name: String, callee: String) -> FnArrow
   }
 }
 
-fn primitive_decl(qualified_name: String, name: String, primitive: String) -> FnArrowDecl {
-  FnArrowDecl {
+fn primitive_decl(qualified_name: String, name: String, primitive: String) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: qualified_name,
     name: name,
@@ -125,23 +95,23 @@ fn primitive_decl(qualified_name: String, name: String, primitive: String) -> Fn
 
 data leaking_callee: String = "map_keys"
 data deterministic_callee: String = "sorted_map_keys"
-data no_terminal_callees: List<String> = []
+data no_terminal_callees: std.types.List<String> = []
 
-fn output_only_decl(output: Node) -> FnArrowDecl {
-  FnArrowDecl { test_marked: false, qualified_name: "fix.shape_gap.decl", name: "decl", output: output, params: [] }
+fn output_only_decl(output: v2.std.node.Node) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl { test_marked: false, qualified_name: "fix.shape_gap.decl", name: "decl", output: output, params: [] }
 }
 
 test fn bare_atom_is_not_a_call_edge() -> Bool {
-  let scan = callees_from_decl(
+  let scan = v2.std.fn_index.callees_from_decl(
     decl: output_only_decl(output: shape_gap_conj_shaped_call()),
     terminal_callee_symbols: no_terminal_callees
   )
-  length(xs: scan.texts) == 0 && length(xs: scan.refusals) == 0
+  std.algebra.length(xs: scan.texts) == 0 && std.algebra.length(xs: scan.refusals) == 0
 }
 
 test fn callee_text_is_not_filtered_by_path_spelling() -> Bool {
-  contains(
-    xs: callees_from_decl(
+  std.algebra.contains(
+    xs: v2.std.fn_index.callees_from_decl(
       decl: output_only_decl(output: call_node(callee: "src/fixture.dag")),
       terminal_callee_symbols: no_terminal_callees
     ).texts,
@@ -150,7 +120,7 @@ test fn callee_text_is_not_filtered_by_path_spelling() -> Bool {
   )
 }
 
-fn decls_with_leak_reached() -> List<FnArrowDecl> {
+fn decls_with_leak_reached() -> std.types.List<v2.std.fn_index.FnArrowDecl> {
   [
     calling_decl(qualified_name: "fix.det.entry.seed", name: "seed", callee: "reached_fn"),
     primitive_decl(qualified_name: "fix.det.reached.reached_fn", name: "reached_fn", primitive: leaking_callee),
@@ -158,7 +128,7 @@ fn decls_with_leak_reached() -> List<FnArrowDecl> {
   ]
 }
 
-fn decls_with_leak_unreached() -> List<FnArrowDecl> {
+fn decls_with_leak_unreached() -> std.types.List<v2.std.fn_index.FnArrowDecl> {
   [
     calling_decl(qualified_name: "fix.det.entry.seed", name: "seed", callee: "reached_fn"),
     primitive_decl(qualified_name: "fix.det.reached.reached_fn", name: "reached_fn", primitive: deterministic_callee),
@@ -166,8 +136,8 @@ fn decls_with_leak_unreached() -> List<FnArrowDecl> {
   ]
 }
 
-fn findings_over(decls: List<FnArrowDecl>) -> List<Diagnostic> {
-  determinism_transitive_findings(
+fn findings_over(decls: std.types.List<v2.std.fn_index.FnArrowDecl>) -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  v2.lens.determinism.determinism_transitive_findings(
     entry_module: "fix.det.entry",
     closure_modules: fixture_modules,
     decls: decls
@@ -175,15 +145,15 @@ fn findings_over(decls: List<FnArrowDecl>) -> List<Diagnostic> {
 }
 
 test fn transitive_leak_in_reached_declaration_is_found() -> Bool {
-  length(xs: findings_over(decls: decls_with_leak_reached())) > 0
+  std.algebra.length(xs: findings_over(decls: decls_with_leak_reached())) > 0
 }
 
 test fn identical_leak_outside_the_call_graph_is_not_found() -> Bool {
-  length(xs: findings_over(decls: decls_with_leak_unreached())) == 0
+  std.algebra.length(xs: findings_over(decls: decls_with_leak_unreached())) == 0
 }
 
 test fn deterministic_callee_in_the_same_shape_is_clean() -> Bool {
-  determinism_transitive_holds(
+  v2.lens.determinism.determinism_transitive_holds(
     entry_module: "fix.det.entry",
     closure_modules: fixture_modules,
     decls: [
@@ -193,16 +163,16 @@ test fn deterministic_callee_in_the_same_shape_is_clean() -> Bool {
   )
 }
 
-fn nested_body_referencing(callee: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [ Edge { label: Positional, target: call_node(callee: callee), declaration: NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn nested_body_referencing(callee: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: call_node(callee: callee), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn nested_calling_decl(qualified_name: String, name: String, callee: String) -> FnArrowDecl {
-  FnArrowDecl {
+fn nested_calling_decl(qualified_name: String, name: String, callee: String) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: qualified_name,
     name: name,
@@ -212,7 +182,7 @@ fn nested_calling_decl(qualified_name: String, name: String, callee: String) -> 
 }
 
 test fn leak_reached_through_a_nested_body_is_found() -> Bool {
-  length(
+  std.algebra.length(
     xs: findings_over(
       decls: [
         nested_calling_decl(qualified_name: "fix.det.entry.seed", name: "seed", callee: "reached_fn"),
@@ -224,7 +194,7 @@ test fn leak_reached_through_a_nested_body_is_found() -> Bool {
 }
 
 test fn nested_entry_does_not_reach_a_leak_outside_the_call_graph() -> Bool {
-  length(
+  std.algebra.length(
     xs: findings_over(
       decls: [
         nested_calling_decl(qualified_name: "fix.det.entry.seed", name: "seed", callee: "reached_fn"),
@@ -235,22 +205,22 @@ test fn nested_entry_does_not_reach_a_leak_outside_the_call_graph() -> Bool {
   ) == 0
 }
 
-fn decl_with_param_reference(qualified_name: String, name: String, param: String) -> FnArrowDecl {
-  FnArrowDecl {
+fn decl_with_param_reference(qualified_name: String, name: String, param: String) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: qualified_name,
     name: name,
-    output: Node {
-      kind: TypeNode { connective: Conj },
-      children: [ Edge { label: Positional, target: atom_node(lexeme: param), declaration: NotADeclaration } ],
-      occurrence_id: OccurrenceSynthetic
+    output: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+      children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: atom_node(lexeme: param), declaration: v2.std.node.NotADeclaration } ],
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
-    params: [ FnArrowParam { name: symbol_intern_lexeme(lexeme: param), node: atom_node(lexeme: param) } ]
+    params: [ v2.std.fn_index.FnArrowParam { name: v2.std.node.symbol_intern_lexeme(lexeme: param), node: atom_node(lexeme: param) } ]
   }
 }
 
 test fn a_parameter_reference_naming_a_declaration_is_not_a_call_edge() -> Bool {
-  length(
+  std.algebra.length(
     xs: findings_over(
       decls: [
         decl_with_param_reference(
@@ -265,7 +235,7 @@ test fn a_parameter_reference_naming_a_declaration_is_not_a_call_edge() -> Bool 
 }
 
 test fn the_same_lexeme_in_call_position_is_a_call_edge() -> Bool {
-  length(
+  std.algebra.length(
     xs: findings_over(
       decls: [
         nested_calling_decl(
@@ -280,24 +250,24 @@ test fn the_same_lexeme_in_call_position_is_a_call_edge() -> Bool {
 }
 
 
-data determinism_live_subject_files: List<String> = ["src/v2/lens/affected_set.dag"]
+data determinism_live_subject_files: std.types.List<String> = ["src/v2/lens/affected_set.dag"]
 
 data determinism_live_entry_module: String = "v2.lens.affected_set"
 
 type DeterminismLiveRead
-  = DeterminismLiveReadOk { home: String, file: String, decls: List<FnArrowDecl> }
+  = DeterminismLiveReadOk { home: String, file: String, decls: std.types.List<v2.std.fn_index.FnArrowDecl> }
   | DeterminismLiveUnread { cause: String }
 
-fn determinism_live_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+fn determinism_live_unread_cause(home: String, file: std.optional.Optional<String>, cause: String) -> String {
   match file {
-    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
-    Absent => concat("unread home ", home, " has no derived file: ", cause)
+    std.optional.Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    std.optional.Absent => concat("unread home ", home, " has no derived file: ", cause)
   }
 }
 
-fn determinism_live_decl(home: String, binding: ModuleRootBinding) -> FnArrowDecl {
-  let name = symbol_lexeme(sym: binding.name)
-  FnArrowDecl {
+fn determinism_live_decl(home: String, binding: v2.compiler.lexical_scope.ModuleRootBinding) -> v2.std.fn_index.FnArrowDecl {
+  let name = v2.std.node.symbol_lexeme(sym: binding.name)
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: concat(home, ".", name),
     name: name,
@@ -307,23 +277,23 @@ fn determinism_live_decl(home: String, binding: ModuleRootBinding) -> FnArrowDec
 }
 
 fn determinism_live_read() -> DeterminismLiveRead {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: determinism_live_entry_module, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: h, file: f, bindings: bs, tree: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: determinism_live_entry_module, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, bindings: bs, tree: _ } =>
           DeterminismLiveReadOk {
             home: h,
             file: f,
             decls: map(
-              filter(xs: bs, predicate: fn(b) { declaration_names_value(declaration: b.declaration) }),
+              filter(xs: bs, predicate: fn(b) { v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) }),
               b => determinism_live_decl(home: h, binding: b)
             )
           }
-        HomeModuleUnread { home: h, file: f, cause: c } =>
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } =>
           DeterminismLiveUnread { cause: determinism_live_unread_cause(home: h, file: f, cause: c) }
       }
-    Rejected { diagnostics: d } =>
-      DeterminismLiveUnread { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      DeterminismLiveUnread { cause: concat("grammar-unprepared ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }
   }
 }
 
@@ -332,7 +302,7 @@ fn determinism_live_verdict(read: DeterminismLiveRead) -> Bool {
     DeterminismLiveUnread { cause: _ } => false
     DeterminismLiveReadOk { home: _, file: _, decls: ds } =>
       count(ds) > 0
-        && determinism_transitive_holds(
+        && v2.lens.determinism.determinism_transitive_holds(
           entry_module: determinism_live_entry_module,
           closure_modules: determinism_live_closure_modules(),
           decls: ds

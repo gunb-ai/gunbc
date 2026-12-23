@@ -1,11 +1,7 @@
 module gunbc.runner.runner_microvm_footprint_probe
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.measure { ByteSize, byte_size, byte_size_count, Second, second, mebibyte, mebibyte_to_byte_size, kibibyte, kibibyte_to_byte_size }
 
-data runner_microvm_footprint_probe_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_footprint_probe_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type FootprintInstrument
   = GnuTimeMaxRss
@@ -43,47 +39,47 @@ fn instrument_standing_text(s: InstrumentStanding) -> String {
 }
 
 type VmmFootprintSample {
-  guest_memory: ByteSize
+  guest_memory: std.measure.ByteSize
   instrument: FootprintInstrument
-  vmm_peak: ByteSize
+  vmm_peak: std.measure.ByteSize
 }
 
 type FootprintSampleOutcome
   = FootprintSampled { sample: VmmFootprintSample }
-  | FootprintBootRefused { guest_memory: ByteSize, detail: String }
-  | FootprintMeasurementUnreadable { guest_memory: ByteSize, instrument: FootprintInstrument, cause: String }
+  | FootprintBootRefused { guest_memory: std.measure.ByteSize, detail: String }
+  | FootprintMeasurementUnreadable { guest_memory: std.measure.ByteSize, instrument: FootprintInstrument, cause: String }
 
-data runner_microvm_footprint_sample_sizes: List<ByteSize> = [
-  mebibyte_to_byte_size(m: mebibyte(count: 512)),
-  mebibyte_to_byte_size(m: mebibyte(count: 1024)),
-  mebibyte_to_byte_size(m: mebibyte(count: 2048)),
-  mebibyte_to_byte_size(m: mebibyte(count: 4096)),
+data runner_microvm_footprint_sample_sizes: std.types.List<std.measure.ByteSize> = [
+  std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)),
+  std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 1024)),
+  std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2048)),
+  std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 4096)),
 ]
 
-fn gnu_time_max_rss_bytes(kibibytes: Nat) -> ByteSize {
-  kibibyte_to_byte_size(k: kibibyte(count: kibibytes))
+fn gnu_time_max_rss_bytes(kibibytes: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: kibibytes))
 }
 
 fn footprint_sample_text(o: FootprintSampleOutcome) -> String {
   match o {
     FootprintSampled { sample: s } =>
       join([
-        "sample guest_bytes=", to_string(byte_size_count(b: s.guest_memory)),
+        "sample guest_bytes=", to_string(std.measure.byte_size_count(b: s.guest_memory)),
         " instrument=", footprint_instrument_name(i: s.instrument),
-        " vmm_peak_bytes=", to_string(byte_size_count(b: s.vmm_peak)),
+        " vmm_peak_bytes=", to_string(std.measure.byte_size_count(b: s.vmm_peak)),
       ], "")
     FootprintBootRefused { guest_memory: g, detail: d } =>
-      join(["sample guest_bytes=", to_string(byte_size_count(b: g)), " REFUSED boot: ", d], "")
+      join(["sample guest_bytes=", to_string(std.measure.byte_size_count(b: g)), " REFUSED boot: ", d], "")
     FootprintMeasurementUnreadable { guest_memory: g, instrument: i, cause: c } =>
       join([
-        "sample guest_bytes=", to_string(byte_size_count(b: g)),
+        "sample guest_bytes=", to_string(std.measure.byte_size_count(b: g)),
         " instrument=", footprint_instrument_name(i: i),
         " UNREADABLE: ", c,
       ], "")
   }
 }
 
-fn footprint_receipt_is_complete(outcomes: List<FootprintSampleOutcome>) -> Bool {
+fn footprint_receipt_is_complete(outcomes: std.types.List<FootprintSampleOutcome>) -> Bool {
   count(outcomes) == count(runner_microvm_footprint_sample_sizes)
     && fold(outcomes, init: true, f: (ok, o) => ok && match o {
          FootprintSampled { sample: _ } => true

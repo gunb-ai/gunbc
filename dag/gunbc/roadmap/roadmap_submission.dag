@@ -1,51 +1,15 @@
 module gunbc.roadmap.roadmap_submission
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import std.content_hash { content_hash_atom }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonString,
-  json_string,
-  json_int,
-  json_object,
-  json_kv,
-  serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
-import gunbc.roadmap.roadmap_provider_events {
-  ProviderExecutionState,
-  ProviderNotStarted,
-  ProviderStarting, ProviderAwaitingSeat,
-  ProviderRunning,
-  ProviderCompleted,
-  ProviderFailed,
-  ProviderBudgetSpent,
-  ProviderEventsRefused,
-}
-import gunbc.roadmap.roadmap_publish { publication_receipt_member, publication_receipt_int_member, ReceiptMemberRead, ReceiptMemberUnreadable }
-import gunbc.scm.ancestry { RepositoryCommitRef }
-import gunbc.scm.repository_envelope { RepositoryCommit, commit_at_reference }
-import std.minted_identity { MintedId }
 
-data submission_artifact_name: NonEmptyStr = ".gunbc-submission.json" as NonEmptyStr
+data submission_artifact_name: std.types.NonEmptyStr = ".gunbc-submission.json" as std.types.NonEmptyStr
 
-data submission_schema: NonEmptyStr = "roadmap-submission/v1" as NonEmptyStr
+data submission_schema: std.types.NonEmptyStr = "roadmap-submission/v1" as std.types.NonEmptyStr
 
-data submission_capture_schema: NonEmptyStr = "roadmap-submission-capture/v2" as NonEmptyStr
+data submission_capture_schema: std.types.NonEmptyStr = "roadmap-submission-capture/v2" as std.types.NonEmptyStr
 
-data submission_capture_schema_v3: NonEmptyStr = "roadmap-submission-capture/v3" as NonEmptyStr
+data submission_capture_schema_v3: std.types.NonEmptyStr = "roadmap-submission-capture/v3" as std.types.NonEmptyStr
 
-data submission_capture_schema_lab_build_v4: NonEmptyStr = "roadmap-submission-capture/v4" as NonEmptyStr
+data submission_capture_schema_lab_build_v4: std.types.NonEmptyStr = "roadmap-submission-capture/v4" as std.types.NonEmptyStr
 
 type SubmissionReadiness
   = SubmissionReady
@@ -104,47 +68,47 @@ fn submission_readiness_from_key(key: String) -> SubmissionReadiness? {
   }
 }
 
-fn submission_json(submission: WorkerSubmission) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: submission_schema as String)),
-    json_kv(key: "readiness", value: json_string(s: submission_readiness_key(r: submission.readiness))),
-    json_kv(key: "explanation", value: json_string(s: submission.explanation)),
-    json_kv(key: "limitations", value: json_string(s: submission.limitations)),
+fn submission_json(submission: WorkerSubmission) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: submission_schema as String)),
+    extdeps.languages.json.emit.json_kv(key: "readiness", value: extdeps.languages.json.emit.json_string(s: submission_readiness_key(r: submission.readiness))),
+    extdeps.languages.json.emit.json_kv(key: "explanation", value: extdeps.languages.json.emit.json_string(s: submission.explanation)),
+    extdeps.languages.json.emit.json_kv(key: "limitations", value: extdeps.languages.json.emit.json_string(s: submission.limitations)),
   ])
 }
 
 fn submission_text(submission: WorkerSubmission) -> String {
-  serialize_json(v: submission_json(submission: submission))
+  extdeps.languages.json.emit.serialize_json(v: submission_json(submission: submission))
 }
 
 type SubmissionDecode
   = SubmissionDecoded { submission: WorkerSubmission }
   | SubmissionNotDecodable { reason: String }
 
-fn submission_decode_document(doc: JsonValue) -> SubmissionDecode {
-  match publication_receipt_member(doc: doc, key: "schema") {
-    ReceiptMemberUnreadable { reason: r } => SubmissionNotDecodable { reason: r }
-    ReceiptMemberRead { value: schema } =>
+fn submission_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> SubmissionDecode {
+  match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "schema") {
+    gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => SubmissionNotDecodable { reason: r }
+    gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: schema } =>
       if schema != (submission_schema as String) {
         SubmissionNotDecodable {
           reason: join(["submission schema is ", schema, ", not ", submission_schema as String], ""),
         }
       } else {
-        match publication_receipt_member(doc: doc, key: "readiness") {
-          ReceiptMemberUnreadable { reason: r } => SubmissionNotDecodable { reason: r }
-          ReceiptMemberRead { value: readiness } =>
+        match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "readiness") {
+          gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => SubmissionNotDecodable { reason: r }
+          gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: readiness } =>
             match submission_readiness_from_key(key: readiness) {
               Absent =>
                 SubmissionNotDecodable {
                   reason: join(["submission readiness is ", readiness, ", which is not ready, blocked or needs-context"], ""),
                 }
               Present { value: r } =>
-                match publication_receipt_member(doc: doc, key: "explanation") {
-                  ReceiptMemberUnreadable { reason: e } => SubmissionNotDecodable { reason: e }
-                  ReceiptMemberRead { value: explanation } =>
-                    match publication_receipt_member(doc: doc, key: "limitations") {
-                      ReceiptMemberUnreadable { reason: e } => SubmissionNotDecodable { reason: e }
-                      ReceiptMemberRead { value: limitations } =>
+                match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "explanation") {
+                  gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: e } => SubmissionNotDecodable { reason: e }
+                  gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: explanation } =>
+                    match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "limitations") {
+                      gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: e } => SubmissionNotDecodable { reason: e }
+                      gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: limitations } =>
                         SubmissionDecoded {
                           submission: WorkerSubmission {
                             readiness: r,
@@ -161,18 +125,18 @@ fn submission_decode_document(doc: JsonValue) -> SubmissionDecode {
 }
 
 fn submission_decode(text: String) -> SubmissionDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
       SubmissionNotDecodable {
-        reason: concat("the submission artifact is ", json_document_gap_text(gap: gap)),
+        reason: concat("the submission artifact is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)),
       }
-    JsonDocumentParsed { value: doc } => submission_decode_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => submission_decode_document(doc: doc)
   }
 }
 
 fn submission_digest(submission: WorkerSubmission) -> String {
-  content_hash_atom(
-    value: join([submission_schema as String, "|", submission_text(submission: submission)], "") as NonEmptyStr,
+  std.content_hash.content_hash_atom(
+    value: join([submission_schema as String, "|", submission_text(submission: submission)], "") as std.types.NonEmptyStr,
   ).digest as String
 }
 
@@ -193,69 +157,69 @@ fn submission_capture_basename(head_sha: String) -> String {
   join([head_sha, ".json"], "")
 }
 
-fn submission_capture_json(capture: SubmissionCapture) -> JsonValue {
+fn submission_capture_json(capture: SubmissionCapture) -> extdeps.languages.json.emit.JsonValue {
   match capture.scm_root_locator {
     SubmissionCaptureRootBound { locator } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: submission_capture_schema_v3 as String)),
-        json_kv(key: "head_sha", value: json_string(s: capture.head_sha)),
-        json_kv(key: "scm_repository", value: json_string(s: capture.scm_repository)),
-        json_kv(key: "scm_commit_ordinal", value: json_int(n: capture.scm_commit_ordinal)),
-        json_kv(key: "scm_root_locator", value: json_string(s: locator)),
-        json_kv(key: "digest", value: json_string(s: capture.digest)),
-        json_kv(key: "submission", value: submission_json(submission: capture.submission)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: submission_capture_schema_v3 as String)),
+        extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: capture.head_sha)),
+        extdeps.languages.json.emit.json_kv(key: "scm_repository", value: extdeps.languages.json.emit.json_string(s: capture.scm_repository)),
+        extdeps.languages.json.emit.json_kv(key: "scm_commit_ordinal", value: extdeps.languages.json.emit.json_int(n: capture.scm_commit_ordinal)),
+        extdeps.languages.json.emit.json_kv(key: "scm_root_locator", value: extdeps.languages.json.emit.json_string(s: locator)),
+        extdeps.languages.json.emit.json_kv(key: "digest", value: extdeps.languages.json.emit.json_string(s: capture.digest)),
+        extdeps.languages.json.emit.json_kv(key: "submission", value: submission_json(submission: capture.submission)),
       ])
     SubmissionCaptureRootLegacyUnbound =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: submission_capture_schema as String)),
-        json_kv(key: "head_sha", value: json_string(s: capture.head_sha)),
-        json_kv(key: "scm_repository", value: json_string(s: capture.scm_repository)),
-        json_kv(key: "scm_commit_ordinal", value: json_int(n: capture.scm_commit_ordinal)),
-        json_kv(key: "digest", value: json_string(s: capture.digest)),
-        json_kv(key: "submission", value: submission_json(submission: capture.submission)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: submission_capture_schema as String)),
+        extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: capture.head_sha)),
+        extdeps.languages.json.emit.json_kv(key: "scm_repository", value: extdeps.languages.json.emit.json_string(s: capture.scm_repository)),
+        extdeps.languages.json.emit.json_kv(key: "scm_commit_ordinal", value: extdeps.languages.json.emit.json_int(n: capture.scm_commit_ordinal)),
+        extdeps.languages.json.emit.json_kv(key: "digest", value: extdeps.languages.json.emit.json_string(s: capture.digest)),
+        extdeps.languages.json.emit.json_kv(key: "submission", value: submission_json(submission: capture.submission)),
       ])
   }
 }
 
 fn submission_capture_text(capture: SubmissionCapture) -> String {
-  serialize_json(v: submission_capture_json(capture: capture))
+  extdeps.languages.json.emit.serialize_json(v: submission_capture_json(capture: capture))
 }
 
 type SubmissionCaptureDecode
   = CaptureDecoded { capture: SubmissionCapture }
   | CaptureNotDecodable { reason: String }
 
-fn submission_capture_decode_document(doc: JsonValue) -> SubmissionCaptureDecode {
-  match publication_receipt_member(doc: doc, key: "schema") {
-    ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
-    ReceiptMemberRead { value: schema } =>
+fn submission_capture_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> SubmissionCaptureDecode {
+  match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "schema") {
+    gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
+    gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: schema } =>
       if schema == (submission_capture_schema_lab_build_v4 as String) {
-        match publication_receipt_member(doc: doc, key: "scm_root_locator") {
-          ReceiptMemberUnreadable { reason: _ } =>
+        match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "scm_root_locator") {
+          gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: _ } =>
             CaptureNotDecodable {
               reason: "capture record scm_root_locator member is absent, duplicated or not a string",
             }
-          ReceiptMemberRead { value: locator } =>
-            match json_object_unique_member(v: doc, key: "handin") {
-              JsonMemberAbsent =>
+          gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: locator } =>
+            match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "handin") {
+              extdeps.languages.json.parse.JsonMemberAbsent =>
                 submission_capture_decode_tail(doc: doc, root: SubmissionCaptureRootBound { locator: locator })
-              JsonMemberFound { value: JsonString { value: _ } } =>
+              extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: _ } } =>
                 submission_capture_decode_tail(doc: doc, root: SubmissionCaptureRootBound { locator: locator })
-              JsonMemberFound { value: _ } =>
+              extdeps.languages.json.parse.JsonMemberFound { value: _ } =>
                 CaptureNotDecodable { reason: "capture record handin member is not a string" }
-              JsonMemberDuplicated { count: _ } =>
+              extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
                 CaptureNotDecodable { reason: "capture record handin member is duplicated" }
-              JsonMemberNotAnObject =>
+              extdeps.languages.json.parse.JsonMemberNotAnObject =>
                 CaptureNotDecodable { reason: "capture record is not a JSON object" }
             }
         }
       } else if schema == (submission_capture_schema_v3 as String) {
-        match publication_receipt_member(doc: doc, key: "scm_root_locator") {
-          ReceiptMemberUnreadable { reason: _ } =>
+        match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "scm_root_locator") {
+          gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: _ } =>
             CaptureNotDecodable {
               reason: "capture record scm_root_locator member is absent, duplicated or not a string",
             }
-          ReceiptMemberRead { value: locator } =>
+          gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: locator } =>
             submission_capture_decode_tail(doc: doc, root: SubmissionCaptureRootBound { locator: locator })
         }
       } else if schema == (submission_capture_schema as String) {
@@ -272,24 +236,24 @@ fn submission_capture_decode_document(doc: JsonValue) -> SubmissionCaptureDecode
   }
 }
 
-fn submission_capture_decode_tail(doc: JsonValue, root: SubmissionCaptureRoot) -> SubmissionCaptureDecode {
-  match publication_receipt_member(doc: doc, key: "head_sha") {
-    ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
-    ReceiptMemberRead { value: head_sha } =>
-      match publication_receipt_member(doc: doc, key: "scm_repository") {
-        ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
-        ReceiptMemberRead { value: scm_repository } =>
-          match publication_receipt_int_member(doc: doc, key: "scm_commit_ordinal") {
+fn submission_capture_decode_tail(doc: extdeps.languages.json.emit.JsonValue, root: SubmissionCaptureRoot) -> SubmissionCaptureDecode {
+  match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "head_sha") {
+    gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
+    gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: head_sha } =>
+      match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "scm_repository") {
+        gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
+        gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: scm_repository } =>
+          match gunbc.roadmap.roadmap_publish.publication_receipt_int_member(doc: doc, key: "scm_commit_ordinal") {
             Absent =>
               CaptureNotDecodable {
                 reason: "capture record scm_commit_ordinal member is absent, duplicated or not an integer",
               }
             Present { value: scm_commit_ordinal } =>
-              match publication_receipt_member(doc: doc, key: "digest") {
-                ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
-                ReceiptMemberRead { value: digest } =>
-                  match json_object_unique_member(v: doc, key: "submission") {
-                    JsonMemberFound { value: submission_doc } =>
+              match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "digest") {
+                gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => CaptureNotDecodable { reason: r }
+                gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: digest } =>
+                  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "submission") {
+                    extdeps.languages.json.parse.JsonMemberFound { value: submission_doc } =>
                       match submission_decode_document(doc: submission_doc) {
                         SubmissionNotDecodable { reason: r } => CaptureNotDecodable { reason: r }
                         SubmissionDecoded { submission } =>
@@ -304,15 +268,15 @@ fn submission_capture_decode_tail(doc: JsonValue, root: SubmissionCaptureRoot) -
                             },
                           }
                       }
-                    JsonMemberAbsent =>
+                    extdeps.languages.json.parse.JsonMemberAbsent =>
                       CaptureNotDecodable {
                         reason: "capture record submission member is absent or duplicated",
                       }
-                    JsonMemberDuplicated { count: _ } =>
+                    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
                       CaptureNotDecodable {
                         reason: "capture record submission member is absent or duplicated",
                       }
-                    JsonMemberNotAnObject =>
+                    extdeps.languages.json.parse.JsonMemberNotAnObject =>
                       CaptureNotDecodable {
                         reason: "capture record submission member is absent or duplicated",
                       }
@@ -324,12 +288,12 @@ fn submission_capture_decode_tail(doc: JsonValue, root: SubmissionCaptureRoot) -
 }
 
 fn submission_capture_decode(text: String) -> SubmissionCaptureDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
       CaptureNotDecodable {
-        reason: concat("the capture record is ", json_document_gap_text(gap: gap)),
+        reason: concat("the capture record is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)),
       }
-    JsonDocumentParsed { value: doc } => submission_capture_decode_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => submission_capture_decode_document(doc: doc)
   }
 }
 
@@ -339,15 +303,15 @@ type SubmissionCaptureBindingRefusal
 
 fn submission_capture_binding_refusal(
   capture: SubmissionCapture,
-  commits: List<RepositoryCommit>,
+  commits: std.types.List<gunbc.scm.repository_envelope.RepositoryCommit>,
 ) -> SubmissionCaptureBindingRefusal? {
   match capture.scm_root_locator {
     SubmissionCaptureRootLegacyUnbound =>
       Present { value: CaptureBindingUnverifiable }
     SubmissionCaptureRootBound { locator } =>
-      match commit_at_reference(
+      match gunbc.scm.repository_envelope.commit_at_reference(
         commits: commits,
-        reference: RepositoryCommitRef { identity: MintedId { ordinal: capture.scm_commit_ordinal } },
+        reference: (gunbc.scm.ancestry.RepositoryCommitRef { identity: (std.minted_identity.MintedId { ordinal: capture.scm_commit_ordinal }) }),
       ) {
         Absent => none
         Present { value: commit } =>
@@ -378,7 +342,7 @@ type CandidateDecision
 
 fn submission_candidate_decision(
   observation: SubmissionObservation,
-  captures: List<SubmissionCapture>,
+  captures: std.types.List<SubmissionCapture>,
 ) -> CandidateDecision {
   match observation {
     SubmissionDeclared { submission, digest } =>
@@ -439,23 +403,23 @@ type HandoffIntegrationStanding
   | IntegrationBlockedStanding { cause: String }
 
 fn candidate_handoff_state(
-  provider: ProviderExecutionState,
+  provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
   capture: SubmissionCaptureObservation,
   verification: HandoffVerificationStanding,
   integration: HandoffIntegrationStanding,
   publication: HandoffPublicationStanding,
 ) -> CandidateHandoffState {
   match provider {
-    ProviderNotStarted => HandoffAwaitingWorker
-    ProviderStarting { activity: _ } => HandoffAwaitingWorker
-    ProviderAwaitingSeat { detail: _ } => HandoffAwaitingWorker
-    ProviderRunning { activity: _ } => HandoffAwaitingWorker
-    ProviderEventsRefused { activity: _, detail: _ } => HandoffAwaitingWorker
-    ProviderCompleted { activity: _ } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderNotStarted => HandoffAwaitingWorker
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: _ } => HandoffAwaitingWorker
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: _ } => HandoffAwaitingWorker
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: _ } => HandoffAwaitingWorker
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail: _ } => HandoffAwaitingWorker
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } =>
       candidate_handoff_state_for_terminal(capture: capture, verification: verification, integration: integration, publication: publication)
-    ProviderFailed { activity: _, detail: _ } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail: _ } =>
       candidate_handoff_state_for_terminal(capture: capture, verification: verification, integration: integration, publication: publication)
-    ProviderBudgetSpent { activity: _, detail: _ } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: _, detail: _ } =>
       candidate_handoff_state_for_terminal(capture: capture, verification: verification, integration: integration, publication: publication)
   }
 }

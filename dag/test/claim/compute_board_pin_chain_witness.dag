@@ -1,107 +1,30 @@
 module test.claim.compute_board_pin_chain_witness
 
-import std.types { String, NonEmptyStr, List }
-import product.compute_board.admission {
-  AdmittedBoardPowerInterfaceArticle,
-  BoardArticleAdmitted,
-  BoardArticleRefused,
-  admit_board_article,
-}
-import product.compute_board.article { power_interlock_article }
-import product.compute_board.digital_control {
-  SignalName,
-  conditioned_good_signal,
-  fault_signal,
-  power_permit_signal,
-  reset_release_signal,
-}
-import product.compute_board.verilog_projection {
-  VerilogBinding,
-  power_interlock_verilog_bindings,
-}
-import product.compute_board.device_binding {
-  AssignedSignalNotDeclared,
-  ConstraintNotEmittable,
-  DeclaredSignalHasNoPin,
-  DevicePinAssignment,
-  PinAssignedToSeveralSignals,
-  PinChainRefusal,
-  PinConstraintsEmitted,
-  PinConstraintsRefused,
-  PinNotOnPackage,
-  SignalAssignedToSeveralPins,
-  SignalHasNoTargetSpelling,
-  interlock_device_realization,
-  interlock_pin_assignments,
-  pin_refusal_set_count,
-  project_article_to_pin_constraints,
-  realization_populations_agree,
-  realization_population_comparison,
-}
-import product.compute_board.contact_population {
-  AllPackageLeads,
-  ContactPopulation,
-  PlaceableLogicPins,
-  PopulationsAgree,
-  PopulationsDisagree,
-  PopulationsNotComparable,
-  VendorGeneralPurposeIo,
-  compare_populations,
-  population_kind_name,
-  ice40_hx1k_tq144_io_count_gap,
-  vendor_total_io_from_datasheet_rows,
-  all_contact_population_kinds,
-  population_kind_tag,
-  population_kinds_equal,
-  project_population,
-  PopulationProjection,
-  VendorGeneralPurposeSingleEndedIo,
-  citation_is_current,
-  gap_is_open,
-}
-import extdeps.programmable_logic.ice40.subject {
-  bank_population_general_purpose,
-  bank_population_total,
-  ice40_hx1k_tq144_contacts,
-  ice40_hx1k_vq100_contacts,
-  itemized_contact_total,
-  ice40_hx1k,
-  ice40_hx1k_tq144_banks,
-  ice40_tq144_package,
-}
-import std.measure { micrometer_count }
-import extdeps.toolchain.icestorm.subject {
-  icestorm_hx1k_tq144_roster,
-  roster_admits_pin,
-  roster_pin_count,
-  roster_pin_occurrences,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn admitted() -> AdmittedBoardPowerInterfaceArticle? {
-  match admit_board_article(a: power_interlock_article) {
-    BoardArticleAdmitted { article: adm } => Present { value: adm }
-    BoardArticleRefused { causes: _ } => none
+fn admitted() -> product.compute_board.admission.AdmittedBoardPowerInterfaceArticle? {
+  match product.compute_board.admission.admit_board_article(a: product.compute_board.article.power_interlock_article) {
+    product.compute_board.admission.BoardArticleAdmitted { article: adm } => Present { value: adm }
+    product.compute_board.admission.BoardArticleRefused { causes: _ } => none
   }
 }
 
 fn project(
-  bindings: List<VerilogBinding>,
-  assignments: List<DevicePinAssignment>
+  bindings: std.types.List<product.compute_board.verilog_projection.VerilogBinding>,
+  assignments: std.types.List<product.compute_board.device_binding.DevicePinAssignment>
 ) -> String {
   match admitted() {
     Absent => "NOT-ADMITTED"
     Present { value: adm } =>
-      match project_article_to_pin_constraints(
+      match product.compute_board.device_binding.project_article_to_pin_constraints(
         admitted: adm,
-        realization: interlock_device_realization,
+        realization: product.compute_board.device_binding.interlock_device_realization,
         bindings: bindings,
         assignments: assignments
       ) {
-        PinConstraintsEmitted { receipt: r } => r.source
-        PinConstraintsRefused { causes: _ } => "REFUSED"
+        product.compute_board.device_binding.PinConstraintsEmitted { receipt: r } => r.source
+        product.compute_board.device_binding.PinConstraintsRefused { causes: _ } => "REFUSED"
       }
   }
 }
@@ -109,62 +32,62 @@ fn project(
 data expected_pin_constraints: String = "set_io conditioned_good 1\nset_io fault 2\nset_io power_permit 3\nset_io reset_release 4\n"
 
 test fn w_the_production_pin_constraints_emit_exact_bytes() -> Bool {
-  let emitted = project(bindings: power_interlock_verilog_bindings, assignments: interlock_pin_assignments)
+  let emitted = project(bindings: product.compute_board.verilog_projection.power_interlock_verilog_bindings, assignments: product.compute_board.device_binding.interlock_pin_assignments)
   emitted == expected_pin_constraints
 }
 
-data respelled_bindings: List<VerilogBinding> = [
-  VerilogBinding { signal: "board_power_interlock" as SignalName, symbol: ^interlock_module_name, spelling: "board_power_interlock" },
-  VerilogBinding { signal: conditioned_good_signal, symbol: ^interlock_conditioned_good, spelling: "cond_good_renamed" },
-  VerilogBinding { signal: fault_signal, symbol: ^interlock_fault, spelling: "fault" },
-  VerilogBinding { signal: power_permit_signal, symbol: ^interlock_power_permit, spelling: "power_permit" },
-  VerilogBinding { signal: reset_release_signal, symbol: ^interlock_reset_release, spelling: "reset_release" },
+data respelled_bindings: std.types.List<product.compute_board.verilog_projection.VerilogBinding> = [
+  product.compute_board.verilog_projection.VerilogBinding { signal: "board_power_interlock" as product.compute_board.digital_control.SignalName, symbol: ^interlock_module_name, spelling: "board_power_interlock" },
+  product.compute_board.verilog_projection.VerilogBinding { signal: product.compute_board.digital_control.conditioned_good_signal, symbol: ^interlock_conditioned_good, spelling: "cond_good_renamed" },
+  product.compute_board.verilog_projection.VerilogBinding { signal: product.compute_board.digital_control.fault_signal, symbol: ^interlock_fault, spelling: "fault" },
+  product.compute_board.verilog_projection.VerilogBinding { signal: product.compute_board.digital_control.power_permit_signal, symbol: ^interlock_power_permit, spelling: "power_permit" },
+  product.compute_board.verilog_projection.VerilogBinding { signal: product.compute_board.digital_control.reset_release_signal, symbol: ^interlock_reset_release, spelling: "reset_release" },
 ]
 
 test fn w_a_respelled_port_moves_the_constraint_file() -> Bool {
-  let respelled = project(bindings: respelled_bindings, assignments: interlock_pin_assignments)
+  let respelled = project(bindings: respelled_bindings, assignments: product.compute_board.device_binding.interlock_pin_assignments)
   respelled != expected_pin_constraints
     && respelled == "set_io cond_good_renamed 1\nset_io fault 2\nset_io power_permit 3\nset_io reset_release 4\n"
 }
 
-fn refusal_is(r: PinChainRefusal, wanted: String) -> Bool {
+fn refusal_is(r: product.compute_board.device_binding.PinChainRefusal, wanted: String) -> Bool {
   match r {
-    PinNotOnPackage { signal: _, pin: _ } => wanted == "PinNotOnPackage"
-    PinAssignedToSeveralSignals { pin: _ } => wanted == "PinAssignedToSeveralSignals"
-    SignalAssignedToSeveralPins { signal: _ } => wanted == "SignalAssignedToSeveralPins"
-    AssignedSignalNotDeclared { signal: _ } => wanted == "AssignedSignalNotDeclared"
-    DeclaredSignalHasNoPin { signal: _ } => wanted == "DeclaredSignalHasNoPin"
-    SignalHasNoTargetSpelling { signal: _ } => wanted == "SignalHasNoTargetSpelling"
-    ConstraintNotEmittable { reason: _ } => wanted == "ConstraintNotEmittable"
+    product.compute_board.device_binding.PinNotOnPackage { signal: _, pin: _ } => wanted == "PinNotOnPackage"
+    product.compute_board.device_binding.PinAssignedToSeveralSignals { pin: _ } => wanted == "PinAssignedToSeveralSignals"
+    product.compute_board.device_binding.SignalAssignedToSeveralPins { signal: _ } => wanted == "SignalAssignedToSeveralPins"
+    product.compute_board.device_binding.AssignedSignalNotDeclared { signal: _ } => wanted == "AssignedSignalNotDeclared"
+    product.compute_board.device_binding.DeclaredSignalHasNoPin { signal: _ } => wanted == "DeclaredSignalHasNoPin"
+    product.compute_board.device_binding.SignalHasNoTargetSpelling { signal: _ } => wanted == "SignalHasNoTargetSpelling"
+    product.compute_board.device_binding.ConstraintNotEmittable { reason: _ } => wanted == "ConstraintNotEmittable"
   }
 }
 
-fn refuses_naming(assignments: List<DevicePinAssignment>, wanted: String) -> Bool {
+fn refuses_naming(assignments: std.types.List<product.compute_board.device_binding.DevicePinAssignment>, wanted: String) -> Bool {
   match admitted() {
     Absent => false
     Present { value: adm } =>
-      match project_article_to_pin_constraints(
+      match product.compute_board.device_binding.project_article_to_pin_constraints(
         admitted: adm,
-        realization: interlock_device_realization,
-        bindings: power_interlock_verilog_bindings,
+        realization: product.compute_board.device_binding.interlock_device_realization,
+        bindings: product.compute_board.verilog_projection.power_interlock_verilog_bindings,
         assignments: assignments
       ) {
-        PinConstraintsEmitted { receipt: _ } => false
-        PinConstraintsRefused { causes: cs } =>
+        product.compute_board.device_binding.PinConstraintsEmitted { receipt: _ } => false
+        product.compute_board.device_binding.PinConstraintsRefused { causes: cs } =>
           fold(concat([cs.first], cs.rest), init: false, f: fn(acc, r) { acc || refusal_is(r: r, wanted: wanted) })
       }
   }
 }
 
 test fn w_a_pin_the_package_does_not_have_refuses() -> Bool {
-  roster_admits_pin(r: icestorm_hx1k_tq144_roster, pin: "1")
-    && !roster_admits_pin(r: icestorm_hx1k_tq144_roster, pin: "5")
+  extdeps.toolchain.icestorm.subject.roster_admits_pin(r: extdeps.toolchain.icestorm.subject.icestorm_hx1k_tq144_roster, pin: "1")
+    && !extdeps.toolchain.icestorm.subject.roster_admits_pin(r: extdeps.toolchain.icestorm.subject.icestorm_hx1k_tq144_roster, pin: "5")
     && refuses_naming(
       assignments: [
-        DevicePinAssignment { signal: conditioned_good_signal, pin: "5" },
-        DevicePinAssignment { signal: fault_signal, pin: "2" },
-        DevicePinAssignment { signal: power_permit_signal, pin: "3" },
-        DevicePinAssignment { signal: reset_release_signal, pin: "4" },
+        product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "5" },
+        product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "2" },
+        product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" },
+        product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.reset_release_signal, pin: "4" },
       ],
       wanted: "PinNotOnPackage"
     )
@@ -173,10 +96,10 @@ test fn w_a_pin_the_package_does_not_have_refuses() -> Bool {
 test fn w_two_signals_on_one_pin_refuse() -> Bool {
   refuses_naming(
     assignments: [
-      DevicePinAssignment { signal: conditioned_good_signal, pin: "1" },
-      DevicePinAssignment { signal: fault_signal, pin: "1" },
-      DevicePinAssignment { signal: power_permit_signal, pin: "3" },
-      DevicePinAssignment { signal: reset_release_signal, pin: "4" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "1" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "1" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.reset_release_signal, pin: "4" },
     ],
     wanted: "PinAssignedToSeveralSignals"
   )
@@ -185,11 +108,11 @@ test fn w_two_signals_on_one_pin_refuse() -> Bool {
 test fn w_one_signal_on_two_pins_refuses() -> Bool {
   refuses_naming(
     assignments: [
-      DevicePinAssignment { signal: conditioned_good_signal, pin: "1" },
-      DevicePinAssignment { signal: conditioned_good_signal, pin: "7" },
-      DevicePinAssignment { signal: fault_signal, pin: "2" },
-      DevicePinAssignment { signal: power_permit_signal, pin: "3" },
-      DevicePinAssignment { signal: reset_release_signal, pin: "4" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "1" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "7" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "2" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.reset_release_signal, pin: "4" },
     ],
     wanted: "SignalAssignedToSeveralPins"
   )
@@ -198,11 +121,11 @@ test fn w_one_signal_on_two_pins_refuses() -> Bool {
 test fn w_a_pin_for_a_signal_the_article_never_declared_refuses() -> Bool {
   refuses_naming(
     assignments: [
-      DevicePinAssignment { signal: conditioned_good_signal, pin: "1" },
-      DevicePinAssignment { signal: fault_signal, pin: "2" },
-      DevicePinAssignment { signal: power_permit_signal, pin: "3" },
-      DevicePinAssignment { signal: reset_release_signal, pin: "4" },
-      DevicePinAssignment { signal: "phantom_signal" as SignalName, pin: "7" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "1" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "2" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.reset_release_signal, pin: "4" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: "phantom_signal" as product.compute_board.digital_control.SignalName, pin: "7" },
     ],
     wanted: "AssignedSignalNotDeclared"
   )
@@ -211,9 +134,9 @@ test fn w_a_pin_for_a_signal_the_article_never_declared_refuses() -> Bool {
 test fn w_a_declared_signal_with_no_pin_refuses() -> Bool {
   refuses_naming(
     assignments: [
-      DevicePinAssignment { signal: conditioned_good_signal, pin: "1" },
-      DevicePinAssignment { signal: fault_signal, pin: "2" },
-      DevicePinAssignment { signal: power_permit_signal, pin: "3" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "1" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "2" },
+      product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" },
     ],
     wanted: "DeclaredSignalHasNoPin"
   )
@@ -223,14 +146,14 @@ test fn w_every_unassigned_signal_is_its_own_cause() -> Bool {
   match admitted() {
     Absent => false
     Present { value: adm } =>
-      match project_article_to_pin_constraints(
+      match product.compute_board.device_binding.project_article_to_pin_constraints(
         admitted: adm,
-        realization: interlock_device_realization,
-        bindings: power_interlock_verilog_bindings,
+        realization: product.compute_board.device_binding.interlock_device_realization,
+        bindings: product.compute_board.verilog_projection.power_interlock_verilog_bindings,
         assignments: []
       ) {
-        PinConstraintsEmitted { receipt: _ } => false
-        PinConstraintsRefused { causes: cs } => pin_refusal_set_count(s: cs) == 4
+        product.compute_board.device_binding.PinConstraintsEmitted { receipt: _ } => false
+        product.compute_board.device_binding.PinConstraintsRefused { causes: cs } => product.compute_board.device_binding.pin_refusal_set_count(s: cs) == 4
       }
   }
 }
@@ -239,19 +162,19 @@ test fn w_a_doubled_pin_is_reported_once() -> Bool {
   match admitted() {
     Absent => false
     Present { value: adm } =>
-      match project_article_to_pin_constraints(
+      match product.compute_board.device_binding.project_article_to_pin_constraints(
         admitted: adm,
-        realization: interlock_device_realization,
-        bindings: power_interlock_verilog_bindings,
+        realization: product.compute_board.device_binding.interlock_device_realization,
+        bindings: product.compute_board.verilog_projection.power_interlock_verilog_bindings,
         assignments: [
-          DevicePinAssignment { signal: conditioned_good_signal, pin: "1" },
-          DevicePinAssignment { signal: fault_signal, pin: "1" },
-          DevicePinAssignment { signal: power_permit_signal, pin: "3" },
-          DevicePinAssignment { signal: reset_release_signal, pin: "4" },
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "1" }),
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "1" }),
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" }),
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.reset_release_signal, pin: "4" }),
         ]
       ) {
-        PinConstraintsEmitted { receipt: _ } => false
-        PinConstraintsRefused { causes: cs } => pin_refusal_set_count(s: cs) == 1
+        product.compute_board.device_binding.PinConstraintsEmitted { receipt: _ } => false
+        product.compute_board.device_binding.PinConstraintsRefused { causes: cs } => product.compute_board.device_binding.pin_refusal_set_count(s: cs) == 1
       }
   }
 }
@@ -260,113 +183,113 @@ test fn w_a_doubled_signal_is_reported_once() -> Bool {
   match admitted() {
     Absent => false
     Present { value: adm } =>
-      match project_article_to_pin_constraints(
+      match product.compute_board.device_binding.project_article_to_pin_constraints(
         admitted: adm,
-        realization: interlock_device_realization,
-        bindings: power_interlock_verilog_bindings,
+        realization: product.compute_board.device_binding.interlock_device_realization,
+        bindings: product.compute_board.verilog_projection.power_interlock_verilog_bindings,
         assignments: [
-          DevicePinAssignment { signal: conditioned_good_signal, pin: "1" },
-          DevicePinAssignment { signal: conditioned_good_signal, pin: "7" },
-          DevicePinAssignment { signal: fault_signal, pin: "2" },
-          DevicePinAssignment { signal: power_permit_signal, pin: "3" },
-          DevicePinAssignment { signal: reset_release_signal, pin: "4" },
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "1" }),
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "7" }),
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "2" }),
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" }),
+          (product.compute_board.device_binding.DevicePinAssignment { signal: product.compute_board.digital_control.reset_release_signal, pin: "4" }),
         ]
       ) {
-        PinConstraintsEmitted { receipt: _ } => false
-        PinConstraintsRefused { causes: cs } => pin_refusal_set_count(s: cs) == 1
+        product.compute_board.device_binding.PinConstraintsEmitted { receipt: _ } => false
+        product.compute_board.device_binding.PinConstraintsRefused { causes: cs } => product.compute_board.device_binding.pin_refusal_set_count(s: cs) == 1
       }
   }
 }
 
 test fn w_the_vendor_and_the_toolchain_agree_on_the_pin_population() -> Bool {
-  bank_population_general_purpose(p: ice40_hx1k_tq144_banks) == 92
-    && bank_population_total(p: ice40_hx1k_tq144_banks) == 96
-    && roster_pin_count(r: icestorm_hx1k_tq144_roster) == 96
-    && realization_populations_agree(realization: interlock_device_realization)
+  extdeps.programmable_logic.ice40.subject.bank_population_general_purpose(p: extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_banks) == 92
+    && extdeps.programmable_logic.ice40.subject.bank_population_total(p: extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_banks) == 96
+    && extdeps.toolchain.icestorm.subject.roster_pin_count(r: extdeps.toolchain.icestorm.subject.icestorm_hx1k_tq144_roster) == 96
+    && product.compute_board.device_binding.realization_populations_agree(realization: product.compute_board.device_binding.interlock_device_realization)
 }
 
 test fn w_the_package_carries_the_facts_a_footprint_needs() -> Bool {
-  (ice40_hx1k.ordering_part_number as String) == "ICE40HX1K-TQ144"
-    && (ice40_tq144_package.designator as String) == "TQ144"
-    && micrometer_count(m: ice40_tq144_package.contact_pitch) == 500
-    && micrometer_count(m: ice40_tq144_package.body_width) == 20000
-    && ice40_tq144_package.contact_count == 144
+  (extdeps.programmable_logic.ice40.subject.ice40_hx1k.ordering_part_number as String) == "ICE40HX1K-TQ144"
+    && (extdeps.programmable_logic.ice40.subject.ice40_tq144_package.designator as String) == "TQ144"
+    && std.measure.micrometer_count(m: extdeps.programmable_logic.ice40.subject.ice40_tq144_package.contact_pitch) == 500
+    && std.measure.micrometer_count(m: extdeps.programmable_logic.ice40.subject.ice40_tq144_package.body_width) == 20000
+    && extdeps.programmable_logic.ice40.subject.ice40_tq144_package.contact_count == 144
 }
 
 test fn w_no_package_position_is_listed_twice() -> Bool {
-  fold(icestorm_hx1k_tq144_roster.pins, init: true, f: fn(acc, p) {
-    acc && roster_pin_occurrences(r: icestorm_hx1k_tq144_roster, pin: p) == 1
+  fold(extdeps.toolchain.icestorm.subject.icestorm_hx1k_tq144_roster.pins, init: true, f: fn(acc, p) {
+    acc && extdeps.toolchain.icestorm.subject.roster_pin_occurrences(r: extdeps.toolchain.icestorm.subject.icestorm_hx1k_tq144_roster, pin: p) == 1
   })
 }
 
 test fn w_the_population_agreement_names_its_kind() -> Bool {
-  match realization_population_comparison(realization: interlock_device_realization) {
-    PopulationsAgree { kind: k, count: c } => c == 96
-    PopulationsDisagree { kind: _, left: _, right: _ } => false
-    PopulationsNotComparable { left: _, right: _ } => false
+  match product.compute_board.device_binding.realization_population_comparison(realization: product.compute_board.device_binding.interlock_device_realization) {
+    product.compute_board.contact_population.PopulationsAgree { kind: k, count: c } => c == 96
+    product.compute_board.contact_population.PopulationsDisagree { kind: _, left: _, right: _ } => false
+    product.compute_board.contact_population.PopulationsNotComparable { left: _, right: _ } => false
   }
 }
 
 test fn w_unlike_populations_refuse_rather_than_disagreeing() -> Bool {
-  let leads = ContactPopulation { kind: AllPackageLeads, count: 144, authority: "package drawing" }
-  let placeable = ContactPopulation { kind: PlaceableLogicPins, count: 96, authority: "IceStorm roster" }
-  match compare_populations(a: leads, b: placeable) {
-    PopulationsNotComparable { left: _, right: _ } => true
-    PopulationsAgree { kind: _, count: _ } => false
-    PopulationsDisagree { kind: _, left: _, right: _ } => false
+  let leads = product.compute_board.contact_population.ContactPopulation { kind: product.compute_board.contact_population.AllPackageLeads, count: 144, authority: "package drawing" }
+  let placeable = product.compute_board.contact_population.ContactPopulation { kind: product.compute_board.contact_population.PlaceableLogicPins, count: 96, authority: "IceStorm roster" }
+  match product.compute_board.contact_population.compare_populations(a: leads, b: placeable) {
+    product.compute_board.contact_population.PopulationsNotComparable { left: _, right: _ } => true
+    product.compute_board.contact_population.PopulationsAgree { kind: _, count: _ } => false
+    product.compute_board.contact_population.PopulationsDisagree { kind: _, left: _, right: _ } => false
   }
 }
 
 test fn w_the_vendor_total_reconciles_through_a_declared_projection() -> Bool {
-  let se = ContactPopulation { kind: VendorGeneralPurposeSingleEndedIo, count: 96, authority: "FPGA-DS-02029-4.3" }
-  let ded = ContactPopulation { kind: VendorDedicatedIo, count: 2, authority: "FPGA-DS-02029-4.3" }
-  match project_population(p: vendor_total_io_from_datasheet_rows, parts: [se, ded]) {
+  let se = product.compute_board.contact_population.ContactPopulation { kind: product.compute_board.contact_population.VendorGeneralPurposeSingleEndedIo, count: 96, authority: "FPGA-DS-02029-4.3" }
+  let ded = product.compute_board.contact_population.ContactPopulation { kind: VendorDedicatedIo, count: 2, authority: "FPGA-DS-02029-4.3" }
+  match product.compute_board.contact_population.project_population(p: product.compute_board.contact_population.vendor_total_io_from_datasheet_rows, parts: [se, ded]) {
     Absent => false
     Present { value: total } =>
       total.count == 98
-        && (population_kind_name(k: total.kind) as String) == "vendor total I/O"
+        && (product.compute_board.contact_population.population_kind_name(k: total.kind) as String) == "vendor total I/O"
   }
 }
 
 test fn w_the_projection_refuses_a_population_it_does_not_admit() -> Bool {
-  let se = ContactPopulation { kind: VendorGeneralPurposeSingleEndedIo, count: 96, authority: "FPGA-DS-02029-4.3" }
-  let leads = ContactPopulation { kind: AllPackageLeads, count: 144, authority: "FPGA-DS-02029-4.3" }
-  match project_population(p: vendor_total_io_from_datasheet_rows, parts: [se, leads]) {
+  let se = product.compute_board.contact_population.ContactPopulation { kind: product.compute_board.contact_population.VendorGeneralPurposeSingleEndedIo, count: 96, authority: "FPGA-DS-02029-4.3" }
+  let leads = product.compute_board.contact_population.ContactPopulation { kind: product.compute_board.contact_population.AllPackageLeads, count: 144, authority: "FPGA-DS-02029-4.3" }
+  match product.compute_board.contact_population.project_population(p: product.compute_board.contact_population.vendor_total_io_from_datasheet_rows, parts: [se, leads]) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn w_the_bonded_pin_itemization_falls_one_short_and_says_so() -> Bool {
-  let itemized = itemized_contact_total(i: ice40_hx1k_tq144_contacts)
-  let control = itemized_contact_total(i: ice40_hx1k_vq100_contacts)
+  let itemized = extdeps.programmable_logic.ice40.subject.itemized_contact_total(i: extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_contacts)
+  let control = extdeps.programmable_logic.ice40.subject.itemized_contact_total(i: extdeps.programmable_logic.ice40.subject.ice40_hx1k_vq100_contacts)
   itemized == 143
-    && ice40_hx1k_tq144_contacts.declared_bonded_pins == 144
-    && control == ice40_hx1k_vq100_contacts.declared_bonded_pins
-    && gap_is_open(g: ice40_hx1k_tq144_io_count_gap)
-    && citation_is_current(c: ice40_hx1k_tq144_io_count_gap.citation_currency)
-    && fold(ice40_hx1k_tq144_io_count_gap.unreconciled, init: false, f: fn(acc, p) {
-      acc || (p.count == 144 && (population_kind_name(k: p.kind) as String) == "all package leads")
+    && extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_contacts.declared_bonded_pins == 144
+    && control == extdeps.programmable_logic.ice40.subject.ice40_hx1k_vq100_contacts.declared_bonded_pins
+    && product.compute_board.contact_population.gap_is_open(g: product.compute_board.contact_population.ice40_hx1k_tq144_io_count_gap)
+    && product.compute_board.contact_population.citation_is_current(c: product.compute_board.contact_population.ice40_hx1k_tq144_io_count_gap.citation_currency)
+    && fold(product.compute_board.contact_population.ice40_hx1k_tq144_io_count_gap.unreconciled, init: false, f: fn(acc, p) {
+      acc || (p.count == 144 && (product.compute_board.contact_population.population_kind_name(k: p.kind) as String) == "all package leads")
     })
 }
 
 test fn w_the_differential_recount_is_excluded_from_the_partition() -> Bool {
-  ice40_hx1k_tq144_contacts.differential_inputs_subset == 12
-    && (itemized_contact_total(i: ice40_hx1k_tq144_contacts) +
-        ice40_hx1k_tq144_contacts.differential_inputs_subset) > ice40_hx1k_tq144_contacts.declared_bonded_pins
+  extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_contacts.differential_inputs_subset == 12
+    && (extdeps.programmable_logic.ice40.subject.itemized_contact_total(i: extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_contacts) +
+        extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_contacts.differential_inputs_subset) > extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_contacts.declared_bonded_pins
 }
 
 test fn w_every_population_kind_has_a_distinct_discriminant() -> Bool {
-  fold(all_contact_population_kinds, init: true, f: fn(acc, a) {
-    acc && fold(all_contact_population_kinds, init: 0, f: fn(n, b) {
-      if population_kinds_equal(a: a, b: b) { n + 1 } else { n }
+  fold(product.compute_board.contact_population.all_contact_population_kinds, init: true, f: fn(acc, a) {
+    acc && fold(product.compute_board.contact_population.all_contact_population_kinds, init: 0, f: fn(n, b) {
+      if product.compute_board.contact_population.population_kinds_equal(a: a, b: b) { n + 1 } else { n }
     }) == 1
   })
 }
 
 test fn w_kind_equality_does_not_follow_the_display_prose() -> Bool {
-  !population_kinds_equal(a: VendorGeneralPurposeIo, b: VendorGeneralPurposeSingleEndedIo)
-    && !population_kinds_equal(a: VendorTotalIo, b: VendorDedicatedIo)
-    && population_kinds_equal(a: PlaceableLogicPins, b: PlaceableLogicPins)
-    && population_kind_tag(k: SupplyContacts) != population_kind_tag(k: ReturnContacts)
+  !product.compute_board.contact_population.population_kinds_equal(a: product.compute_board.contact_population.VendorGeneralPurposeIo, b: product.compute_board.contact_population.VendorGeneralPurposeSingleEndedIo)
+    && !product.compute_board.contact_population.population_kinds_equal(a: VendorTotalIo, b: VendorDedicatedIo)
+    && product.compute_board.contact_population.population_kinds_equal(a: product.compute_board.contact_population.PlaceableLogicPins, b: product.compute_board.contact_population.PlaceableLogicPins)
+    && product.compute_board.contact_population.population_kind_tag(k: SupplyContacts) != product.compute_board.contact_population.population_kind_tag(k: ReturnContacts)
 }

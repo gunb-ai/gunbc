@@ -1,12 +1,5 @@
 module test.claim.match_arm_join_disjoint_coproduct_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn maj_satisfying_arm_first_fixture_source() -> String {
   "module maj.probe_a\n\nimport std.types { Int }\n\ntype MajRes\n  = MajResA\n  | MajResB\n\ntype MajOth\n  = MajOthA\n  | MajOthB\n\ntype MajFlag\n  = MajYes\n  | MajNo\n\nfn maj_takes_res(r: MajRes) -> Int {\n  match r {\n    MajResA => 1\n    MajResB => 2\n  }\n}\n\nfn maj_satisfying_arm_first(fl: MajFlag) -> Int {\n  maj_takes_res(r: match fl {\n    MajYes => MajResA\n    MajNo => MajOthA\n  })\n}\n"
@@ -44,29 +37,29 @@ fn maj_matching_ground_element_collection_arms_fixture_source() -> String {
   "module maj.control_collection_green\n\ntype MajFlag\n  = MajYes\n  | MajNo\n\nfn maj_matching_ground_element_collection_arms(fl: MajFlag) -> List<Int> {\n  match fl {\n    MajYes => [1]\n    MajNo => [2]\n  }\n}\n"
 }
 
-test data maj_satisfying_arm_first_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(maj_satisfying_arm_first_fixture_source())), "src/maj_probe_a.rs")
+test data maj_satisfying_arm_first_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_satisfying_arm_first_fixture_source())), "src/maj_probe_a.rs")
 
-test data maj_satisfying_arm_later_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(maj_satisfying_arm_later_fixture_source())), "src/maj_probe_b.rs")
+test data maj_satisfying_arm_later_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_satisfying_arm_later_fixture_source())), "src/maj_probe_b.rs")
 
-test data maj_both_arms_declared_type_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_both_arms_declared_type_fixture_source())), "src/maj_control_same.rs", [], [])
+test data maj_both_arms_declared_type_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_both_arms_declared_type_fixture_source())), "src/maj_control_same.rs", [], [])
 
-test data maj_diverging_arm_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_diverging_arm_fixture_source())), "src/maj_control_diverging.rs", [], [])
+test data maj_diverging_arm_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_diverging_arm_fixture_source())), "src/maj_control_diverging.rs", [], [])
 
-test data maj_optional_carrier_arms_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_optional_carrier_arms_fixture_source())), "src/maj_control_optional.rs", [], [])
+test data maj_optional_carrier_arms_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_optional_carrier_arms_fixture_source())), "src/maj_control_optional.rs", [], [])
 
-test data maj_kernel_arm_mismatch_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(maj_kernel_arm_mismatch_fixture_source())), "src/maj_control_kernel_red.rs")
+test data maj_kernel_arm_mismatch_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_kernel_arm_mismatch_fixture_source())), "src/maj_control_kernel_red.rs")
 
-test data maj_matching_kernel_arms_still_compile: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_matching_kernel_arms_fixture_source())), "src/maj_control_kernel_green.rs", [], [])
+test data maj_matching_kernel_arms_still_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_matching_kernel_arms_fixture_source())), "src/maj_control_kernel_green.rs", [], [])
 
-test data maj_ground_element_collection_mismatch_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(maj_ground_element_collection_mismatch_fixture_source())), "src/maj_control_collection_red.rs")
+test data maj_ground_element_collection_mismatch_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_ground_element_collection_mismatch_fixture_source())), "src/maj_control_collection_red.rs")
 
-test data maj_matching_ground_element_collection_arms_still_compile: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_matching_ground_element_collection_arms_fixture_source())), "src/maj_control_collection_green.rs", [], [])
+test data maj_matching_ground_element_collection_arms_still_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(maj_matching_ground_element_collection_arms_fixture_source())), "src/maj_control_collection_green.rs", [], [])

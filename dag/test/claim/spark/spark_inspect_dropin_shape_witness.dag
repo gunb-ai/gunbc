@@ -1,182 +1,149 @@
 module test.claim.spark.spark_inspect_dropin_shape_witness
-import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA }
 
-import gunbc.spark.spark_ci_step { gunbc_ci_spark_grants_observe_invoke }
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.optional { Present, Absent }
-import std.algebra { length }
-import gunbc.spark.managed_grant_reconcile {
-  SparkInspectDropinShape, SharedInspectDropinShape, PerContainerInspectDropinShape, InspectDropinShapeUnobserved,
-  spark_inspect_grants_to_relocate, spark_retired_dropin_removal_confirmed,
-  spark_retired_shared_inspect_dropin_path, spark_managed_grants_to_install_under, spark_managed_grant_dropin_path,
-  spark_managed_grant_dropin_name,
-  spark_inspect_dropin_shape_of_listing,
-  spark_sudoers_dropin_listing_argv,
-}
-import gunbc.fleet.fleet_multi_principal_probe { spark_standing_hosts }
-import product.host_identity { HostIdentity }
-import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
-import gunbc.fleet.fleet_converge_workflow {
-  SparkGrantsObserve, FleetSshKeyConsumed, FleetSshKeyNotConsumed,
-  fleet_converge_mode_options, fleet_converge_mode_fleet_ssh_key_demand,
-  fleet_converge_spark_target_options, fleet_converge_workflow_mode_wire, fleet_converge_workflow_modes,
-  fleet_converge_spark_grants_observe_step_if, fleet_converge_fleet_ssh_key_step_if,
-}
-import gunbc.spark.managed_access_bootstrap { SparkManagedGrant, InspectServingContainer, SparkGrantOutcome, GrantEnumerated, GrantProbeRefused, spark_managed_grant_sudoers_command }
-import gunbc.spark.retired_serving_container_names { spark_pair_container_name, glm_native_container_name, glm53_staircase_container_name }
-import gunbc.spark.grant_privileged_operation {
-  spark_retired_dropin_removal_lease, admit_retired_dropin_removal, retired_dropin_removal_receipts_missing,
-  spark_confirmed_installs_of, SparkGrantInstallStep, SparkGrantInstallExecuted, GrantReadbackConfirmed,
-  PrivilegedCommandSucceeded, InstallStagedSudoers,
-}
-import gunbc.remote_operation { RemoteStepUnattempted }
-import gunbc.spark.bootstrap_credential { CredentialMaterializationPending }
-import gunbc.instruments.ci_run_step_roster { gunbc_run_step_targets }
-import std.decl_ref { decl_ref, declaration_ref_eq }
 
-fn is_shared_alone(s: SparkInspectDropinShape) -> Bool {
+fn is_shared_alone(s: gunbc.spark.managed_grant_reconcile.SparkInspectDropinShape) -> Bool {
   match s {
-    SharedInspectDropinShape { per_container: pc } => length(pc) == 0
-    PerContainerInspectDropinShape { per_container: _ } => false
-    InspectDropinShapeUnobserved { cause: _ } => false
+    gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: pc } => std.algebra.length(pc) == 0
+    gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: _ } => false
+    gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: _ } => false
   }
 }
 
 test fn w_shared_file_alone_reads_shared_shape() -> Bool {
-  is_shared_alone(s: spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect\ngunbc-enable-linger\ngunbc-reboot\nREADME\n", stderr: ""))
+  is_shared_alone(s: gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect\ngunbc-enable-linger\ngunbc-reboot\nREADME\n", stderr: ""))
 }
 
 test fn w_shared_file_beside_per_container_files_is_residue_not_alone() -> Bool {
-  match spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect\ngunbc-docker-inspect-glm53-staircase\nREADME\n", stderr: "") {
-    SharedInspectDropinShape { per_container: pc } => pc == ["gunbc-docker-inspect-glm53-staircase"]
-    PerContainerInspectDropinShape { per_container: _ } => false
-    InspectDropinShapeUnobserved { cause: _ } => false
+  match gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect\ngunbc-docker-inspect-glm53-staircase\nREADME\n", stderr: "") {
+    gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: pc } => pc == ["gunbc-docker-inspect-glm53-staircase"]
+    gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: _ } => false
+    gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: _ } => false
   }
 }
 
 test fn w_per_container_only_reads_per_container_shape() -> Bool {
-  match spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect-a\ngunbc-docker-inspect-b\ngunbc-reboot\n", stderr: "") {
-    PerContainerInspectDropinShape { per_container: pc } => length(pc) == 2
-    SharedInspectDropinShape { per_container: _ } => false
-    InspectDropinShapeUnobserved { cause: _ } => false
+  match gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect-a\ngunbc-docker-inspect-b\ngunbc-reboot\n", stderr: "") {
+    gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: pc } => std.algebra.length(pc) == 2
+    gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: _ } => false
+    gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: _ } => false
   }
 }
 
 test fn w_unlistable_directory_is_unobserved_not_per_container() -> Bool {
-  match spark_inspect_dropin_shape_of_listing(exit_code: 2, stdout: "", stderr: "ls: cannot open directory '/etc/sudoers.d': Permission denied") {
-    InspectDropinShapeUnobserved { cause: _ } => true
-    SharedInspectDropinShape { per_container: _ } => false
-    PerContainerInspectDropinShape { per_container: _ } => false
+  match gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_of_listing(exit_code: 2, stdout: "", stderr: "ls: cannot open directory '/etc/sudoers.d': Permission denied") {
+    gunbc.spark.managed_grant_reconcile.InspectDropinShapeUnobserved { cause: _ } => true
+    gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: _ } => false
+    gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: _ } => false
   }
 }
 
 test fn w_listing_argv_is_read_only() -> Bool {
-  spark_sudoers_dropin_listing_argv() == ["ls", "-1", "/etc/sudoers.d"]
+  gunbc.spark.managed_grant_reconcile.spark_sudoers_dropin_listing_argv() == ["ls", "-1", "/etc/sudoers.d"]
 }
 
-fn covers(procured: List<HostIdentity>, probed: List<HostIdentity>) -> Bool {
-  length(procured) == length(probed)
+fn covers(procured: std.types.List<product.host_identity.HostIdentity>, probed: std.types.List<product.host_identity.HostIdentity>) -> Bool {
+  std.algebra.length(procured) == std.algebra.length(probed)
     && all(procured, h => count(filter(probed, p => p == h)) == 1)
     && all(probed, h => count(filter(procured, p => p == h)) == 1)
 }
 
 test fn w_probe_roster_is_every_procured_spark() -> Bool {
-  count(spark_standing_hosts) > 0
-    && covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: spark_standing_hosts)
+  count(gunbc.fleet.fleet_multi_principal_probe.spark_standing_hosts) > 0
+    && covers(procured: gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.reserved_identities, probed: gunbc.fleet.fleet_multi_principal_probe.spark_standing_hosts)
 }
 
 test fn w_a_repeated_probe_cannot_replace_a_different_host() -> Bool {
-  match first(spark_standing_hosts) {
-    Absent => false
-    Present { value: h } =>
-      !covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: map(spark_standing_hosts, ignored => h))
+  match first(gunbc.fleet.fleet_multi_principal_probe.spark_standing_hosts) {
+    std.optional.Absent => false
+    std.optional.Present { value: h } =>
+      !covers(procured: gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.reserved_identities, probed: map(gunbc.fleet.fleet_multi_principal_probe.spark_standing_hosts, ignored => h))
   }
 }
 
 test fn red_control_an_empty_probe_list_does_not_cover_the_roster() -> Bool {
-  !covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: [])
+  !covers(procured: gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.reserved_identities, probed: [])
 }
 
 test fn w_group_b_listing_shape_reads_shared_alone() -> Bool {
-  is_shared_alone(s: spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect\ngunbc-enable-linger\ngunbc-ethtool-module-info\ngunbc-reboot\nREADME\n", stderr: ""))
+  is_shared_alone(s: gunbc.spark.managed_grant_reconcile.spark_inspect_dropin_shape_of_listing(exit_code: 0, stdout: "gunbc-docker-inspect\ngunbc-enable-linger\ngunbc-ethtool-module-info\ngunbc-reboot\nREADME\n", stderr: ""))
 }
 
 test fn w_grants_observe_is_a_dispatch_mode() -> Bool {
   let wire = "spark_grants_observe"
-  any(fleet_converge_workflow_modes, m => fleet_converge_workflow_mode_wire(mode: m) == wire)
-    && (any(fleet_converge_mode_options, o => o == wire) == (length(fleet_converge_spark_target_options) > 0))
+  any(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m) == wire)
+    && (any(gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_options, o => o == wire) == (std.algebra.length(gunbc.fleet.fleet_converge_workflow.fleet_converge_spark_target_options) > 0))
 }
 
 test fn w_grants_observe_runs_the_probe_entry() -> Bool {
-  length(filter(gunbc_run_step_targets(), t =>
-    declaration_ref_eq(a: t.declaration, b: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "spark_exact_grant_probe_ci_wet")))) == 1
-    && contains(gunbc_ci_spark_grants_observe_invoke(), "spark_exact_grant_probe_ci_wet")
-    && contains(gunbc_ci_spark_grants_observe_invoke(), "target/spark-exact-grant-probe-receipt.txt")
+  std.algebra.length(filter(gunbc.instruments.ci_run_step_roster.gunbc_run_step_targets(), t =>
+    std.decl_ref.declaration_ref_eq(a: t.declaration, b: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "spark_exact_grant_probe_ci_wet")))) == 1
+    && contains(gunbc.spark.spark_ci_step.gunbc_ci_spark_grants_observe_invoke(), "spark_exact_grant_probe_ci_wet")
+    && contains(gunbc.spark.spark_ci_step.gunbc_ci_spark_grants_observe_invoke(), "target/spark-exact-grant-probe-receipt.txt")
 }
 
 test fn w_grants_observe_step_is_gated_on_its_mode_and_reads_over_the_fleet_key() -> Bool {
-  contains(fleet_converge_spark_grants_observe_step_if, "'spark_grants_observe'")
-    && contains(fleet_converge_fleet_ssh_key_step_if, "'spark_grants_observe'")
-    && match fleet_converge_mode_fleet_ssh_key_demand(mode: SparkGrantsObserve) {
-      FleetSshKeyConsumed => true
-      FleetSshKeyNotConsumed => false
+  contains(gunbc.fleet.fleet_converge_workflow.fleet_converge_spark_grants_observe_step_if, "'spark_grants_observe'")
+    && contains(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_ssh_key_step_if, "'spark_grants_observe'")
+    && match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_fleet_ssh_key_demand(mode: gunbc.fleet.fleet_converge_workflow.SparkGrantsObserve) {
+      gunbc.fleet.fleet_converge_workflow.FleetSshKeyConsumed => true
+      gunbc.fleet.fleet_converge_workflow.FleetSshKeyNotConsumed => false
     }
 }
 
-fn listing_of(grants: List<SparkManagedGrant>) -> SparkGrantOutcome {
-  GrantEnumerated { listing: join(map(grants, g => join(["    (root) NOPASSWD: ", spark_managed_grant_sudoers_command(grant: g) as String], "")), "\n") }
+fn listing_of(grants: std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant>) -> gunbc.spark.managed_access_bootstrap.SparkGrantOutcome {
+  gunbc.spark.managed_access_bootstrap.GrantEnumerated { listing: join(map(grants, g => join(["    (root) NOPASSWD: ", gunbc.spark.managed_access_bootstrap.spark_managed_grant_sudoers_command(grant: g) as String], "")), "\n") }
 }
 
-fn inspect_pair() -> SparkManagedGrant { InspectServingContainer { container: spark_pair_container_name } }
-fn inspect_native() -> SparkManagedGrant { InspectServingContainer { container: glm_native_container_name } }
-fn inspect_stair() -> SparkManagedGrant { InspectServingContainer { container: glm53_staircase_container_name } }
+fn inspect_pair() -> gunbc.spark.managed_access_bootstrap.SparkManagedGrant { gunbc.spark.managed_access_bootstrap.InspectServingContainer { container: gunbc.spark.retired_serving_container_names.spark_pair_container_name } }
+fn inspect_native() -> gunbc.spark.managed_access_bootstrap.SparkManagedGrant { gunbc.spark.managed_access_bootstrap.InspectServingContainer { container: gunbc.spark.retired_serving_container_names.glm_native_container_name } }
+fn inspect_stair() -> gunbc.spark.managed_access_bootstrap.SparkManagedGrant { gunbc.spark.managed_access_bootstrap.InspectServingContainer { container: gunbc.spark.retired_serving_container_names.glm53_staircase_container_name } }
 
-fn names_of(gs: List<SparkManagedGrant>) -> List<String> {
-  map(gs, g => spark_managed_grant_dropin_name(grant: g) as String)
+fn names_of(gs: std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant>) -> std.types.List<String> {
+  map(gs, g => gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_name(grant: g) as String)
 }
 
-fn has(gs: List<SparkManagedGrant>, g: SparkManagedGrant) -> Bool {
-  any(names_of(gs: gs), n => n == (spark_managed_grant_dropin_name(grant: g) as String))
+fn has(gs: std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant>, g: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> Bool {
+  any(names_of(gs: gs), n => n == (gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_name(grant: g) as String))
 }
 
-data all_three_names: List<String> = ["gunbc-docker-inspect-glm-native-tp4", "gunbc-docker-inspect-gunbc-glm53-stair-tp4", "gunbc-docker-inspect-gunbc-spark-pair"]
+data all_three_names: std.types.List<String> = ["gunbc-docker-inspect-glm-native-tp4", "gunbc-docker-inspect-gunbc-glm53-stair-tp4", "gunbc-docker-inspect-gunbc-spark-pair"]
 
 test fn w_shared_present_relocates_the_held_inspect_grants() -> Bool {
-  names_of(gs: spark_inspect_grants_to_relocate(outcome: listing_of(grants: [inspect_native()]), shape: SharedInspectDropinShape { per_container: [] }))
+  names_of(gs: gunbc.spark.managed_grant_reconcile.spark_inspect_grants_to_relocate(outcome: listing_of(grants: [inspect_native()]), shape: gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: [] }))
     == ["gunbc-docker-inspect-glm-native-tp4"]
-    && length(spark_inspect_grants_to_relocate(outcome: listing_of(grants: [inspect_native()]), shape: PerContainerInspectDropinShape { per_container: all_three_names })) == 0
+    && std.algebra.length(gunbc.spark.managed_grant_reconcile.spark_inspect_grants_to_relocate(outcome: listing_of(grants: [inspect_native()]), shape: gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: all_three_names })) == 0
 }
 
 test fn red_control_unread_listing_relocates_nothing() -> Bool {
-  length(spark_inspect_grants_to_relocate(
-    outcome: GrantProbeRefused { cause: "the grant probe leg never ran" },
-    shape: SharedInspectDropinShape { per_container: [] },
+  std.algebra.length(gunbc.spark.managed_grant_reconcile.spark_inspect_grants_to_relocate(
+    outcome: gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: "the grant probe leg never ran" },
+    shape: gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: [] },
   )) == 0
 }
 
 test fn red_control_not_held_unadmitted_inspect_grant_is_never_installed() -> Bool {
   let outcome = listing_of(grants: [inspect_native()])
-  !has(gs: spark_inspect_grants_to_relocate(outcome: outcome, shape: SharedInspectDropinShape { per_container: [] }), g: inspect_pair())
-    && !has(gs: spark_managed_grants_to_install_under(outcome: outcome, basis: []), g: inspect_pair())
+  !has(gs: gunbc.spark.managed_grant_reconcile.spark_inspect_grants_to_relocate(outcome: outcome, shape: gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: [] }), g: inspect_pair())
+    && !has(gs: gunbc.spark.managed_grant_reconcile.spark_managed_grants_to_install_under(outcome: outcome, basis: []), g: inspect_pair())
 }
 
 test fn red_control_no_confirmed_installs_no_removal_admission() -> Bool {
-  let missing = map(retired_dropin_removal_receipts_missing(host: fixture_handle(key: SyntheticFixtureHostA), attempt: "a" as NonEmptyStr, confirmed: []), p => p as String)
-  (match admit_retired_dropin_removal(host: fixture_handle(key: SyntheticFixtureHostA), attempt: "a" as NonEmptyStr, confirmed: []) { Absent => true  Present { value: _ } => false })
+  let missing = map(gunbc.spark.grant_privileged_operation.retired_dropin_removal_receipts_missing(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA), attempt: "a" as std.types.NonEmptyStr, confirmed: []), p => p as String)
+  (match gunbc.spark.grant_privileged_operation.admit_retired_dropin_removal(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA), attempt: "a" as std.types.NonEmptyStr, confirmed: []) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-glm-native-tp4")
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-gunbc-spark-pair")
     && any(missing, p => p == "/etc/sudoers.d/gunbc-docker-inspect-gunbc-glm53-stair-tp4")
 }
 
-fn raw_success_step(g: SparkManagedGrant) -> SparkGrantInstallStep {
-  SparkGrantInstallStep {
-    outcome: SparkGrantInstallExecuted {
-      host: fixture_handle(key: SyntheticFixtureHostA),
+fn raw_success_step(g: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> gunbc.spark.grant_privileged_operation.SparkGrantInstallStep {
+  gunbc.spark.grant_privileged_operation.SparkGrantInstallStep {
+    outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallExecuted {
+      host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA),
       grant: g,
       standings: [],
-      privileged: [PrivilegedCommandSucceeded { command: InstallStagedSudoers { staged_path: "/tmp/s" as NonEmptyStr, dropin_path: spark_managed_grant_dropin_path(grant: g) } }],
-      readback: GrantReadbackConfirmed,
-      cleanup: RemoteStepUnattempted { identity: "cleanup" as NonEmptyStr },
+      privileged: [gunbc.spark.grant_privileged_operation.PrivilegedCommandSucceeded { command: gunbc.spark.grant_privileged_operation.InstallStagedSudoers { staged_path: "/tmp/s" as std.types.NonEmptyStr, dropin_path: gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_path(grant: g) } }],
+      readback: gunbc.spark.grant_privileged_operation.GrantReadbackConfirmed,
+      cleanup: gunbc.remote_operation.RemoteStepUnattempted { identity: "cleanup" as std.types.NonEmptyStr },
     },
     confirmed: none,
   }
@@ -184,20 +151,20 @@ fn raw_success_step(g: SparkManagedGrant) -> SparkGrantInstallStep {
 
 test fn red_control_three_raw_successful_installs_mint_no_admission() -> Bool {
   let steps = [raw_success_step(g: inspect_pair()), raw_success_step(g: inspect_native()), raw_success_step(g: inspect_stair())]
-  length(spark_confirmed_installs_of(steps: steps)) == 0
-    && match admit_retired_dropin_removal(host: fixture_handle(key: SyntheticFixtureHostA), attempt: "spark-grant-install-ci" as NonEmptyStr, confirmed: spark_confirmed_installs_of(steps: steps)) {
-      Absent => true
-      Present { value: _ } => false
+  std.algebra.length(gunbc.spark.grant_privileged_operation.spark_confirmed_installs_of(steps: steps)) == 0
+    && match gunbc.spark.grant_privileged_operation.admit_retired_dropin_removal(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA), attempt: "spark-grant-install-ci" as std.types.NonEmptyStr, confirmed: gunbc.spark.grant_privileged_operation.spark_confirmed_installs_of(steps: steps)) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
 test fn w_removal_readback_requires_the_file_gone_and_every_inspect_grant_held() -> Bool {
-  spark_retired_dropin_removal_confirmed(outcome: listing_of(grants: [inspect_pair(), inspect_native(), inspect_stair()]), shape: PerContainerInspectDropinShape { per_container: all_three_names })
-    && !spark_retired_dropin_removal_confirmed(outcome: listing_of(grants: [inspect_pair(), inspect_stair()]), shape: PerContainerInspectDropinShape { per_container: all_three_names })
-    && !spark_retired_dropin_removal_confirmed(outcome: listing_of(grants: [inspect_pair(), inspect_native(), inspect_stair()]), shape: SharedInspectDropinShape { per_container: all_three_names })
+  gunbc.spark.managed_grant_reconcile.spark_retired_dropin_removal_confirmed(outcome: listing_of(grants: [inspect_pair(), inspect_native(), inspect_stair()]), shape: gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: all_three_names })
+    && !gunbc.spark.managed_grant_reconcile.spark_retired_dropin_removal_confirmed(outcome: listing_of(grants: [inspect_pair(), inspect_stair()]), shape: gunbc.spark.managed_grant_reconcile.PerContainerInspectDropinShape { per_container: all_three_names })
+    && !gunbc.spark.managed_grant_reconcile.spark_retired_dropin_removal_confirmed(outcome: listing_of(grants: [inspect_pair(), inspect_native(), inspect_stair()]), shape: gunbc.spark.managed_grant_reconcile.SharedInspectDropinShape { per_container: all_three_names })
 }
 
 test fn w_removal_lease_names_exactly_the_canonical_dropin() -> Bool {
-  (spark_retired_shared_inspect_dropin_path() as String) == "/etc/sudoers.d/gunbc-docker-inspect"
-    && contains(spark_retired_dropin_removal_lease(host: fixture_handle(key: SyntheticFixtureHostA), administrator: CredentialMaterializationPending, attempt_identity: "a" as NonEmptyStr).purpose as String, spark_retired_shared_inspect_dropin_path() as String)
+  (gunbc.spark.managed_grant_reconcile.spark_retired_shared_inspect_dropin_path() as String) == "/etc/sudoers.d/gunbc-docker-inspect"
+    && contains(gunbc.spark.grant_privileged_operation.spark_retired_dropin_removal_lease(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA), administrator: gunbc.spark.bootstrap_credential.CredentialMaterializationPending, attempt_identity: "a" as std.types.NonEmptyStr).purpose as String, gunbc.spark.managed_grant_reconcile.spark_retired_shared_inspect_dropin_path() as String)
 }

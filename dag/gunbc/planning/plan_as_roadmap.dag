@@ -1,159 +1,150 @@
 module gunbc.planning.plan_as_roadmap
 
-import gunbc.planning.ledger { operator_piece }
-import std.types { String, Bool, List, Map, NonEmptyStr, FilePath }
-import gunbc.source_layout { layout_module_storage_path }
-import gunbc.planning.piece { MintedIdentity, owner_text, Creates, Changes, SeedClaims, NativeTyped, Piece, PieceId, Check, Tests, Approval, TestsThatExist, TestsOwed }
-import gunbc.planning.plan { plan }
-import gunbc.planning.plan_identity { PieceIdentity, piece_identities }
-import gunbc.roadmap.roadmap_model { Pointer, RoadmapNode, RoadmapEdge, RoadmapNodeId, AdmittedRoot, NotDispatchable, Dispatchable, ManualAcceptance, WorkItemDispatch }
-import gunbc.roadmap.roadmap_status { piece_ticket, ticket_reference, PlainLine, TicketLine }
-import gunbc.roadmap.roadmap_execution_contract { not_agent_work_execution, OperatorExclusiveMode, WorkItemExecutionContract, ExecutionContractUnspecified, ValidationOperation, GunbcClaimValidation, agent_execution_contract }
 
 fn piece_source_hint(module_path: String) -> String {
   if starts_with(module_path, "v1.") {
     ""
   } else {
-    match layout_module_storage_path(module: module_path) {
+    match gunbc.source_layout.layout_module_storage_path(module: module_path) {
       Present { value: path } => path
       Absent => ""
     }
   }
 }
 
-fn carrier_pointer(label: String, module_path: String, acc: List<Pointer>) -> List<Pointer> {
+fn carrier_pointer(label: String, module_path: String, acc: std.types.List<gunbc.roadmap.roadmap_model.Pointer>) -> std.types.List<gunbc.roadmap.roadmap_model.Pointer> {
   let path = piece_source_hint(module_path: module_path)
-  if path == "" { acc } else { concat(acc, [Pointer { label: label, path: path }]) }
+  if path == "" { acc } else { concat(acc, [gunbc.roadmap.roadmap_model.Pointer { label: label, path: path }]) }
 }
 
-fn carriers_of(p: Piece) -> List<Pointer> {
+fn carriers_of(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.roadmap.roadmap_model.Pointer> {
   let produced = fold(p.produces, init: [], f: (acc, product) => match product {
-    Creates { module_path } => carrier_pointer(label: "creates", module_path: module_path as String, acc: acc)
-    Changes { declaration } => carrier_pointer(label: ticket_reference(ref: declaration), module_path: declaration.module_path as String, acc: acc)
+    gunbc.planning.piece.Creates { module_path } => carrier_pointer(label: "creates", module_path: module_path as String, acc: acc)
+    gunbc.planning.piece.Changes { declaration } => carrier_pointer(label: gunbc.roadmap.roadmap_status.ticket_reference(ref: declaration), module_path: declaration.module_path as String, acc: acc)
   })
   concat(produced, fold(p.checks, init: [], f: (acc, c) => match c {
-    Tests { route: _, subject: TestsThatExist { anchor } } =>
-      carrier_pointer(label: ticket_reference(ref: anchor), module_path: anchor.module_path as String, acc: acc)
-    Tests { route: _, subject: TestsOwed { module_path } } =>
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsThatExist { anchor } } =>
+      carrier_pointer(label: gunbc.roadmap.roadmap_status.ticket_reference(ref: anchor), module_path: anchor.module_path as String, acc: acc)
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsOwed { module_path } } =>
       carrier_pointer(label: "owed", module_path: module_path as String, acc: acc)
-    Approval { principal } =>
-      carrier_pointer(label: ticket_reference(ref: principal), module_path: principal.module_path as String, acc: acc)
+    gunbc.planning.piece.Approval { principal } =>
+      carrier_pointer(label: gunbc.roadmap.roadmap_status.ticket_reference(ref: principal), module_path: principal.module_path as String, acc: acc)
   }))
 }
 
-fn validations_of(p: Piece) -> List<ValidationOperation> {
+fn validations_of(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation> {
   fold(p.checks, init: [], f: (acc, c) => match c {
-    Tests { route, subject } => {
+    gunbc.planning.piece.Tests { route, subject } => {
       let name = match subject {
-        TestsThatExist { anchor } => anchor.module_path as String
-        TestsOwed { module_path } => module_path as String
+        gunbc.planning.piece.TestsThatExist { anchor } => anchor.module_path as String
+        gunbc.planning.piece.TestsOwed { module_path } => module_path as String
       }
       let function = match subject {
-        TestsThatExist { anchor } => anchor.decl_name as NonEmptyStr
-        TestsOwed { module_path: _ } => "all" as NonEmptyStr
+        gunbc.planning.piece.TestsThatExist { anchor } => anchor.decl_name as std.types.NonEmptyStr
+        gunbc.planning.piece.TestsOwed { module_path: _ } => "all" as std.types.NonEmptyStr
       }
       let entry = match route {
-        NativeTyped => concat("src/", join(split(name, "."), "/"), ".dag")
-        SeedClaims => concat("dag/", join(split(name, "."), "/"), ".dag")
+        gunbc.planning.piece.NativeTyped => concat("src/", join(split(name, "."), "/"), ".dag")
+        gunbc.planning.piece.SeedClaims => concat("dag/", join(split(name, "."), "/"), ".dag")
       }
-      concat(acc, [GunbcClaimValidation { entry: entry as FilePath, function: function }])
+      concat(acc, [gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry: entry as std.types.FilePath, function: function }])
     }
-    Approval { principal: _ } => acc
+    gunbc.planning.piece.Approval { principal: _ } => acc
   })
 }
 
-fn execution_of(p: Piece) -> WorkItemExecutionContract {
+fn execution_of(p: gunbc.planning.piece.Piece) -> gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract {
   let validations = validations_of(p: p)
-  if operator_piece(p: p) { not_agent_work_execution(mode: OperatorExclusiveMode) }
-  else if count(validations) == 0 { ExecutionContractUnspecified }
-  else { agent_execution_contract(validations: validations, extra_capabilities: []) }
+  if gunbc.planning.ledger.operator_piece(p: p) { gunbc.roadmap.roadmap_execution_contract.not_agent_work_execution(mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode) }
+  else if count(validations) == 0 { gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified }
+  else { gunbc.roadmap.roadmap_execution_contract.agent_execution_contract(validations: validations, extra_capabilities: []) }
 }
 
-fn dispatch_of(p: Piece) -> WorkItemDispatch {
-  if count(p.checks) == 0 || operator_piece(p: p) { NotDispatchable }
-  else { Dispatchable { repo: "gunbc", acceptance: ManualAcceptance } }
+fn dispatch_of(p: gunbc.planning.piece.Piece) -> gunbc.roadmap.roadmap_model.WorkItemDispatch {
+  if count(p.checks) == 0 || gunbc.planning.ledger.operator_piece(p: p) { gunbc.roadmap.roadmap_model.NotDispatchable }
+  else { gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance } }
 }
 
 
-fn identity_index() -> Map<String, PieceIdentity> {
-  let empty: Map<String, PieceIdentity> = empty_map()
-  fold(piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id as String, value: row))
+fn identity_index() -> std.types.Map<String, gunbc.planning.plan_identity.PieceIdentity> {
+  let empty: std.types.Map<String, gunbc.planning.plan_identity.PieceIdentity> = empty_map()
+  fold(gunbc.planning.plan_identity.piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id as String, value: row))
 }
 
-fn identity_of(id: String, identities: Map<String, PieceIdentity>) -> MintedIdentity {
+fn identity_of(id: String, identities: std.types.Map<String, gunbc.planning.plan_identity.PieceIdentity>) -> gunbc.planning.piece.MintedIdentity {
   match map_get(identities, id) {
-    Present { value: row } => (row.identity as String) as MintedIdentity
-    Absent => join(["unminted:", id], "") as MintedIdentity
+    Present { value: row } => (row.identity as String) as gunbc.planning.piece.MintedIdentity
+    Absent => join(["unminted:", id], "") as gunbc.planning.piece.MintedIdentity
   }
 }
 
-fn owner_of(id: String, identities: Map<String, PieceIdentity>) -> String {
+fn owner_of(id: String, identities: std.types.Map<String, gunbc.planning.plan_identity.PieceIdentity>) -> String {
   match map_get(identities, id) {
-    Present { value: row } => owner_text(owner: row.owner)
+    Present { value: row } => gunbc.planning.piece.owner_text(owner: row.owner)
     Absent => ""
   }
 }
 
-fn node_of(p: Piece) -> RoadmapNode {
-  RoadmapNode {
-    identity: (p.identity as String) as MintedIdentity,
-    node: (p.id as String) as RoadmapNodeId,
-    line: TicketLine { ticket: piece_ticket(p: p) },
+fn node_of(p: gunbc.planning.piece.Piece) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: (p.identity as String) as gunbc.planning.piece.MintedIdentity,
+    node: (p.id as String) as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: gunbc.roadmap.roadmap_status.piece_ticket(p: p) },
     carriers: carriers_of(p: p),
     dispatch: dispatch_of(p: p),
     execution: execution_of(p: p),
-    owner: owner_text(owner: p.owner),
-    parent: Present { value: AdmittedRoot },
+    owner: gunbc.planning.piece.owner_text(owner: p.owner),
+    parent: Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot },
   }
 }
 
-fn closed_node_of(id: String, identities: Map<String, PieceIdentity>) -> RoadmapNode {
-  RoadmapNode {
+fn closed_node_of(id: String, identities: std.types.Map<String, gunbc.planning.plan_identity.PieceIdentity>) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
     identity: identity_of(id: id, identities: identities),
-    node: id as RoadmapNodeId,
-    line: PlainLine { content: id },
+    node: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.PlainLine { content: id },
     carriers: [],
-    dispatch: NotDispatchable,
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.NotDispatchable,
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: owner_of(id: id, identities: identities),
-    parent: Present { value: AdmittedRoot },
+    parent: Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot },
   }
 }
 
-fn plan_roadmap_node_ids() -> List<RoadmapNodeId> {
+fn plan_roadmap_node_ids() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   concat(
-    map(plan.pieces, p => (p.id as String) as RoadmapNodeId),
-    map(piece_identities, row => (row.id as String) as RoadmapNodeId),
+    map(gunbc.planning.plan.plan.pieces, p => (p.id as String) as gunbc.roadmap.roadmap_model.RoadmapNodeId),
+    map(gunbc.planning.plan_identity.piece_identities, row => (row.id as String) as gunbc.roadmap.roadmap_model.RoadmapNodeId),
   )
 }
 
-fn build_plan_nodes() -> List<RoadmapNode> {
+fn build_plan_nodes() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   let identities = identity_index()
   concat(
-    map(plan.pieces, p => node_of(p: p)),
-    map(piece_identities, row => closed_node_of(id: row.id as String, identities: identities)),
+    map(gunbc.planning.plan.plan.pieces, p => node_of(p: p)),
+    map(gunbc.planning.plan_identity.piece_identities, row => closed_node_of(id: row.id as String, identities: identities)),
   )
 }
 
-fn build_plan_edges() -> List<RoadmapEdge> {
-  fold(plan.pieces, init: [], f: (acc, p) => {
-    concat(acc, map(p.needs, n => RoadmapEdge { child: (p.id as String) as RoadmapNodeId, parent: (n as String) as RoadmapNodeId }))
+fn build_plan_edges() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
+  fold(gunbc.planning.plan.plan.pieces, init: [], f: (acc, p) => {
+    concat(acc, map(p.needs, n => gunbc.roadmap.roadmap_model.RoadmapEdge { child: (p.id as String) as gunbc.roadmap.roadmap_model.RoadmapNodeId, parent: (n as String) as gunbc.roadmap.roadmap_model.RoadmapNodeId }))
   })
 }
 
-data projected_nodes: List<RoadmapNode> = build_plan_nodes()
-data projected_edges: List<RoadmapEdge> = build_plan_edges()
+data projected_nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> = build_plan_nodes()
+data projected_edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge> = build_plan_edges()
 
-fn build_plan_identities_by_name() -> Map<String, MintedIdentity> {
-  let empty: Map<String, MintedIdentity> = empty_map()
-  fold(projected_nodes, init: empty, f: (acc, n) => map_insert(m: acc, key: n.node as String, value: (n.identity as String) as MintedIdentity))
+fn build_plan_identities_by_name() -> std.types.Map<String, gunbc.planning.piece.MintedIdentity> {
+  let empty: std.types.Map<String, gunbc.planning.piece.MintedIdentity> = empty_map()
+  fold(projected_nodes, init: empty, f: (acc, n) => map_insert(m: acc, key: n.node as String, value: (n.identity as String) as gunbc.planning.piece.MintedIdentity))
 }
 
-data projected_identities_by_name: Map<String, MintedIdentity> = build_plan_identities_by_name()
+data projected_identities_by_name: std.types.Map<String, gunbc.planning.piece.MintedIdentity> = build_plan_identities_by_name()
 
-fn plan_roadmap_node_identity(node: RoadmapNodeId) -> MintedIdentity? {
+fn plan_roadmap_node_identity(node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> gunbc.planning.piece.MintedIdentity? {
   map_get(projected_identities_by_name, node as String)
 }
 
-fn plan_roadmap_nodes() -> List<RoadmapNode> { projected_nodes }
-fn plan_roadmap_edges() -> List<RoadmapEdge> { projected_edges }
+fn plan_roadmap_nodes() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> { projected_nodes }
+fn plan_roadmap_edges() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge> { projected_edges }

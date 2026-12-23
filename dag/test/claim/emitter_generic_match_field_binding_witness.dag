@@ -1,20 +1,14 @@
 module test.claim.emitter_generic_match_field_binding_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+fn w_generic_optional_field_binding_from_a_parameter_realizes_the_cast() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module genmbind_a\nimport std.types { String, Bool, NonEmptyStr }\n\nfn use_c(p: Optional<NonEmptyStr>) -> String {\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_a: String = use_c(p: Present { value: \"a\" as NonEmptyStr })\n")), "src/genmbind_a.rs", ["Some(v) => v.clone()"], ["compile_error!"])
 }
-fn w_generic_optional_field_binding_from_a_parameter_realizes_the_cast() -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module genmbind_a\nimport std.types { String, Bool, NonEmptyStr }\n\nfn use_c(p: Optional<NonEmptyStr>) -> String {\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_a: String = use_c(p: Present { value: \"a\" as NonEmptyStr })\n")), "src/genmbind_a.rs", ["Some(v) => v.clone()"], ["compile_error!"])
+fn w_generic_optional_field_binding_from_an_fn_return_realizes_the_cast() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module genmbind_b\nimport std.types { String, Bool, NonEmptyStr }\n\nfn opt_b(b: Bool) -> Optional<NonEmptyStr> {\n  if b { Present { value: \"x\" as NonEmptyStr } } else { Present { value: \"y\" as NonEmptyStr } }\n}\n\nfn use_b(b: Bool) -> String {\n  let p = opt_b(b: b)\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_b: String = use_b(b: true)\n")), "src/genmbind_b.rs", ["Some(v) => v.clone()"], ["compile_error!"])
 }
-fn w_generic_optional_field_binding_from_an_fn_return_realizes_the_cast() -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module genmbind_b\nimport std.types { String, Bool, NonEmptyStr }\n\nfn opt_b(b: Bool) -> Optional<NonEmptyStr> {\n  if b { Present { value: \"x\" as NonEmptyStr } } else { Present { value: \"y\" as NonEmptyStr } }\n}\n\nfn use_b(b: Bool) -> String {\n  let p = opt_b(b: b)\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_b: String = use_b(b: true)\n")), "src/genmbind_b.rs", ["Some(v) => v.clone()"], ["compile_error!"])
+fn w_nongeneric_enum_field_binding_still_emits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module genmbind_g\nimport std.types { String, Bool, NonEmptyStr }\n\ntype GEnum = GOne { value: NonEmptyStr } | GOther\n\ndata g_one: GEnum = GOne { value: \"g\" as NonEmptyStr }\n\nfn use_g(e: GEnum) -> String {\n  match e {\n    GOne { value: v } => v as String\n    GOther => \"other\"\n  }\n}\n\ndata emit_hook_g: String = use_g(e: g_one)\n")), "src/genmbind_g.rs", ["v.clone()"], ["compile_error!"])
 }
-fn w_nongeneric_enum_field_binding_still_emits() -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module genmbind_g\nimport std.types { String, Bool, NonEmptyStr }\n\ntype GEnum = GOne { value: NonEmptyStr } | GOther\n\ndata g_one: GEnum = GOne { value: \"g\" as NonEmptyStr }\n\nfn use_g(e: GEnum) -> String {\n  match e {\n    GOne { value: v } => v as String\n    GOther => \"other\"\n  }\n}\n\ndata emit_hook_g: String = use_g(e: g_one)\n")), "src/genmbind_g.rs", ["v.clone()"], ["compile_error!"])
-}
-fn w_generic_callee_field_binding_realizes_the_cast() -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module genmbind_c\nimport std.types { String, Bool, NonEmptyStr }\n\nfn f<T>(x: T) -> Optional<T> {\n  Present { value: x }\n}\n\nfn use_c(x: NonEmptyStr) -> String {\n  let p = f(x: x)\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_c: String = use_c(x: \"c\" as NonEmptyStr)\n")), "src/genmbind_c.rs", ["Some(v) => v.clone()"], ["compile_error!"])
+fn w_generic_callee_field_binding_realizes_the_cast() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module genmbind_c\nimport std.types { String, Bool, NonEmptyStr }\n\nfn f<T>(x: T) -> Optional<T> {\n  Present { value: x }\n}\n\nfn use_c(x: NonEmptyStr) -> String {\n  let p = f(x: x)\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_c: String = use_c(x: \"c\" as NonEmptyStr)\n")), "src/genmbind_c.rs", ["Some(v) => v.clone()"], ["compile_error!"])
 }

@@ -1,38 +1,29 @@
 module extdeps.tools.sha512sum
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.algebra { trim }
 
-import std.types { NonEmptyStr, Bool, FilePath, Unit }
-import std.content_hash { Sha512Digest, sha512_hex_digest }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceCoreutils }
-import extdeps.crypto.hash
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/coreutils/manual/coreutils.html"
   }
 }
 
-fn sha512sum_program() -> ProgramIdentity = cataloged_program(invocation: "sha512sum")
+fn sha512sum_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "sha512sum")
 
-data sha512sum_cli_tool: CliTool = CliTool {
+data sha512sum_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: sha512sum_program(),
   min_version: none,
-  installable_via: [SourceCoreutils],
+  installable_via: [extdeps.tools.SourceCoreutils],
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.sha512sum",
       decl_name: "sha512sum_cli_tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.sha512sum.extdeps_external_authority_anchor,
@@ -42,7 +33,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 service sha512sum.Sha512 {
   operation DigestFile {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output {
       stdout: String from "stdout"
       success: Bool from "exit_success"
@@ -57,26 +48,26 @@ service sha512sum.Sha512 {
 }
 
 type Sha512FileObservation
-  = Sha512FileObserved { digest: Sha512Digest }
-  | Sha512FileObservationRefused { cause: NonEmptyStr }
+  = Sha512FileObserved { digest: std.content_hash.Sha512Digest }
+  | Sha512FileObservationRefused { cause: std.types.NonEmptyStr }
 
-fn sha512sum_observe_file(path: FilePath) -> Sha512FileObservation {
+fn sha512sum_observe_file(path: std.types.FilePath) -> Sha512FileObservation {
   let read = sha512sum.Sha512.DigestFile(path: path)
   if !read.success {
-    Sha512FileObservationRefused { cause: "sha512sum DigestFile failed" as NonEmptyStr }
+    Sha512FileObservationRefused { cause: "sha512sum DigestFile failed" as std.types.NonEmptyStr }
   } else {
-    match split(s: trim(read.stdout), delimiter: " ") |> first {
+    match split(s: std.algebra.trim(read.stdout), delimiter: " ") |> first {
       Present { value: hex } =>
-        match sha512_hex_digest(hex: hex) {
+        match std.content_hash.sha512_hex_digest(hex: hex) {
           Present { value: digest } => Sha512FileObserved { digest: digest }
           Absent =>
             Sha512FileObservationRefused {
-              cause: "sha512sum stdout hex failed Sha512Digest refinement" as NonEmptyStr,
+              cause: "sha512sum stdout hex failed Sha512Digest refinement" as std.types.NonEmptyStr,
             }
         }
       Absent =>
         Sha512FileObservationRefused {
-          cause: "sha512sum stdout empty" as NonEmptyStr,
+          cause: "sha512sum stdout empty" as std.types.NonEmptyStr,
         }
     }
   }

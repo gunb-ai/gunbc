@@ -1,61 +1,48 @@
 module test.claim.declared_type_inhabitance_list_element_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_count,
-  rows_all,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  severity_either,
-  cmp_at_least,
-  cmp_eq, measure_occurrences,
-}
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
 data kernel_at_structured_source: String = "module probe_inhabit_nega\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn probe() -> List<Rel> { [7] }\n"
 
-test fn w_plain_kernel_at_declared_list_element_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(kernel_at_structured_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_plain_kernel_at_declared_list_element_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_at_structured_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data payload_at_parent_source: String = "module probe_inhabit_negb\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn mk_inner() -> Inner { Inner { v: 1 } }\nfn probe() -> List<Rel> { [mk_inner()] }\n"
 
-test fn w_arm_payload_where_parent_declared_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(payload_at_parent_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_arm_payload_where_parent_declared_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(payload_at_parent_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data inhabiting_member_source: String = "module probe_inhabit_pos\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn probe() -> List<Rel> { [SameRev] }\n"
 
-test fn w_declared_coproduct_member_is_accepted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(inhabiting_member_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_declared_coproduct_member_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(inhabiting_member_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data undefined_name_source: String = "module probe_inhabit_reach\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn probe() -> List<Rel> { [nosuchname_zzz_probe] }\n"
 
 data defined_name_source: String = "module probe_inhabit_reach_ok\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn mk() -> Rel { SameRev }\nfn probe() -> List<Rel> { [mk()] }\n"
 
-test fn w_undefined_name_at_the_list_element_position_still_refuses() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
+test fn w_undefined_name_at_the_list_element_position_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(undefined_name_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(undefined_name_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test fn w_reachability_control_discriminates_on_the_name() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
+test fn w_reachability_control_discriminates_on_the_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(defined_name_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(defined_name_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
 data optional_carrier_source: String = "module probe_inhabit_opt\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn maybe() -> Rel? { none }\nfn probe() -> List<Rel?> { [maybe()] }\n"
 
-test fn w_optional_carrier_is_undecidable_not_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(optional_carrier_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_optional_carrier_is_undecidable_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optional_carrier_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

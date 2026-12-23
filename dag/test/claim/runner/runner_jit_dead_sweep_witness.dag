@@ -1,95 +1,75 @@
 module test.claim.runner.runner_jit_dead_sweep_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat, nat_range_inclusive }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import std.algebra { string_contains }
-import product.host_identity { HostIdentity }
-import extdeps.github.ci_runner { GitHubSelfHostedRunnerRegistration, GitHubRunnerRegistrationStatus, GitHubRunnerOnline, GitHubRunnerOffline }
-import gunbc.fleet.fleet_runner_connectivity {
-  OrganizationRunnerRosterEvidence, RosterObserved, RosterObservedPartial, RosterReadUnavailable,
-}
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_jit_dead_sweep {
-  JitMainPid, JitCurrentIncarnation, MainPidKnown, MainPidUnreadable,
-  JitDeadRow, JitDeadSweep, JitDeadSweepSelected, JitDeadSweepRefused,
-  SweepRosterIncomplete, SweepRosterUnavailable, SweepHostSlotsUnresolved,
-  jit_dead_registration_sweep, jit_row_is_dead, jit_row_is_retired_selection,
-  jit_sweep_selected_names, jit_sweep_host_count, jit_retired_prefix_of,
-  jit_dead_sweep_parse_dispatch_input, JitDispatchInputParse, Parsed, Malformed,
-  jit_dead_sweep_report_lines,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data swept_host: HostIdentity = "fox"
-data retired_old_host_prefix: NonEmptyStr = "oldhost-"
+data swept_host: product.host_identity.HostIdentity = "fox"
+data retired_old_host_prefix: std.types.NonEmptyStr = "oldhost-"
 
-fn swept_slots() -> List<RunnerSlotIdentity> {
+fn swept_slots() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   [
-    RunnerSlotIdentity { host: swept_host, slot_index: 1 },
-    RunnerSlotIdentity { host: swept_host, slot_index: 2 },
-    RunnerSlotIdentity { host: swept_host, slot_index: 3 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: swept_host, slot_index: 1 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: swept_host, slot_index: 2 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: swept_host, slot_index: 3 },
   ]
 }
 
-fn swept_current() -> List<JitCurrentIncarnation> {
+fn swept_current() -> std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation> {
   [
-    JitCurrentIncarnation { slot_index: 1, main_pid: MainPidKnown { pid: 555 } },
-    JitCurrentIncarnation { slot_index: 2, main_pid: MainPidKnown { pid: 9999 } },
-    JitCurrentIncarnation { slot_index: 3, main_pid: MainPidUnreadable },
+    gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation { slot_index: 1, main_pid: gunbc.runner.runner_jit_dead_sweep.MainPidKnown { pid: 555 } },
+    gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation { slot_index: 2, main_pid: gunbc.runner.runner_jit_dead_sweep.MainPidKnown { pid: 9999 } },
+    gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation { slot_index: 3, main_pid: gunbc.runner.runner_jit_dead_sweep.MainPidUnreadable },
   ]
 }
 
-fn reg(id: Nat, name: String, online: Bool) -> GitHubSelfHostedRunnerRegistration {
-  GitHubSelfHostedRunnerRegistration {
+fn reg(id: std.nat.Nat, name: String, online: Bool) -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
+  extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
     id: id,
-    name: name as NonEmptyStr,
-    status: if online { GitHubRunnerOnline } else { GitHubRunnerOffline },
+    name: name as std.types.NonEmptyStr,
+    status: if online { extdeps.github.ci_runner.GitHubRunnerOnline } else { extdeps.github.ci_runner.GitHubRunnerOffline },
     busy: false,
     ephemeral: none,
     version: none,
-    os: "linux" as NonEmptyStr,
+    os: "linux" as std.types.NonEmptyStr,
     labels: [],
   }
 }
 
-fn filler_rows() -> List<GitHubSelfHostedRunnerRegistration> {
-  map(nat_range_inclusive(lo: 1, hi: 105), i => reg(i, "filler", false))
+fn filler_rows() -> std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> {
+  map(std.nat.nat_range_inclusive(lo: 1, hi: 105), i => reg(i, "filler", false))
 }
 
-fn target_dead() -> GitHubSelfHostedRunnerRegistration {
+fn target_dead() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(200, "fox-02-1700000000-1234", false)
 }
-fn target_current_incarnation() -> GitHubSelfHostedRunnerRegistration {
+fn target_current_incarnation() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(201, "fox-02-1699999000-9999", false)
 }
-fn target_live() -> GitHubSelfHostedRunnerRegistration {
+fn target_live() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(202, "fox-01-1600000000-555", true)
 }
-fn target_unreadable() -> GitHubSelfHostedRunnerRegistration {
+fn target_unreadable() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(203, "fox-03-1600000000-777", false)
 }
-fn target_stranger() -> GitHubSelfHostedRunnerRegistration {
+fn target_stranger() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(204, "srv9-05-1600000000-888", false)
 }
-fn target_stranger_non_jit() -> GitHubSelfHostedRunnerRegistration {
+fn target_stranger_non_jit() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(205, "gunbc-service-fox-02", false)
 }
-fn target_retired() -> GitHubSelfHostedRunnerRegistration {
+fn target_retired() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(206, "oldhost-02-1600000000-333", false)
 }
-fn target_live_retired() -> GitHubSelfHostedRunnerRegistration {
+fn target_live_retired() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(207, "oldhost-01-1600000000-700", true)
 }
-fn target_retired_non_jit() -> GitHubSelfHostedRunnerRegistration {
+fn target_retired_non_jit() -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
   reg(208, "oldhost-notjit", false)
 }
 
-fn complete_roster() -> OrganizationRunnerRosterEvidence {
-  RosterObserved {
-    observed_on: "2026-11-10T00:00:00Z" as NonEmptyStr,
+fn complete_roster() -> gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence {
+  gunbc.fleet.fleet_runner_connectivity.RosterObserved {
+    observed_on: "2026-11-10T00:00:00Z" as std.types.NonEmptyStr,
     registrations: concat(
       filler_rows(),
       [
@@ -101,8 +81,8 @@ fn complete_roster() -> OrganizationRunnerRosterEvidence {
   }
 }
 
-fn run_complete() -> JitDeadSweep {
-  jit_dead_registration_sweep(
+fn run_complete() -> gunbc.runner.runner_jit_dead_sweep.JitDeadSweep {
+  gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: swept_host,
     slots: swept_slots(),
     current: swept_current(),
@@ -111,37 +91,37 @@ fn run_complete() -> JitDeadSweep {
   )
 }
 
-fn selected_names_of(sweep: JitDeadSweep) -> List<NonEmptyStr> {
+fn selected_names_of(sweep: gunbc.runner.runner_jit_dead_sweep.JitDeadSweep) -> std.types.List<std.types.NonEmptyStr> {
   match sweep {
-    JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => jit_sweep_selected_names(selected)
-    JitDeadSweepRefused { refusal: _ } => []
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => gunbc.runner.runner_jit_dead_sweep.jit_sweep_selected_names(selected)
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: _ } => []
   }
 }
 
-fn selected_rows_of(sweep: JitDeadSweep) -> List<JitDeadRow> {
+fn selected_rows_of(sweep: gunbc.runner.runner_jit_dead_sweep.JitDeadSweep) -> std.types.List<gunbc.runner.runner_jit_dead_sweep.JitDeadRow> {
   match sweep {
-    JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => selected
-    JitDeadSweepRefused { refusal: _ } => []
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => selected
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: _ } => []
   }
 }
 
-fn list_has(xs: List<NonEmptyStr>, want: String) -> Bool {
+fn list_has(xs: std.types.List<std.types.NonEmptyStr>, want: String) -> Bool {
   fold(xs, init: false, f: (acc, x) => acc || (x as String == want))
 }
 
-fn list_does_not_have(xs: List<NonEmptyStr>, unwanted: String) -> Bool {
+fn list_does_not_have(xs: std.types.List<std.types.NonEmptyStr>, unwanted: String) -> Bool {
   fold(xs, init: true, f: (acc, x) => acc && (x as String != unwanted))
 }
 
-fn is_selected(sweep: JitDeadSweep, name: String) -> Bool {
+fn is_selected(sweep: gunbc.runner.runner_jit_dead_sweep.JitDeadSweep, name: String) -> Bool {
   list_has(selected_names_of(sweep), name)
 }
 
 test fn only_dead_and_retired_are_selected_and_the_rest_are_never() -> Bool {
   let sweep = run_complete()
   (match sweep {
-    JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => length(selected) == 2
-    JitDeadSweepRefused { refusal: _ } => false
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => length(selected) == 2
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: _ } => false
   })
     && is_selected(sweep, "fox-02-1700000000-1234")
     && is_selected(sweep, "oldhost-02-1600000000-333")
@@ -157,8 +137,8 @@ test fn only_dead_and_retired_are_selected_and_the_rest_are_never() -> Bool {
 
 test fn the_selected_rows_carry_the_right_arms() -> Bool {
   let rows = selected_rows_of(run_complete())
-  let dead_names = map(filter(rows, r => jit_row_is_dead(r)), r => r.name)
-  let retired_names = map(filter(rows, r => jit_row_is_retired_selection(r)), r => r.name)
+  let dead_names = map(filter(rows, r => gunbc.runner.runner_jit_dead_sweep.jit_row_is_dead(r)), r => r.name)
+  let retired_names = map(filter(rows, r => gunbc.runner.runner_jit_dead_sweep.jit_row_is_retired_selection(r)), r => r.name)
   length(rows) == length(dead_names) + length(retired_names)
     && list_has(dead_names, "fox-02-1700000000-1234")
     && list_has(retired_names, "oldhost-02-1600000000-333")
@@ -168,37 +148,37 @@ test fn the_selected_rows_carry_the_right_arms() -> Bool {
 
 test fn counts_by_host() -> Bool {
   match run_complete() {
-    JitDeadSweepSelected { host: _, selected: _, preserved: _, counts: counts } =>
-      jit_sweep_host_count(counts: counts, host: swept_host) == 2
-    JitDeadSweepRefused { refusal: _ } => false
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: _, preserved: _, counts: counts } =>
+      gunbc.runner.runner_jit_dead_sweep.jit_sweep_host_count(counts: counts, host: swept_host) == 2
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: _ } => false
   }
 }
 
 test fn the_dry_run_report_renders_its_counts_not_its_template() -> Bool {
-  let report = join(jit_dead_sweep_report_lines(host: swept_host, sweep: run_complete()), "")
-  string_contains(s: report, pattern: "jit-dead-sweep host=fox selected=2 preserved=")
-    && string_contains(s: report, pattern: "  would-delete id=")
-    && string_contains(s: report, pattern: " name=fox-02-1700000000-1234\n")
-    && string_contains(s: report, pattern: " name=oldhost-02-1600000000-333\n")
-    && string_contains(s: report, pattern: "  count-by-host host=fox selected=2\n")
-    && !string_contains(s: report, pattern: "{")
+  let report = join(gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_report_lines(host: swept_host, sweep: run_complete()), "")
+  std.algebra.string_contains(s: report, pattern: "jit-dead-sweep host=fox selected=2 preserved=")
+    && std.algebra.string_contains(s: report, pattern: "  would-delete id=")
+    && std.algebra.string_contains(s: report, pattern: " name=fox-02-1700000000-1234\n")
+    && std.algebra.string_contains(s: report, pattern: " name=oldhost-02-1600000000-333\n")
+    && std.algebra.string_contains(s: report, pattern: "  count-by-host host=fox selected=2\n")
+    && !std.algebra.string_contains(s: report, pattern: "{")
 }
 
 test fn the_refused_report_renders_its_reason() -> Bool {
-  let refused: JitDeadSweep = JitDeadSweepRefused { refusal: SweepRosterIncomplete { observed_count: 107, authority_total: 522 } }
-  let report = join(jit_dead_sweep_report_lines(host: swept_host, sweep: refused), "")
-  string_contains(s: report, pattern: "jit-dead-sweep host=fox REFUSED: partial roster read: observed 107 of 522")
-    && !string_contains(s: report, pattern: "{")
+  let refused: gunbc.runner.runner_jit_dead_sweep.JitDeadSweep = gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: gunbc.runner.runner_jit_dead_sweep.SweepRosterIncomplete { observed_count: 107, authority_total: 522 } }
+  let report = join(gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_report_lines(host: swept_host, sweep: refused), "")
+  std.algebra.string_contains(s: report, pattern: "jit-dead-sweep host=fox REFUSED: partial roster read: observed 107 of 522")
+    && !std.algebra.string_contains(s: report, pattern: "{")
 }
 
 test fn a_partial_roster_refuses() -> Bool {
-  let partial: OrganizationRunnerRosterEvidence = RosterObservedPartial {
-    observed_on: "2026-11-10T00:00:00Z" as NonEmptyStr,
+  let partial: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence = gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial {
+    observed_on: "2026-11-10T00:00:00Z" as std.types.NonEmptyStr,
     registrations: concat(filler_rows(), [target_dead(), target_retired()]),
     observed_count: 107,
     authority_total: 522,
   }
-  let sweep = jit_dead_registration_sweep(
+  let sweep = gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: swept_host,
     slots: swept_slots(),
     current: swept_current(),
@@ -206,28 +186,28 @@ test fn a_partial_roster_refuses() -> Bool {
     evidence: partial,
   )
   match sweep {
-    JitDeadSweepRefused { refusal: SweepRosterIncomplete { observed_count: observed, authority_total: total } } =>
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: gunbc.runner.runner_jit_dead_sweep.SweepRosterIncomplete { observed_count: observed, authority_total: total } } =>
       observed == 107 && total == 522
     _ => false
   }
 }
 
 test fn an_unavailable_roster_refuses() -> Bool {
-  let sweep = jit_dead_registration_sweep(
+  let sweep = gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: swept_host,
     slots: swept_slots(),
     current: swept_current(),
     retired_prefixes: [retired_old_host_prefix],
-    evidence: RosterReadUnavailable { reason: "fixture: transport refused" },
+    evidence: gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "fixture: transport refused" },
   )
   match sweep {
-    JitDeadSweepRefused { refusal: SweepRosterUnavailable { reason: _ } } => true
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: gunbc.runner.runner_jit_dead_sweep.SweepRosterUnavailable { reason: _ } } => true
     _ => false
   }
 }
 
 test fn empty_committed_slots_refuses() -> Bool {
-  let sweep = jit_dead_registration_sweep(
+  let sweep = gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: swept_host,
     slots: [],
     current: swept_current(),
@@ -235,18 +215,18 @@ test fn empty_committed_slots_refuses() -> Bool {
     evidence: complete_roster(),
   )
   match sweep {
-    JitDeadSweepRefused { refusal: SweepHostSlotsUnresolved { host: _ } } => true
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: gunbc.runner.runner_jit_dead_sweep.SweepHostSlotsUnresolved { host: _ } } => true
     _ => false
   }
 }
 
 test fn the_current_incarnation_guard_is_load_bearing() -> Bool {
-  let wrong_current: List<JitCurrentIncarnation> = [
-    JitCurrentIncarnation { slot_index: 1, main_pid: MainPidKnown { pid: 555 } },
-    JitCurrentIncarnation { slot_index: 2, main_pid: MainPidKnown { pid: 4242 } },
-    JitCurrentIncarnation { slot_index: 3, main_pid: MainPidUnreadable },
+  let wrong_current: std.types.List<gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation> = [
+    gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation { slot_index: 1, main_pid: gunbc.runner.runner_jit_dead_sweep.MainPidKnown { pid: 555 } },
+    gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation { slot_index: 2, main_pid: gunbc.runner.runner_jit_dead_sweep.MainPidKnown { pid: 4242 } },
+    gunbc.runner.runner_jit_dead_sweep.JitCurrentIncarnation { slot_index: 3, main_pid: gunbc.runner.runner_jit_dead_sweep.MainPidUnreadable },
   ]
-  let sweep = jit_dead_registration_sweep(
+  let sweep = gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: swept_host,
     slots: swept_slots(),
     current: wrong_current,
@@ -257,21 +237,21 @@ test fn the_current_incarnation_guard_is_load_bearing() -> Bool {
 }
 
 test fn a_broad_retired_prefix_never_sweeps_a_sibling_host() -> Bool {
-  let srv4: HostIdentity = "srv4"
-  let broad: NonEmptyStr = "srv"
-  let srv4_slots: List<RunnerSlotIdentity> = [
-    RunnerSlotIdentity { host: srv4, slot_index: 1 },
-    RunnerSlotIdentity { host: srv4, slot_index: 2 },
-    RunnerSlotIdentity { host: srv4, slot_index: 3 },
+  let srv4: product.host_identity.HostIdentity = "srv4"
+  let broad: std.types.NonEmptyStr = "srv"
+  let srv4_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> = [
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: srv4, slot_index: 1 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: srv4, slot_index: 2 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: srv4, slot_index: 3 },
   ]
-  let sibling_roster: OrganizationRunnerRosterEvidence = RosterObserved {
-    observed_on: "2026-11-10T00:00:00Z" as NonEmptyStr,
+  let sibling_roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence = gunbc.fleet.fleet_runner_connectivity.RosterObserved {
+    observed_on: "2026-11-10T00:00:00Z" as std.types.NonEmptyStr,
     registrations: [
       reg(900, "srv1-01-1600000000-500", true),
       reg(901, "srv1-02-1600000001-501", false),
     ],
   }
-  let sweep = jit_dead_registration_sweep(
+  let sweep = gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: srv4,
     slots: srv4_slots,
     current: [],
@@ -279,32 +259,32 @@ test fn a_broad_retired_prefix_never_sweeps_a_sibling_host() -> Bool {
     evidence: sibling_roster,
   )
   (match sweep {
-    JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => length(selected) == 0
-    JitDeadSweepRefused { refusal: _ } => false
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepSelected { host: _, selected: selected, preserved: _, counts: _ } => length(selected) == 0
+    gunbc.runner.runner_jit_dead_sweep.JitDeadSweepRefused { refusal: _ } => false
   })
     && !is_selected(sweep, "srv1-01-1600000000-500")
     && !is_selected(sweep, "srv1-02-1600000001-501")
 }
 
 test fn the_normalised_retired_prefix_sweeps_the_old_host_not_the_srv40_sibling() -> Bool {
-  let fox: HostIdentity = "fox"
-  let fox_slots: List<RunnerSlotIdentity> = [
-    RunnerSlotIdentity { host: fox, slot_index: 1 },
-    RunnerSlotIdentity { host: fox, slot_index: 2 },
-    RunnerSlotIdentity { host: fox, slot_index: 3 },
+  let fox: product.host_identity.HostIdentity = "fox"
+  let fox_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> = [
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: fox, slot_index: 1 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: fox, slot_index: 2 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: fox, slot_index: 3 },
   ]
-  let roster: OrganizationRunnerRosterEvidence = RosterObserved {
-    observed_on: "2026-11-10T00:00:00Z" as NonEmptyStr,
+  let roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence = gunbc.fleet.fleet_runner_connectivity.RosterObserved {
+    observed_on: "2026-11-10T00:00:00Z" as std.types.NonEmptyStr,
     registrations: [
       reg(800, "srv4-01-1600000000-600", false),
       reg(801, "srv40-01-1600000001-601", false),
     ],
   }
-  let sweep = jit_dead_registration_sweep(
+  let sweep = gunbc.runner.runner_jit_dead_sweep.jit_dead_registration_sweep(
     host: fox,
     slots: fox_slots,
     current: [],
-    retired_prefixes: [jit_retired_prefix_of(old_name: "srv4") as NonEmptyStr],
+    retired_prefixes: [gunbc.runner.runner_jit_dead_sweep.jit_retired_prefix_of(old_name: "srv4") as std.types.NonEmptyStr],
     evidence: roster,
   )
   is_selected(sweep, "srv4-01-1600000000-600")
@@ -312,30 +292,30 @@ test fn the_normalised_retired_prefix_sweeps_the_old_host_not_the_srv40_sibling(
 }
 
 test fn the_retired_prefix_is_normalised_to_a_host_scoped_prefix() -> Bool {
-  jit_retired_prefix_of(old_name: "srv4") == "srv4-"
-    && jit_retired_prefix_of(old_name: "srv4-") == "srv4-"
-    && jit_retired_prefix_of(old_name: "fox") == "fox-"
-    && !starts_with(s: "srv40-01-1600000000-500", prefix: jit_retired_prefix_of(old_name: "srv4"))
+  gunbc.runner.runner_jit_dead_sweep.jit_retired_prefix_of(old_name: "srv4") == "srv4-"
+    && gunbc.runner.runner_jit_dead_sweep.jit_retired_prefix_of(old_name: "srv4-") == "srv4-"
+    && gunbc.runner.runner_jit_dead_sweep.jit_retired_prefix_of(old_name: "fox") == "fox-"
+    && !starts_with(s: "srv40-01-1600000000-500", prefix: gunbc.runner.runner_jit_dead_sweep.jit_retired_prefix_of(old_name: "srv4"))
 }
 
 fn dec_host(raw: String) -> String {
-  match jit_dead_sweep_parse_dispatch_input(raw: raw) {
-    Parsed { host: h, retired_token: _ } => h
-    Malformed { reason: _ } => "<malformed>"
+  match gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_parse_dispatch_input(raw: raw) {
+    gunbc.runner.runner_jit_dead_sweep.Parsed { host: h, retired_token: _ } => h
+    gunbc.runner.runner_jit_dead_sweep.Malformed { reason: _ } => "<malformed>"
   }
 }
 
 fn dec_token(raw: String) -> String {
-  match jit_dead_sweep_parse_dispatch_input(raw: raw) {
-    Parsed { host: _, retired_token: t } => t
-    Malformed { reason: _ } => "<malformed>"
+  match gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_parse_dispatch_input(raw: raw) {
+    gunbc.runner.runner_jit_dead_sweep.Parsed { host: _, retired_token: t } => t
+    gunbc.runner.runner_jit_dead_sweep.Malformed { reason: _ } => "<malformed>"
   }
 }
 
 fn dec_malformed(raw: String) -> Bool {
-  match jit_dead_sweep_parse_dispatch_input(raw: raw) {
-    Parsed { host: _, retired_token: _ } => false
-    Malformed { reason: _ } => true
+  match gunbc.runner.runner_jit_dead_sweep.jit_dead_sweep_parse_dispatch_input(raw: raw) {
+    gunbc.runner.runner_jit_dead_sweep.Parsed { host: _, retired_token: _ } => false
+    gunbc.runner.runner_jit_dead_sweep.Malformed { reason: _ } => true
   }
 }
 
