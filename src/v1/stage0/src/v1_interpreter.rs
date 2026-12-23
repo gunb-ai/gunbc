@@ -6973,7 +6973,7 @@ pub fn repeated_direct_call_findings(
                         callee: callee(again),
                         first: site(first),
                         again: site(again),
-                        same_region: matches!(reach.as_ref(), RepeatReach::SameRegion),
+                        same_region: matches!(reach, RepeatReach::SameRegion),
                     },
                     RepeatFinding::RepeatUndecided { site: at, cause } => {
                         RepeatedDirectCallFinding::Undecided {

@@ -2203,15 +2203,15 @@ pub struct ModuleCoverage {
     pub unattempted: Vec<String>,
 }
 
-/// The `.dag` files under `roots`, less the ones the floor declares deliberately unresolvable.
+/// Every `.dag` file under `roots`.
 pub fn repeated_direct_call_subject(roots: &[String]) -> Result<Vec<String>, String> {
-    let excluded = floor_prepared_subject_exclusions()?;
-    let index = try_process_shared_index(roots)?;
-    let mut files: Vec<String> = index
-        .source_files
-        .values()
-        .map(|s| workspace_relative_repo_path(&s.path))
-        .filter(|f| !excluded.iter().any(|x| f.contains(x.as_str())))
+    let mut acquired = Vec::new();
+    for root in roots {
+        collect_dag_files_result(&workspace_root().join(root), &mut acquired)?;
+    }
+    let mut files: Vec<String> = acquired
+        .iter()
+        .map(|dag| workspace_relative_repo_path(&dag.path().to_string_lossy()))
         .collect();
     files.sort();
     files.dedup();
@@ -2219,14 +2219,16 @@ pub fn repeated_direct_call_subject(roots: &[String]) -> Result<Vec<String>, Str
 }
 
 /// Resolve each of `subject` that no earlier closure already covered, and hand `judge` the context
-/// with the modules it has not seen. Typed modules are shared through the index, so a module is
-/// typechecked once however many closures hold it.
+/// with the modules it has not seen.
 pub fn judge_each_module_once(
     roots: &[String],
     subject: &[String],
-    judge: &mut dyn FnMut(&InterpContext, &dyn Fn(&str) -> bool),
+    judge: &mut dyn FnMut(&v1_interpreter::InterpContext, &dyn Fn(&str) -> bool),
 ) -> Result<ModuleCoverage, String> {
-    let index = try_process_shared_index(roots)?;
+    let acquisition = super::demand_acquire::DemandAcquisition::for_entry(
+        roots,
+        super::demand_acquire::CustomRootDuplicate::Refuse,
+    )?;
     let wanted: HashSet<&str> = subject.iter().map(String::as_str).collect();
     let mut judged: HashSet<String> = HashSet::new();
     let mut blocked = Vec::new();
@@ -2234,34 +2236,27 @@ pub fn judge_each_module_once(
         if judged.contains(file) {
             continue;
         }
-        let resolved = load_sources_for_entry_with_pool(&index, file)
-            .map_err(ResolveFailure::from)
-            .and_then(|sources| {
-                resolved_graph_from_sources_with_index(
-                    &index,
-                    sources,
-                    ResolvedGraphMemoShare::Ephemeral,
-                )
-            });
-        index.entry_closure_sources.borrow_mut().clear();
-        let (graph, source_indices, _) = match resolved {
-            Ok(resolved) => resolved,
-            Err(failure) => {
-                let message = failure.into_message();
-                blocked.push((
-                    file.clone(),
-                    message.lines().next().unwrap_or_default().to_string(),
-                ));
+        let entry = match acquisition.resolve_path(file, &[] as &[String]) {
+            Ok(entry) => entry,
+            Err(refusal) => {
+                let cause = refusal.message().lines().next().unwrap_or_default();
+                blocked.push((file.clone(), cause.to_string()));
                 continue;
             }
         };
+        let graph = entry.graph;
+        let source_indices = entry.source_indices;
         let fresh: HashSet<String> = graph
             .modules
             .iter()
             .map(|m| workspace_relative_repo_path(&m.module.span.file))
             .filter(|f| wanted.contains(f.as_str()) && !judged.contains(f))
             .collect();
-        let ctx = InterpContext::new(&graph, source_indices, ExecutionMode::Hermetic);
+        let ctx = v1_interpreter::InterpContext::new(
+            &graph,
+            source_indices,
+            v1_interpreter::ExecutionMode::Hermetic,
+        );
         judge(&ctx, &|f| fresh.contains(&workspace_relative_repo_path(f)));
         judged.extend(fresh);
         eprintln!(
