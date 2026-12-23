@@ -1731,7 +1731,7 @@ fn expect_hash_digest(s: &str, arg: &str) {
 #[allow(dead_code)]
 pub const GANTT_CENSUS_MARKER: &str = "[gantt]";
 
-/// Mirror of `gunbc.observation_ci_render.ci_minute_switch_seconds`.
+/// Mirror of `gunbc.observation_duration_render.ci_minute_switch_seconds`.
 const OBS_MINUTE_SWITCH_SECONDS: u64 = 90;
 
 pub fn obs_human_duration(ms: u64) -> String {
@@ -1744,7 +1744,7 @@ pub fn obs_human_duration(ms: u64) -> String {
     }
 }
 
-/// Mirror of `gunbc.observation_ci_render.ci_human_elapsed`.
+/// Mirror of `gunbc.observation_duration_render.ci_human_elapsed`.
 pub fn obs_human_elapsed(wall_nanos: u128) -> String {
     if wall_nanos < 1_000_000 {
         format!("{wall_nanos}ns")

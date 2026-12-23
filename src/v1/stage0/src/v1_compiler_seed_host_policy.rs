@@ -24,6 +24,31 @@ use crate::gunbc_invocation_termination::InvocationTermination::{
     InvocationSubjectUnreached,
 };
 pub use crate::gunbc_invocation_termination::{invocation_exit_status, InvocationTermination};
+use crate::gunbc_observation_ci_witness_render::CiWitnessRuntimeCause::{
+    WitnessCauseArgvExceedsHostArgMax, WitnessCauseAuthDeclaredButUnwired,
+    WitnessCauseCallContractMismatch, WitnessCauseCallDepthExceeded,
+    WitnessCauseCrossRepresentationEquality, WitnessCauseDeclFactsKeyedReadRefused,
+    WitnessCauseDivisionByZero, WitnessCauseEarlyReturn, WitnessCauseFillBudgetExceeded,
+    WitnessCauseHostIoFailed, WitnessCauseHostToolRelativePathAmbiguous,
+    WitnessCauseIntegerOverflow, WitnessCauseMappedOutcomeEscaped, WitnessCauseNoSuchField,
+    WitnessCauseNoSuchFunction, WitnessCauseNoSuchVariable, WitnessCausePatternMatchFailure,
+    WitnessCausePoolRootContributesNothing, WitnessCauseRestResponseUndecodable,
+    WitnessCauseServiceConfigMissing, WitnessCauseServiceConfigUnresolved,
+    WitnessCauseShellOutputLimitExceeded, WitnessCauseShellSpawnRefused,
+    WitnessCauseStringRealizationStraddle, WitnessCauseTailDivergenceExceeded,
+    WitnessCauseTypeError, WitnessCauseUnimplemented, WitnessCauseVariantRealizationRefused,
+};
+use crate::gunbc_observation_ci_witness_render::CiWitnessVerdict::{
+    WitnessBudgetRefused, WitnessFailed, WitnessHostToolUnresolved, WitnessKnownRed,
+    WitnessNotAttempted, WitnessNotBool, WitnessPanicked, WitnessPassed, WitnessPassedOverBudget,
+    WitnessRouteGap, WitnessRuntimeError,
+};
+pub use crate::gunbc_observation_ci_witness_render::{
+    ci_witness_bazel_target_label, ci_witness_cause_field, ci_witness_claim_result_text,
+    ci_witness_outcome_token, ci_witness_package_path, ci_witness_runtime_cause_token,
+    ci_witness_runtime_error_detail_text, CiRaiseFrame, CiWitnessRuntimeCause, CiWitnessVerdict,
+};
+pub use crate::gunbc_observation_duration_render::{ci_human_duration, ci_human_elapsed};
 use crate::gunbc_test_admission::TestBatchRoute::*;
 use crate::gunbc_test_admission::TestExecutionModeAdmission::*;
 use crate::gunbc_test_admission::TestExecutionModeRefusal::*;
