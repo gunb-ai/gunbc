@@ -6991,6 +6991,29 @@ fn emit_struct_from_children(name: String, type_params: String, generic_param_na
     deserialize_forbidden: deserialize_forbidden,
     shared_types: shared_types
   )
+  if v1.std.core.count(children) == 0 {
+    concat(surface.derive_attr, "
+", v1.std.core.rust_visibility_prefix(), v1.compiler.emit.rust_items().struct_keyword, " ", name, type_params, ";", key_realization_impls)
+  } else {
+    let field_lines = children |> map(child => v1.compiler.emit.emit_struct_field_from_child(struct_name: name, child: child, generic_param_names: generic_param_names, recursive_types: recursive_types, shared_types: shared_types, sealed: sealed, env: env, emit_info: emit_info))
+    let unused_params = v1.compiler.emit.struct_unused_param_names(generic_param_names: generic_param_names, children: children, source_indices: env.source_indices)
+    let all_field_lines = if v1.std.core.count(unused_params) > 0 {
+      concat(field_lines, [concat("    ", v1.std.core.rust_visibility_prefix(), v1.compiler.emit.rust_phantom_field_name(), ": std::marker::PhantomData<", v1.compiler.emit.rust_phantom_marker_inner(unused: unused_params), ">,")])
+    } else { field_lines }
+    let fields_str = all_field_lines |> v1.std.core.join(separator: "
+")
+    let struct_def = concat(surface.derive_attr, "
+", v1.std.core.rust_visibility_prefix(), v1.compiler.emit.rust_items().struct_keyword, " ", name, type_params, " {
+", fields_str, "
+}")
+    let sealed_accessors = if sealed {
+      v1.compiler.emit.emit_sealed_struct_accessors(name: name, type_params: type_params, generic_param_names: generic_param_names, children: children, shared_types: shared_types, env: env, emit_info: emit_info)
+    } else { "" }
+    let with_accessors = concat(struct_def, sealed_accessors)
+    let with_impls = if surface.impl_bodies == "" { with_accessors } else { concat(with_accessors, surface.impl_bodies) }
+    concat(with_impls, key_realization_impls)
+  }
+}
 
 fn key_realization_delegating_impls(name: String, map_key_required: Bool, generic_param_names: List<String>, owner_module: String) -> String {
   if !map_key_required || (generic_param_names |> count) != 0 { "" }
