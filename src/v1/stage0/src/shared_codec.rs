@@ -1239,7 +1239,10 @@ tuple_codec!(A, B, C, D);
 pub const ENVELOPE_MAGIC: &[u8; 8] = b"GUNBCRP\0";
 
 /// Bumped whenever an encoding in this module or in an implementation for a generated type changes.
-pub const FORMAT_VERSION: u32 = 2;
+/// v3: `CompilerDiagnostic` gained `CallerResourceAdmissionRefused` and
+/// `CallerResourceEmissionInvariantBreached` (tags 26, 27), shifting every tag above them by two;
+/// no v2 bytes are readable under v3, and the envelope refuses them by version.
+pub const FORMAT_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvelopeError {

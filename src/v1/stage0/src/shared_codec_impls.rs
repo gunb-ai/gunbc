@@ -297,20 +297,67 @@ impl crate::shared_codec::SharedCodec for crate::std_occurrence_identity::BindSl
     }
 }
 
+impl crate::shared_codec::SharedCodec for crate::v1_std_core::EstablishedResourceBinding {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.binding_name.encode(enc);
+        self.resource_decl.encode(enc);
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        Ok(crate::v1_std_core::EstablishedResourceBinding {
+            binding_name: crate::shared_codec::SharedCodec::decode(dec)?,
+            resource_decl: crate::shared_codec::SharedCodec::decode(dec)?,
+        })
+    }
+}
+
+impl crate::shared_codec::SharedCodec for crate::v1_std_core::CallAdmissionEvidence {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        match self {
+            Self::NoAdmissionEvidence => {
+                enc.byte(0);
+            }
+            Self::Admitted { bindings } => {
+                enc.byte(1);
+                bindings.encode(enc);
+            }
+        }
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        match dec.tag(2, "crate::v1_std_core::CallAdmissionEvidence")? {
+            0 => Ok(Self::NoAdmissionEvidence),
+            1 => Ok(Self::Admitted {
+                bindings: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            t => Err(crate::shared_codec::DecodeError::UnknownTag {
+                at: 0,
+                tag: t,
+                decoding: "crate::v1_std_core::CallAdmissionEvidence",
+            }),
+        }
+    }
+}
+
 impl crate::shared_codec::SharedCodec for crate::v1_std_core::CallSemantics {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
         match self {
-            Self::PlainCallSemantics { target } => {
+            Self::PlainCallSemantics { target, admission } => {
                 enc.byte(0);
                 target.encode(enc);
+                admission.encode(enc);
             }
             Self::ResolvedDirectCallSemantics {
                 target,
                 application_plan,
+                admission,
             } => {
                 enc.byte(1);
                 target.encode(enc);
                 application_plan.encode(enc);
+                admission.encode(enc);
             }
             Self::LookupCallSemantics { target } => {
                 enc.byte(2);
@@ -327,10 +374,12 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CallSemantics {
         match dec.tag(4, "crate::v1_std_core::CallSemantics")? {
             0 => Ok(Self::PlainCallSemantics {
                 target: crate::shared_codec::SharedCodec::decode(dec)?,
+                admission: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
             1 => Ok(Self::ResolvedDirectCallSemantics {
                 target: crate::shared_codec::SharedCodec::decode(dec)?,
                 application_plan: crate::shared_codec::SharedCodec::decode(dec)?,
+                admission: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
             2 => Ok(Self::LookupCallSemantics {
                 target: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -759,28 +808,52 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 binding_name.encode(enc);
                 span.encode(enc);
             }
-            Self::PresentArmScrutineeTypeUnresolved { pattern, span } => {
+            Self::CallerResourceAdmissionRefused {
+                caller,
+                callee,
+                reason,
+                span,
+            } => {
                 enc.byte(26);
+                caller.encode(enc);
+                callee.encode(enc);
+                reason.encode(enc);
+                span.encode(enc);
+            }
+            Self::CallerResourceEmissionInvariantBreached {
+                caller,
+                callee,
+                reason,
+                span,
+            } => {
+                enc.byte(27);
+                caller.encode(enc);
+                callee.encode(enc);
+                reason.encode(enc);
+                span.encode(enc);
+            }
+            Self::PresentArmScrutineeTypeUnresolved { pattern, span } => {
+                enc.byte(28);
                 pattern.encode(enc);
                 span.encode(enc);
             }
             Self::NonExhaustiveMatch { missing, span } => {
-                enc.byte(27);
+                enc.byte(29);
                 missing.encode(enc);
                 span.encode(enc);
             }
             Self::CircularDependency { modules, span } => {
-                enc.byte(28);
+                enc.byte(30);
                 modules.encode(enc);
                 span.encode(enc);
             }
             Self::DuplicateModule { name, span } => {
-                enc.byte(29);
+                enc.byte(31);
                 name.encode(enc);
                 span.encode(enc);
             }
             Self::TypeAliasCycle { members, span } => {
-                enc.byte(30);
+                enc.byte(32);
                 members.encode(enc);
                 span.encode(enc);
             }
@@ -789,7 +862,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 name,
                 span,
             } => {
-                enc.byte(31);
+                enc.byte(33);
                 module_name.encode(enc);
                 name.encode(enc);
                 span.encode(enc);
@@ -799,18 +872,18 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 what,
                 span,
             } => {
-                enc.byte(32);
+                enc.byte(34);
                 fn_name.encode(enc);
                 what.encode(enc);
                 span.encode(enc);
             }
             Self::ParseError { message, span } => {
-                enc.byte(33);
+                enc.byte(35);
                 message.encode(enc);
                 span.encode(enc);
             }
             Self::InternalError { message, span } => {
-                enc.byte(34);
+                enc.byte(36);
                 message.encode(enc);
                 span.encode(enc);
             }
@@ -819,7 +892,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 reason,
                 span,
             } => {
-                enc.byte(35);
+                enc.byte(37);
                 func_name.encode(enc);
                 reason.encode(enc);
                 span.encode(enc);
@@ -830,7 +903,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 reason,
                 span,
             } => {
-                enc.byte(36);
+                enc.byte(38);
                 predicate.encode(enc);
                 formal_type.encode(enc);
                 reason.encode(enc);
@@ -842,14 +915,14 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 enum2,
                 span,
             } => {
-                enc.byte(37);
+                enc.byte(39);
                 variant.encode(enc);
                 enum1.encode(enc);
                 enum2.encode(enc);
                 span.encode(enc);
             }
             Self::SoleConstructorViolation { type_name, span } => {
-                enc.byte(38);
+                enc.byte(40);
                 type_name.encode(enc);
                 span.encode(enc);
             }
@@ -858,7 +931,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 cause,
                 span,
             } => {
-                enc.byte(39);
+                enc.byte(41);
                 declaration_name.encode(enc);
                 cause.encode(enc);
                 span.encode(enc);
@@ -868,7 +941,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 target_type,
                 span,
             } => {
-                enc.byte(40);
+                enc.byte(42);
                 source_type.encode(enc);
                 target_type.encode(enc);
                 span.encode(enc);
@@ -879,7 +952,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declared_type,
                 span,
             } => {
-                enc.byte(41);
+                enc.byte(43);
                 field.encode(enc);
                 type_name.encode(enc);
                 declared_type.encode(enc);
@@ -893,7 +966,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 permitted_callers,
                 span,
             } => {
-                enc.byte(42);
+                enc.byte(44);
                 constructor_module_path.encode(enc);
                 constructor_decl_name.encode(enc);
                 caller_module_path.encode(enc);
@@ -905,7 +978,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 constructor_decl_name,
                 span,
             } => {
-                enc.byte(43);
+                enc.byte(45);
                 constructor_decl_name.encode(enc);
                 span.encode(enc);
             }
@@ -915,7 +988,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 got,
                 span,
             } => {
-                enc.byte(44);
+                enc.byte(46);
                 position.encode(enc);
                 expected.encode(enc);
                 got.encode(enc);
@@ -926,13 +999,13 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 reason,
                 span,
             } => {
-                enc.byte(45);
+                enc.byte(47);
                 position.encode(enc);
                 reason.encode(enc);
                 span.encode(enc);
             }
             Self::DeclaredTypeInhabitanceUnmodeled { position, span } => {
-                enc.byte(46);
+                enc.byte(48);
                 position.encode(enc);
                 span.encode(enc);
             }
@@ -941,7 +1014,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 operands,
                 span,
             } => {
-                enc.byte(47);
+                enc.byte(49);
                 operation.encode(enc);
                 operands.encode(enc);
                 span.encode(enc);
@@ -951,18 +1024,18 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 candidates,
                 span,
             } => {
-                enc.byte(48);
+                enc.byte(50);
                 operation.encode(enc);
                 candidates.encode(enc);
                 span.encode(enc);
             }
             Self::ArithmeticUndecidedCarrier { operation, span } => {
-                enc.byte(49);
+                enc.byte(51);
                 operation.encode(enc);
                 span.encode(enc);
             }
             Self::UnlistedImportUse { name, span } => {
-                enc.byte(50);
+                enc.byte(52);
                 name.encode(enc);
                 span.encode(enc);
             }
@@ -971,7 +1044,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 referencing_module,
                 span,
             } => {
-                enc.byte(51);
+                enc.byte(53);
                 name.encode(enc);
                 referencing_module.encode(enc);
                 span.encode(enc);
@@ -982,14 +1055,14 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 provider_module,
                 span,
             } => {
-                enc.byte(52);
+                enc.byte(54);
                 name.encode(enc);
                 referencing_module.encode(enc);
                 provider_module.encode(enc);
                 span.encode(enc);
             }
             Self::UnlistedVariantValueUse { name, span } => {
-                enc.byte(53);
+                enc.byte(55);
                 name.encode(enc);
                 span.encode(enc);
             }
@@ -998,7 +1071,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 candidates,
                 span,
             } => {
-                enc.byte(54);
+                enc.byte(56);
                 name.encode(enc);
                 candidates.encode(enc);
                 span.encode(enc);
@@ -1008,18 +1081,18 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declarers,
                 span,
             } => {
-                enc.byte(55);
+                enc.byte(57);
                 name.encode(enc);
                 declarers.encode(enc);
                 span.encode(enc);
             }
             Self::AmbiguousAnonymousRecordLiteral { candidates, span } => {
-                enc.byte(56);
+                enc.byte(58);
                 candidates.encode(enc);
                 span.encode(enc);
             }
             Self::EffectfulSelfRecursionUnrealized { name, span } => {
-                enc.byte(57);
+                enc.byte(59);
                 name.encode(enc);
                 span.encode(enc);
             }
@@ -1028,7 +1101,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 modules,
                 span,
             } => {
-                enc.byte(58);
+                enc.byte(60);
                 filename.encode(enc);
                 modules.encode(enc);
                 span.encode(enc);
@@ -1038,7 +1111,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 identities,
                 span,
             } => {
-                enc.byte(59);
+                enc.byte(61);
                 symbol.encode(enc);
                 identities.encode(enc);
                 span.encode(enc);
@@ -1048,7 +1121,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 refusals,
                 span,
             } => {
-                enc.byte(60);
+                enc.byte(62);
                 entry.encode(enc);
                 refusals.encode(enc);
                 span.encode(enc);
@@ -1058,18 +1131,18 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 reasons,
                 span,
             } => {
-                enc.byte(61);
+                enc.byte(63);
                 program.encode(enc);
                 reasons.encode(enc);
                 span.encode(enc);
             }
             Self::EffectSummaryIncompleteAtFunctionValue { caller, span } => {
-                enc.byte(62);
+                enc.byte(64);
                 caller.encode(enc);
                 span.encode(enc);
             }
             Self::EffectSummaryIncompleteAtLocalBinding { caller, name, span } => {
-                enc.byte(63);
+                enc.byte(65);
                 caller.encode(enc);
                 name.encode(enc);
                 span.encode(enc);
@@ -1080,7 +1153,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declared,
                 span,
             } => {
-                enc.byte(64);
+                enc.byte(66);
                 callee.encode(enc);
                 argument.encode(enc);
                 declared.encode(enc);
@@ -1092,7 +1165,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 capacity,
                 span,
             } => {
-                enc.byte(65);
+                enc.byte(67);
                 callee.encode(enc);
                 supplied.encode(enc);
                 capacity.encode(enc);
@@ -1103,7 +1176,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 argument,
                 span,
             } => {
-                enc.byte(66);
+                enc.byte(68);
                 callee.encode(enc);
                 argument.encode(enc);
                 span.encode(enc);
@@ -1115,7 +1188,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 required,
                 span,
             } => {
-                enc.byte(67);
+                enc.byte(69);
                 callee.encode(enc);
                 parameter.encode(enc);
                 supplied.encode(enc);
@@ -1127,7 +1200,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 argument,
                 span,
             } => {
-                enc.byte(68);
+                enc.byte(70);
                 callee.encode(enc);
                 argument.encode(enc);
                 span.encode(enc);
@@ -1137,7 +1210,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 member,
                 span,
             } => {
-                enc.byte(69);
+                enc.byte(71);
                 type_name.encode(enc);
                 member.encode(enc);
                 span.encode(enc);
@@ -1147,13 +1220,13 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 member,
                 span,
             } => {
-                enc.byte(70);
+                enc.byte(72);
                 type_name.encode(enc);
                 member.encode(enc);
                 span.encode(enc);
             }
             Self::EqualityOnInadmissibleType { type_name, span } => {
-                enc.byte(71);
+                enc.byte(73);
                 type_name.encode(enc);
                 span.encode(enc);
             }
@@ -1161,7 +1234,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 optional_side,
                 span,
             } => {
-                enc.byte(72);
+                enc.byte(74);
                 optional_side.encode(enc);
                 span.encode(enc);
             }
@@ -1170,7 +1243,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declaration,
                 span,
             } => {
-                enc.byte(73);
+                enc.byte(75);
                 operand_type.encode(enc);
                 declaration.encode(enc);
                 span.encode(enc);
@@ -1180,7 +1253,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declaration,
                 span,
             } => {
-                enc.byte(74);
+                enc.byte(76);
                 key_type.encode(enc);
                 declaration.encode(enc);
                 span.encode(enc);
@@ -1191,7 +1264,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declared,
                 span,
             } => {
-                enc.byte(75);
+                enc.byte(77);
                 type_name.encode(enc);
                 supplied.encode(enc);
                 declared.encode(enc);
@@ -1204,7 +1277,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 supplied,
                 span,
             } => {
-                enc.byte(76);
+                enc.byte(78);
                 type_name.encode(enc);
                 param_name.encode(enc);
                 kind_name.encode(enc);
@@ -1212,12 +1285,12 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 span.encode(enc);
             }
             Self::TypeParameterInValuePosition { name, span } => {
-                enc.byte(77);
+                enc.byte(79);
                 name.encode(enc);
                 span.encode(enc);
             }
             Self::OccurrenceTransportViolation { refusal } => {
-                enc.byte(78);
+                enc.byte(80);
                 refusal.encode(enc);
             }
             Self::ContainerSpellingUnrecognized {
@@ -1225,7 +1298,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 container_leaf,
                 span,
             } => {
-                enc.byte(79);
+                enc.byte(81);
                 name.encode(enc);
                 container_leaf.encode(enc);
                 span.encode(enc);
@@ -1236,7 +1309,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 trigger,
                 span,
             } => {
-                enc.byte(80);
+                enc.byte(82);
                 field.encode(enc);
                 referenced_name.encode(enc);
                 trigger.encode(enc);
@@ -1251,7 +1324,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 missing_realization_fact,
                 span,
             } => {
-                enc.byte(81);
+                enc.byte(83);
                 transport_kind.encode(enc);
                 service.encode(enc);
                 operation.encode(enc);
@@ -1265,7 +1338,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 missing_realization_fact,
                 span,
             } => {
-                enc.byte(82);
+                enc.byte(84);
                 target.encode(enc);
                 missing_realization_fact.encode(enc);
                 span.encode(enc);
@@ -1275,7 +1348,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 target,
                 span,
             } => {
-                enc.byte(83);
+                enc.byte(85);
                 source.encode(enc);
                 target.encode(enc);
                 span.encode(enc);
@@ -1285,7 +1358,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declared_variants,
                 span,
             } => {
-                enc.byte(84);
+                enc.byte(86);
                 type_name.encode(enc);
                 declared_variants.encode(enc);
                 span.encode(enc);
@@ -1296,7 +1369,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 name,
                 span,
             } => {
-                enc.byte(85);
+                enc.byte(87);
                 reader.encode(enc);
                 target_module.encode(enc);
                 name.encode(enc);
@@ -1312,7 +1385,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 summary,
                 span,
             } => {
-                enc.byte(86);
+                enc.byte(88);
                 grain.encode(enc);
                 modules.encode(enc);
                 modules_realized.encode(enc);
@@ -1327,7 +1400,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
-        match dec.tag(87, "crate::v1_std_core::CompilerDiagnostic")? {
+        match dec.tag(89, "crate::v1_std_core::CompilerDiagnostic")? {
             0 => Ok(Self::UnresolvedImport {
                 module_path: crate::shared_codec::SharedCodec::decode(dec)?,
                 importing_module: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -1466,82 +1539,94 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 binding_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            26 => Ok(Self::PresentArmScrutineeTypeUnresolved {
+            26 => Ok(Self::CallerResourceAdmissionRefused {
+                caller: crate::shared_codec::SharedCodec::decode(dec)?,
+                callee: crate::shared_codec::SharedCodec::decode(dec)?,
+                reason: crate::shared_codec::SharedCodec::decode(dec)?,
+                span: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            27 => Ok(Self::CallerResourceEmissionInvariantBreached {
+                caller: crate::shared_codec::SharedCodec::decode(dec)?,
+                callee: crate::shared_codec::SharedCodec::decode(dec)?,
+                reason: crate::shared_codec::SharedCodec::decode(dec)?,
+                span: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            28 => Ok(Self::PresentArmScrutineeTypeUnresolved {
                 pattern: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            27 => Ok(Self::NonExhaustiveMatch {
+            29 => Ok(Self::NonExhaustiveMatch {
                 missing: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            28 => Ok(Self::CircularDependency {
+            30 => Ok(Self::CircularDependency {
                 modules: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            29 => Ok(Self::DuplicateModule {
+            31 => Ok(Self::DuplicateModule {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            30 => Ok(Self::TypeAliasCycle {
+            32 => Ok(Self::TypeAliasCycle {
                 members: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            31 => Ok(Self::DuplicateDeclaration {
+            33 => Ok(Self::DuplicateDeclaration {
                 module_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            32 => Ok(Self::MissingAnnotation {
+            34 => Ok(Self::MissingAnnotation {
                 fn_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 what: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            33 => Ok(Self::ParseError {
+            35 => Ok(Self::ParseError {
                 message: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            34 => Ok(Self::InternalError {
+            36 => Ok(Self::InternalError {
                 message: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            35 => Ok(Self::ComplexityUnknown {
+            37 => Ok(Self::ComplexityUnknown {
                 func_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 reason: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            36 => Ok(Self::WhereRefinementUnenforced {
+            38 => Ok(Self::WhereRefinementUnenforced {
                 predicate: crate::shared_codec::SharedCodec::decode(dec)?,
                 formal_type: crate::shared_codec::SharedCodec::decode(dec)?,
                 reason: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            37 => Ok(Self::VariantCollision {
+            39 => Ok(Self::VariantCollision {
                 variant: crate::shared_codec::SharedCodec::decode(dec)?,
                 enum1: crate::shared_codec::SharedCodec::decode(dec)?,
                 enum2: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            38 => Ok(Self::SoleConstructorViolation {
+            40 => Ok(Self::SoleConstructorViolation {
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            39 => Ok(Self::KernelMintShapeMismatch {
+            41 => Ok(Self::KernelMintShapeMismatch {
                 declaration_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 cause: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            40 => Ok(Self::OptionalCastNotEliminated {
+            42 => Ok(Self::OptionalCastNotEliminated {
                 source_type: crate::shared_codec::SharedCodec::decode(dec)?,
                 target_type: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            41 => Ok(Self::BareNoneNotAdmittedByFieldType {
+            43 => Ok(Self::BareNoneNotAdmittedByFieldType {
                 field: crate::shared_codec::SharedCodec::decode(dec)?,
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 declared_type: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            42 => Ok(Self::ConstructorCallAdmissionRefused {
+            44 => Ok(Self::ConstructorCallAdmissionRefused {
                 constructor_module_path: crate::shared_codec::SharedCodec::decode(dec)?,
                 constructor_decl_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 caller_module_path: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -1549,194 +1634,194 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 permitted_callers: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            43 => Ok(Self::AdmitCallersEntryNotDeclRef {
+            45 => Ok(Self::AdmitCallersEntryNotDeclRef {
                 constructor_decl_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            44 => Ok(Self::DeclaredTypeNotInhabited {
+            46 => Ok(Self::DeclaredTypeNotInhabited {
                 position: crate::shared_codec::SharedCodec::decode(dec)?,
                 expected: crate::shared_codec::SharedCodec::decode(dec)?,
                 got: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            45 => Ok(Self::DeclaredTypeInhabitanceUndecided {
+            47 => Ok(Self::DeclaredTypeInhabitanceUndecided {
                 position: crate::shared_codec::SharedCodec::decode(dec)?,
                 reason: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            46 => Ok(Self::DeclaredTypeInhabitanceUnmodeled {
+            48 => Ok(Self::DeclaredTypeInhabitanceUnmodeled {
                 position: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            47 => Ok(Self::ArithmeticWithoutCarrier {
+            49 => Ok(Self::ArithmeticWithoutCarrier {
                 operation: crate::shared_codec::SharedCodec::decode(dec)?,
                 operands: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            48 => Ok(Self::ArithmeticAmbiguousCarrier {
+            50 => Ok(Self::ArithmeticAmbiguousCarrier {
                 operation: crate::shared_codec::SharedCodec::decode(dec)?,
                 candidates: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            49 => Ok(Self::ArithmeticUndecidedCarrier {
+            51 => Ok(Self::ArithmeticUndecidedCarrier {
                 operation: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            50 => Ok(Self::UnlistedImportUse {
+            52 => Ok(Self::UnlistedImportUse {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            51 => Ok(Self::ReferenceDerivedImportProviderUnknown {
+            53 => Ok(Self::ReferenceDerivedImportProviderUnknown {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 referencing_module: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            52 => Ok(Self::ReferenceDerivedImportExportUnproven {
+            54 => Ok(Self::ReferenceDerivedImportExportUnproven {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 referencing_module: crate::shared_codec::SharedCodec::decode(dec)?,
                 provider_module: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            53 => Ok(Self::UnlistedVariantValueUse {
+            55 => Ok(Self::UnlistedVariantValueUse {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            54 => Ok(Self::AmbiguousReference {
+            56 => Ok(Self::AmbiguousReference {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 candidates: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            55 => Ok(Self::SharedTypeSharingDisagreement {
+            57 => Ok(Self::SharedTypeSharingDisagreement {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 declarers: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            56 => Ok(Self::AmbiguousAnonymousRecordLiteral {
+            58 => Ok(Self::AmbiguousAnonymousRecordLiteral {
                 candidates: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            57 => Ok(Self::EffectfulSelfRecursionUnrealized {
+            59 => Ok(Self::EffectfulSelfRecursionUnrealized {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            58 => Ok(Self::ModuleFilenameCollision {
+            60 => Ok(Self::ModuleFilenameCollision {
                 filename: crate::shared_codec::SharedCodec::decode(dec)?,
                 modules: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            59 => Ok(Self::EmittedSymbolCollision {
+            61 => Ok(Self::EmittedSymbolCollision {
                 symbol: crate::shared_codec::SharedCodec::decode(dec)?,
                 identities: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            60 => Ok(Self::NativeEffectRealizationRefused {
+            62 => Ok(Self::NativeEffectRealizationRefused {
                 entry: crate::shared_codec::SharedCodec::decode(dec)?,
                 refusals: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            61 => Ok(Self::NativeIngressProgramRefused {
+            63 => Ok(Self::NativeIngressProgramRefused {
                 program: crate::shared_codec::SharedCodec::decode(dec)?,
                 reasons: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            62 => Ok(Self::EffectSummaryIncompleteAtFunctionValue {
+            64 => Ok(Self::EffectSummaryIncompleteAtFunctionValue {
                 caller: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            63 => Ok(Self::EffectSummaryIncompleteAtLocalBinding {
+            65 => Ok(Self::EffectSummaryIncompleteAtLocalBinding {
                 caller: crate::shared_codec::SharedCodec::decode(dec)?,
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            64 => Ok(Self::CallArgumentNameUnknown {
+            66 => Ok(Self::CallArgumentNameUnknown {
                 callee: crate::shared_codec::SharedCodec::decode(dec)?,
                 argument: crate::shared_codec::SharedCodec::decode(dec)?,
                 declared: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            65 => Ok(Self::CallPositionalSurplus {
+            67 => Ok(Self::CallPositionalSurplus {
                 callee: crate::shared_codec::SharedCodec::decode(dec)?,
                 supplied: crate::shared_codec::SharedCodec::decode(dec)?,
                 capacity: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            66 => Ok(Self::CallArgumentDuplicate {
+            68 => Ok(Self::CallArgumentDuplicate {
                 callee: crate::shared_codec::SharedCodec::decode(dec)?,
                 argument: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            67 => Ok(Self::CallPositionalDeficit {
+            69 => Ok(Self::CallPositionalDeficit {
                 callee: crate::shared_codec::SharedCodec::decode(dec)?,
                 parameter: crate::shared_codec::SharedCodec::decode(dec)?,
                 supplied: crate::shared_codec::SharedCodec::decode(dec)?,
                 required: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            68 => Ok(Self::CallNamedArgOnFunctionValue {
+            70 => Ok(Self::CallNamedArgOnFunctionValue {
                 callee: crate::shared_codec::SharedCodec::decode(dec)?,
                 argument: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            69 => Ok(Self::EqualityOnFunctionMember {
+            71 => Ok(Self::EqualityOnFunctionMember {
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 member: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            70 => Ok(Self::EqualityMemberUnjudgeable {
+            72 => Ok(Self::EqualityMemberUnjudgeable {
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 member: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            71 => Ok(Self::EqualityOnInadmissibleType {
+            73 => Ok(Self::EqualityOnInadmissibleType {
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            72 => Ok(Self::EqualityOptionalityMismatch {
+            74 => Ok(Self::EqualityOptionalityMismatch {
                 optional_side: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            73 => Ok(Self::EqualityInstantiationBlindGenericSite {
+            75 => Ok(Self::EqualityInstantiationBlindGenericSite {
                 operand_type: crate::shared_codec::SharedCodec::decode(dec)?,
                 declaration: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            74 => Ok(Self::CollectionKeyReachesEqualityRoute {
+            76 => Ok(Self::CollectionKeyReachesEqualityRoute {
                 key_type: crate::shared_codec::SharedCodec::decode(dec)?,
                 declaration: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            75 => Ok(Self::TypeArgumentArityMismatch {
+            77 => Ok(Self::TypeArgumentArityMismatch {
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 supplied: crate::shared_codec::SharedCodec::decode(dec)?,
                 declared: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            76 => Ok(Self::TypeArgumentKindMismatch {
+            78 => Ok(Self::TypeArgumentKindMismatch {
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 param_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 kind_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 supplied: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            77 => Ok(Self::TypeParameterInValuePosition {
+            79 => Ok(Self::TypeParameterInValuePosition {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            78 => Ok(Self::OccurrenceTransportViolation {
+            80 => Ok(Self::OccurrenceTransportViolation {
                 refusal: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            79 => Ok(Self::ContainerSpellingUnrecognized {
+            81 => Ok(Self::ContainerSpellingUnrecognized {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 container_leaf: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            80 => Ok(Self::ServiceConfigReferenceJudgmentDeferred {
+            82 => Ok(Self::ServiceConfigReferenceJudgmentDeferred {
                 field: crate::shared_codec::SharedCodec::decode(dec)?,
                 referenced_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 trigger: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            81 => Ok(Self::TransportEmissionNotModeled {
+            83 => Ok(Self::TransportEmissionNotModeled {
                 transport_kind: crate::shared_codec::SharedCodec::decode(dec)?,
                 service: crate::shared_codec::SharedCodec::decode(dec)?,
                 operation: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -1745,28 +1830,28 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 missing_realization_fact: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            82 => Ok(Self::CastRealizationRefused {
+            84 => Ok(Self::CastRealizationRefused {
                 target: crate::shared_codec::SharedCodec::decode(dec)?,
                 missing_realization_fact: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            83 => Ok(Self::RefinementCastRefused {
+            85 => Ok(Self::RefinementCastRefused {
                 source: crate::shared_codec::SharedCodec::decode(dec)?,
                 target: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            84 => Ok(Self::TypeNameCarriesNoRecordConstructor {
+            86 => Ok(Self::TypeNameCarriesNoRecordConstructor {
                 type_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 declared_variants: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            85 => Ok(Self::DeclarationRealizationGap {
+            87 => Ok(Self::DeclarationRealizationGap {
                 reader: crate::shared_codec::SharedCodec::decode(dec)?,
                 target_module: crate::shared_codec::SharedCodec::decode(dec)?,
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
-            86 => Ok(Self::DeclarationRealizationProfile {
+            88 => Ok(Self::DeclarationRealizationProfile {
                 grain: crate::shared_codec::SharedCodec::decode(dec)?,
                 modules: crate::shared_codec::SharedCodec::decode(dec)?,
                 modules_realized: crate::shared_codec::SharedCodec::decode(dec)?,

@@ -8467,6 +8467,39 @@ pub fn clear_resolved_graph_memo_for_test(index: &MultiEntryIndex) {
     index.resolved_graph_memo.borrow_mut().clear();
 }
 
+/// Control entry for the typed-cache route (PR #18223, caller-resource admission). Drives the
+/// typed resolve twice over one shared index: the first run is cold (the memo is cleared, then
+/// filled), the second run is served from the warm per-module typed cache. Returns each run's
+/// diagnostics verbatim so a control can require the SAME blocking admission class in both -- the
+/// route that assembles its own `ResolvedGraph` (`finish_resolved_graph_assembly`) must judge
+/// admission exactly like `reconcile_scoped` does, on a cache hit no less than on a cold miss.
+#[cfg(any(test, feature = "interp_test_witness"))]
+pub fn resolved_graph_from_sources_cold_and_cached_for_test(
+    index: &MultiEntryIndex,
+    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+) -> Result<
+    (
+        Vec<Rc<crate::v1_std_core::ErrorNode>>,
+        Vec<Rc<crate::v1_std_core::ErrorNode>>,
+    ),
+    String,
+> {
+    let run = |memo_share: ResolvedGraphMemoShare| -> Result<Vec<Rc<crate::v1_std_core::ErrorNode>>, String> {
+        let (_graph, _source_indices, diagnostics) =
+            entry_resolve::resolved_graph_from_sources_with_index_typed(
+                index,
+                sources.clone(),
+                memo_share,
+            )
+            .map_err(|failure| failure.into_message())?;
+        Ok(diagnostics.iter().cloned().collect())
+    };
+    clear_resolved_graph_memo_for_test(index);
+    let cold = run(ResolvedGraphMemoShare::Memoize)?;
+    let cached = run(ResolvedGraphMemoShare::Memoize)?;
+    Ok((cold, cached))
+}
+
 /// Monotone per-process index identity.
 ///
 /// The manifest's subject must be minted by the thing that PRODUCED the facts, never handed in by
@@ -9521,7 +9554,23 @@ fn finish_resolved_graph_assembly(
     };
     resolve_stage_slot_add(|s| s.assembly_services += services_started.elapsed().as_nanos());
     let diagnostics_started = std::time::Instant::now();
+    // ONE AUTHORITY FOR CALLER-RESOURCE ADMISSION, called rather than mirrored by hand, for the
+    // same reason the effect-incompleteness mapping above is called: this assembly builds its own
+    // `ResolvedGraph` without passing through `reconcile_scoped` (the demand-acquired route used
+    // by `gunbc run` and claims), so a hand-copied second judgment here would be an authority
+    // fork whose drift fails silently. It runs on the expanded registry, after realization and
+    // provider acquisition, before emission: every callee is resolved by then, and none is
+    // skipped for having been typed earlier. The REWRITTEN modules are taken forward, so every
+    // later reader -- the rewire index below and the graph itself -- carries the same admission
+    // evidence the reconcile path records.
+    let call_admission = v1_compiler_infer::call_admission_pass_modules(
+        modules.clone(),
+        expanded_registry.clone(),
+        source_indices.clone(),
+    );
+    let modules = call_admission.modules.clone();
     diagnostics.extend(incompleteness_diagnostics.iter().cloned());
+    diagnostics.extend(call_admission.diagnostics.iter().cloned());
     let diagnostics = Rc::new(diagnostics);
     let total_fork_count = same_tree_fork_count + cross_tree_fork_count;
     if total_fork_count > 0 && floor_verbose() {

@@ -148,8 +148,8 @@ fn call_semantics_source_target(semantics: v1.std.core.CallSemantics?) -> String
   match semantics {
     Present { value: s } =>
       match s {
-        v1.std.core.PlainCallSemantics { target: t } => call_target_declaration_key(target: t)
-        v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _ } => call_target_declaration_key(target: t)
+        v1.std.core.PlainCallSemantics { target: t, admission: _ } => call_target_declaration_key(target: t)
+        v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: _ } => call_target_declaration_key(target: t)
         v1.std.core.LookupCallSemantics { target: t } => call_target_declaration_key(target: t)
         v1.std.core.FunctionValueCallSemantics => none
       }
@@ -400,7 +400,7 @@ fn dag_emit_check_node_refs(node: v1.std.core.Node, key_to_id: Map<String, Strin
       match node.expr_data {
         ExprCall { call_semantics: call_semantics, descent_evidence: _ } => match call_semantics {
           Present { value: semantics } => match semantics {
-            v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } =>
+            v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan, admission: _ } =>
               plan |> flat_map(application => concat(
                 dag_emit_check_ref_target(node: application.formal.declared_type, key_to_id: key_to_id),
                 concat(
@@ -634,9 +634,9 @@ fn serialize_resolved_call_formal(value: v1.std.core.ResolvedCallFormal, key_to_
 
 fn serialize_call_semantics(value: v1.std.core.CallSemantics?, key_to_id: Map<String, String>) -> String {
   match value {
-    Present { value: v1.std.core.PlainCallSemantics { target: target } } =>
+    Present { value: v1.std.core.PlainCallSemantics { target: target, admission: _ } } =>
       concat("{\"kind\": \"PlainCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")
-    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: target, application_plan: plan } } =>
+    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: target, application_plan: plan, admission: _ } } =>
       concat("{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), ", \"application_plan\": ", json_list(items: plan |> map(formal => serialize_resolved_call_formal(value: formal, key_to_id: key_to_id))), "}")
     Present { value: v1.std.core.LookupCallSemantics { target: target } } =>
       concat("{\"kind\": \"LookupCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")
@@ -1416,11 +1416,12 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         }
       let declarations = v1.compiler.infer.build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
       let ambiguous_leaf_diags = v1.compiler.emit_rust.ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
+      let admission_evidence_diags = v1.compiler.emit_rust.admission_evidence_diagnostics(typed: typed)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
         declarations: declarations,
         graph: typed,
-        diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
+        diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags, admission_evidence_diags),
         provider_demands: pass.provider_demands,
         source_indices: source_indices,
         complexity: complexity,

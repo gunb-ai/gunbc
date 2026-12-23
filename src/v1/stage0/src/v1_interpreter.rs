@@ -349,7 +349,7 @@ fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
         return RecordedRead::default();
     };
     let target = match semantics.as_ref() {
-        CallSemantics::PlainCallSemantics { target }
+        CallSemantics::PlainCallSemantics { target, .. }
         | CallSemantics::ResolvedDirectCallSemantics { target, .. }
         | CallSemantics::LookupCallSemantics { target } => target.clone(),
         // `FunctionValueCallSemantics` carries no target to execute, and it is the checker saying
@@ -454,7 +454,7 @@ fn recorded_target_label(node: &Rc<Node>) -> String {
         None => "not_recorded".to_string(),
         Some(CallSemantics::FunctionValueCallSemantics) => "function_value".to_string(),
         Some(
-            CallSemantics::PlainCallSemantics { target }
+            CallSemantics::PlainCallSemantics { target, .. }
             | CallSemantics::ResolvedDirectCallSemantics { target, .. }
             | CallSemantics::LookupCallSemantics { target },
         ) => match target.as_ref() {

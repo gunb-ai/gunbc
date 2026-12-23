@@ -96,9 +96,18 @@ type LeafOwner
   = SingleOwner { module: String }
   | LeafAmbiguous
 
+type EstablishedResourceBinding {
+  binding_name: String
+  resource_decl: std.decl_ref.DeclarationRef?
+}
+
+type CallAdmissionEvidence
+  = NoAdmissionEvidence
+  | Admitted { bindings: List<EstablishedResourceBinding> }
+
 type CallSemantics
-  = PlainCallSemantics { target: CallTargetIdentity }
-  | ResolvedDirectCallSemantics { target: CallTargetIdentity, application_plan: List<ResolvedCallFormal> }
+  = PlainCallSemantics { target: CallTargetIdentity, admission: CallAdmissionEvidence }
+  | ResolvedDirectCallSemantics { target: CallTargetIdentity, application_plan: List<ResolvedCallFormal>, admission: CallAdmissionEvidence }
   | LookupCallSemantics { target: CallTargetIdentity }
   | FunctionValueCallSemantics
 
@@ -108,8 +117,8 @@ fn callable_identity(id: DeclaredCallableIdentity) -> String {
 
 fn call_semantics_target(cs: CallSemantics?) -> CallTargetIdentity {
   match cs {
-    Present { value: PlainCallSemantics { target: target } } => target
-    Present { value: ResolvedDirectCallSemantics { target: target, application_plan: _ } } => target
+    Present { value: PlainCallSemantics { target: target, admission: _ } } => target
+    Present { value: ResolvedDirectCallSemantics { target: target, application_plan: _, admission: _ } } => target
     Present { value: LookupCallSemantics { target: target } } => target
     Present { value: FunctionValueCallSemantics } => CallableTargetUndetermined
     Absent => CallableTargetUndetermined
@@ -223,6 +232,8 @@ type CompilerDiagnostic
   | MissingField       { field: String, type_name: String, span: std.types.SourceSpan }
   | SiblingOperandEffectOrderUndetermined { construct: String, first_operand: String, second_operand: String, span: std.types.SourceSpan }
   | CallerResourceNotEstablished { caller: String, callee: String, binding_name: String, span: std.types.SourceSpan }
+  | CallerResourceAdmissionRefused { caller: String, callee: String, reason: String, span: std.types.SourceSpan }
+  | CallerResourceEmissionInvariantBreached { caller: String, callee: String, reason: String, span: std.types.SourceSpan }
   | PresentArmScrutineeTypeUnresolved { pattern: String, span: std.types.SourceSpan }
   | NonExhaustiveMatch { missing: List<String>, span: std.types.SourceSpan }
   | CircularDependency { modules: List<String>, span: std.types.SourceSpan }
@@ -453,6 +464,8 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> std.types.SourceSpan {
     MissingField       { field: _, type_name: _, span: s }     => s
     SiblingOperandEffectOrderUndetermined { construct: _, first_operand: _, second_operand: _, span: s } => s
     CallerResourceNotEstablished { caller: _, callee: _, binding_name: _, span: s } => s
+    CallerResourceAdmissionRefused { caller: _, callee: _, reason: _, span: s } => s
+    CallerResourceEmissionInvariantBreached { caller: _, callee: _, reason: _, span: s } => s
     PresentArmScrutineeTypeUnresolved { pattern: _, span: s } => s
     NonExhaustiveMatch { missing: _, span: s }                 => s
     CircularDependency { modules: _, span: s }                 => s
@@ -557,6 +570,8 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     MissingField       { field: f, type_name: t, span: _ }        => concat("missing required field '", f, "' in literal of type '", t, "'")
     SiblingOperandEffectOrderUndetermined { construct: c, first_operand: a, second_operand: b, span: _ } => concat("two sibling operands of '", c, "' each reach a declared effect ('", a, "' and '", b, "'), and nothing in the model orders them: sibling position is not a sequencing authority, and two realizations of this program may run them in opposite orders. Bind them with let, in the order this program needs, before constructing '", c, "'")
     CallerResourceNotEstablished { caller: k, callee: c, binding_name: b, span: _ } => concat(concat(concat(concat(concat(concat(concat(concat("the effectful call to '", c), "' requires the resource binding '"), b), "' of the calling declaration '"), k), "', and that declaration does not establish it: a resource is realized by the declaration that establishes it, so this call would hand the callee a binding with no realization in this caller. Establish the resource on '"), k), "', or route the call through a declaration that establishes it")
+    CallerResourceAdmissionRefused { caller: k, callee: c, reason: r, span: _ } => concat(concat(concat(concat(concat("the effectful call to '", c), "' from '"), k), "' cannot be admitted: "), r)
+    CallerResourceEmissionInvariantBreached { caller: k, callee: c, reason: r, span: _ } => concat(concat(concat(concat(concat("internal invariant breached before Rust emission: the call to '", c), "' from '"), k), "' reached emission because "), r)
     PresentArmScrutineeTypeUnresolved { pattern: p, span: _ } => concat("a '", p, "' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it)")
     NonExhaustiveMatch { missing: ms, span: _ }                   => concat("non-exhaustive match: missing variant(s) ", join(ms, separator: ", "))
     CircularDependency { modules: ms, span: _ }                   => concat("circular dependency detected: ", join(ms, separator: " -> "))
@@ -728,6 +743,8 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     MissingField { field: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     SiblingOperandEffectOrderUndetermined { construct: _, first_operand: _, second_operand: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CallerResourceNotEstablished { caller: _, callee: _, binding_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    CallerResourceAdmissionRefused { caller: _, callee: _, reason: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    CallerResourceEmissionInvariantBreached { caller: _, callee: _, reason: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     PresentArmScrutineeTypeUnresolved { pattern: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     NonExhaustiveMatch { missing: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CircularDependency { modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
