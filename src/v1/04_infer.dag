@@ -3543,7 +3543,9 @@ fn structured_application_lit_is_declared_optional_variant(
     Present { value: resolved } => resolved
     Absent => v1.std.core.with_required_cardinality(n: formal)
   }
-  if formal.return_cardinality == v1.std.core.CardOptional && (lit_name == "Present" || lit_name == "Absent") {
+  if formal.return_cardinality == v1.std.core.CardOptional
+    && (lit_name == "Present" || lit_name == "Absent"
+      || v1.compiler.infer_patterns.qualified_constructor_is_std_optional(variant_name: lit_name, env: scope.type_env)) {
     true
   } else {
     v1.std.core.has_child_named(n: formal_resolved, name: lit_name, source_indices: source_indices)
@@ -11016,7 +11018,8 @@ fn infer_record_field_init(fi: v1.std.core.Node, sibling_bound_expected: v1.std.
   let present_payload_diags = match present_payload_declared_from_optional(type_name: tn_str, field_name: fi_name, expected: expected, scope: scope) {
     Present { value: payload_declared } =>
       let payload_produced = v1.compiler.infer_types.resolved_type(n: ar_typed)
-      if product_versus_coproduct_head_mismatch(declared: payload_declared, produced: payload_produced, scope: scope) {
+      if product_versus_coproduct_head_mismatch(declared: payload_declared, produced: payload_produced, scope: scope)
+        || declared_type_kernel_inhabitance_mismatch(declared: payload_declared, produced: payload_produced, scope: scope) {
         [type_mismatch_error(
           expected: v1.compiler.infer_types.node_type_shape(n: payload_declared, source_indices: scope.type_env.source_indices),
           got: v1.compiler.infer_types.node_type_shape(n: payload_produced, source_indices: scope.type_env.source_indices),

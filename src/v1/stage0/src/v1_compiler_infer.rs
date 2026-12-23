@@ -7761,8 +7761,12 @@ pub fn structured_application_lit_is_declared_optional_variant(
             }
         };
         if ((formal.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
-            && ((lit_name.clone() == "Present".to_string())
-                || (lit_name.clone() == "Absent".to_string())))
+            && (((lit_name.clone() == "Present".to_string())
+                || (lit_name.clone() == "Absent".to_string()))
+                || crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(
+                    lit_name.clone(),
+                    scope.type_env.clone(),
+                )))
         {
             true
         } else {
@@ -23627,11 +23631,15 @@ pub fn infer_record_field_init(
             Some(payload_declared) => {
                 let payload_produced =
                     crate::v1_compiler_infer_types::resolved_type(ar_typed.clone());
-                if product_versus_coproduct_head_mismatch(
+                if (product_versus_coproduct_head_mismatch(
                     payload_declared.clone(),
                     payload_produced.clone(),
                     scope.clone(),
-                ) {
+                ) || declared_type_kernel_inhabitance_mismatch(
+                    payload_declared.clone(),
+                    payload_produced.clone(),
+                    scope.clone(),
+                )) {
                     Rc::new(vec![type_mismatch_error(
                         crate::v1_compiler_infer_types::node_type_shape(
                             payload_declared.clone(),
