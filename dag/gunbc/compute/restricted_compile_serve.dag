@@ -1736,6 +1736,23 @@ fn restricted_claim_located_verdicts(body: String) -> std.types.List<RestrictedC
   )
 }
 
+type RestrictedClaimUnknownOutcomeLine {
+  label: String
+  word: String
+  line: String
+}
+
+fn restricted_claim_unknown_outcome_lines(lines: std.types.List<String>) -> std.types.List<RestrictedClaimUnknownOutcomeLine> {
+  let none_yet: std.types.List<RestrictedClaimUnknownOutcomeLine> = []
+  fold(lines, init: none_yet, f: (acc, l) =>
+    match gunbc.target_invocation.claim_route_line_reading(line: l) {
+      gunbc.target_invocation.ClaimRouteUnknownOutcomeWord { label, word } => append(acc, items: [RestrictedClaimUnknownOutcomeLine { label: label, word: word, line: l }])
+      gunbc.target_invocation.ClaimRouteLocated { line: _ } => acc
+      gunbc.target_invocation.ClaimRouteNotVerdictLine => acc
+    }
+  )
+}
+
 fn restricted_claim_line_standing(verdict: gunbc.target_invocation.ClaimRouteVerdict, line: String) -> gunbc.target_invocation.ClaimRouteEvalStepStanding? {
   match gunbc.target_invocation.claim_route_eval_step_standing_of_line(line: line) {
     std.optional.Present { value: s } => std.optional.Present { value: s }
@@ -1792,6 +1809,7 @@ fn restricted_claim_module_reading(member: RestrictedClaimRunMember, located: st
   let command = gunbc.compute.restricted_compile_units.restricted_compile_claim_recorded_command(labels: member.labels)
   let recorded = reports |> filter(r => r.command_line == command)
   let verdicts = located |> filter(v => any(member.labels, w => w == v.label))
+  let unknowns = restricted_claim_unknown_outcome_lines(lines: lines) |> filter(u => any(member.labels, w => w == u.label))
   match (if count(recorded) == 1 { recorded |> first } else { none }) {
     std.optional.Absent => RestrictedClaimModuleUnread { reason: join(["module ", member.entry, " has ", to_string(value: count(recorded)), " endings recorded by GNU time, not one"], "") }
     std.optional.Present { value: r } =>
@@ -1799,14 +1817,21 @@ fn restricted_claim_module_reading(member: RestrictedClaimRunMember, located: st
         std.optional.Present { value: signal } => restricted_claim_module_refused_reading(member: member, exited_zero: false, cause: gunbc.compute.work_request.UnitCommandKilledBySignal { command: r.command_line, signal: signal, max_rss_kib: r.max_rss_kib })
         std.optional.Absent =>
           if count(verdicts) == 0 {
-            if r.exit_status == gunbc.invocation_termination.invocation_exit_status(t: gunbc.invocation_termination.InvocationRefused) {
-              restricted_claim_module_refused_reading(member: member, exited_zero: false, cause: gunbc.compute.work_request.ClaimModuleMadeNoObservation { entry: member.entry, exit_status: r.exit_status, output: restricted_claim_module_output(member: member, lines: lines) })
-            } else {
-              restricted_claim_module_refused_reading(member: member, exited_zero: r.exit_status == 0, cause: gunbc.compute.work_request.UnitCommandEndedWithoutVerdict { command: r.command_line, exit_status: r.exit_status, max_rss_kib: r.max_rss_kib })
+            match unknowns |> first {
+              std.optional.Present { value: u } => RestrictedClaimModuleUnread { reason: join(["label ", u.label, " answered with unknown outcome word: ", u.word, " in line: ", u.line], "") }
+              std.optional.Absent =>
+                if r.exit_status == gunbc.invocation_termination.invocation_exit_status(t: gunbc.invocation_termination.InvocationRefused) {
+                  restricted_claim_module_refused_reading(member: member, exited_zero: false, cause: gunbc.compute.work_request.ClaimModuleMadeNoObservation { entry: member.entry, exit_status: r.exit_status, output: restricted_claim_module_output(member: member, lines: lines) })
+                } else {
+                  restricted_claim_module_refused_reading(member: member, exited_zero: r.exit_status == 0, cause: gunbc.compute.work_request.UnitCommandEndedWithoutVerdict { command: r.command_line, exit_status: r.exit_status, max_rss_kib: r.max_rss_kib })
+                }
             }
           } else {
-            match member.labels |> filter(w => count(verdicts |> filter(v => v.label == w)) != 1) |> first {
-              std.optional.Present { value: w } => RestrictedClaimModuleUnread { reason: concat("a requested label is not answered by exactly one located line: ", w) }
+            match member.labels |> filter(w => count(verdicts |> filter(v => v.label == w)) != 1 || count(unknowns |> filter(u => u.label == w)) > 0) |> first {
+              std.optional.Present { value: w } => match unknowns |> filter(u => u.label == w) |> first {
+                std.optional.Present { value: u } => RestrictedClaimModuleUnread { reason: join(["label ", w, " answered with unknown outcome word: ", u.word, " in line: ", u.line], "") }
+                std.optional.Absent => RestrictedClaimModuleUnread { reason: concat("a requested label is not answered by exactly one located line: ", w) }
+              }
               std.optional.Absent => {
                 let decided = restricted_claim_module_decided(member: member, located: located)
                 let derived = gunbc.invocation_termination.invocation_exit_status(t: gunbc.target_invocation.claim_route_termination(verdicts: restricted_claim_verdicts_of(verdicts: verdicts)))

@@ -26,6 +26,8 @@ data w_ag_blocked: String = "//test/claim/a_witness:g HELD outcome=Pass eval_ste
 data w_ag_unjudged: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_standing=unjudged"
 data w_ag_bare: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
 data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8"
+data w_bh_fixture_check_refused: String = "//test/claim/b_witness:h UNOBSERVED outcome=FixtureCheckRefused cause=positive_control_not_hermetic detail=\"a completed/emitted/module-count positive control was asked of the measure-armed single-source fold\" eval_steps=146 cpu_ms=3269"
+data w_bh_unknown_word: String = "//test/claim/b_witness:h UNOBSERVED outcome=MadeUpOutcomeKind eval_steps=10 cpu_ms=8"
 
 fn w_recorded(labels: std.types.List<String>, status: Int) -> String {
   join(concat(
@@ -143,6 +145,30 @@ test fn a_held_claim_that_was_not_judged_is_not_stored() -> Bool {
 
 test fn a_claim_that_did_not_hold_carries_no_standing() -> Bool {
   w_standing_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_ra(status: 1), w_bh_held, w_rb(status: 0)], service_result: "exit-code", exit_code: "exited", exit_status: "123")) == "admits none; admits"
+}
+
+test fn a_fixture_check_refused_line_is_located_as_unobserved() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_fixture_check_refused, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  !w_is_no_result(o: o)
+    && w_decided_words(o: o) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
+}
+
+test fn an_unknown_outcome_word_is_named_in_the_refusal_with_its_text() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_unknown_word, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: MadeUpOutcomeKind")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "//test/claim/b_witness:h UNOBSERVED outcome=MadeUpOutcomeKind")
+}
+
+test fn an_unknown_word_beside_a_located_line_for_the_same_label_is_no_result() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_bh_unknown_word, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: MadeUpOutcomeKind")
+}
+
+test fn an_ordinary_log_line_is_still_ignored() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, "   Compiling an-unlisted-dep v0.9.9", w_ag_held, w_ra(status: 0), "✓ compile.frontend done in 1 second", w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_decided_words(o: o) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag stored 1"
 }
 
 test fn a_label_answered_twice_or_not_at_all_is_no_result() -> Bool {
