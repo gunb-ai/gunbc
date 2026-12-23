@@ -961,6 +961,7 @@ mod tests {
         assert_eq!(darwin.degraded_source(), Some(true));
         assert_eq!(darwin.label(), "sysctl hw.memsize");
         assert!(!HostBudgetSource::DarwinPhysicalMemory.bounds_this_process());
+        assert!(HostBudgetSource::DarwinPhysicalMemory.is_degraded());
         for bounding in [HostBudgetSource::CgroupMemoryMax {
             cgroup_dir: "/sys/fs/cgroup".to_string(),
         }] {
