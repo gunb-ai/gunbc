@@ -52,7 +52,7 @@ type NamespaceBodyDeclared {}
 
 type ModuleRootDeclared {}
 
-type PrimitiveContractDeclared {}
+type PrimitiveContractDeclared { row: v2.std.node.Node }
 
 fn empty_symbol_index() -> SymbolIndex {
   SymbolIndex {
@@ -756,7 +756,7 @@ fn symbol_index_lexical_lookup_for_declared_payload(
   )
 }
 
-fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
+fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, row: v2.std.node.Node) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -767,7 +767,7 @@ fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: v2.s
     declared_resources: index.declared_resources,
     namespace_bodies: index.namespace_bodies,
     module_roots: index.module_roots,
-    primitive_contracts: std.algebra.map_insert(m: index.primitive_contracts, key: qualified_path, value: PrimitiveContractDeclared {}),
+    primitive_contracts: std.algebra.map_insert(m: index.primitive_contracts, key: qualified_path, value: PrimitiveContractDeclared { row: row }),
     realization_entries: index.realization_entries,
     service_payloads: index.service_payloads
   }
@@ -775,6 +775,13 @@ fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: v2.s
 
 fn symbol_index_declares_primitive_contract_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
   std.algebra.map_contains_key(m: index.primitive_contracts, key: qualified_path)
+}
+
+fn symbol_index_primitive_contract_row_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.map_lookup(m: index.primitive_contracts, key: qualified_path) {
+    std.optional.Present { value: declared } => std.optional.optional_present(value: declared.row)
+    std.optional.Absent => std.optional.optional_absent()
+  }
 }
 
 fn symbol_index_mark_operation_realization(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, realization: OperationRealization) -> SymbolIndex {

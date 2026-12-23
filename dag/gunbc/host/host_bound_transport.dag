@@ -12,7 +12,7 @@ type HostBoundTransportResolution
 
 fn hosts_reached_at(hosts: std.types.List<product.host_identity.HostIdentity>, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> std.types.List<product.host_identity.HostIdentity> {
   fold(hosts, init: [], f: fn(acc, h) {
-    match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: h) {
+    match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: h) {
       gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => acc
       gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
         if t.address == target.address { concat(acc, [h]) } else { acc }
