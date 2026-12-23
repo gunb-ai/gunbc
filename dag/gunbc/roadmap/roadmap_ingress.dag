@@ -6,7 +6,6 @@ import gunbc.http_ingress {
   HttpIngressAdmission, HttpIngressBound, HttpIngressRefused, HttpIngressPreEvaluationRoute,
   http_ingress_binding, http_ingress_serves_declared_handler, http_ingress_answering_before_evaluation,
   http_ingress_undeclared_handler_reason, http_ingress_row_missing_authority_handler_reason,
-  http_ingress_admission_with_probe_root,
 }
 import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_health_path }
 import gunbc.roadmap.roadmap_serve {
@@ -23,10 +22,6 @@ data roadmap_ingress_served_handlers: List<String> = [
   "roadmap_serve_handle_srv2_preview",
   "roadmap_serve_handle_srv2_deploy",
   "roadmap_serve_handle_srv2_lab",
-]
-
-data roadmap_probe_ingress_served_handlers: List<String> = [
-  "roadmap_serve_handle_staged",
 ]
 
 fn roadmap_ingress_row_missing_handlers() -> List<String> {
@@ -67,25 +62,12 @@ fn roadmap_ingress_agent_door_handler(instance: HostDashboardInstance) -> String
 
 fn roadmap_ingress(
   handler: String, listener: String, release_revision: String,
-  cpu_limit_ms: Int, wall_limit_ms: Int, probe_instance_root: String? = none,
+  cpu_limit_ms: Int, wall_limit_ms: Int,
 ) -> HttpIngressAdmission {
-  match probe_instance_root {
-    Present { value: root } =>
-      if !http_ingress_serves_declared_handler(served_handlers: roadmap_probe_ingress_served_handlers, handler: handler) {
-        HttpIngressRefused { reason: http_ingress_undeclared_handler_reason(entry: "roadmap_ingress", row: "roadmap_probe_ingress_served_handlers", handler: handler) }
-      } else if (root as String) == "" {
-        HttpIngressRefused { reason: "the probe boot carries no staged instance root; a probe door serves only from a root fixed at boot" }
-      } else {
-        http_ingress_admission_with_probe_root(
-          admission: roadmap_ingress_answering_healthz_before_evaluation(admission: http_ingress_binding(
-            handler_module: "gunbc.roadmap.roadmap_serve", handler: handler, listener: listener,
-            release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
-          )),
-          root: root as FilePath,
-        )
-      }
-    Absent => roadmap_ingress_production(handler: handler, listener: listener, release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms)
-  }
+  roadmap_ingress_production(
+    handler: handler, listener: listener, release_revision: release_revision,
+    cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
+  )
 }
 
 fn roadmap_ingress_production(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
