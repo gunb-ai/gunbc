@@ -1,6 +1,6 @@
 module test.claim.c_printing_store_seal_witness
 
-fn blocking_total_row(source: std.types.String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
@@ -10,7 +10,7 @@ fn blocking_total_row(source: std.types.String, cmp: gunbc.instruments.multi_mod
   )
 }
 
-fn seal_row(source: std.types.String, subject: std.types.String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn seal_row(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     diagnostic_class: "SoleConstructorViolation",
@@ -19,19 +19,19 @@ fn seal_row(source: std.types.String, subject: std.types.String, k: Int) -> gunb
   )
 }
 
-data forged_claims_source: std.types.String = "module probe_c_printing_forged_claims\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport gunbc.fleet.printer_actuation { PrinterStartClaims }\nfn forged(dir: NonEmptyStr) -> PrinterStartClaims {\n  PrinterStartClaims { slots: file_slot_store(root: dir) }\n}\n"
+data forged_claims_source: String = "module probe_c_printing_forged_claims\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport gunbc.fleet.printer_actuation { PrinterStartClaims }\nfn forged(dir: NonEmptyStr) -> PrinterStartClaims {\n  PrinterStartClaims { slots: file_slot_store(root: dir) }\n}\n"
 
-data forged_request_source: std.types.String = "module probe_c_printing_forged_request\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.print_record_stores { PrintRequestStore }\nfn forged(dir: NonEmptyStr) -> PrintRequestStore {\n  PrintRequestStore { root: dir }\n}\n"
+data forged_request_source: String = "module probe_c_printing_forged_request\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.print_record_stores { PrintRequestStore }\nfn forged(dir: NonEmptyStr) -> PrintRequestStore {\n  PrintRequestStore { root: dir }\n}\n"
 
-data forged_completion_source: std.types.String = "module probe_c_printing_forged_completion\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.print_record_stores { PrintCompletionStore }\nfn forged(dir: NonEmptyStr) -> PrintCompletionStore {\n  PrintCompletionStore { root: dir }\n}\n"
+data forged_completion_source: String = "module probe_c_printing_forged_completion\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.print_record_stores { PrintCompletionStore }\nfn forged(dir: NonEmptyStr) -> PrintCompletionStore {\n  PrintCompletionStore { root: dir }\n}\n"
 
-data forged_inventory_source: std.types.String = "module probe_c_printing_forged_inventory\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport product.printed_chassis.assembly_inventory_store { CassetteInventoryStore }\nfn forged(dir: NonEmptyStr) -> CassetteInventoryStore {\n  CassetteInventoryStore { slots: file_slot_store(root: dir) }\n}\n"
+data forged_inventory_source: String = "module probe_c_printing_forged_inventory\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport product.printed_chassis.assembly_inventory_store { CassetteInventoryStore }\nfn forged(dir: NonEmptyStr) -> CassetteInventoryStore {\n  CassetteInventoryStore { slots: file_slot_store(root: dir) }\n}\n"
 
-data forged_cad_source: std.types.String = "module probe_c_printing_forged_cad\nimport std.types { NonEmptyStr }\nimport product.printing.cad_runtime_store { CadRuntimeStore }\nfn forged(dir: NonEmptyStr) -> CadRuntimeStore {\n  CadRuntimeStore { root: dir, locks: dir }\n}\n"
+data forged_cad_source: String = "module probe_c_printing_forged_cad\nimport std.types { NonEmptyStr }\nimport product.printing.cad_runtime_store { CadRuntimeStore }\nfn forged(dir: NonEmptyStr) -> CadRuntimeStore {\n  CadRuntimeStore { root: dir, locks: dir }\n}\n"
 
-data forged_bundle_source: std.types.String = "module probe_c_printing_forged_bundle\nimport std.types { NonEmptyStr }\nimport product.printed_chassis.prepared_bundle_store { PreparedBundle }\nfn forged(dir: NonEmptyStr) -> PreparedBundle {\n  PreparedBundle { root: dir, attempt: \"a\", identity: \"i\" }\n}\n"
+data forged_bundle_source: String = "module probe_c_printing_forged_bundle\nimport std.types { NonEmptyStr }\nimport product.printed_chassis.prepared_bundle_store { PreparedBundle }\nfn forged(dir: NonEmptyStr) -> PreparedBundle {\n  PreparedBundle { root: dir, attempt: \"a\", identity: \"i\" }\n}\n"
 
-data twin_bundle_source: std.types.String = "module probe_c_printing_twin_bundle\nimport std.types { NonEmptyStr }\nimport test.fixture.c_printing_store_seal.unsealed { PreparedBundle }\nfn forged(dir: NonEmptyStr) -> PreparedBundle {\n  PreparedBundle { root: dir, attempt: \"a\", identity: \"i\" }\n}\n"
+data twin_bundle_source: String = "module probe_c_printing_twin_bundle\nimport std.types { NonEmptyStr }\nimport test.fixture.c_printing_store_seal.unsealed { PreparedBundle }\nfn forged(dir: NonEmptyStr) -> PreparedBundle {\n  PreparedBundle { root: dir, attempt: \"a\", identity: \"i\" }\n}\n"
 
 test data a_forged_claims_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   seal_row(source: forged_claims_source, subject: "PrinterStartClaims", k: 1)

@@ -1,14 +1,14 @@
 module test.claim.effectful_item_kind_collapse_witness
 
-data zpe_reads_resource_source: std.types.String = "module zpe_reads_resource\n\ntype ZpeNet \{\n  id: Int\n}\n\nfn zpe_read() -> Int\n  uses net: ZpeNet\n\{\n  net.id\n}\n"
+data zpe_reads_resource_source: String = "module zpe_reads_resource\n\ntype ZpeNet \{\n  id: Int\n}\n\nfn zpe_read() -> Int\n  uses net: ZpeNet\n\{\n  net.id\n}\n"
 
-data efr_tail_source: std.types.String = "module efr_tail\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_count_down(n: Int) -> Int\n  uses net: EfrNet\n\{\n  if n == 0 \{ net.id } else \{ efr_count_down(n: n - 1) }\n}\n"
+data efr_tail_source: String = "module efr_tail\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_count_down(n: Int) -> Int\n  uses net: EfrNet\n\{\n  if n == 0 \{ net.id } else \{ efr_count_down(n: n - 1) }\n}\n"
 
-data efr_non_tail_source: std.types.String = "module efr_non_tail\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_sum_down(n: Int) -> Int\n  uses net: EfrNet\n\{\n  if n == 0 \{ net.id } else \{ n + efr_sum_down(n: n - 1) }\n}\n"
+data efr_non_tail_source: String = "module efr_non_tail\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_sum_down(n: Int) -> Int\n  uses net: EfrNet\n\{\n  if n == 0 \{ net.id } else \{ n + efr_sum_down(n: n - 1) }\n}\n"
 
-data efr_control_source: std.types.String = "module efr_control\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_pure_sum(n: Int) -> Int \{\n  if n == 0 \{ 0 } else \{ n + efr_pure_sum(n: n - 1) }\n}\n\nfn efr_effectful_total(n: Int) -> Int\n  uses net: EfrNet\n\{\n  net.id + efr_pure_sum(n: n)\n}\n"
+data efr_control_source: String = "module efr_control\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_pure_sum(n: Int) -> Int \{\n  if n == 0 \{ 0 } else \{ n + efr_pure_sum(n: n - 1) }\n}\n\nfn efr_effectful_total(n: Int) -> Int\n  uses net: EfrNet\n\{\n  net.id + efr_pure_sum(n: n)\n}\n"
 
-fn eik_exactly_one_blocking_row(source: std.types.String, wanted: std.types.String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn eik_exactly_one_blocking_row(source: String, wanted: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: wanted), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
@@ -18,7 +18,7 @@ fn eik_exactly_one_blocking_row(source: std.types.String, wanted: std.types.Stri
   )
 }
 
-fn eik_no_blocking_row(source: std.types.String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn eik_no_blocking_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
@@ -49,9 +49,9 @@ test data an_effectful_declaration_calling_a_pure_recursive_helper_is_admitted: 
 test data the_pure_helper_control_emits_its_resource_parameter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_control_source)), "src/efr_control.rs", ["net: &"], ["compile_error!"])
 
-data efr_derived_tail_source: std.types.String = "module efr_derived_tail\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { walk(n: n - 1) } else { 0 }\n}\n"
+data efr_derived_tail_source: String = "module efr_derived_tail\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { walk(n: n - 1) } else { 0 }\n}\n"
 
-data efr_derived_non_tail_source: std.types.String = "module efr_derived_non_tail\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n"
+data efr_derived_non_tail_source: String = "module efr_derived_non_tail\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n"
 
 test data derived_effectful_tail_calls_share_the_loop_realization: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   eik_no_blocking_row(source: efr_derived_tail_source)

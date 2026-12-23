@@ -2,13 +2,13 @@ module test.claim.direct_call_argument_type_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data applied_formal_string_red_source: std.types.String = "module probe_applied_formal_string_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: \"not a list\") }\n"
-data applied_formal_list_green_source: std.types.String = "module probe_applied_formal_list_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [1, 2]) }\n"
-data applied_formal_concat_green_source: std.types.String = "module probe_applied_formal_concat_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: concat([1], [2])) }\n"
-data applied_formal_wrong_element_red_source: std.types.String = "module probe_applied_formal_wrong_element_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [\"not an int\"]) }\n"
-data nat_string_red_source: std.types.String = "module probe_nat_string_red\nimport std.nat { Nat }\nfn consume(n: Nat) -> Int { 0 }\nfn f() -> Int { consume(n: \"forty\") }\n"
+data applied_formal_string_red_source: String = "module probe_applied_formal_string_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: \"not a list\") }\n"
+data applied_formal_list_green_source: String = "module probe_applied_formal_list_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [1, 2]) }\n"
+data applied_formal_concat_green_source: String = "module probe_applied_formal_concat_green\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: concat([1], [2])) }\n"
+data applied_formal_wrong_element_red_source: String = "module probe_applied_formal_wrong_element_red\nfn consume(xs: List<Int>) -> Int { 0 }\nfn f() -> Int { consume(xs: [\"not an int\"]) }\n"
+data nat_string_red_source: String = "module probe_nat_string_red\nimport std.nat { Nat }\nfn consume(n: Nat) -> Int { 0 }\nfn f() -> Int { consume(n: \"forty\") }\n"
 
-fn source_blocking_type_mismatch_row(source: std.types.String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn source_blocking_type_mismatch_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "TypeMismatch"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
@@ -18,7 +18,7 @@ fn source_blocking_type_mismatch_row(source: std.types.String) -> gunbc.instrume
   )
 }
 
-fn source_zero_blocking_diagnostics_row(source: std.types.String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn source_zero_blocking_diagnostics_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
