@@ -509,10 +509,17 @@ pub fn bare_occurrence_import(
 
 pub fn declared_module_owner(index: Rc<SymbolIndex>, name: String) -> Option<String> {
     {
-        let owner = qualified_all_but_last(name);
-        match v1_rt::map_get(&index.module_named_imports.clone(), owner.clone()) {
-            Some(_) => Some(owner.clone()),
-            std::option::Option::None => std::option::Option::None,
+        let owner = qualified_all_but_last(name.clone());
+        if (match v1_rt::map_get(&index.module_named_imports.clone(), owner.clone()) {
+            Some(_) => true,
+            std::option::Option::None => false,
+        } || match v1_rt::map_get(&index.entries.clone(), name.clone()) {
+            Some(_) => true,
+            std::option::Option::None => false,
+        }) {
+            Some(owner.clone())
+        } else {
+            std::option::Option::None
         }
     }
 }
