@@ -14,7 +14,10 @@ use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CallSemantics::*;
 use crate::v1_std_core::Connective::*;
-pub use crate::v1_std_core::{CallSemantics, Connective, NewlineIndex, Node, ResolvedCallFormal};
+use crate::v1_std_core::VarBindingKind::*;
+pub use crate::v1_std_core::{
+    CallSemantics, Connective, NewlineIndex, Node, ResolvedCallFormal, VarBindingKind,
+};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -250,13 +253,13 @@ pub fn argument_literal_key(
     }
 }
 
-pub fn binding_is_local_value(kind: Option<Rc<crate::v1_std_core::VarBindingKind>>) -> bool {
-    match kind {
-        Some(k) => matches!(
-            *k,
-            crate::v1_std_core::VarBindingKind::LocalValueBinding
-                | crate::v1_std_core::VarBindingKind::MatchBoundBinding
-        ),
+pub fn binding_is_local_value(kind: Option<Rc<VarBindingKind>>) -> bool {
+    match kind.clone() {
+        Some(k) => match (*k.clone()).clone() {
+            crate::v1_std_core::VarBindingKind::LocalValueBinding => true,
+            crate::v1_std_core::VarBindingKind::MatchBoundBinding => true,
+            _ => false,
+        },
         std::option::Option::None => false,
     }
 }
