@@ -607,3 +607,11 @@ data http_ingress_host_read_folds: std.types.List<String> = [
 ]
 
 fn http_ingress_host_read_folds_reader() -> std.types.List<String> { http_ingress_host_read_folds }
+
+fn native_serve_probe_launch(handler: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> std.types.List<String> {
+  http_ingress_binding_arguments(handler: handler, listener: HttpIngressTcp { host: "127.0.0.1", port: 0 }, release_revision: release_revision, cpu_limit_ms: Present { value: cpu_limit_ms }, wall_limit_ms: Present { value: wall_limit_ms })
+}
+
+fn native_serve_probe_unix_launch(handler: String, socket_path: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> std.types.List<String> {
+  http_ingress_binding_arguments(handler: handler, listener: HttpIngressUnixSocket { path: socket_path as std.types.NonEmptyStr, mode: http_ingress_unix_socket_mode }, release_revision: release_revision, cpu_limit_ms: Present { value: cpu_limit_ms }, wall_limit_ms: Present { value: wall_limit_ms })
+}

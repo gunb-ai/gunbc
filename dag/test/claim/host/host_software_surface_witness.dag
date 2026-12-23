@@ -5,7 +5,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn srv1_software_is_keyed_by_compute_host_identity() -> Bool {
   product.host_identity.host_identity_eq(a: gunbc.host.host_software_surface.srv1_software_surface().host, b: gunbc.fleet.fleet_intent.srv1_host.identity)
-    && product.host_identity.host_identity_eq(a: gunbc.host.host_software_surface.host_software_surface_for_identity(identity: gunbc.fleet.fleet_intent.srv1_host.identity).host, b: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+    && product.host_identity.host_identity_eq(a: gunbc.host.host_software_surface.host_software_surface_for_identity(identity: gunbc.fleet.fleet_intent.srv1_host.identity).host, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
 }
 
 test fn srv2_software_is_typed_unobserved() -> Bool {
@@ -45,7 +45,7 @@ test fn srv1_user_manager_does_not_enforce_sandbox_because_of_the_sysctl() -> Bo
 
 test fn a_sysctl_zero_host_does_not_promote_the_enforcing_bet() -> Bool {
   let surface = gunbc.host.host_software_surface.software_surface(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     os: gunbc.host.host_software_surface.srv1_software_surface().os_release.value,
     kernel: gunbc.host.host_software_surface.blank_kernel(),
     apparmor: gunbc.host.host_software_surface.HostSysctlFact {
@@ -68,7 +68,7 @@ test fn a_sysctl_zero_host_does_not_promote_the_enforcing_bet() -> Bool {
 
 test fn a_non_srv1_host_with_sysctl_one_does_not_inherit_the_srv1_receipt() -> Bool {
   let surface = gunbc.host.host_software_surface.software_surface(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     os: gunbc.host.host_software_surface.srv1_software_surface().os_release.value,
     kernel: gunbc.host.host_software_surface.blank_kernel(),
     apparmor: gunbc.host.host_software_surface.srv1_software_surface().apparmor_userns.value,
@@ -152,7 +152,7 @@ test fn a_shell_builtin_kill_does_not_inherit_the_procps_pgid_quirk() -> Bool {
     && extdeps.procps.kill.procps_ng_kill_term_pgid_form(realization: extdeps.procps.kill.ShellBuiltinKill, pgid: 1234) == none
     && extdeps.procps.kill.procps_ng_kill_term_pgid_form(realization: extdeps.procps.kill.ProcpsNgArgvKill, pgid: 1234)
       == std.optional.Present { value: extdeps.procps.kill.procps_ng_kill_term_pgid_argv(pgid: 1234) }
-    && match gunbc.host.host_software_surface.host_kill_signal_realizations(surface: gunbc.host.host_software_surface.unobserved_software_surface(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)) {
+    && match gunbc.host.host_software_surface.host_kill_signal_realizations(surface: gunbc.host.host_software_surface.unobserved_software_surface(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) {
       gunbc.host.host_software_surface.KillRealizationsBuiltinUnobserved { known: k } => k.length() == 0
       gunbc.host.host_software_surface.KillRealizationsEstablished { realizations: _ } => false
     }
@@ -202,7 +202,7 @@ test fn kill_realizations_follow_the_surface_observation_not_the_host_identity()
 }
 
 test fn unobserved_procps_does_not_keep_srv1s_kill_form() -> Bool {
-  match gunbc.host.host_software_surface.host_program_version(surface: gunbc.host.host_software_surface.unobserved_software_surface(host: gunbc.fleet.fleet_host_identity.operator_host_srv2), program: extdeps.procps.kill.kill_program()) {
+  match gunbc.host.host_software_surface.host_program_version(surface: gunbc.host.host_software_surface.unobserved_software_surface(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), program: extdeps.procps.kill.kill_program()) {
     std.optional.Absent => true
     std.optional.Present { value: fact } =>
       match fact.version_label {
@@ -297,7 +297,7 @@ test fn srv1_software_is_observed_by_the_inhabitance_receipt() -> Bool {
 }
 
 test fn unobserved_apparmor_is_not_a_default_enforcement() -> Bool {
-  match gunbc.host.host_software_surface.user_manager_sandbox_enforcement(surface: gunbc.host.host_software_surface.unobserved_software_surface(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)) {
+  match gunbc.host.host_software_surface.user_manager_sandbox_enforcement(surface: gunbc.host.host_software_surface.unobserved_software_surface(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) {
     gunbc.host.host_software_surface.UserManagerSandboxUnobserved { obligation: _ } => true
     gunbc.host.host_software_surface.UserManagerSandboxEnforcementUnobserved { obligation: _ } => false
     gunbc.host.host_software_surface.UserManagerDoesNotEnforceSandbox { wrote_into_home: _ } => false

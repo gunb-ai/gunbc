@@ -4,7 +4,7 @@ module test.claim.serving.gpu_power_state_policy_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn srv1_admits_both_pro_6000s_at_300w_each_addressed_by_uuid() -> Bool {
-  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   admissions.length() == 2
     && any(admissions, a => match a {
       gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: b, gpu_uuid: u, cap: c } =>
@@ -16,12 +16,12 @@ test fn srv1_admits_both_pro_6000s_at_300w_each_addressed_by_uuid() -> Bool {
         (b as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_01 as String) && (u as String) == "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" && std.measure.watt_count(w: c) == 300
       _ => false
     })
-    && gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2).length() == 0
+    && gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9).length() == 0
 }
 
 fn intent_at(w: Int) -> gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent {
   gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
     selection: gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap { cap: std.measure.watt(count: w), bounds: gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated, decided_on: "fixture" as std.types.NonEmptyStr, said: "fixture" as std.types.NonEmptyStr },
   }
@@ -29,7 +29,7 @@ fn intent_at(w: Int) -> gunbc.serving.gpu_power_state_policy.InstalledGpuCapInte
 
 fn enumerated_via(uuid: std.types.NonEmptyStr?, control: gunbc.fleet.gpu_device_observation.GpuPowerLimitControl) -> gunbc.fleet.gpu_device_observation.GpuDeviceObservation? {
   std.optional.Present { value: gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04, gpu_uuid: uuid, pci_address: "0005:01:00.0" as extdeps.pci.identity.PciAddress,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_04, gpu_uuid: uuid, pci_address: "0005:01:00.0" as extdeps.pci.identity.PciAddress,
     power_limit_minimum: std.measure.watt(count: 250), power_limit_maximum: std.measure.watt(count: 325), power_limit_current: std.measure.watt(count: 300),
     power_limit_default: std.optional.Present { value: std.measure.watt(count: 300) }, power_limit_control: control, read_on: "fixture" as std.types.NonEmptyStr,
   } }
@@ -63,7 +63,7 @@ test fn an_unobserved_unenumerated_or_unaddressable_device_keeps_its_cap_pending
   pending_at_300(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: std.optional.Absent))
     && pending_at_300(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: enumerated(uuid: std.optional.Absent)))
     && pending_at_300(a: gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent_at(w: 300), observation: std.optional.Present { value: gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04, cause: "fixture" as std.types.NonEmptyStr, read_on: "fixture" as std.types.NonEmptyStr,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_04, cause: "fixture" as std.types.NonEmptyStr, read_on: "fixture" as std.types.NonEmptyStr,
     } }))
 }
 
@@ -150,7 +150,7 @@ test fn ken_admits_the_operators_100w_on_each_read_function_and_keeps_the_timesc
 }
 
 test fn srv4s_adas_carry_the_operators_30w_and_stay_pending_on_their_uuids() -> Bool {
-  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let admissions = gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   let decision_is_operators = match gunbc.serving.gpu_power_state_policy.srv4_rtx_2000_ada_cap_decision {
     gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap { cap: c, bounds: gunbc.serving.gpu_power_state_policy.CappedQuantityUnstated, decided_on: d, said: words } =>
       std.measure.watt_count(w: c) == 30

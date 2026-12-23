@@ -53,7 +53,7 @@ fn release_pair_selector_read_command(base_root: String) -> extdeps.exec.command
   extdeps.tools.gnu_coreutils.readlink_command(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: base_root))
 }
 
-fn release_pair_process_pid(pid_text: String) -> Optional<std.nat.Nat> {
+fn release_pair_process_pid(pid_text: String) -> std.optional.Optional<std.nat.Nat> {
   match parse_int(s: pid_text) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n)
@@ -274,7 +274,7 @@ fn release_pair_locus_admission(base_root: String, path: std.types.NonEmptyStr) 
   }
 }
 
-fn release_pair_head_of_parts(parts: std.types.List<String>) -> Optional<String> {
+fn release_pair_head_of_parts(parts: std.types.List<String>) -> std.optional.Optional<String> {
   let n = std.algebra.length(xs: parts)
   if n < 3 {
     std.optional.Absent
@@ -849,7 +849,7 @@ fn release_pair_launch_plan_record(plan: ReleasePairLaunchPlan) -> PairLaunchPla
   }
 }
 
-fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> Optional<String> {
+fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> std.optional.Optional<String> {
   match record {
     PairLaunchPlanRecordRefused { cause: _ } => std.optional.Absent
     PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
@@ -864,7 +864,7 @@ fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> Optiona
   }
 }
 
-fn pair_launch_plan_line_value(line: String, word: String) -> Optional<String> {
+fn pair_launch_plan_line_value(line: String, word: String) -> std.optional.Optional<String> {
   match std.host_text.string_split_on(s: line, delimiter: " ") {
     std.algebra.Empty => std.optional.Absent
     Cons { head: first, tail: rest } =>
@@ -957,7 +957,7 @@ fn release_pair_launch_private_plan_template(base_root: String) -> String {
 
 data release_pair_launch_private_plan_name: std.types.NonEmptyStr = "plan"
 
-fn release_pair_command_first_argument(cmd: extdeps.exec.command.ArgvCommand) -> Optional<String> {
+fn release_pair_command_first_argument(cmd: extdeps.exec.command.ArgvCommand) -> std.optional.Optional<String> {
   match cmd.arguments {
     std.algebra.Empty => std.optional.Absent
     Cons { head: h, tail: _ } => std.optional.Present { value: h }
@@ -1022,7 +1022,7 @@ type PairLaunchRevision
   = LaunchRevisionFromPairAdmission { revision: std.types.CommitSha }
   | LaunchRevisionRefused { cause: std.types.NonEmptyStr }
 
-fn release_pair_launch_revision_text(revision: PairLaunchRevision) -> Optional<String> {
+fn release_pair_launch_revision_text(revision: PairLaunchRevision) -> std.optional.Optional<String> {
   match revision {
     LaunchRevisionFromPairAdmission { revision: revision } => std.optional.Present { value: revision }
     LaunchRevisionRefused { cause: _ } => std.optional.Absent
@@ -1034,15 +1034,15 @@ type PairProcessObservation sole_constructor {
   pid: std.nat.Nat,
   exe: std.types.NonEmptyStr,
   cwd: std.types.NonEmptyStr,
-  exe_digest: Optional<std.types.NonEmptyStr>,
-  reported_revision: Optional<String>,
+  exe_digest: std.optional.Optional<std.types.NonEmptyStr>,
+  reported_revision: std.optional.Optional<String>,
 }
 
 type PairInvocationReading
   = InvocationReading { invocation: std.types.NonEmptyStr, value: std.types.NonEmptyStr }
   | ReadingUnreadable { cause: std.types.NonEmptyStr }
 
-fn release_pair_invocation_reading(invocation: String, value: String) -> Optional<PairInvocationReading> {
+fn release_pair_invocation_reading(invocation: String, value: String) -> std.optional.Optional<PairInvocationReading> {
   if invocation.trim().is_empty() || value.trim().is_empty() {
     std.optional.Absent
   } else {
@@ -1068,7 +1068,7 @@ type PairSharedReading
   | SharedPresent { value: std.types.NonEmptyStr }
   | SharedForeign { name: std.types.NonEmptyStr }
 
-fn pair_shared_reading(invocation: std.types.NonEmptyStr, reading: Optional<PairInvocationReading>) -> PairSharedReading {
+fn pair_shared_reading(invocation: std.types.NonEmptyStr, reading: std.optional.Optional<PairInvocationReading>) -> PairSharedReading {
   match reading {
     std.optional.Absent => SharedAbsent
     std.optional.Present { value: ReadingUnreadable { cause: _ } } => SharedAbsent
@@ -1081,8 +1081,8 @@ fn release_pair_process_observation(
   pid: std.nat.Nat,
   exe: PairInvocationReading,
   cwd: PairInvocationReading,
-  exe_digest: Optional<PairInvocationReading>,
-  reported_revision: Optional<PairInvocationReading>
+  exe_digest: std.optional.Optional<PairInvocationReading>,
+  reported_revision: std.optional.Optional<PairInvocationReading>
 ) -> PairObservationMint {
   match exe {
     ReadingUnreadable { cause: cause } =>

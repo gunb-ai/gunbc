@@ -292,7 +292,7 @@ test fn a_failing_command_is_still_a_failure_and_its_ending_differs_from_an_expi
   let failed = outcome_leased(stderr: "Finished with result: exit-code\nMemory peak: 3.1G\n", ended_at: 1000)
   let expired = outcome_leased(stderr: "Finished with result: timeout\n", ended_at: 1000)
   gunbc.compute.work_request.work_outcome_ending(o: failed) == "failed" && gunbc.compute.work_request.work_outcome_ending(o: failed) != gunbc.compute.work_request.work_outcome_ending(o: expired)
-    && (match gunbc.compute.work_request.work_ending_decode(word: gunbc.compute.work_request.work_outcome_ending(o: expired)) { Present { value: e } => match e { gunbc.compute.work_request.WorkEndedLeaseExpired => true  _ => false }  Absent => false })
+    && (match gunbc.compute.work_request.work_ending_decode(word: gunbc.compute.work_request.work_outcome_ending(o: expired)) { Present { value: e } => match e { gunbc.compute.work_ending.WorkEndedLeaseExpired => true  _ => false }  Absent => false })
 }
 
 test fn an_unrecognized_result_refuses_rather_than_reporting_a_failure() -> Bool {

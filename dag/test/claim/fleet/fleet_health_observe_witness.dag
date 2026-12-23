@@ -35,7 +35,7 @@ test fn a_log_that_wrapped_or_was_cleared_in_the_window_is_not_an_empty_append()
 }
 
 data srv1_profile: gunbc.fleet.fleet_health_observe.BmcTelemetryProfile = gunbc.fleet.fleet_health_observe.BmcTelemetryProfile {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   bmc_host: "192.168.1.183",
   chassis_id: extdeps.boards.asrock_rack.asrock_altrad8ud_redfish_chassis_id,
   surface_catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
@@ -72,13 +72,13 @@ test fn samples_fold_into_one_window_per_endpoint() -> Bool {
   let s1 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1200), point(name: "TEMP_DIMM_C1", fan: false, reading: 99)]
   let s2 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1100), point(name: "TEMP_DIMM_C1", fan: false, reading: 98)]
   let s3 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1300), point(name: "TEMP_DIMM_C1", fan: false, reading: 99)]
-  let fans = match gunbc.fleet.fleet_health_observe.fan_windows(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, samples: [s1, s2, s3]) {
+  let fans = match gunbc.fleet.fleet_health_observe.fan_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [s1, s2, s3]) {
     product.host_health.SignalObserved { observed: ws } =>
       any(ws, w => w.endpoint.name == "FAN4" && w.zero_count == 3 && w.rotating_count == 0 && w.sample_count == 3)
         && any(ws, w => w.endpoint.name == "FAN1" && w.rotating_count == 3)
     _ => false
   }
-  let temps = match gunbc.fleet.fleet_health_observe.temperature_windows(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, samples: [s1, s2, s3]) {
+  let temps = match gunbc.fleet.fleet_health_observe.temperature_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [s1, s2, s3]) {
     product.host_health.SignalObserved { observed: ws } => count(ws) == 1 && any(ws, w => count(w.samples) == 3)
     _ => false
   }
@@ -88,7 +88,7 @@ test fn samples_fold_into_one_window_per_endpoint() -> Bool {
 test fn a_population_change_mid_window_refuses() -> Bool {
   let s1 = [point(name: "FAN1", fan: true, reading: 1200), point(name: "FAN4", fan: true, reading: 0)]
   let s2 = [point(name: "FAN1", fan: true, reading: 1200)]
-  match gunbc.fleet.fleet_health_observe.fan_windows(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, samples: [s1, s2]) {
+  match gunbc.fleet.fleet_health_observe.fan_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [s1, s2]) {
     product.host_health.SignalObserved { observed: _ } => false
     _ => true
   }

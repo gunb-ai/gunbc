@@ -220,10 +220,10 @@ test fn unit_runs_dnsmasq_on_the_edge_config() -> Bool {
 }
 
 test fn only_srv4_is_the_edge_host() -> Bool {
-  (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: _ } => true
     gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: _ } => false
-  }) && (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  }) && (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: t } => t.principal as String == "ubuntu"
     gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: _ } => false
   })
@@ -1795,7 +1795,7 @@ test fn a_live_source_with_an_unparseable_client_is_refused_before_any_producer_
   match census_build() {
     Absent => false
     Present { value: i } =>
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: (gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, client: (extdeps.network.mac.MacParseFailed { error: (extdeps.network.mac.MacWrongOctetCount { observed_count: 3 }) }), architecture: extdeps.toolchain.types.Aarch64, image: live_image(), build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }), placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace) {
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: (gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: (extdeps.network.mac.MacParseFailed { error: (extdeps.network.mac.MacWrongOctetCount { observed_count: 3 }) }), architecture: extdeps.toolchain.types.Aarch64, image: live_image(), build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }), placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace) {
         gunbc.fleet.site_pxe_edge_converge.LiveClientUnparseable { error: _ } => true
         _ => false
       }
@@ -1808,7 +1808,7 @@ test fn a_live_source_path_outside_its_root_is_refused_before_extraction_dispatc
     Present { value: i } => {
       let mac = extdeps.network.mac.MacParsed { address: x86_mac }
       let image_at = p => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: p as std.types.NonEmptyStr, digest: live_image().digest }
-      let admit = img => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, client: mac, architecture: extdeps.toolchain.types.Aarch64, image: img, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace)
+      let admit = img => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: mac, architecture: extdeps.toolchain.types.Aarch64, image: img, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace)
       let refused = a => match a { gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: "nothing was dispatched") _ => false }
       refused(admit(image_at("../other.iso")))
         && refused(admit(image_at("/etc/shadow")))

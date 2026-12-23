@@ -9,6 +9,7 @@ module gunbc.fleet.fleet_converge_workflow
 
 
 
+
 data fleet_converge_enrolled_host_options: std.types.List<String> = map(gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), h => h as String)
 
 data fleet_converge_subject_host_options: std.types.List<String> = map(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => e.host as String)
@@ -207,8 +208,8 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
     R2WorkspaceObjectWriteMint => FleetConvergeModeFacts { wire: "r2_workspace_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     R2CacheObjectReadMint => FleetConvergeModeFacts { wire: "r2_cache_object_read_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     HetznerCloudServerRead => FleetConvergeModeFacts { wire: "hetzner_cloud_server_read", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    ExportHostReaderConverge => FleetConvergeModeFacts { wire: "export_host_reader_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    BootMediumReaderProbe => FleetConvergeModeFacts { wire: "boot_medium_reader_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    ExportHostReaderConverge => FleetConvergeModeFacts { wire: "export_host_reader_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    BootMediumReaderProbe => FleetConvergeModeFacts { wire: "boot_medium_reader_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     FleetKeypairMint => FleetConvergeModeFacts { wire: "fleet_keypair_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_fleet_keypair_mint_job_id, is_spark_target: false },
     FleetHostKeyScan => FleetConvergeModeFacts { wire: "fleet_host_key_scan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     FlexPass => FleetConvergeModeFacts { wire: "flex_pass", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: fleet_converge_flex_vast_account_group }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
@@ -709,7 +710,7 @@ data fleet_converge_host_runner_expression_body: String = fleet_runner_expressio
 data fleet_converge_host_runner_expression: String = join(["${{ ", fleet_converge_host_runner_expression_body, " }}"], "")
 
 data fleet_converge_deploy_slot_runner_expression: String = join([
-  "${{ github.event.inputs.host == '", gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, "' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"",
+  "${{ github.event.inputs.host == '", gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, "' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"",
   gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv1) as String, "\",\"", gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String, "\"]') || ",
   fleet_converge_host_runner_expression_body, " }}",
 ], "")
@@ -3524,7 +3525,7 @@ fn fleet_converge_qualification_attempt_step() -> v2.std.diagnostic.Outcome<extd
     working_directory: none,
     if_condition: std.optional.Present { value: fleet_converge_qualification_attempt_step_if },
     continue_on_error: none,
-    timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_timeout()) + 30 }
+    timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_timeout) + 30 }
   })
     }
   )
@@ -4409,7 +4410,7 @@ fn fleet_converge_srv1_root_mutation_job_if(mode: FleetConvergeWorkflowMode) -> 
     left: fleet_converge_dispatch_mode_is(mode: mode),
     right: extdeps.github.expressions.Equals {
       left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "inputs", "host"] },
-      right: extdeps.github.expressions.StringLiteral { value: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String },
+      right: extdeps.github.expressions.StringLiteral { value: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String },
     },
   })
 }
@@ -4979,7 +4980,7 @@ fn fleet_converge_event_sha_consumer_prelude_steps() -> std.types.List<extdeps.g
 
 data fleet_converge_shared_job_if: String = fleet_converge_any_mode_step_if(modes: filter(fleet_converge_workflow_modes, mode => fleet_converge_mode_job_id(mode: mode) == fleet_converge_shared_job_id))
 
-data fleet_converge_mtcollins1_boot_federation: gunbc.auth.managed_host_boot_federation.ManagedHostBootFederationStanding = gunbc.auth.managed_host_boot_federation.boot_federation_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+data fleet_converge_mtcollins1_boot_federation: gunbc.auth.managed_host_boot_federation.ManagedHostBootFederationStanding = gunbc.auth.managed_host_boot_federation.boot_federation_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
 
 data fleet_converge_boot_federation_unprovisioned_refusal: String = "REFUSED gunbc.fleet.fleet_converge_workflow: the mtcollins1_boot mode's host has no admitted boot federation (gunbc.auth.managed_host_boot_federation boot_federation_for), so its job has no provider, service account or environment to federate through. No workflow yaml was emitted."
 
@@ -5021,7 +5022,7 @@ fn fleet_converge_boot_federation_admitted() -> Bool {
 data fleet_converge_mtcollins1_boot_job_if: String = fleet_converge_after_grant_wait_if(after_build: false, mode_if: join([fleet_converge_mtcollins1_boot_step_if, " || ", fleet_converge_mtcollins1_pxe_mac_discovery_mode_if, " || ", fleet_converge_mtcollins1_bmc_cold_reset_mode_if], ""))
 data fleet_converge_mtcollins1_boot_concurrency_group: String = join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, fleet_converge_mtcollins1_boot_store_host()], "")
 
-data fleet_converge_mtcollins1_boot_hold_admission: gunbc.host.managed_host_unit_hold.UnitHoldHostAdmission = gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr)
+data fleet_converge_mtcollins1_boot_hold_admission: gunbc.host.managed_host_unit_hold.UnitHoldHostAdmission = gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr)
 
 fn fleet_converge_mtcollins1_boot_store_host_refusal() -> String? {
   match gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: fleet_converge_mtcollins1_boot_hold_admission) {
@@ -5048,7 +5049,7 @@ fn fleet_converge_mtcollins1_boot_store_host_unread() -> String {
 }
 
 fn fleet_converge_mtcollins1_boot_runner() -> extdeps.github.actions.RunnerSpec {
-  extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_converge_mtcollins1_boot_store_host()] }
+  extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: fleet_converge_mtcollins1_boot_store_host() as std.types.NonEmptyStr)] }
 }
 
 fn fleet_converge_mtcollins1_boot_pair_build_step() -> extdeps.github.actions.Step {
@@ -5087,7 +5088,7 @@ fn fleet_converge_boot_credential_source_account(source: gunbc.auth.branch_dispa
   match source {
     gunbc.auth.branch_dispatch_federation.ReviewedMainDedicatedFederation => fleet_converge_mtcollins1_boot_service_account()
     gunbc.auth.branch_dispatch_federation.RunScopedApprovedGrant =>
-      match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
         std.optional.Present { value: federation } => federation.service_account as String
         std.optional.Absent => gunbc.auth.branch_dispatch_federation.boot_credential_source_emit_refused_poison
       }
@@ -5734,7 +5735,7 @@ fn fleet_converge_qualification_floor_job() -> v2.std.diagnostic.Outcome<extdeps
   gunbc.runner.runner_qualification_floor_job.qualification_floor_job(
     revision_input: fleet_converge_expected_revision_input,
     if_condition: join([fleet_converge_dispatch_event_if, " && ", fleet_converge_qualification_floor_step_if], ""),
-    timeout_minutes: std.measure.minute_count(m: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_timeout()),
+    timeout_minutes: std.measure.minute_count(m: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_timeout),
   )
 }
 
@@ -6631,6 +6632,13 @@ fn fleet_converge_gcp_iam_converge_refused_job(cause: gunbc.roadmap.roadmap_dash
   )
 }
 
+fn fleet_executor_runner_label(host: std.types.NonEmptyStr) -> String {
+  match gunbc.runner.runner_machine_name.runner_host_label(host: host as product.host_identity.HostIdentity) {
+    std.optional.Present { value: label } => label
+    std.optional.Absent => ""
+  }
+}
+
 fn fleet_converge_gcp_iam_converge_job_on(host: std.types.NonEmptyStr) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
   v2.std.diagnostic.bind_outcome(
       o: v2.std.diagnostic.sequence_outcome(xs: [
@@ -6652,7 +6660,7 @@ fn fleet_converge_gcp_iam_converge_job_on(host: std.types.NonEmptyStr) -> v2.std
         v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
     id: fleet_converge_mode_job_id(mode: GcpIamConverge) as String,
     name: none,
-    runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", host as String] },
+    runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: host)] },
     environment: std.optional.Present { value: gunbc.auth.gcp_iam_converge_federation.gcp_iam_converge_environment as String },
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: GcpIamConverge)),
@@ -7145,7 +7153,8 @@ fn fleet_converge_yml_after_unit_hold_admission(wf: extdeps.github.actions.Workf
 
 
 data fleet_converge_arrival_dispatch_host: gunbc.auth.arrival_federation_pair.ArrivalDispatchHostTemplate =
-  Template { text: "${{ github.event.inputs.arrival_subject }}" }
+  Template { text: join(["${{ github.event.inputs.arrival_subject == '", gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String,
+    "' && '", gunbc.fleet.installed_machine_key.installed_machine_key(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String), "' || github.event.inputs.arrival_subject }}"], "") }
 
 fn fleet_converge_arrival_environment_expression() -> String {
   gunbc.auth.arrival_federation_pair.arrival_lane_environment_for_dispatch(template: fleet_converge_arrival_dispatch_host, lane: "arrival")
@@ -7236,7 +7245,7 @@ fn fleet_converge_arrival_converge_job() -> v2.std.diagnostic.Outcome<extdeps.gi
     if_condition: std.optional.Present { value: fleet_converge_mode_step_if(mode: ArrivalConverge) },
     timeout_minutes: std.optional.Present { value: fleet_converge_arrival_converge_job_backstop_timeout_minutes() },
     continue_on_error: none,
-    concurrency: fleet_converge_exclusive_job_concurrency(group: join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_srv1 as String], "")),
+    concurrency: fleet_converge_exclusive_job_concurrency(group: join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String], "")),
     permissions: std.optional.Present {
       value: extdeps.github.actions.WorkflowPermissions {
         contents: std.optional.Present { value: extdeps.github.actions.PermRead },
@@ -7439,7 +7448,7 @@ fn fleet_converge_printer_job() -> v2.std.diagnostic.Outcome<extdeps.github.acti
           f: fn(backstop) {
             v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
     id: fleet_converge_mode_job_id(mode: PrinterWorkflow) as String, name: none,
-    runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", gunbc.fleet.printer_federation.printer_lan_host_identity() as String] },
+    runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: gunbc.fleet.printer_federation.printer_lan_host_identity())] },
     environment: std.optional.Present { value: gunbc.fleet.printer_federation.printer_environment as String },
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: PrinterWorkflow)),
@@ -7569,7 +7578,7 @@ fn fleet_converge_gcp_iam_bootstrap_request_job() -> v2.std.diagnostic.Outcome<e
         v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
           id: fleet_converge_gcp_iam_bootstrap_request_job_id as String,
           name: none,
-          runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", host as String] },
+          runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: host)] },
           environment: std.optional.Present { value: gunbc.auth.gcp_iam_converge_federation.gcp_iam_converge_environment as String },
           steps: zesty_steps,
           needs: fleet_converge_job_needs(id: fleet_converge_gcp_iam_bootstrap_request_job_id),
@@ -7622,7 +7631,7 @@ fn fleet_converge_gcp_iam_bootstrap_job() -> v2.std.diagnostic.Outcome<extdeps.g
         v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
           id: fleet_converge_gcp_iam_bootstrap_job_id as String,
           name: none,
-          runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", host as String] },
+          runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: host)] },
           environment: std.optional.Present { value: gunbc.auth.gcp_iam_bootstrap_federation.gcp_iam_bootstrap_environment as String },
           steps: zesty_steps,
           needs: fleet_converge_job_needs(id: fleet_converge_gcp_iam_bootstrap_job_id),
