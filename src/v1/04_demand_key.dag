@@ -48,3 +48,264 @@ fn demand_key_rows_of_module(m: v1.compiler.infer_items.TypedModule) -> List<Dem
     }
   )
 }
+
+type DirectCall {
+  callee: String
+  activation: List<std.demand_occurrence.ActivationStep>
+  key: std.demand_occurrence.KeyEvidence
+  uses: std.demand_occurrence.UseEvidence
+  call: v1.std.core.Node
+}
+
+type DirectCallWalk {
+  scope: Map<String, Int>
+  fresh: Int
+  activation: List<std.demand_occurrence.ActivationStep>
+  calls: List<DirectCall>
+}
+
+type ArgumentKey
+  = ArgumentKeyed { text: String }
+  | ArgumentUnkeyed { cause: String }
+
+fn direct_call_walk_bind(walk: DirectCallWalk, names: List<String>) -> DirectCallWalk {
+  names |> fold(init: walk, f: (acc, name) => DirectCallWalk {
+    scope: map_insert(acc.scope, name, acc.fresh),
+    fresh: acc.fresh + 1,
+    activation: acc.activation,
+    calls: acc.calls
+  })
+}
+
+fn direct_call_walk_leave(inner: DirectCallWalk, outer: DirectCallWalk) -> DirectCallWalk {
+  DirectCallWalk { scope: outer.scope, fresh: inner.fresh, activation: outer.activation, calls: inner.calls }
+}
+
+fn direct_call_walk_enter(walk: DirectCallWalk, step: std.demand_occurrence.ActivationStep) -> DirectCallWalk {
+  DirectCallWalk { scope: walk.scope, fresh: walk.fresh + 1, activation: list_push(walk.activation, step), calls: walk.calls }
+}
+
+fn argument_binder_key(walk: DirectCallWalk, name: String) -> String {
+  match map_get(walk.scope, name) {
+    Present { value: binder } => concat("b", to_string(binder), ":")
+    Absent => concat("p", demand_key_segment(s: name))
+  }
+}
+
+fn argument_literal_key(arg: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgumentKey {
+  match map_get(source_indices, arg.span.file) {
+    Present { value: index } => ArgumentKeyed { text: concat("l", demand_key_segment(s: v1.std.core.source_text_at(index: index, span: arg.span))) }
+    Absent => ArgumentUnkeyed { cause: "a literal argument has no source text" }
+  }
+}
+
+fn argument_key(arg: v1.std.core.Node, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgumentKey {
+  match arg.expr_data {
+    v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.LocalValueBinding } } =>
+      ArgumentKeyed { text: argument_binder_key(walk: walk, name: v1.std.core.authored_name_at(source_indices: source_indices, node: arg)) }
+    v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.MatchBoundBinding } } =>
+      ArgumentKeyed { text: argument_binder_key(walk: walk, name: v1.std.core.authored_name_at(source_indices: source_indices, node: arg)) }
+    v1.std.core.ExprVar { binding_kind: _ } => ArgumentUnkeyed { cause: "an argument names something other than a local value" }
+    v1.std.core.ExprFieldAccess { summary: _ } =>
+      match argument_key(arg: v1.std.core.field_access_base(texpr: arg), walk: walk, source_indices: source_indices) {
+        ArgumentKeyed { text: base } => ArgumentKeyed { text: concat("f", base, demand_key_segment(s: v1.std.core.authored_name_at(source_indices: source_indices, node: arg))) }
+        ArgumentUnkeyed { cause: cause } => ArgumentUnkeyed { cause: cause }
+      }
+    v1.std.core.ExprLiteral { value: _ } => argument_literal_key(arg: arg, source_indices: source_indices)
+    v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } => argument_literal_key(arg: arg, source_indices: source_indices)
+    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => ArgumentUnkeyed { cause: "an argument is itself a call" }
+    v1.std.core.ExprLambda => ArgumentUnkeyed { cause: "an argument is a lambda" }
+    _ => ArgumentUnkeyed { cause: "an argument is a computed expression" }
+  }
+}
+
+fn formal_key(formal: v1.std.core.ResolvedCallFormal, args: List<v1.std.core.Node>, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgumentKey {
+  match formal.matched_argument_index {
+    Absent => ArgumentKeyed { text: concat("d", demand_key_segment(s: formal.formal.parameter_identity)) }
+    Present { value: i } =>
+      match args |> skip(i) |> first {
+        Absent => ArgumentUnkeyed { cause: "the application plan names an argument the call does not carry" }
+        Present { value: arg } =>
+          match argument_key(arg: v1.std.core.arg_value(n: arg), walk: walk, source_indices: source_indices) {
+            ArgumentKeyed { text: text } => ArgumentKeyed { text: concat("a", demand_key_segment(s: formal.formal.parameter_identity), text) }
+            ArgumentUnkeyed { cause: cause } => ArgumentUnkeyed { cause: cause }
+          }
+      }
+  }
+}
+
+fn formal_keys(plan: List<v1.std.core.ResolvedCallFormal>, args: List<v1.std.core.Node>, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgumentKey {
+  plan |> fold(init: ArgumentKeyed { text: "" }, f: (acc, formal) =>
+    match acc {
+      ArgumentUnkeyed { cause: cause } => acc
+      ArgumentKeyed { text: before } =>
+        match formal_key(formal: formal, args: args, walk: walk, source_indices: source_indices) {
+          ArgumentKeyed { text: text } => ArgumentKeyed { text: concat(before, text) }
+          ArgumentUnkeyed { cause: cause } => ArgumentUnkeyed { cause: cause }
+        }
+    })
+}
+
+fn formals_matched(plan: List<v1.std.core.ResolvedCallFormal>) -> Int {
+  plan |> filter(formal => match formal.matched_argument_index { Present { value: _ } => true  Absent => false }) |> count
+}
+
+fn direct_call_key(call: v1.std.core.Node, callee: String, plan: List<v1.std.core.ResolvedCallFormal>, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.demand_occurrence.KeyEvidence {
+  if formals_matched(plan: plan) != (call.children |> count) {
+    std.demand_occurrence.KeyUndetermined { cause: "the application plan does not account for every argument" }
+  } else {
+    match formal_keys(plan: plan, args: call.children, walk: walk, source_indices: source_indices) {
+      ArgumentUnkeyed { cause: cause } => std.demand_occurrence.KeyUndetermined { cause: cause }
+      ArgumentKeyed { text: arguments } =>
+        match call.inferred {
+          Present { value: v1.std.core.Resolved { node: result } } =>
+            std.demand_occurrence.KeyEstablished {
+              key: concat("c", demand_key_segment(s: callee), "(", arguments, ")", demand_key_segment(s: v1.compiler.infer_types.node_type_shape(n: result, source_indices: source_indices)))
+            }
+          _ => std.demand_occurrence.KeyUndetermined { cause: "the call's result type is not resolved" }
+        }
+    }
+  }
+}
+
+fn direct_call_walk_note(call: v1.std.core.Node, cs: v1.std.core.CallSemantics?, uses: std.demand_occurrence.UseEvidence, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  match v1.std.core.call_semantics_target(cs: cs) {
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+      let callee = v1.std.core.callable_identity(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })
+      let key = match cs {
+        Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } } =>
+          direct_call_key(call: call, callee: callee, plan: plan, walk: walk, source_indices: source_indices)
+        _ => std.demand_occurrence.KeyUndetermined { cause: "the call carries no application plan" }
+      }
+      DirectCallWalk {
+        scope: walk.scope,
+        fresh: walk.fresh,
+        activation: walk.activation,
+        calls: list_push(walk.calls, DirectCall { callee: callee, activation: walk.activation, key: key, uses: uses, call: call })
+      }
+    _ => walk
+  }
+}
+
+fn direct_call_walk_all(nodes: List<v1.std.core.Node>, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  nodes |> fold(init: walk, f: (acc, n) => direct_call_walk(node: n, uses: uses_not_read(), walk: acc, source_indices: source_indices))
+}
+
+fn direct_call_walk_arm(node: v1.std.core.Node, choice: Int, arm: Int, arms: Int, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  let step = std.demand_occurrence.TakesArm {
+    choice: to_string(choice),
+    arm: to_string(arm),
+    other_arms: range(0, arms) |> filter(i => i != arm) |> map(i => to_string(i))
+  }
+  direct_call_walk_leave(
+    inner: direct_call_walk(node: node, uses: uses_not_read(), walk: direct_call_walk_enter(walk: walk, step: step), source_indices: source_indices),
+    outer: walk)
+}
+
+fn direct_call_walk_repeated(node: v1.std.core.Node, names: List<String>, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  let entered = direct_call_walk_enter(walk: walk, step: std.demand_occurrence.EntersRepeatedBody { body: to_string(walk.fresh) })
+  direct_call_walk_leave(
+    inner: direct_call_walk(node: node, uses: uses_not_read(), walk: direct_call_walk_bind(walk: entered, names: names), source_indices: source_indices),
+    outer: walk)
+}
+
+fn direct_call_walk_match_arm(arm: v1.std.core.Node, choice: Int, at: Int, arms: Int, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  let bound = direct_call_walk_bind(walk: walk, names: v1.std.core.pattern_bound_names(pattern: v1.std.core.arm_pattern(n: arm)))
+  let guarded = match v1.std.core.arm_guard(n: arm) {
+    Present { value: guard } => direct_call_walk_arm(node: guard, choice: bound.fresh, arm: 0, arms: 2, walk: bound, source_indices: source_indices)
+    Absent => bound
+  }
+  direct_call_walk_leave(
+    inner: direct_call_walk_arm(node: v1.std.core.arm_body(n: arm), choice: choice, arm: at, arms: arms, walk: guarded, source_indices: source_indices),
+    outer: walk)
+}
+
+fn direct_call_walk_match(node: v1.std.core.Node, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  let scrutinized = direct_call_walk(node: v1.std.core.match_scrutinee(texpr: node), uses: uses_not_read(), walk: walk, source_indices: source_indices)
+  let arms = v1.std.core.match_arm_nodes(texpr: node)
+  let choice = scrutinized.fresh
+  let opened = DirectCallWalk { scope: scrutinized.scope, fresh: choice + 1, activation: scrutinized.activation, calls: scrutinized.calls }
+  arms |> enumerate |> fold(init: opened, f: (acc, entry) =>
+    direct_call_walk_match_arm(arm: entry.second, choice: choice, at: entry.first, arms: arms |> count, walk: acc, source_indices: source_indices))
+}
+
+fn direct_call_walk_if(node: v1.std.core.Node, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  let conditioned = direct_call_walk(node: v1.std.core.if_condition(texpr: node), uses: uses_not_read(), walk: walk, source_indices: source_indices)
+  let choice = conditioned.fresh
+  let thened = direct_call_walk_arm(node: v1.std.core.if_then_branch(texpr: node), choice: choice, arm: 0, arms: 2, walk: conditioned, source_indices: source_indices)
+  match v1.std.core.if_else_branch(texpr: node) {
+    Present { value: otherwise } => direct_call_walk_arm(node: otherwise, choice: choice, arm: 1, arms: 2, walk: thened, source_indices: source_indices)
+    Absent => thened
+  }
+}
+
+fn binop_right_may_not_run(op: std.syntax.BinOp) -> Bool {
+  op == std.syntax.And || op == std.syntax.Or || op == std.syntax.NullCoalesce
+}
+
+fn direct_call_walk_binop(node: v1.std.core.Node, op: std.syntax.BinOp, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  if binop_right_may_not_run(op: op) {
+    let left = direct_call_walk(node: v1.std.core.binop_left(texpr: node), uses: uses_not_read(), walk: walk, source_indices: source_indices)
+    direct_call_walk_arm(node: v1.std.core.binop_right(texpr: node), choice: left.fresh, arm: 0, arms: 2, walk: left, source_indices: source_indices)
+  } else {
+    direct_call_walk_all(nodes: node.children, walk: walk, source_indices: source_indices)
+  }
+}
+
+fn direct_call_walk_let(node: v1.std.core.Node, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  let name = v1.std.core.let_binding_name_at(texpr: node, source_indices: source_indices)
+  let uses = if name == "_" { std.demand_occurrence.UsesEstablished { activations: [] } } else { uses_not_read() }
+  let valued = direct_call_walk(node: v1.std.core.let_value(texpr: node), uses: uses, walk: walk, source_indices: source_indices)
+  let bound = direct_call_walk_bind(walk: valued, names: [name])
+  match v1.std.core.let_body(texpr: node) {
+    Present { value: body } => direct_call_walk_leave(inner: direct_call_walk(node: body, uses: uses_not_read(), walk: bound, source_indices: source_indices), outer: walk)
+    Absent => bound
+  }
+}
+
+fn uses_not_read() -> std.demand_occurrence.UseEvidence {
+  std.demand_occurrence.UsesUndetermined { cause: "uses of a call's value are not read yet" }
+}
+
+fn direct_call_walk(node: v1.std.core.Node, uses: std.demand_occurrence.UseEvidence, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+  match node.expr_data {
+    v1.std.core.ExprBlock => direct_call_walk_leave(inner: direct_call_walk_all(nodes: node.children, walk: walk, source_indices: source_indices), outer: walk)
+    v1.std.core.ExprLet => direct_call_walk_let(node: node, walk: walk, source_indices: source_indices)
+    v1.std.core.ExprIf => direct_call_walk_if(node: node, walk: walk, source_indices: source_indices)
+    v1.std.core.ExprMatch => direct_call_walk_match(node: node, walk: walk, source_indices: source_indices)
+    v1.std.core.ExprLambda =>
+      direct_call_walk_repeated(node: v1.std.core.lambda_body(texpr: node), names: v1.std.core.lambda_param_names_at(texpr: node, source_indices: source_indices), walk: walk, source_indices: source_indices)
+    v1.std.core.ExprForEach =>
+      direct_call_walk_repeated(
+        node: v1.std.core.foreach_body(texpr: node),
+        names: [v1.std.core.foreach_variable_at(texpr: node, source_indices: source_indices)],
+        walk: direct_call_walk(node: v1.std.core.foreach_collection(texpr: node), uses: uses_not_read(), walk: walk, source_indices: source_indices),
+        source_indices: source_indices)
+    v1.std.core.ExprBinOp { op: op, algebra_field: _, operand: _ } => direct_call_walk_binop(node: node, op: op, walk: walk, source_indices: source_indices)
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      direct_call_walk_note(call: node, cs: cs, uses: uses, walk: direct_call_walk_all(nodes: node.children, walk: walk, source_indices: source_indices), source_indices: source_indices)
+    _ => direct_call_walk_all(nodes: node.children, walk: walk, source_indices: source_indices)
+  }
+}
+
+fn direct_calls_of_body(body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<DirectCall> {
+  direct_call_walk(node: body, uses: uses_not_read(), walk: DirectCallWalk { scope: empty_map(), fresh: 0, activation: [], calls: [] }, source_indices: source_indices).calls
+}
+
+fn purity_of_callee(callee: String, purity: Map<String, std.demand_occurrence.PurityEvidence>) -> std.demand_occurrence.PurityEvidence {
+  match map_get(purity, callee) {
+    Present { value: evidence } => evidence
+    Absent => std.demand_occurrence.PurityUndetermined { cause: "no purity evidence was supplied for the callee" }
+  }
+}
+
+fn repeated_direct_calls(calls: List<DirectCall>, purity: Map<String, std.demand_occurrence.PurityEvidence>) -> List<std.demand_occurrence.RepeatFinding<v1.std.core.Node>> {
+  let judged = std.demand_occurrence.judge_demand_occurrences(in_evaluation_order: calls |> map(c => std.demand_occurrence.DemandOccurrence {
+    site: c.call,
+    activation: c.activation,
+    key: c.key,
+    purity: purity_of_callee(callee: c.callee, purity: purity),
+    uses: c.uses
+  }))
+  judged.repeats
+}

@@ -1358,6 +1358,15 @@ fn arm_pattern(n: Node) -> MatchPattern {
   match n.match_pattern { Present { value: p } => p  Absent => Wildcard }
 }
 
+fn pattern_bound_names(pattern: MatchPattern) -> List<String> {
+  match pattern {
+    Bind { declaration: declaration } => [declaration.name]
+    VariantPattern { name: _, parent_enum: _, field_bindings: bindings, parent_identity: _ } =>
+      bindings |> flat_map(fb => pattern_bound_names(pattern: field_binding_pattern(n: fb)))
+    _ => []
+  }
+}
+
 fn arm_guard(n: Node) -> Node? {
   if (n.children |> count) == 2 { n.children |> first } else { none }
 }
