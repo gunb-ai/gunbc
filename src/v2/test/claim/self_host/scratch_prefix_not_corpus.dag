@@ -189,6 +189,65 @@ fn probe_refuses_with(body: v2.std.node.Node, reason: v2.std.node.Symbol) -> Boo
 }
 
 
+fn corpus_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium {
+        carried: corpus_overlay_module_source,
+        fidelity: extdeps.communication.medium.Lossless
+      },
+      artifact: v2.std.artifact.Artifact {
+        kind: v2.std.artifact.SourceFile,
+        id: ^corpus_shape_probe_ingest_artifact,
+        file_path: corpus_overlay_probe_path
+      },
+      compilation_unit: ^corpus_shape_probe_cu,
+      source_root: v2.std.cross_tree.import_model.V2Tree
+    },
+    tail: std.algebra.Empty
+  }
+}
+
+fn corpus_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject {
+      name: std.algebra.Cons { head: ^corpus_shape_probe, tail: std.algebra.Empty }
+    },
+    imports: std.algebra.Empty
+  }
+}
+
+fn corpus_emission() -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: corpus_ingest(),
+    admission: corpus_admission(),
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+            inferred: inferred,
+            target: v2.compiler.self_host.stage0_production_target.stage0_production_target_model(),
+            declarations: resolved.resolved_declarations
+          )
+      }
+  }
+}
+
+fn probe_apply(operator_child: v2.std.node.Node, operands: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: std.algebra.list_append(
+      left: [probe_positional(target: operator_child)],
+      right: probe_positionals(nodes: operands)
+    )
+  )
+}
+
+
 fn scratch_emit_or_reason(body: v2.std.node.Node) -> String {
   match v2.std.diagnostic.bind_outcome(
     o: probe_value_expression(body: body),
@@ -227,13 +286,6 @@ fn probe_grouping_subject() -> String {
   )
 }
 
-fn probe_corpus_subject() -> String {
-  match corpus_emission() {
-    v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } => candidate.source.carried
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason
-  }
-}
-
 fn probe_operator_child_subject() -> String {
   scratch_emit_or_reason(
     body: probe_apply(
@@ -243,15 +295,16 @@ fn probe_operator_child_subject() -> String {
   )
 }
 
-fn probe_operator_node(operation: v2.std.compilers.target_model.CanonicalOperation) -> v2.std.node.Node {
-  v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: operation)
+fn probe_corpus_subject() -> String {
+  match corpus_emission() {
+    v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } => candidate.source.carried
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason
+  }
 }
-fn probe_apply(operator_child: v2.std.node.Node, operands: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
-  v2.std.node.node_synthetic(
-    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
-    children: std.algebra.list_append(
-      left: [probe_positional(target: operator_child)],
-      right: probe_positionals(nodes: operands)
-    )
-  )
+
+fn probe_arrow_subject() -> String {
+  match probe_value_expression(body: probe_arrow(body: probe_x())) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "projected"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason
+  }
 }
