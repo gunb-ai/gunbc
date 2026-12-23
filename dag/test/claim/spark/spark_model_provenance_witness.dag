@@ -1,62 +1,43 @@
 module test.claim.spark.spark_model_provenance_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import std.content_hash { Sha256Digest, Sha256DigestHex, as_content_hash_cryptographic }
-import extdeps.pin { tracked_reference_resolution }
-import extdeps.ollama.api { OllamaModelRef }
-import gunbc.ollama_model_resolution {
-  OllamaResolvedManifest,
-  OllamaManifestReading,
-  ollama_manifest_reading,
-  OllamaBlobDigest,
-  OllamaManifestProvenance,
-  UpstreamPublished,
-  LocallyMaterialized,
-  IndependentlySelected,
-  CrossHostAgreementOnly,
-  CorroborationRefused,
-  ollama_resolved_manifest_corroboration,
-  gpt_oss_120b_manifest,
-  deepseek_v4_no_h3_stop_manifest,
+
+data fx_digest_a: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.content_hash.Sha256DigestHex,
 }
 
-data fx_digest_a: Sha256Digest = Sha256Digest {
-  hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Sha256DigestHex,
+data fx_digest_b: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as std.content_hash.Sha256DigestHex,
 }
 
-data fx_digest_b: Sha256Digest = Sha256Digest {
-  hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Sha256DigestHex,
+data fx_model: extdeps.ollama.api.OllamaModelRef = extdeps.ollama.api.OllamaModelRef {
+  name: "fixture-model" as std.types.NonEmptyStr,
+  tag: "fixture-tag" as std.types.NonEmptyStr,
 }
 
-data fx_model: OllamaModelRef = OllamaModelRef {
-  name: "fixture-model" as NonEmptyStr,
-  tag: "fixture-tag" as NonEmptyStr,
-}
-
-fn fx_reading(authority: String, d: Sha256Digest) -> OllamaManifestReading {
-  ollama_manifest_reading(
-    authority: authority as NonEmptyStr,
+fn fx_reading(authority: String, d: std.content_hash.Sha256Digest) -> gunbc.ollama_model_resolution.OllamaManifestReading {
+  gunbc.ollama_model_resolution.ollama_manifest_reading(
+    authority: authority as std.types.NonEmptyStr,
     observed_at: "2026-09-02T00:00Z",
     observed_identity: d,
   )
 }
 
-fn fx_provenance(local: Bool) -> OllamaManifestProvenance {
+fn fx_provenance(local: Bool) -> gunbc.ollama_model_resolution.OllamaManifestProvenance {
   if local {
-    LocallyMaterialized {
-      producer: "fixture producer" as NonEmptyStr,
-      derived_from: "fixture parent" as NonEmptyStr,
+    gunbc.ollama_model_resolution.LocallyMaterialized {
+      producer: "fixture producer" as std.types.NonEmptyStr,
+      derived_from: "fixture parent" as std.types.NonEmptyStr,
     }
   } else {
-    UpstreamPublished { registry_authority: "fixture registry" as NonEmptyStr }
+    gunbc.ollama_model_resolution.UpstreamPublished { registry_authority: "fixture registry" as std.types.NonEmptyStr }
   }
 }
 
-fn fx_manifest(readings_tail: List<OllamaManifestReading>, local: Bool) -> OllamaResolvedManifest {
-  OllamaResolvedManifest {
-    resolution: tracked_reference_resolution(
+fn fx_manifest(readings_tail: std.types.List<gunbc.ollama_model_resolution.OllamaManifestReading>, local: Bool) -> gunbc.ollama_model_resolution.OllamaResolvedManifest {
+  gunbc.ollama_model_resolution.OllamaResolvedManifest {
+    resolution: extdeps.pin.tracked_reference_resolution(
       reference: fx_model,
-      resolved_identity: as_content_hash_cryptographic(digest: fx_digest_a),
+      resolved_identity: std.content_hash.as_content_hash_cryptographic(digest: fx_digest_a),
       resolved_at: "2026-09-02T00:00Z",
       first_evidence: fx_reading(authority: "fixture host one", d: fx_digest_a),
       further_evidence: readings_tail,
@@ -67,56 +48,56 @@ fn fx_manifest(readings_tail: List<OllamaManifestReading>, local: Bool) -> Ollam
 }
 
 test fn an_upstream_published_manifest_is_independently_selected() -> Bool {
-  match ollama_resolved_manifest_corroboration(m: gpt_oss_120b_manifest) {
-    IndependentlySelected { registry_authority: a, reading_count: n } =>
+  match gunbc.ollama_model_resolution.ollama_resolved_manifest_corroboration(m: gunbc.ollama_model_resolution.gpt_oss_120b_manifest) {
+    gunbc.ollama_model_resolution.IndependentlySelected { registry_authority: a, reading_count: n } =>
       string_contains(a as String, "registry.ollama.ai") && n == 3
-    CrossHostAgreementOnly { reading_count: _ } => false
-    CorroborationRefused { cause: _ } => false
+    gunbc.ollama_model_resolution.CrossHostAgreementOnly { reading_count: _ } => false
+    gunbc.ollama_model_resolution.CorroborationRefused { cause: _ } => false
   }
 }
 
 test fn a_locally_materialized_manifest_reports_only_cross_host_agreement() -> Bool {
-  match ollama_resolved_manifest_corroboration(m: deepseek_v4_no_h3_stop_manifest) {
-    CrossHostAgreementOnly { reading_count: n } => n == 4
-    IndependentlySelected { registry_authority: _, reading_count: _ } => false
-    CorroborationRefused { cause: _ } => false
+  match gunbc.ollama_model_resolution.ollama_resolved_manifest_corroboration(m: gunbc.ollama_model_resolution.deepseek_v4_no_h3_stop_manifest) {
+    gunbc.ollama_model_resolution.CrossHostAgreementOnly { reading_count: n } => n == 4
+    gunbc.ollama_model_resolution.IndependentlySelected { registry_authority: _, reading_count: _ } => false
+    gunbc.ollama_model_resolution.CorroborationRefused { cause: _ } => false
   }
 }
 
 test fn disagreeing_readings_refuse_under_upstream_provenance() -> Bool {
-  match ollama_resolved_manifest_corroboration(
+  match gunbc.ollama_model_resolution.ollama_resolved_manifest_corroboration(
     m: fx_manifest(readings_tail: [fx_reading(authority: "fixture host two", d: fx_digest_b)], local: false)
   ) {
-    CorroborationRefused { cause: c } => string_contains(c as String, "disagrees")
-    IndependentlySelected { registry_authority: _, reading_count: _ } => false
-    CrossHostAgreementOnly { reading_count: _ } => false
+    gunbc.ollama_model_resolution.CorroborationRefused { cause: c } => string_contains(c as String, "disagrees")
+    gunbc.ollama_model_resolution.IndependentlySelected { registry_authority: _, reading_count: _ } => false
+    gunbc.ollama_model_resolution.CrossHostAgreementOnly { reading_count: _ } => false
   }
 }
 
 test fn disagreeing_readings_refuse_under_local_provenance() -> Bool {
-  match ollama_resolved_manifest_corroboration(
+  match gunbc.ollama_model_resolution.ollama_resolved_manifest_corroboration(
     m: fx_manifest(readings_tail: [fx_reading(authority: "fixture host two", d: fx_digest_b)], local: true)
   ) {
-    CorroborationRefused { cause: c } => string_contains(c as String, "disagrees")
-    IndependentlySelected { registry_authority: _, reading_count: _ } => false
-    CrossHostAgreementOnly { reading_count: _ } => false
+    gunbc.ollama_model_resolution.CorroborationRefused { cause: c } => string_contains(c as String, "disagrees")
+    gunbc.ollama_model_resolution.IndependentlySelected { registry_authority: _, reading_count: _ } => false
+    gunbc.ollama_model_resolution.CrossHostAgreementOnly { reading_count: _ } => false
   }
 }
 
 test fn a_single_reading_local_manifest_refuses() -> Bool {
-  match ollama_resolved_manifest_corroboration(m: fx_manifest(readings_tail: [], local: true)) {
-    CorroborationRefused { cause: c } => string_contains(c as String, "fewer than two readings")
-    IndependentlySelected { registry_authority: _, reading_count: _ } => false
-    CrossHostAgreementOnly { reading_count: _ } => false
+  match gunbc.ollama_model_resolution.ollama_resolved_manifest_corroboration(m: fx_manifest(readings_tail: [], local: true)) {
+    gunbc.ollama_model_resolution.CorroborationRefused { cause: c } => string_contains(c as String, "fewer than two readings")
+    gunbc.ollama_model_resolution.IndependentlySelected { registry_authority: _, reading_count: _ } => false
+    gunbc.ollama_model_resolution.CrossHostAgreementOnly { reading_count: _ } => false
   }
 }
 
 test fn a_single_reading_upstream_manifest_is_still_independently_selected() -> Bool {
-  match ollama_resolved_manifest_corroboration(m: fx_manifest(readings_tail: [], local: false)) {
-    IndependentlySelected { registry_authority: _, reading_count: n } => n == 1
-    CrossHostAgreementOnly { reading_count: _ } => false
-    CorroborationRefused { cause: _ } => false
+  match gunbc.ollama_model_resolution.ollama_resolved_manifest_corroboration(m: fx_manifest(readings_tail: [], local: false)) {
+    gunbc.ollama_model_resolution.IndependentlySelected { registry_authority: _, reading_count: n } => n == 1
+    gunbc.ollama_model_resolution.CrossHostAgreementOnly { reading_count: _ } => false
+    gunbc.ollama_model_resolution.CorroborationRefused { cause: _ } => false
   }
 }
 
-data fx_required_version: NonEmptyStr = "0.32.9" as NonEmptyStr
+data fx_required_version: std.types.NonEmptyStr = "0.32.9" as std.types.NonEmptyStr

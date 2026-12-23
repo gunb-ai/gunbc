@@ -1,14 +1,8 @@
 module gunbc.instruments.key_realization_lookup_native
 
-import std.types { Int, List, String, Bool }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
-import test.fixture.key_realization_lookup {
-  krk_same_occurrence_present, krk_distinct_occurrence_absent, krk_declaration_ignored_present,
-  krk_synthetic_same_structure_present, krk_synthetic_different_structure_absent, krk_two_distinct_keys_coexist
-}
 
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type FixtureCase {
   name: String
@@ -18,12 +12,12 @@ type FixtureCase {
 
 fn fixture_cases() -> List<FixtureCase> {
   [
-    FixtureCase { name: "same_occurrence_present", observed: krk_same_occurrence_present(), expected: true },
-    FixtureCase { name: "distinct_occurrence_absent", observed: krk_distinct_occurrence_absent(), expected: true },
-    FixtureCase { name: "declaration_ignored_present", observed: krk_declaration_ignored_present(), expected: true },
-    FixtureCase { name: "synthetic_same_structure_present", observed: krk_synthetic_same_structure_present(), expected: true },
-    FixtureCase { name: "synthetic_different_structure_absent", observed: krk_synthetic_different_structure_absent(), expected: true },
-    FixtureCase { name: "two_distinct_keys_coexist", observed: krk_two_distinct_keys_coexist(), expected: true },
+    FixtureCase { name: "same_occurrence_present", observed: test.fixture.key_realization_lookup.krk_same_occurrence_present(), expected: true },
+    FixtureCase { name: "distinct_occurrence_absent", observed: test.fixture.key_realization_lookup.krk_distinct_occurrence_absent(), expected: true },
+    FixtureCase { name: "declaration_ignored_present", observed: test.fixture.key_realization_lookup.krk_declaration_ignored_present(), expected: true },
+    FixtureCase { name: "synthetic_same_structure_present", observed: test.fixture.key_realization_lookup.krk_synthetic_same_structure_present(), expected: true },
+    FixtureCase { name: "synthetic_different_structure_absent", observed: test.fixture.key_realization_lookup.krk_synthetic_different_structure_absent(), expected: true },
+    FixtureCase { name: "two_distinct_keys_coexist", observed: test.fixture.key_realization_lookup.krk_two_distinct_keys_coexist(), expected: true },
   ]
 }
 
@@ -35,9 +29,9 @@ fn case_line(c: FixtureCase) -> String {
   concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = fixture_cases()
   let failed = count(filter(cases, c => c.observed != c.expected))
-  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
-  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
 }

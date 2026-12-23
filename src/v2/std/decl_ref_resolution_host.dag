@@ -1,31 +1,22 @@
 module v2.std.decl_ref_resolution_host
 
-import std.optional { Absent, Optional, Present }
 
-import std.types { List }
-import std.decl_ref { DeclarationRef, WholeDeclaration, NamedField, TypeParameter }
-import v2.lens.module_graph { ModuleDeclarationFact }
-import v2.std.decl_index { DeclFact, ItemKind, qualified_name_from_module }
-import v2.std.decl_facts_skeleton { decl_facts_matching_qualified_name }
-import std.algebra { count_where, list_head, list_map }
-import v2.std.node { named_edge_sort_key }
-import v2.std.node_query { node_labeled_child_edges }
 
 type DeclarationIdentity {
   qualified_name: String
   name: String
   rel_path: String
-  kind: ItemKind
+  kind: v2.std.decl_index.ItemKind
 }
 
 type DeclarationRefResolution
   = DeclarationRefResolved { declaration_identity: DeclarationIdentity }
-  | DeclarationRefModuleAbsent { reference: DeclarationRef }
-  | DeclarationRefDeclarationAbsent { reference: DeclarationRef }
-  | DeclarationRefFieldAbsent { reference: DeclarationRef }
-  | DeclarationRefAmbiguous { reference: DeclarationRef, candidates: List<DeclarationIdentity> }
+  | DeclarationRefModuleAbsent { reference: std.decl_ref.DeclarationRef }
+  | DeclarationRefDeclarationAbsent { reference: std.decl_ref.DeclarationRef }
+  | DeclarationRefFieldAbsent { reference: std.decl_ref.DeclarationRef }
+  | DeclarationRefAmbiguous { reference: std.decl_ref.DeclarationRef, candidates: std.types.List<DeclarationIdentity> }
 
-fn declaration_identity_from_fact(fact: DeclFact) -> DeclarationIdentity {
+fn declaration_identity_from_fact(fact: v2.std.decl_index.DeclFact) -> DeclarationIdentity {
   DeclarationIdentity {
     qualified_name: fact.qualified_name,
     name: fact.name,
@@ -34,37 +25,37 @@ fn declaration_identity_from_fact(fact: DeclFact) -> DeclarationIdentity {
   }
 }
 
-fn declaration_ref_target_qualified_name(ref: DeclarationRef) -> String {
-  qualified_name_from_module(
+fn declaration_ref_target_qualified_name(ref: std.decl_ref.DeclarationRef) -> String {
+  v2.std.decl_index.qualified_name_from_module(
     module_name: ref.module_path as String,
     name: ref.decl_name as String
   )
 }
 
-fn module_path_declared(module_path: String, modules: List<ModuleDeclarationFact>) -> Bool {
+fn module_path_declared(module_path: String, modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
   any(xs: modules, predicate: fn(m) { m.module == module_path })
 }
 
-fn declaration_identities_from_facts(facts: List<DeclFact>) -> List<DeclarationIdentity> {
-  list_map(xs: facts, f: fn(fact) { declaration_identity_from_fact(fact: fact) })
+fn declaration_identities_from_facts(facts: std.types.List<v2.std.decl_index.DeclFact>) -> std.types.List<DeclarationIdentity> {
+  std.algebra.list_map(xs: facts, f: fn(fact) { declaration_identity_from_fact(fact: fact) })
 }
 
-fn decl_ref_named_field_present(ref: DeclarationRef, fact: DeclFact) -> Bool {
+fn decl_ref_named_field_present(ref: std.decl_ref.DeclarationRef, fact: v2.std.decl_index.DeclFact) -> Bool {
   match ref.field {
-    WholeDeclaration => true
-    NamedField { field_name: f } =>
+    std.decl_ref.WholeDeclaration => true
+    std.decl_ref.NamedField { field_name: f } =>
       any(
-        xs: node_labeled_child_edges(node: fact.node),
-        predicate: fn(e) { named_edge_sort_key(e: e) == f as String }
+        xs: v2.std.node_query.node_labeled_child_edges(node: fact.node),
+        predicate: fn(e) { v2.std.node.named_edge_sort_key(e: e) == f as String }
       )
-    TypeParameter { name: _ } => false
+    std.decl_ref.TypeParameter { name: _ } => false
   }
 }
 
 fn resolve_declaration_ref_over(
-  ref: DeclarationRef,
-  module_rows: List<ModuleDeclarationFact>,
-  matches: List<DeclFact>
+  ref: std.decl_ref.DeclarationRef,
+  module_rows: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>,
+  matches: std.types.List<v2.std.decl_index.DeclFact>
 ) -> DeclarationRefResolution {
   if !module_path_declared(module_path: ref.module_path as String, modules: module_rows) {
     DeclarationRefModuleAbsent { reference: ref }
@@ -78,9 +69,9 @@ fn resolve_declaration_ref_over(
         candidates: declaration_identities_from_facts(facts: matches)
       }
     } else {
-      match list_head(xs: matches) {
-        Absent => DeclarationRefDeclarationAbsent { reference: ref }
-        Present { value: sole } =>
+      match std.algebra.list_head(xs: matches) {
+        std.optional.Absent => DeclarationRefDeclarationAbsent { reference: ref }
+        std.optional.Present { value: sole } =>
           if decl_ref_named_field_present(ref: ref, fact: sole) {
             DeclarationRefResolved {
               declaration_identity: declaration_identity_from_fact(fact: sole)
@@ -94,14 +85,14 @@ fn resolve_declaration_ref_over(
 }
 
 fn resolve_declaration_ref(
-  ref: DeclarationRef,
-  facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>
+  ref: std.decl_ref.DeclarationRef,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>
 ) -> DeclarationRefResolution {
   resolve_declaration_ref_over(
     ref: ref,
     module_rows: modules,
-    matches: decl_facts_matching_qualified_name(
+    matches: v2.std.decl_facts_skeleton.decl_facts_matching_qualified_name(
       qn: declaration_ref_target_qualified_name(ref: ref),
       facts: facts
     )
@@ -129,9 +120,9 @@ fn declaration_ref_resolution_arm_key(resolution: DeclarationRefResolution) -> S
 }
 
 fn declaration_ref_resolves(
-  ref: DeclarationRef,
-  facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>
+  ref: std.decl_ref.DeclarationRef,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>
 ) -> Bool {
   declaration_ref_resolution_is_resolved(
     resolution: resolve_declaration_ref(ref: ref, facts: facts, modules: modules)
@@ -139,11 +130,11 @@ fn declaration_ref_resolves(
 }
 
 fn cited_declaration_ref_refusal_count(
-  refs: List<DeclarationRef>,
-  facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>
+  refs: std.types.List<std.decl_ref.DeclarationRef>,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>
 ) -> Int {
-  count_where(
+  std.algebra.count_where(
     xs: refs,
     predicate: fn(r) { !declaration_ref_resolves(ref: r, facts: facts, modules: modules) }
   )
@@ -214,9 +205,9 @@ fn declaration_ref_census_absorb(
 }
 
 fn declaration_ref_resolution_census(
-  refs: List<DeclarationRef>,
-  facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>
+  refs: std.types.List<std.decl_ref.DeclarationRef>,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>
 ) -> DeclarationRefResolutionCensus {
   fold(
     refs,

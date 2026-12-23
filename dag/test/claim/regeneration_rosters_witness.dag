@@ -1,33 +1,27 @@
 module test.claim.regeneration_rosters_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool }
-import gunbc.generated_artifact { artifact_path }
-import gunbc.generated_artifact_registry { committed_generated_artifact_paths }
-import gunbc.seed_build_artifact_emit { seed_build_artifacts }
-import gunbc.tier_o_artifact_emit { tier_o_artifacts }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn registry_commits(path: String) -> Bool {
-  any(committed_generated_artifact_paths(), p => p == path)
+  any(gunbc.generated_artifact_registry.committed_generated_artifact_paths(), p => p == path)
 }
 
 test fn witness_every_seed_build_artifact_is_a_committed_registry_artifact() -> Bool {
-  seed_build_artifacts().length() > 0
-    && all(seed_build_artifacts(), a => registry_commits(path: artifact_path(a: a)))
+  gunbc.seed_build_artifact_emit.seed_build_artifacts().length() > 0
+    && all(gunbc.seed_build_artifact_emit.seed_build_artifacts(), a => registry_commits(path: gunbc.generated_artifact.artifact_path(a: a)))
 }
 
 test fn witness_every_tier_o_artifact_is_a_committed_registry_artifact() -> Bool {
-  tier_o_artifacts().length() > 0
-    && all(tier_o_artifacts(), a => registry_commits(path: artifact_path(a: a)))
+  gunbc.tier_o_artifact_emit.tier_o_artifacts().length() > 0
+    && all(gunbc.tier_o_artifact_emit.tier_o_artifacts(), a => registry_commits(path: gunbc.generated_artifact.artifact_path(a: a)))
 }
 
 test fn witness_the_design_document_is_in_neither_roster() -> Bool {
-  !any(seed_build_artifacts(), a => artifact_path(a: a) == "DESIGN.md")
-    && !any(tier_o_artifacts(), a => artifact_path(a: a) == "DESIGN.md")
+  !any(gunbc.seed_build_artifact_emit.seed_build_artifacts(), a => gunbc.generated_artifact.artifact_path(a: a) == "DESIGN.md")
+    && !any(gunbc.tier_o_artifact_emit.tier_o_artifacts(), a => gunbc.generated_artifact.artifact_path(a: a) == "DESIGN.md")
 }
 
 test fn witness_the_two_rosters_share_no_artifact() -> Bool {
-  !any(seed_build_artifacts(), a => any(tier_o_artifacts(), b => artifact_path(a: b) == artifact_path(a: a)))
+  !any(gunbc.seed_build_artifact_emit.seed_build_artifacts(), a => any(gunbc.tier_o_artifact_emit.tier_o_artifacts(), b => gunbc.generated_artifact.artifact_path(a: b) == gunbc.generated_artifact.artifact_path(a: a)))
 }

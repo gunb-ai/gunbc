@@ -1,9 +1,5 @@
 module gunbc.roadmap.roadmap_workflow_command
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.content_hash { ContentHash }
-import gunbc.roadmap.roadmap_verification_receipt { VerificationSubject }
 
 
 type AttemptKey = String
@@ -11,19 +7,19 @@ type AttemptKey = String
 type WorkflowModeledStateStanding
   = WorkflowModeledStateObserved
   | WorkflowModeledStateAbsent
-  | WorkflowModeledStateUnreadable { cause: NonEmptyStr }
+  | WorkflowModeledStateUnreadable { cause: std.types.NonEmptyStr }
 
 type WorkflowCommand
-  = RetryVerification { subject: VerificationSubject }
+  = RetryVerification { subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubject }
   | ResumeAttempt { attempt_key: AttemptKey, feedback: String }
   | StartNewAttempt {
-      node_id: MintedIdentity,
+      node_id: gunbc.planning.piece.MintedIdentity,
       base_revision: String,
       supersedes: AttemptKey?,
     }
   | RetryMechanism {
       operation: String,
-      input_identity: ContentHash,
+      input_identity: std.content_hash.ContentHash,
     }
 
 type AttemptLineage
@@ -39,7 +35,7 @@ type WorkerTurn {
 }
 
 type LegacyAttemptDisposition {
-  node_id: MintedIdentity
+  node_id: gunbc.planning.piece.MintedIdentity
   branch: String
   attempt_key: AttemptKey
 }

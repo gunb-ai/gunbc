@@ -1,13 +1,8 @@
 module gunbc.instruments.inference_index_key_realization_native
 
-import std.types { Int, List, String, Bool }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
-import test.fixture.inference_index_key_realization {
-  iikr_provenance_rewrite_keeps_facts_readable, iikr_distinct_occurrences_stay_separate
-}
 
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type FixtureCase {
   name: String
@@ -17,8 +12,8 @@ type FixtureCase {
 
 fn fixture_cases() -> List<FixtureCase> {
   [
-    FixtureCase { name: "provenance_rewrite_keeps_facts_readable", observed: iikr_provenance_rewrite_keeps_facts_readable(), expected: true },
-    FixtureCase { name: "distinct_occurrences_stay_separate", observed: iikr_distinct_occurrences_stay_separate(), expected: true },
+    FixtureCase { name: "provenance_rewrite_keeps_facts_readable", observed: test.fixture.inference_index_key_realization.iikr_provenance_rewrite_keeps_facts_readable(), expected: true },
+    FixtureCase { name: "distinct_occurrences_stay_separate", observed: test.fixture.inference_index_key_realization.iikr_distinct_occurrences_stay_separate(), expected: true },
   ]
 }
 
@@ -30,9 +25,9 @@ fn case_line(c: FixtureCase) -> String {
   concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = fixture_cases()
   let failed = count(filter(cases, c => c.observed != c.expected))
-  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
-  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
 }

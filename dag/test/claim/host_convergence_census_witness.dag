@@ -1,111 +1,75 @@
 module test.claim.host_convergence_census_witness
 
-import std.types { Bool, String }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Present, Absent }
-import std.decl_ref { declaration_ref_eq }
-import std.dissolution { BoundDissolution, DeclarationRetires }
-import gunbc.host_convergence_census {
-  HostConvergenceCensusRow,
-  HostConvergenceCensus,
-  CensusWellFormed,
-  CensusMalformed,
-  DuplicateDeclaration,
-  SelfSuccessor,
-  IdentityMissingFromCensus,
-  HostConvergenceDisposition,
-  RetainAuthority,
-  BindToAuthority,
-  ReplaceAndDelete,
-  ReachesPersistentHostMutation,
-  DoesNotMutateHost,
-  DesiredRealizationSelection,
-  census_row,
-  protocol_phases,
-  none_phases,
-  cite,
-  admit_host_convergence_census,
-  census_is_well_formed,
-  census_identity_join,
-  identity_join_covered,
-  host_convergence_census_rows,
-  host_convergence_census_standing,
-  host_convergence_census_is_admitted,
-  persistent_status_mutates,
-  std_decision,
-  intended_authority,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn fixture_row(
   name: String,
   mutates: Bool,
-  disposition: HostConvergenceDisposition,
+  disposition: gunbc.host_convergence_census.HostConvergenceDisposition,
   current: String,
-) -> HostConvergenceCensusRow {
-  census_row(
-    identity: cite(module_path: "test.claim.host_convergence_census_witness", decl_name: name),
-    subject: DesiredRealizationSelection,
-    phases: protocol_phases(false, false, false, false, false, false, false),
-    current_authority: cite(module_path: "test.claim.host_convergence_census_witness", decl_name: current),
-    persistent_host_effect: if mutates { ReachesPersistentHostMutation } else { DoesNotMutateHost },
+) -> gunbc.host_convergence_census.HostConvergenceCensusRow {
+  gunbc.host_convergence_census.census_row(
+    identity: gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: name),
+    subject: gunbc.host_convergence_census.DesiredRealizationSelection,
+    phases: gunbc.host_convergence_census.protocol_phases(false, false, false, false, false, false, false),
+    current_authority: gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: current),
+    persistent_host_effect: if mutates { gunbc.host_convergence_census.ReachesPersistentHostMutation } else { gunbc.host_convergence_census.DoesNotMutateHost },
     disposition: disposition,
-    first_consumer: cite(module_path: "test.claim.host_convergence_census_witness", decl_name: name),
+    first_consumer: gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: name),
   )
 }
 
-fn well_formed_pair() -> List<HostConvergenceCensusRow> {
+fn well_formed_pair() -> List<gunbc.host_convergence_census.HostConvergenceCensusRow> {
   [
     fixture_row(
       name: "alpha",
       mutates: false,
-      disposition: RetainAuthority,
+      disposition: gunbc.host_convergence_census.RetainAuthority,
       current: "alpha",
     ),
     fixture_row(
       name: "beta",
       mutates: true,
-      disposition: BindToAuthority { target: cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "home") },
+      disposition: gunbc.host_convergence_census.BindToAuthority { target: gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "home") },
       current: "beta",
     ),
   ]
 }
 
-fn retires_own_identity(row: HostConvergenceCensusRow) -> Bool {
+fn retires_own_identity(row: gunbc.host_convergence_census.HostConvergenceCensusRow) -> Bool {
   match row.deletion {
-    Absent => false
-    Present { value: BoundDissolution { trigger: DeclarationRetires { ref: r } } } =>
-      declaration_ref_eq(a: r, b: row.identity)
-    Present { value: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: r } } } =>
+      std.decl_ref.declaration_ref_eq(a: r, b: row.identity)
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn w_production_census_is_admitted() -> Bool {
-  host_convergence_census_is_admitted()
+  gunbc.host_convergence_census.host_convergence_census_is_admitted()
 }
 
 test fn w_production_standing_is_the_admit_fold() -> Bool {
-  match host_convergence_census_standing {
-    CensusWellFormed { rows: rows } => length(xs: rows) == length(xs: host_convergence_census_rows)
-    CensusMalformed { cause: _ } => false
+  match gunbc.host_convergence_census.host_convergence_census_standing {
+    gunbc.host_convergence_census.CensusWellFormed { rows: rows } => std.algebra.length(xs: rows) == std.algebra.length(xs: gunbc.host_convergence_census.host_convergence_census_rows)
+    gunbc.host_convergence_census.CensusMalformed { cause: _ } => false
   }
 }
 
 test fn w_fixture_well_formed_pair_is_admitted() -> Bool {
-  census_is_well_formed(census: admit_host_convergence_census(rows: well_formed_pair()))
+  gunbc.host_convergence_census.census_is_well_formed(census: gunbc.host_convergence_census.admit_host_convergence_census(rows: well_formed_pair()))
 }
 
 test fn w_duplicate_identity_refuses() -> Bool {
   let a = fixture_row(
     name: "dup",
     mutates: false,
-    disposition: RetainAuthority,
+    disposition: gunbc.host_convergence_census.RetainAuthority,
     current: "dup",
   )
-  match admit_host_convergence_census(rows: [a, a]) {
-    CensusMalformed { cause: DuplicateDeclaration { identity: id } } =>
+  match gunbc.host_convergence_census.admit_host_convergence_census(rows: [a, a]) {
+    gunbc.host_convergence_census.CensusMalformed { cause: gunbc.host_convergence_census.DuplicateDeclaration { identity: id } } =>
       id.decl_name as String == "dup"
     _ => false
   }
@@ -116,7 +80,7 @@ test fn w_derived_mutates_follows_host_effect_status() -> Bool {
     well_formed_pair(),
     init: true,
     f: fn(acc, r) {
-      acc && (r.phases.mutates == persistent_status_mutates(s: r.persistent_host_effect))
+      acc && (r.phases.mutates == gunbc.host_convergence_census.persistent_status_mutates(s: r.persistent_host_effect))
     },
   )
 }
@@ -127,10 +91,10 @@ test fn w_intended_authority_follows_bind_target() -> Bool {
     init: true,
     f: fn(acc, r) {
       acc && match r.disposition {
-        BindToAuthority { target: t } =>
-          declaration_ref_eq(a: intended_authority(row: r), b: t)
-        RetainAuthority =>
-          declaration_ref_eq(a: intended_authority(row: r), b: r.current_authority)
+        gunbc.host_convergence_census.BindToAuthority { target: t } =>
+          std.decl_ref.declaration_ref_eq(a: gunbc.host_convergence_census.intended_authority(row: r), b: t)
+        gunbc.host_convergence_census.RetainAuthority =>
+          std.decl_ref.declaration_ref_eq(a: gunbc.host_convergence_census.intended_authority(row: r), b: r.current_authority)
         _ => true
       }
     },
@@ -143,10 +107,10 @@ test fn w_non_retain_owes_declaration_retires_of_identity() -> Bool {
     init: true,
     f: fn(acc, r) {
       acc && match r.disposition {
-        RetainAuthority =>
+        gunbc.host_convergence_census.RetainAuthority =>
           match r.deletion {
-            Absent => true
-            Present { value: _ } => false
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           }
         _ => retires_own_identity(row: r)
       }
@@ -155,18 +119,18 @@ test fn w_non_retain_owes_declaration_retires_of_identity() -> Bool {
 }
 
 test fn w_self_successor_refuses() -> Bool {
-  let id = cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "self")
-  let row = census_row(
+  let id = gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "self")
+  let row = gunbc.host_convergence_census.census_row(
     identity: id,
-    subject: DesiredRealizationSelection,
-    phases: none_phases(),
+    subject: gunbc.host_convergence_census.DesiredRealizationSelection,
+    phases: gunbc.host_convergence_census.none_phases(),
     current_authority: id,
-    persistent_host_effect: DoesNotMutateHost,
-    disposition: ReplaceAndDelete { successor: id, terminal: none },
+    persistent_host_effect: gunbc.host_convergence_census.DoesNotMutateHost,
+    disposition: gunbc.host_convergence_census.ReplaceAndDelete { successor: id, terminal: none },
     first_consumer: id,
   )
-  match admit_host_convergence_census(rows: [row]) {
-    CensusMalformed { cause: SelfSuccessor { identity: got } } =>
+  match gunbc.host_convergence_census.admit_host_convergence_census(rows: [row]) {
+    gunbc.host_convergence_census.CensusMalformed { cause: gunbc.host_convergence_census.SelfSuccessor { identity: got } } =>
       got.decl_name as String == "self"
     _ => false
   }
@@ -175,20 +139,20 @@ test fn w_self_successor_refuses() -> Bool {
 test fn w_identity_join_covers_required_fixture_identities() -> Bool {
   let rows = well_formed_pair()
   let required = [
-    cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "alpha"),
-    cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "beta"),
+    gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "alpha"),
+    gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "beta"),
   ]
-  identity_join_covered(j: census_identity_join(required: required, rows: rows))
+  gunbc.host_convergence_census.identity_join_covered(j: gunbc.host_convergence_census.census_identity_join(required: required, rows: rows))
 }
 
 test fn w_identity_join_missing_required_identity_is_red() -> Bool {
   let rows = well_formed_pair()
   let required = [
-    cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "alpha"),
-    cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "missing"),
+    gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "alpha"),
+    gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "missing"),
   ]
-  match census_identity_join(required: required, rows: rows) {
-    IdentityMissingFromCensus { identity: id } => id.decl_name as String == "missing"
+  match gunbc.host_convergence_census.census_identity_join(required: required, rows: rows) {
+    gunbc.host_convergence_census.IdentityMissingFromCensus { identity: id } => id.decl_name as String == "missing"
     _ => false
   }
 }
@@ -196,15 +160,15 @@ test fn w_identity_join_missing_required_identity_is_red() -> Bool {
 test fn w_identity_join_is_not_count_equality() -> Bool {
   let rows = well_formed_pair()
   let required_wrong_name_same_count = [
-    cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "alpha"),
-    cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "ghost"),
+    gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "alpha"),
+    gunbc.host_convergence_census.cite(module_path: "test.claim.host_convergence_census_witness", decl_name: "ghost"),
   ]
-  !identity_join_covered(j: census_identity_join(required: required_wrong_name_same_count, rows: rows))
-    && length(xs: required_wrong_name_same_count) == length(xs: rows)
+  !gunbc.host_convergence_census.identity_join_covered(j: gunbc.host_convergence_census.census_identity_join(required: required_wrong_name_same_count, rows: rows))
+    && std.algebra.length(xs: required_wrong_name_same_count) == std.algebra.length(xs: rows)
 }
 
 test fn w_select_realization_is_in_the_production_join() -> Bool {
-  identity_join_covered(
-    j: census_identity_join(required: [std_decision()], rows: host_convergence_census_rows),
+  gunbc.host_convergence_census.identity_join_covered(
+    j: gunbc.host_convergence_census.census_identity_join(required: [gunbc.host_convergence_census.std_decision()], rows: gunbc.host_convergence_census.host_convergence_census_rows),
   )
 }

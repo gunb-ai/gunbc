@@ -1,28 +1,19 @@
 module extdeps.cpu.types
 
 
-import extdeps.external_authority { ExternalAuthority, FactCitation, CitedFigureStanding, TranscribedUncited, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.toolchain.types { Architecture }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import std.measure { ByteSize, Celsius, HardwareThreadCount, Hertz, Watt }
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/CPU_socket"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu.types",
       decl_name: "CpuModelCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,8 +32,8 @@ fn socket_termination_as_package_termination(t: SocketTermination) -> ProcessorP
 }
 
 type ProcessorCoolingMount {
-  platform_owner: Vendor<Hardware>
-  designation: NonEmptyStr
+  platform_owner: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  designation: std.types.NonEmptyStr
 }
 
 fn cooling_mount_eq(a: ProcessorCoolingMount, b: ProcessorCoolingMount) -> Bool {
@@ -50,14 +41,14 @@ fn cooling_mount_eq(a: ProcessorCoolingMount, b: ProcessorCoolingMount) -> Bool 
 }
 
 type CpuSocket {
-  platform_owner: Vendor<Hardware>
+  platform_owner: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
 
   termination: SocketTermination
   contact_count: Int
 
   cooling_mount: ProcessorCoolingMount
 
-  figure_standing: CitedFigureStanding
+  figure_standing: extdeps.external_authority.CitedFigureStanding
 }
 
 fn cpu_socket_eq(a: CpuSocket, b: CpuSocket) -> Bool {
@@ -67,66 +58,66 @@ fn cpu_socket_eq(a: CpuSocket, b: CpuSocket) -> Bool {
 }
 
 type CpuL1CacheGeometry {
-  data_capacity_per_core: ByteSize
-  instruction_capacity_per_core: ByteSize
-  line_size: ByteSize
+  data_capacity_per_core: std.measure.ByteSize
+  instruction_capacity_per_core: std.measure.ByteSize
+  line_size: std.measure.ByteSize
 }
 
 type CpuL2CacheGeometry {
-  capacity_per_core: ByteSize
-  line_size: ByteSize
+  capacity_per_core: std.measure.ByteSize
+  line_size: std.measure.ByteSize
 }
 
 type CpuL3CacheGeometry {
-  capacity: ByteSize
-  line_size: ByteSize
+  capacity: std.measure.ByteSize
+  line_size: std.measure.ByteSize
 }
 
 type ProcessorThermalLimits {
-  maximum_continuous_junction_temperature: Celsius
-  thermal_throttle_temperature: Celsius
-  thermal_shutdown_temperature: Celsius
-  authority: ExternalAuthority
+  maximum_continuous_junction_temperature: std.measure.Celsius
+  thermal_throttle_temperature: std.measure.Celsius
+  thermal_shutdown_temperature: std.measure.Celsius
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 type CpuUsagePower {
   subject: CpuModelCatalogRow
-  watts: Watt
-  workload_basis: NonEmptyStr
-  standing: CitedFigureStanding
+  watts: std.measure.Watt
+  workload_basis: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data cpu_tdp_unread_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "the vendor datasheet's thermal design power row for this exact model" as NonEmptyStr,
+data cpu_tdp_unread_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the vendor datasheet's thermal design power row for this exact model" as std.types.NonEmptyStr,
 }
 
-data cpu_nominal_clock_unread_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "the vendor's specification row for this exact model's base clock, the sustained all-core figure and not a boost clock" as NonEmptyStr,
+data cpu_nominal_clock_unread_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the vendor's specification row for this exact model's base clock, the sustained all-core figure and not a boost clock" as std.types.NonEmptyStr,
 }
 
 type CpuModelCatalogRow {
-  model_number: NonEmptyStr
-  oem_listing_id: NonEmptyStr?
-  vendor: Vendor<Hardware>
-  architecture: Architecture
+  model_number: std.types.NonEmptyStr
+  oem_listing_id: std.types.NonEmptyStr?
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  architecture: extdeps.toolchain.types.Architecture
   cores: Int
-  threads: HardwareThreadCount
-  nominal_sustained_per_thread_hz: Hertz
-  nominal_clock_standing: CitedFigureStanding
+  threads: std.measure.HardwareThreadCount
+  nominal_sustained_per_thread_hz: std.measure.Hertz
+  nominal_clock_standing: extdeps.external_authority.CitedFigureStanding
   socket: CpuSocket
-  tdp_watts: Watt
-  tdp_standing: CitedFigureStanding
+  tdp_watts: std.measure.Watt
+  tdp_standing: extdeps.external_authority.CitedFigureStanding
   l1_cache: CpuL1CacheGeometry
-  l1_cache_citations: List<FactCitation>
+  l1_cache_citations: std.types.List<extdeps.external_authority.FactCitation>
   l2_cache: CpuL2CacheGeometry
-  l2_cache_citations: List<FactCitation>
+  l2_cache_citations: std.types.List<extdeps.external_authority.FactCitation>
   l3_cache: CpuL3CacheGeometry
-  l3_cache_citations: List<FactCitation>
+  l3_cache_citations: std.types.List<extdeps.external_authority.FactCitation>
 }
 
 type SoCFamily {
-  name: NonEmptyStr
-  models: FreeSemigroup<CpuModelCatalogRow>
+  name: std.types.NonEmptyStr
+  models: std.algebra.FreeSemigroup<CpuModelCatalogRow>
 }
 
 fn cpu_model_catalog_row_eq(a: CpuModelCatalogRow, b: CpuModelCatalogRow) -> Bool {
@@ -136,15 +127,15 @@ fn cpu_model_catalog_row_eq(a: CpuModelCatalogRow, b: CpuModelCatalogRow) -> Boo
 }
 
 fn soc_family_eq(a: SoCFamily, b: SoCFamily) -> Bool {
-  let am = non_empty_to_list(xs: a.models)
-  let bm = non_empty_to_list(xs: b.models)
+  let am = std.algebra.non_empty_to_list(xs: a.models)
+  let bm = std.algebra.non_empty_to_list(xs: b.models)
   count(am) == count(bm)
     && all(am, m => any(bm, n => cpu_model_catalog_row_eq(a: m, b: n)))
     && all(bm, m => any(am, n => cpu_model_catalog_row_eq(a: m, b: n)))
 }
 
-fn soc_family_architecture(family: SoCFamily) -> Architecture? {
-  let models = non_empty_to_list(xs: family.models)
+fn soc_family_architecture(family: SoCFamily) -> extdeps.toolchain.types.Architecture? {
+  let models = std.algebra.non_empty_to_list(xs: family.models)
   let lead = family.models.head
   if models |> all(m => m.architecture == lead.architecture) {
     Present { value: lead.architecture }
@@ -154,7 +145,7 @@ fn soc_family_architecture(family: SoCFamily) -> Architecture? {
 }
 
 type CpuDeploymentFacts {
-  sustained_per_thread_hz: Hertz
+  sustained_per_thread_hz: std.measure.Hertz
 }
 
 type CpuFacts {

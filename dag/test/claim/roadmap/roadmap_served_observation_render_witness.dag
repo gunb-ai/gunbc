@@ -1,23 +1,19 @@
 module test.claim.roadmap.roadmap_served_observation_render_witness
 
-import extdeps.filesystem.filesystem_io { filesystem_file_observation, filesystem_listing_observation, FilesystemReadSucceeded }
-import std.types { String, Bool }
-import extdeps.http.server { text_plain_utf8 }
-import gunbc.roadmap.roadmap_served_observation { DailyPage, ServedObservationEntry, served_observation_body_digest, served_observation_body_read_from_observation, served_observation_body_response }
 
 test fn a_refused_daily_render_is_served_as_plain_text_not_html() -> Bool {
-  let entry = ServedObservationEntry { kind: DailyPage, status: 500, digest: served_observation_body_digest(body: "page render refused") }
-  let r = served_observation_body_response(
+  let entry = gunbc.roadmap.roadmap_served_observation.ServedObservationEntry { kind: gunbc.roadmap.roadmap_served_observation.DailyPage, status: 500, digest: gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: "page render refused") }
+  let r = gunbc.roadmap.roadmap_served_observation.served_observation_body_response(
     entry: entry,
-    body: served_observation_body_read_from_observation(
+    body: gunbc.roadmap.roadmap_served_observation.served_observation_body_read_from_observation(
       entry: entry,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
       name: "daily.html",
       path: "/srv/gunbc/served/daily.html",
-      read: FilesystemReadSucceeded { content: "page render refused" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "page render refused" },
     ),
   ),
   )
-  r.status == 500 && r.content_type == text_plain_utf8
+  r.status == 500 && r.content_type == extdeps.http.server.text_plain_utf8
 }

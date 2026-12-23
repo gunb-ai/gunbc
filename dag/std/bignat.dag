@@ -1,18 +1,13 @@
 module std.bignat
 
-import std.types { Int, List, String, Bool }
-import std.algebra { Cons, Empty }
-import std.integer { nat_to_int }
-import std.measure { BitWidth, bit_width, bit_width_count, bits_per_byte }
-import std.nat { Nat, nat_add, nat_max }
 
 type BigNat sole_constructor {
-  limbs: List<Int>
+  limbs: std.types.List<Int>
 }
 
 data bignat_base: Int = 16777216
 
-data bignat_limb_bit_count: Nat = 24
+data bignat_limb_bit_count: std.nat.Nat = 24
 
 type BignatOctetWidthCause
   = BignatWidthNotInWholeOctets { bits: Int, octets: Int }
@@ -24,27 +19,27 @@ type BignatOctetRefusal {
 }
 
 type BignatOctetOutcome
-  = BignatOctetsRead { octets: List<Int> }
+  = BignatOctetsRead { octets: std.types.List<Int> }
   | BignatOctetsRefused { cause: BignatOctetRefusal }
 
-fn bignat_octet_width_refusal(bits: Nat) -> BignatOctetWidthCause? {
-  let octet_bits: Nat = bits_per_byte()
+fn bignat_octet_width_refusal(bits: std.nat.Nat) -> BignatOctetWidthCause? {
+  let octet_bits: std.nat.Nat = std.measure.bits_per_byte()
   if bits == 0 || bits % octet_bits != 0 {
-    Present { value: BignatWidthNotInWholeOctets { bits: nat_to_int(n: bits), octets: nat_to_int(n: bits / octet_bits) } }
+    Present { value: BignatWidthNotInWholeOctets { bits: std.integer.nat_to_int(n: bits), octets: std.integer.nat_to_int(n: bits / octet_bits) } }
   } else {
     none
   }
 }
 
-fn bignat_limb_count(width: BitWidth) -> Nat {
-  bit_width_count(b: width) / bignat_limb_bit_count
+fn bignat_limb_count(width: std.measure.BitWidth) -> std.nat.Nat {
+  std.measure.bit_width_count(b: width) / bignat_limb_bit_count
 }
 
-fn bignat_limb_count_of_bits(bits: BitWidth) -> Nat {
-  let count = bit_width_count(b: bits)
+fn bignat_limb_count_of_bits(bits: std.measure.BitWidth) -> std.nat.Nat {
+  let count = std.measure.bit_width_count(b: bits)
   let whole = count / bignat_limb_bit_count
   let rest = count % bignat_limb_bit_count
-  if rest != 0 { nat_add(a: whole, b: 1) } else { nat_max(a: whole, b: 1) }
+  if rest != 0 { std.nat.nat_add(a: whole, b: 1) } else { std.nat.nat_max(a: whole, b: 1) }
 }
 
 fn bignat_zero() -> BigNat {
@@ -68,12 +63,12 @@ fn bignat_one() -> BigNat {
 }
 
 type BignatOctetFold {
-  limbs: List<Int>
+  limbs: std.types.List<Int>
   limb: Int
   place: Int
 }
 
-fn bignat_from_octets(octets: List<Int>) -> BigNat {
+fn bignat_from_octets(octets: std.types.List<Int>) -> BigNat {
   let r = fold(reverse(octets), init: BignatOctetFold { limbs: [], limb: 0, place: 1 }, f: (acc, o) =>
     if acc.place == 65536 {
       BignatOctetFold { limbs: acc.limbs |> list_push(acc.limb + o * 65536), limb: 0, place: 1 }
@@ -83,33 +78,33 @@ fn bignat_from_octets(octets: List<Int>) -> BigNat {
   if r.place == 1 { BigNat { limbs: r.limbs } } else { BigNat { limbs: r.limbs |> list_push(r.limb) } }
 }
 
-fn bignat_limb_octets(limb: Int) -> List<Int> {
+fn bignat_limb_octets(limb: Int) -> std.types.List<Int> {
   [limb / 65536, (limb / 256) % 256, limb % 256]
 }
 
-fn bignat_octets_of(a: BigNat) -> List<Int> {
+fn bignat_octets_of(a: BigNat) -> std.types.List<Int> {
   fold(reverse(a.limbs), init: [], f: (acc, limb) => fold(bignat_limb_octets(limb: limb), init: acc, f: (acc2, o) => acc2 |> list_push(o)))
 }
 
-fn bignat_to_octets(a: BigNat, width: BitWidth) -> BignatOctetOutcome {
-  match bignat_octet_width_refusal(bits: bit_width_count(b: width)) {
+fn bignat_to_octets(a: BigNat, width: std.measure.BitWidth) -> BignatOctetOutcome {
+  match bignat_octet_width_refusal(bits: std.measure.bit_width_count(b: width)) {
     Present { value: cause } => BignatOctetsRefused { cause: BignatOctetRefusal { site: "bignat_to_octets", cause: cause } }
     Absent => bignat_octets_at_width(site: "bignat_to_octets", octets: bignat_octets_of(a: a), width: width)
   }
 }
 
-fn bignat_fit_octets(octets: List<Int>, width: BitWidth) -> BignatOctetOutcome {
-  match bignat_octet_width_refusal(bits: bit_width_count(b: width)) {
+fn bignat_fit_octets(octets: std.types.List<Int>, width: std.measure.BitWidth) -> BignatOctetOutcome {
+  match bignat_octet_width_refusal(bits: std.measure.bit_width_count(b: width)) {
     Present { value: cause } => BignatOctetsRefused { cause: BignatOctetRefusal { site: "bignat_fit_octets", cause: cause } }
     Absent => bignat_octets_at_width(site: "bignat_fit_octets", octets: octets, width: width)
   }
 }
 
-fn bignat_octets_at_width(site: String, octets: List<Int>, width: BitWidth) -> BignatOctetOutcome {
+fn bignat_octets_at_width(site: String, octets: std.types.List<Int>, width: std.measure.BitWidth) -> BignatOctetOutcome {
   let trimmed = bignat_strip_leading_zero_octets(octets: octets)
   let n = count(trimmed)
-  let octet_bits: Int = nat_to_int(n: bits_per_byte())
-  let bits: Int = nat_to_int(n: bit_width_count(b: width))
+  let octet_bits: Int = std.integer.nat_to_int(n: std.measure.bits_per_byte())
+  let bits: Int = std.integer.nat_to_int(n: std.measure.bit_width_count(b: width))
   let target: Int = bits / octet_bits
   if n <= target {
     BignatOctetsRead { octets: bignat_pad_front(octets: trimmed, zeros: target - n) }
@@ -118,14 +113,14 @@ fn bignat_octets_at_width(site: String, octets: List<Int>, width: BitWidth) -> B
   }
 }
 
-fn bignat_strip_leading_zero_octets(octets: List<Int>) -> List<Int> {
+fn bignat_strip_leading_zero_octets(octets: std.types.List<Int>) -> std.types.List<Int> {
   match octets {
-    Empty => []
-    Cons { head: h, tail: t } => if h == 0 { bignat_strip_leading_zero_octets(octets: t) } else { octets }
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: t } => if h == 0 { bignat_strip_leading_zero_octets(octets: t) } else { octets }
   }
 }
 
-fn bignat_pad_front(octets: List<Int>, zeros: Int) -> List<Int> {
+fn bignat_pad_front(octets: std.types.List<Int>, zeros: Int) -> std.types.List<Int> {
   if zeros <= 0 { octets } else { bignat_pad_front(octets: fold(octets, init: [0], f: (acc, o) => acc |> list_push(o)), zeros: zeros - 1) }
 }
 
@@ -133,17 +128,17 @@ fn bignat_compare(a: BigNat, b: BigNat) -> Int {
   bignat_compare_limbs(a: a.limbs, b: b.limbs, decided: 0)
 }
 
-fn bignat_compare_limbs(a: List<Int>, b: List<Int>, decided: Int) -> Int {
+fn bignat_compare_limbs(a: std.types.List<Int>, b: std.types.List<Int>, decided: Int) -> Int {
   match a {
-    Empty =>
+    std.algebra.Empty =>
       match b {
-        Empty => decided
-        Cons { head: y, tail: bt } => bignat_compare_limbs(a: [], b: bt, decided: if y > 0 { -1 } else { decided })
+        std.algebra.Empty => decided
+        std.algebra.Cons { head: y, tail: bt } => bignat_compare_limbs(a: [], b: bt, decided: if y > 0 { -1 } else { decided })
       }
-    Cons { head: x, tail: at } =>
+    std.algebra.Cons { head: x, tail: at } =>
       match b {
-        Empty => bignat_compare_limbs(a: at, b: [], decided: if x > 0 { 1 } else { decided })
-        Cons { head: y, tail: bt } =>
+        std.algebra.Empty => bignat_compare_limbs(a: at, b: [], decided: if x > 0 { 1 } else { decided })
+        std.algebra.Cons { head: y, tail: bt } =>
           bignat_compare_limbs(a: at, b: bt, decided: if x > y { 1 } else if x < y { -1 } else { decided })
       }
   }
@@ -165,17 +160,17 @@ fn bignat_add(a: BigNat, b: BigNat) -> BigNat {
   BigNat { limbs: bignat_add_limbs(a: a.limbs, b: b.limbs, carry: 0, acc: []) }
 }
 
-fn bignat_add_limbs(a: List<Int>, b: List<Int>, carry: Int, acc: List<Int>) -> List<Int> {
+fn bignat_add_limbs(a: std.types.List<Int>, b: std.types.List<Int>, carry: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   match a {
-    Empty =>
+    std.algebra.Empty =>
       match b {
-        Empty => if carry > 0 { acc |> list_push(carry) } else { acc }
-        Cons { head: y, tail: bt } => bignat_add_limbs(a: [], b: bt, carry: (y + carry) / bignat_base, acc: acc |> list_push((y + carry) % bignat_base))
+        std.algebra.Empty => if carry > 0 { acc |> list_push(carry) } else { acc }
+        std.algebra.Cons { head: y, tail: bt } => bignat_add_limbs(a: [], b: bt, carry: (y + carry) / bignat_base, acc: acc |> list_push((y + carry) % bignat_base))
       }
-    Cons { head: x, tail: at } =>
+    std.algebra.Cons { head: x, tail: at } =>
       match b {
-        Empty => bignat_add_limbs(a: at, b: [], carry: (x + carry) / bignat_base, acc: acc |> list_push((x + carry) % bignat_base))
-        Cons { head: y, tail: bt } => bignat_add_limbs(a: at, b: bt, carry: (x + y + carry) / bignat_base, acc: acc |> list_push((x + y + carry) % bignat_base))
+        std.algebra.Empty => bignat_add_limbs(a: at, b: [], carry: (x + carry) / bignat_base, acc: acc |> list_push((x + carry) % bignat_base))
+        std.algebra.Cons { head: y, tail: bt } => bignat_add_limbs(a: at, b: bt, carry: (x + y + carry) / bignat_base, acc: acc |> list_push((x + y + carry) % bignat_base))
       }
   }
 }
@@ -184,16 +179,16 @@ fn bignat_sub(a: BigNat, b: BigNat) -> BigNat? {
   if bignat_compare(a: a, b: b) < 0 { none } else { Present { value: BigNat { limbs: bignat_sub_limbs(a: a.limbs, b: b.limbs, borrow: 0, acc: []) } } }
 }
 
-fn bignat_sub_limbs(a: List<Int>, b: List<Int>, borrow: Int, acc: List<Int>) -> List<Int> {
+fn bignat_sub_limbs(a: std.types.List<Int>, b: std.types.List<Int>, borrow: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   match a {
-    Empty => acc
-    Cons { head: x, tail: at } =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: x, tail: at } =>
       match b {
-        Empty => {
+        std.algebra.Empty => {
           let d = x - borrow
           if d < 0 { bignat_sub_limbs(a: at, b: [], borrow: 1, acc: acc |> list_push(d + bignat_base)) } else { bignat_sub_limbs(a: at, b: [], borrow: 0, acc: acc |> list_push(d)) }
         }
-        Cons { head: y, tail: bt } => {
+        std.algebra.Cons { head: y, tail: bt } => {
           let d = x - y - borrow
           if d < 0 { bignat_sub_limbs(a: at, b: bt, borrow: 1, acc: acc |> list_push(d + bignat_base)) } else { bignat_sub_limbs(a: at, b: bt, borrow: 0, acc: acc |> list_push(d)) }
         }
@@ -201,17 +196,17 @@ fn bignat_sub_limbs(a: List<Int>, b: List<Int>, borrow: Int, acc: List<Int>) -> 
   }
 }
 
-fn bignat_limb_bits(limb: Int, remaining: Int, acc: List<Int>) -> List<Int> {
+fn bignat_limb_bits(limb: Int, remaining: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if remaining <= 0 { acc } else { bignat_limb_bits(limb: limb / 2, remaining: remaining - 1, acc: acc |> list_push(limb % 2)) }
 }
 
-fn bignat_bits(a: BigNat) -> List<Int> {
-  fold(a.limbs, init: [], f: (acc, limb) => bignat_limb_bits(limb: limb, remaining: nat_to_int(n: bignat_limb_bit_count), acc: acc))
+fn bignat_bits(a: BigNat) -> std.types.List<Int> {
+  fold(a.limbs, init: [], f: (acc, limb) => bignat_limb_bits(limb: limb, remaining: std.integer.nat_to_int(n: bignat_limb_bit_count), acc: acc))
 }
 
 type MontgomeryModulus sole_constructor {
   modulus: BigNat
-  width: BitWidth
+  width: std.measure.BitWidth
   neg_inverse: Int
   r_squared: BigNat
 }
@@ -230,37 +225,37 @@ fn montgomery_newton(m0: Int, x: Int) -> Int {
   (x * ((2 + bignat_base - mx) % bignat_base)) % bignat_base
 }
 
-fn bignat_pad(limbs: List<Int>, width: BitWidth) -> List<Int> {
+fn bignat_pad(limbs: std.types.List<Int>, width: std.measure.BitWidth) -> std.types.List<Int> {
   bignat_pad_to_limbs(limbs: limbs, limb_count: bignat_limb_count_of_bits(bits: width))
 }
 
-fn bignat_pad_to_limbs(limbs: List<Int>, limb_count: Nat) -> List<Int> {
-  let target: Int = nat_to_int(n: limb_count)
+fn bignat_pad_to_limbs(limbs: std.types.List<Int>, limb_count: std.nat.Nat) -> std.types.List<Int> {
+  let target: Int = std.integer.nat_to_int(n: limb_count)
   let n = count(limbs)
   if n >= target { limbs } else { bignat_pad_to_limbs(limbs: limbs |> list_push(0), limb_count: limb_count) }
 }
 
-fn bignat_lowest(limbs: List<Int>) -> Int {
+fn bignat_lowest(limbs: std.types.List<Int>) -> Int {
   match limbs {
-    Empty => 0
-    Cons { head: h, tail: _ } => h
+    std.algebra.Empty => 0
+    std.algebra.Cons { head: h, tail: _ } => h
   }
 }
 
-fn bignat_drop_lowest(limbs: List<Int>) -> List<Int> {
+fn bignat_drop_lowest(limbs: std.types.List<Int>) -> std.types.List<Int> {
   match limbs {
-    Empty => []
-    Cons { head: _, tail: t } => t
+    std.algebra.Empty => []
+    std.algebra.Cons { head: _, tail: t } => t
   }
 }
 
-fn bignat_add_scaled(t: List<Int>, x: List<Int>, k: Int, carry: Int, acc: List<Int>) -> List<Int> {
+fn bignat_add_scaled(t: std.types.List<Int>, x: std.types.List<Int>, k: Int, carry: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   match t {
-    Empty => if carry > 0 { acc |> list_push(carry) } else { acc }
-    Cons { head: tj, tail: tt } =>
+    std.algebra.Empty => if carry > 0 { acc |> list_push(carry) } else { acc }
+    std.algebra.Cons { head: tj, tail: tt } =>
       match x {
-        Empty => bignat_add_scaled(t: tt, x: [], k: k, carry: (tj + carry) / bignat_base, acc: acc |> list_push((tj + carry) % bignat_base))
-        Cons { head: xj, tail: xt } => {
+        std.algebra.Empty => bignat_add_scaled(t: tt, x: [], k: k, carry: (tj + carry) / bignat_base, acc: acc |> list_push((tj + carry) % bignat_base))
+        std.algebra.Cons { head: xj, tail: xt } => {
           let v = tj + k * xj + carry
           bignat_add_scaled(t: tt, x: xt, k: k, carry: v / bignat_base, acc: acc |> list_push(v % bignat_base))
         }
@@ -268,7 +263,7 @@ fn bignat_add_scaled(t: List<Int>, x: List<Int>, k: Int, carry: Int, acc: List<I
   }
 }
 
-fn montgomery_step(ctx: MontgomeryModulus, t: List<Int>, ai: Int, b: List<Int>) -> List<Int> {
+fn montgomery_step(ctx: MontgomeryModulus, t: std.types.List<Int>, ai: Int, b: std.types.List<Int>) -> std.types.List<Int> {
   let u = bignat_add_scaled(t: t, x: b, k: ai, carry: 0, acc: [])
   let q = (bignat_lowest(limbs: u) * ctx.neg_inverse) % bignat_base
   bignat_pad_to_limbs(limbs: bignat_drop_lowest(limbs: bignat_add_scaled(t: u, x: ctx.modulus.limbs, k: q, carry: 0, acc: [])), limb_count: bignat_limb_count(width: ctx.width) + 1)
@@ -286,13 +281,13 @@ fn montgomery_reduce_once(ctx: MontgomeryModulus, a: BigNat) -> BigNat {
   }
 }
 
-fn bignat_discard_high_limbs(limbs: List<Int>, limb_count: Nat) -> List<Int> {
-  let target: Int = nat_to_int(n: limb_count)
+fn bignat_discard_high_limbs(limbs: std.types.List<Int>, limb_count: std.nat.Nat) -> std.types.List<Int> {
+  let target: Int = std.integer.nat_to_int(n: limb_count)
   fold(limbs, init: [], f: (acc, x) => if count(acc) < target { acc |> list_push(x) } else { acc })
 }
 
-fn montgomery_r_squared(m: BigNat, width: BitWidth) -> BigNat {
-  let bits: Int = nat_to_int(n: bit_width_count(b: width))
+fn montgomery_r_squared(m: BigNat, width: std.measure.BitWidth) -> BigNat {
+  let bits: Int = std.integer.nat_to_int(n: std.measure.bit_width_count(b: width))
   montgomery_double_times(m: m, a: bignat_one(), times: 2 * bits)
 }
 
@@ -303,9 +298,9 @@ fn montgomery_double_times(m: BigNat, a: BigNat, times: Int) -> BigNat {
   }
 }
 
-fn montgomery_field_modulus(m: BigNat, bits: BitWidth) -> MontgomeryModulus {
+fn montgomery_field_modulus(m: BigNat, bits: std.measure.BitWidth) -> MontgomeryModulus {
   let limb_count = bignat_limb_count_of_bits(bits: bits)
-  let width = bit_width(count: limb_count * bignat_limb_bit_count)
+  let width = std.measure.bit_width(count: limb_count * bignat_limb_bit_count)
   MontgomeryModulus {
     modulus: BigNat { limbs: bignat_pad_to_limbs(limbs: m.limbs, limb_count: limb_count) },
     width: width,

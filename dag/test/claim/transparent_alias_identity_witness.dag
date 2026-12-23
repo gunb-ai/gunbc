@@ -1,12 +1,5 @@
 module test.claim.transparent_alias_identity_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn transparent_alias_identity_fixture_source() -> String {
   "module aliasid.probe\n\ntype Payload {\n  digest: String\n}\n\ntype Handle = Payload\n\nfn consume(p: Payload) -> String {\n  p.digest\n}\n\nfn alias_actual_at_declared_formal(h: Handle) -> String {\n  consume(p: h)\n}\n"
@@ -44,29 +37,29 @@ fn transparent_alias_wrong_ground_control_source() -> String {
   "module aliasid.wrongground\n\ntype IntHandle = Int\n\nfn take_str(s: String) -> String {\n  s\n}\n\nfn pass_a_string(s: String) -> String {\n  take_str(s: s)\n}\n"
 }
 
-test data w_genuine_mismatch_fixture_compiles_without_the_bad_call_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(transparent_alias_genuine_mismatch_control_source())), "src/aliasid_genuine.rs", [], ["compile_error"])
+test data w_genuine_mismatch_fixture_compiles_without_the_bad_call_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_genuine_mismatch_control_source())), "src/aliasid_genuine.rs", [], ["compile_error"])
 
-test data w_wrong_ground_fixture_compiles_without_the_bad_call_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(transparent_alias_wrong_ground_control_source())), "src/aliasid_wrongground.rs", [], ["compile_error"])
+test data w_wrong_ground_fixture_compiles_without_the_bad_call_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_wrong_ground_control_source())), "src/aliasid_wrongground.rs", [], ["compile_error"])
 
-test data w_transparent_alias_actual_conforms_to_aliased_formal_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(transparent_alias_identity_fixture_source())), "src/aliasid_probe.rs", ["Payload"], ["compile_error"])
+test data w_transparent_alias_actual_conforms_to_aliased_formal_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_identity_fixture_source())), "src/aliasid_probe.rs", ["Payload"], ["compile_error"])
 
-test data w_genuine_argument_type_mismatch_still_refused_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(transparent_alias_genuine_mismatch_source())), "src/aliasid_genuine.rs")
+test data w_genuine_argument_type_mismatch_still_refused_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_genuine_mismatch_source())), "src/aliasid_genuine.rs")
 
-test data w_alias_of_a_different_ground_type_still_refused_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(transparent_alias_wrong_ground_source())), "src/aliasid_wrongground.rs")
+test data w_alias_of_a_different_ground_type_still_refused_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_wrong_ground_source())), "src/aliasid_wrongground.rs")
 
-test data w_alias_of_an_empty_record_conforms_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(transparent_alias_empty_record_source())), "src/aliasid_emptyrec.rs", ["MtJadeRev1_0"], ["compile_error"])
+test data w_alias_of_an_empty_record_conforms_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_empty_record_source())), "src/aliasid_emptyrec.rs", ["MtJadeRev1_0"], ["compile_error"])
 
-test data w_alias_at_a_variant_projection_position_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(transparent_alias_variant_projection_source())), "src/aliasid_variantproj.rs", ["Local"], ["compile_error"])
+test data w_alias_at_a_variant_projection_position_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_variant_projection_source())), "src/aliasid_variantproj.rs", ["Local"], ["compile_error"])
 
-test data w_two_bare_aliases_of_one_kernel_type_agree_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(transparent_alias_string_family_source())), "src/aliasid_family.rs", ["AttemptKey"], ["compile_error"])
+test data w_two_bare_aliases_of_one_kernel_type_agree_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_string_family_source())), "src/aliasid_family.rs", ["AttemptKey"], ["compile_error"])
 
-test data w_alias_of_another_kernel_type_still_refused_at_that_formal_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(transparent_alias_string_family_control_source())), "src/aliasid_familyctl.rs")
+test data w_alias_of_another_kernel_type_still_refused_at_that_formal_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(transparent_alias_string_family_control_source())), "src/aliasid_familyctl.rs")

@@ -1,37 +1,7 @@
 module v2.test.claim.reference_derived_graph_fixture
 
-import std.types { List }
-import extdeps.communication.medium { Lossless, Medium }
-import extdeps.filesystem.filesystem_io
-import std.algebra { Cons, Empty, FreeMonoid, fold_list }
-import v2.compiler.normalized_tree { no_resource_declarations }
-import v2.compiler.normalize { record_declaration_capture }
-import v2.compiler.parse { parse_module }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.lens.module_graph {
-  LocatedModuleRoot,
-  located_roots_from_source_root_ingest,
-  no_located_roots
-}
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic {
-  Accepted,
-  Outcome,
-  Rejected,
-  bind_outcome,
-  outcome_accepted
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node { Symbol, node_subtree_nodes }
-import std.optional { Optional }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
 
@@ -60,45 +30,45 @@ data std_types_path: String = "dag/std/types.dag"
 data provider_module: String = "test.fixture.reference_derived_graph.provider"
 
 type Xl4WarmIngest {
-  parsed: Outcome<List<LocatedModuleRoot>>
-  located: Outcome<List<LocatedModuleRoot>>
+  parsed: v2.std.diagnostic.Outcome<std.types.List<v2.lens.module_graph.LocatedModuleRoot>>
+  located: v2.std.diagnostic.Outcome<std.types.List<v2.lens.module_graph.LocatedModuleRoot>>
 }
 
-fn fixture_read(path: String, unit: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: filesystem_read(path: path).content, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: unit, file_path: path },
+fn fixture_read(path: String, unit: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: filesystem_read(path: path).content, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: unit, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn fixture_ingest() -> SourceRootIngest {
-  Cons {
+fn fixture_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
     head: fixture_read(path: provider_path, unit: ^provider_unit),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: fixture_read(path: consumer_reference_only_path, unit: ^reference_only_unit),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: fixture_read(path: consumer_import_only_path, unit: ^import_only_unit),
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: fixture_read(path: consumer_both_path, unit: ^both_unit),
-          tail: Cons {
+          tail: std.algebra.Cons {
             head: fixture_read(path: consumer_call_only_path, unit: ^call_only_unit),
-            tail: Cons {
+            tail: std.algebra.Cons {
               head: fixture_read(path: consumer_type_only_path, unit: ^type_only_unit),
-              tail: Cons {
+              tail: std.algebra.Cons {
                 head: fixture_read(path: consumer_callee_only_path, unit: ^callee_only_unit),
-                tail: Cons {
+                tail: std.algebra.Cons {
                   head: fixture_read(path: consumer_type_imported_path, unit: ^type_imported_unit),
-                  tail: Cons {
+                  tail: std.algebra.Cons {
                     head: fixture_read(path: consumer_type_bare_local_path, unit: ^type_bare_local_unit),
-                    tail: Cons {
+                    tail: std.algebra.Cons {
                       head: fixture_read(path: consumer_field_bare_local_path, unit: ^field_bare_local_unit),
-                      tail: Cons {
+                      tail: std.algebra.Cons {
                         head: fixture_read(path: consumer_body_value_path, unit: ^body_value_unit),
-                        tail: Cons {
+                        tail: std.algebra.Cons {
                           head: fixture_read(path: std_types_path, unit: ^std_types_unit),
-                          tail: Empty
+                          tail: std.algebra.Empty
                         }
                       }
                     }
@@ -113,21 +83,21 @@ fn fixture_ingest() -> SourceRootIngest {
   }
 }
 
-fn parse_one(w: DagSourceReadWitness) -> Outcome<LocatedModuleRoot> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: tokenize_prepared(text: w.source.carried, file: w.compilation_unit, prepared: dag_prepared_lex()),
+fn parse_one(w: v2.compiler.source_authority.DagSourceReadWitness) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.LocatedModuleRoot> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: w.source.carried, file: w.compilation_unit, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
     f: fn(token_stream) {
-      bind_outcome(
-        o: parse_module(tokens: token_stream, grammar: lm.grammar),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.parse.parse_module(tokens: token_stream, grammar: lm.grammar),
         f: fn(artifact) {
-          outcome_accepted(
-            value: LocatedModuleRoot {
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.lens.module_graph.LocatedModuleRoot {
               path: w.artifact.file_path,
               root: artifact.tree,
-              tree: Absent,
-              record_declarations: record_declaration_capture(nodes: node_subtree_nodes(root: artifact.tree)),
-              resource_declarations: no_resource_declarations()
+              tree: std.optional.Absent,
+              record_declarations: v2.compiler.normalize.record_declaration_capture(nodes: v2.std.node.node_subtree_nodes(root: artifact.tree)),
+              resource_declarations: v2.compiler.normalized_tree.no_resource_declarations()
             }
           )
         }
@@ -136,18 +106,18 @@ fn parse_one(w: DagSourceReadWitness) -> Outcome<LocatedModuleRoot> {
   )
 }
 
-fn parse_located_from_ingest(ingest: SourceRootIngest) -> Outcome<List<LocatedModuleRoot>> {
-  fold_list(
+fn parse_located_from_ingest(ingest: v2.compiler.source_authority.SourceRootIngest) -> v2.std.diagnostic.Outcome<std.types.List<v2.lens.module_graph.LocatedModuleRoot>> {
+  std.algebra.fold_list(
     xs: ingest,
-    empty: outcome_accepted(value: no_located_roots),
+    empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.no_located_roots),
     cons: fn(acc, w) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: acc,
         f: fn(items) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: parse_one(w: w),
             f: fn(item) {
-              outcome_accepted(value: concat(items, [item]))
+              v2.std.diagnostic.outcome_accepted(value: concat(items, [item]))
             }
           )
         }
@@ -159,19 +129,19 @@ fn parse_located_from_ingest(ingest: SourceRootIngest) -> Outcome<List<LocatedMo
 fn xl4_fixture_trees() -> Xl4WarmIngest {
   let ingest = fixture_ingest()
   match parse_located_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       Xl4WarmIngest {
-        parsed: Rejected { diagnostics: d },
-        located: Rejected { diagnostics: d }
+        parsed: v2.std.diagnostic.Rejected { diagnostics: d },
+        located: v2.std.diagnostic.Rejected { diagnostics: d }
       }
-    Accepted { value: parsed_items, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: parsed_items, diagnostics: _ } =>
       Xl4WarmIngest {
-        parsed: outcome_accepted(value: parsed_items),
-        located: located_roots_from_source_root_ingest(ingest: ingest)
+        parsed: v2.std.diagnostic.outcome_accepted(value: parsed_items),
+        located: v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
       }
   }
 }
 
-fn xl4_item_at(items: List<LocatedModuleRoot>, path: String) -> Optional<LocatedModuleRoot> {
+fn xl4_item_at(items: std.types.List<v2.lens.module_graph.LocatedModuleRoot>, path: String) -> std.optional.Optional<v2.lens.module_graph.LocatedModuleRoot> {
   items |> filter(item => item.path == path) |> first
 }

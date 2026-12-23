@@ -1,42 +1,19 @@
 module extdeps.github.actions
 
-import std.unicode.scalar { ascii_lowercase }
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
-import extdeps.cron.schedule_model { CronSchedule }
-import extdeps.github.log_annotations {
-  LogAnnotation,
-  AnnotationError, AnnotationWarning, AnnotationNotice,
-  AnnotationGroup, AnnotationEndGroup,
-  SetOutput, AddMask, StopCommands,
-  annotation_error_prefix, annotation_warning_prefix, annotation_notice_prefix,
-  annotation_group_prefix, annotation_endgroup,
-  annotation_set_output_prefix, annotation_add_mask_prefix,
-  annotation_stop_commands_prefix
-}
-import extdeps.languages.yaml.types { YamlValue, YamlKeyValue }
-import std.types { NonEmptyStr, SecretName, Unit, String, List }
-import std.measure { Second, second, seconds_per_day, ByteSize, byte_size, byte_size_count }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.algebra { length }
-import std.os.types { KernelFamily }
-import extdeps.toolchain.types { Architecture }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.github.action_release { ActionRelease }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.actions",
       decl_name: "PermissionLevel",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -44,8 +21,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GitHubActionsRuntime {
-  oidc_request_url_env: NonEmptyStr
-  oidc_request_token_env: NonEmptyStr
+  oidc_request_url_env: std.types.NonEmptyStr
+  oidc_request_token_env: std.types.NonEmptyStr
 }
 
 data github_actions_runtime: GitHubActionsRuntime = {
@@ -53,11 +30,11 @@ data github_actions_runtime: GitHubActionsRuntime = {
   oidc_request_token_env: "ACTIONS_ID_TOKEN_REQUEST_TOKEN"
 }
 
-data github_event_name_env: NonEmptyStr = "GITHUB_EVENT_NAME"
+data github_event_name_env: std.types.NonEmptyStr = "GITHUB_EVENT_NAME"
 
-data github_base_ref_env: NonEmptyStr = "GITHUB_BASE_REF"
+data github_base_ref_env: std.types.NonEmptyStr = "GITHUB_BASE_REF"
 
-data github_event_path_env: NonEmptyStr = "GITHUB_EVENT_PATH"
+data github_event_path_env: std.types.NonEmptyStr = "GITHUB_EVENT_PATH"
 
 data github_event_name_push: String = "push"
 
@@ -84,16 +61,16 @@ fn workflow_run_activity_name(activity: WorkflowRunActivity) -> String {
   }
 }
 
-data workflow_run_requested_title_report: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data workflow_run_requested_title_report: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/actions/runner/issues/4141"
   }
 }
 
 type WorkflowRunDisplayTitleAtActivity
-  = DisplayTitleIsWorkflowName { ground: ExternalAuthority }
-  | DisplayTitleIsRenderedRunName { ground: ExternalAuthority }
+  = DisplayTitleIsWorkflowName { ground: extdeps.external_authority.ExternalAuthority }
+  | DisplayTitleIsRenderedRunName { ground: extdeps.external_authority.ExternalAuthority }
   | DisplayTitleRenderingUncited
 
 fn workflow_run_display_title_at(activity: WorkflowRunActivity) -> WorkflowRunDisplayTitleAtActivity {
@@ -107,11 +84,11 @@ fn workflow_run_display_title_at(activity: WorkflowRunActivity) -> WorkflowRunDi
 type Workflow {
   name: String
   run_name: String?
-  on: List<WorkflowTrigger>
+  on: std.types.List<WorkflowTrigger>
   concurrency: ConcurrencySpec?
-  jobs: List<Job>
+  jobs: std.types.List<Job>
 
-  env: List<YamlKeyValue>?
+  env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?
   permissions: WorkflowPermissions?
 }
 
@@ -127,12 +104,12 @@ type WorkflowPermissions {
 type PermissionLevel = PermRead | PermWrite | PermNone
 
 type WorkflowTrigger
-  = Push { branches: List<String>, paths: List<String> }
-  | PullRequest { branches: List<String>, types: List<PullRequestActivity>, paths: List<String> }
-  | Schedule { cron: CronSchedule }
-  | WorkflowDispatch { inputs: List<DispatchInput> }
-  | WorkflowCall { inputs: List<WorkflowCallInput> }
-  | WorkflowRunTriggered { workflows: List<String>, branches: List<String>, activity: WorkflowRunActivity }
+  = Push { branches: std.types.List<String>, paths: std.types.List<String> }
+  | PullRequest { branches: std.types.List<String>, types: std.types.List<PullRequestActivity>, paths: std.types.List<String> }
+  | Schedule { cron: extdeps.cron.schedule_model.CronSchedule }
+  | WorkflowDispatch { inputs: std.types.List<DispatchInput> }
+  | WorkflowCall { inputs: std.types.List<WorkflowCallInput> }
+  | WorkflowRunTriggered { workflows: std.types.List<String>, branches: std.types.List<String>, activity: WorkflowRunActivity }
   | MergeGroup
 
 fn workflow_trigger_is_merge_group(trigger: WorkflowTrigger) -> Bool {
@@ -147,7 +124,7 @@ fn workflow_trigger_is_merge_group(trigger: WorkflowTrigger) -> Bool {
   }
 }
 
-fn workflow_triggers_admit_merge_group(triggers: List<WorkflowTrigger>) -> Bool {
+fn workflow_triggers_admit_merge_group(triggers: std.types.List<WorkflowTrigger>) -> Bool {
   any(triggers, t => workflow_trigger_is_merge_group(trigger: t))
 }
 
@@ -169,7 +146,7 @@ type DispatchInput {
 type DispatchInputType
   = InputString
   | InputBoolean
-  | InputChoice { options: List<String> }
+  | InputChoice { options: std.types.List<String> }
   | InputEnvironment
 
 type WorkflowCallInput {
@@ -187,7 +164,7 @@ type WorkflowCallInputType
 type SecretScope = StepScope | JobScope | WorkflowScope
 
 type WorkflowSecret {
-  name: SecretName
+  name: std.types.SecretName
   scope: SecretScope
 }
 
@@ -196,12 +173,12 @@ type Job {
   name: String?
   runner: RunnerSpec
   environment: String?
-  steps: List<Step>
-  needs: List<String>
+  steps: std.types.List<Step>
+  needs: std.types.List<String>
 
-  env: List<YamlKeyValue>?
+  env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?
 
-  outputs: List<YamlKeyValue>?
+  outputs: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?
   if_condition: String?
   timeout_minutes: Int?
   continue_on_error: Bool?
@@ -233,20 +210,20 @@ type ConcurrencySpec
       explicit_single: Unit?
     }
 
-data github_actions_runs_on_surface: DeclarationRef = decl_ref(
+data github_actions_runs_on_surface: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.github.actions",
   decl_name: "RunnerSpec",
 )
 
 type RunnerSpec
   = HostedRunner { label: RunnerLabel }
-  | SelfHosted { labels: List<String> }
+  | SelfHosted { labels: std.types.List<String> }
 
   | RunsOnExpression { expression: String }
 
 data self_hosted_provenance_label: String = "self-hosted"
 
-fn runner_os_label(kernel: KernelFamily) -> String {
+fn runner_os_label(kernel: std.os.types.KernelFamily) -> String {
   match kernel {
     Linux => "linux"
     Darwin => "macos"
@@ -255,7 +232,7 @@ fn runner_os_label(kernel: KernelFamily) -> String {
   }
 }
 
-fn runner_arch_label(arch: Architecture) -> String {
+fn runner_arch_label(arch: extdeps.toolchain.types.Architecture) -> String {
   match arch {
     Aarch64 => "arm64"
     X86_64 => "x64"
@@ -272,14 +249,14 @@ fn runner_arch_label(arch: Architecture) -> String {
 }
 
 fn runner_label_match_key(label: String) -> String {
-  ascii_lowercase(s: label)
+  std.unicode.scalar.ascii_lowercase(s: label)
 }
 
 fn runner_labels_equivalent(a: String, b: String) -> Bool {
   runner_label_match_key(label: a) == runner_label_match_key(label: b)
 }
 
-fn self_hosted_labels(kernel: KernelFamily, arch: Architecture, custom: List<String>) -> List<String> {
+fn self_hosted_labels(kernel: std.os.types.KernelFamily, arch: extdeps.toolchain.types.Architecture, custom: std.types.List<String>) -> std.types.List<String> {
   concat(concat([self_hosted_provenance_label, runner_os_label(kernel: kernel)], [runner_arch_label(arch: arch)]), custom)
 }
 
@@ -299,7 +276,7 @@ type Step
       id: String?,
       run: String,
       shell: ShellType?,
-      env: List<YamlKeyValue>?,
+      env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?,
       working_directory: String?,
       if_condition: String?,
       continue_on_error: Bool?,
@@ -308,10 +285,10 @@ type Step
   | UsesStep {
       name: String?,
       id: String?,
-      uses: ActionRelease,
+      uses: extdeps.github.action_release.ActionRelease,
 
-      with: List<YamlKeyValue>?,
-      env: List<YamlKeyValue>?,
+      with: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?,
+      env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?,
       if_condition: String?,
       continue_on_error: Bool?,
       timeout_minutes: Int?
@@ -322,13 +299,13 @@ type ShellType = Bash | Sh | Pwsh | Python | Cmd
 
 data max_job_timeout_minutes: Int = 360
 
-data workflow_rerun_window: Second = second(count: 30 * seconds_per_day())
+data workflow_rerun_window: std.measure.Second = std.measure.second(count: 30 * std.measure.seconds_per_day())
 
-data workflow_run_time_limit: Second = second(count: 35 * seconds_per_day())
+data workflow_run_time_limit: std.measure.Second = std.measure.second(count: 35 * std.measure.seconds_per_day())
 
 data default_job_timeout_minutes: Int = 360
 
-data cancelled_job_always_step_timeout: Second = second(count: 300)
+data cancelled_job_always_step_timeout: std.measure.Second = std.measure.second(count: 300)
 
 data max_matrix_combinations: Int = 256
 
@@ -336,12 +313,12 @@ data github_actions_app_integration_id: Int = 15368
 
 data workflow_dispatch_max_inputs: Int = 25
 
-data workflow_file_size_max: ByteSize = byte_size(count: 500000)
+data workflow_file_size_max: std.measure.ByteSize = std.measure.byte_size(count: 500000)
 
-fn workflow_file_within(content: String, max: ByteSize) -> Bool {
-  workflow_file_octets(content: content) <= byte_size_count(max)
+fn workflow_file_within(content: String, max: std.measure.ByteSize) -> Bool {
+  workflow_file_octets(content: content) <= std.measure.byte_size_count(max)
 }
 
 fn workflow_file_octets(content: String) -> Int {
-  length(xs: bytes_octets(b: utf8_encode_bytes(s: content)))
+  std.algebra.length(xs: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: content)))
 }

@@ -1,33 +1,26 @@
 module gunbc.serving.flash_next_recipe_throughput_evidence
 
-import std.types { Bool, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { token_count_value, tokens_per_second_count, second_count, MilliTokensPerSecond, milli_tokens_per_second, milli_tokens_per_second_count, TokensPerSecond, tokens_per_second, ConcurrentRequestThousandths, concurrent_request_thousandths, concurrent_request_thousandths_count }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import product.fabric.serving_recipe { serving_recipe_flash_next_lab_vllm }
-import product.fabric.serving_throughput { ServingThroughput, ThroughputOperatorReading, ThroughputUnread }
-import gunbc.serving.flash_next_maxq_run_receipt { FlashNextMaxQRunReceipt, flash_next_maxq_run_2026_10_21 }
 
-fn lifetime_generation_tokens_per_second(r: FlashNextMaxQRunReceipt) -> MilliTokensPerSecond {
-  milli_tokens_per_second(count: token_count_value(t: r.generation_tokens) * 1000 / second_count(s: r.uptime_seconds))
+fn lifetime_generation_tokens_per_second(r: gunbc.serving.flash_next_maxq_run_receipt.FlashNextMaxQRunReceipt) -> std.measure.MilliTokensPerSecond {
+  std.measure.milli_tokens_per_second(count: std.measure.token_count_value(t: r.generation_tokens) * 1000 / std.measure.second_count(s: r.uptime_seconds))
 }
 
-fn mean_decode_concurrency(r: FlashNextMaxQRunReceipt) -> ConcurrentRequestThousandths {
-  concurrent_request_thousandths(count: second_count(s: r.decode_time_sum_seconds) * 1000 / second_count(s: r.uptime_seconds))
+fn mean_decode_concurrency(r: gunbc.serving.flash_next_maxq_run_receipt.FlashNextMaxQRunReceipt) -> std.measure.ConcurrentRequestThousandths {
+  std.measure.concurrent_request_thousandths(count: std.measure.second_count(s: r.decode_time_sum_seconds) * 1000 / std.measure.second_count(s: r.uptime_seconds))
 }
 
 type RecipeThroughputVerdict
-  = ReceiptConcurrencyBelowReading { receipt_mean_decode_concurrency: ConcurrentRequestThousandths, reading_concurrency: Nat, receipt_tokens_per_second: MilliTokensPerSecond, reading_tokens_per_second: TokensPerSecond }
-  | ReceiptReachesReadingConcurrency { receipt_mean_decode_concurrency: ConcurrentRequestThousandths, reading_concurrency: Nat }
+  = ReceiptConcurrencyBelowReading { receipt_mean_decode_concurrency: std.measure.ConcurrentRequestThousandths, reading_concurrency: std.nat.Nat, receipt_tokens_per_second: std.measure.MilliTokensPerSecond, reading_tokens_per_second: std.measure.TokensPerSecond }
+  | ReceiptReachesReadingConcurrency { receipt_mean_decode_concurrency: std.measure.ConcurrentRequestThousandths, reading_concurrency: std.nat.Nat }
   | RecipeReadsNoThroughput
 
-fn recipe_throughput_verdict(throughput: ServingThroughput, r: FlashNextMaxQRunReceipt) -> RecipeThroughputVerdict {
+fn recipe_throughput_verdict(throughput: product.fabric.serving_throughput.ServingThroughput, r: gunbc.serving.flash_next_maxq_run_receipt.FlashNextMaxQRunReceipt) -> RecipeThroughputVerdict {
   match throughput {
-    ThroughputUnread => RecipeReadsNoThroughput
-    ThroughputOperatorReading { tokens_per_second: t, at_concurrency: c, standing: _ } => {
-      let mean = concurrent_request_thousandths_count(c: mean_decode_concurrency(r: r))
+    product.fabric.serving_throughput.ThroughputUnread => RecipeReadsNoThroughput
+    product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: t, at_concurrency: c, standing: _ } => {
+      let mean = std.measure.concurrent_request_thousandths_count(c: mean_decode_concurrency(r: r))
       if mean < c * 1000 {
-        ReceiptConcurrencyBelowReading { receipt_mean_decode_concurrency: mean_decode_concurrency(r: r), reading_concurrency: c, receipt_tokens_per_second: lifetime_generation_tokens_per_second(r: r), reading_tokens_per_second: tokens_per_second(count: tokens_per_second_count(r: t)) }
+        ReceiptConcurrencyBelowReading { receipt_mean_decode_concurrency: mean_decode_concurrency(r: r), reading_concurrency: c, receipt_tokens_per_second: lifetime_generation_tokens_per_second(r: r), reading_tokens_per_second: std.measure.tokens_per_second(count: std.measure.tokens_per_second_count(r: t)) }
       } else {
         ReceiptReachesReadingConcurrency { receipt_mean_decode_concurrency: mean_decode_concurrency(r: r), reading_concurrency: c }
       }
@@ -35,8 +28,8 @@ fn recipe_throughput_verdict(throughput: ServingThroughput, r: FlashNextMaxQRunR
   }
 }
 
-data flash_next_recipe_throughput_verdict: RecipeThroughputVerdict = recipe_throughput_verdict(throughput: serving_recipe_flash_next_lab_vllm.throughput, r: flash_next_maxq_run_2026_10_21)
+data flash_next_recipe_throughput_verdict: RecipeThroughputVerdict = recipe_throughput_verdict(throughput: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm.throughput, r: gunbc.serving.flash_next_maxq_run_receipt.flash_next_maxq_run_2026_10_21)
 
-data flash_next_recipe_throughput_frontier: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.design_argument::consumption: consumed by test.claim.flash_next_serving_witness. Frontier, trigger: a Max-Q row at the reading's concurrency (16) passes gpu_bench_warm_run_admission, after which product.fabric.serving_recipe ServingThroughput gains a measured arm citing that row and the operator reading is superseded in that module; adding the arm is a change to the shared recipe type and is not made here." as NonEmptyStr
+data flash_next_recipe_throughput_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: consumed by test.claim.flash_next_serving_witness. Frontier, trigger: a Max-Q row at the reading's concurrency (16) passes gpu_bench_warm_run_admission, after which product.fabric.serving_recipe ServingThroughput gains a measured arm citing that row and the operator reading is superseded in that module; adding the arm is a change to the shared recipe type and is not made here." as std.types.NonEmptyStr
 )

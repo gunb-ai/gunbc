@@ -1,8 +1,5 @@
 module gunbc.instruments.claim_operand
 
-import extdeps.bazel.target_pattern { TargetPatternParsed, TargetPatternRefused, PackageTargets, parse_target_pattern, render_target_pattern, target_pattern_refusal_text }
-import std.types { Bool, String, List }
-import extdeps.bazel.label { LabelParsed, LabelRefused, parse_label, render_label, label_refusal_text }
 
 type ClaimOperandAdmission
   = ClaimOperand { label: String }
@@ -21,11 +18,11 @@ fn native_validation_entry(entry: String) -> Bool {
       && count(entry.split(delimiter: "src/")) == 2 && count(entry.split(delimiter: ".dag")) == 2
 }
 
-fn seed_claim_source_roots() -> List<String> {
+fn seed_claim_source_roots() -> std.types.List<String> {
   ["dag", "src/v2", "src/v1"]
 }
 
-fn validation_test_args(entry: String, label: String, source_root_args: List<String>) -> List<String> {
+fn validation_test_args(entry: String, label: String, source_root_args: std.types.List<String>) -> std.types.List<String> {
   if native_validation_entry(entry: entry) { ["test", label] }
   else { concat(concat(["test"], source_root_args), [label]) }
 }
@@ -44,13 +41,13 @@ fn validation_identity_operand(entry: String, function: String) -> ClaimOperandA
     match subject {
       ClaimModuleUnnameable { entry: _, reason } => ClaimOperandUnnameable { entry: entry, function: function, reason: reason }
       ClaimModulePackage { package_path } =>
-        match parse_target_pattern(text: join(["//", package_path, ":all"], "")) {
-          TargetPatternParsed { pattern } => match pattern {
-            PackageTargets { package: _ } => ClaimOperand { label: render_target_pattern(pattern: pattern) }
+        match extdeps.bazel.target_pattern.parse_target_pattern(text: join(["//", package_path, ":all"], "")) {
+          extdeps.bazel.target_pattern.TargetPatternParsed { pattern } => match pattern {
+            extdeps.bazel.target_pattern.PackageTargets { package: _ } => ClaimOperand { label: extdeps.bazel.target_pattern.render_target_pattern(pattern: pattern) }
             _ => ClaimOperandUnnameable { entry: entry, function: function, reason: "expected a test module" }
           }
-          TargetPatternRefused { cause } =>
-            ClaimOperandUnnameable { entry: entry, function: function, reason: target_pattern_refusal_text(r: cause) }
+          extdeps.bazel.target_pattern.TargetPatternRefused { cause } =>
+            ClaimOperandUnnameable { entry: entry, function: function, reason: extdeps.bazel.target_pattern.target_pattern_refusal_text(r: cause) }
         }
     }
   }
@@ -60,10 +57,10 @@ fn render_claim_operand(module_result: ClaimModuleAdmission, entry: String, func
   match module_result {
     ClaimModuleUnnameable { entry: _, reason } => ClaimOperandUnnameable { entry: entry, function: function, reason: reason }
     ClaimModulePackage { package_path } =>
-      match parse_label(text: concat(concat(concat("//", package_path), ":"), function)) {
-        LabelParsed { label: label } => ClaimOperand { label: render_label(l: label) }
-        LabelRefused { cause: cause } => ClaimOperandUnnameable {
-          entry: entry, function: function, reason: label_refusal_text(r: cause)
+      match extdeps.bazel.label.parse_label(text: concat(concat(concat("//", package_path), ":"), function)) {
+        extdeps.bazel.label.LabelParsed { label: label } => ClaimOperand { label: extdeps.bazel.label.render_label(l: label) }
+        extdeps.bazel.label.LabelRefused { cause: cause } => ClaimOperandUnnameable {
+          entry: entry, function: function, reason: extdeps.bazel.label.label_refusal_text(r: cause)
         }
       }
   }

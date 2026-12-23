@@ -1,63 +1,56 @@
 module test.claim.access_token_source_selection_witness
 
-import gunbc.auth.access_token_source {
-  AccessTokenSourceSelected, AccessTokenSourceUnavailable,
-  WorkloadIdentityToken, OperatorSuppliedToken, GcloudPrintToken,
-  SuppliedTokenReady, SuppliedTokenUnavailable,
-  selected_access_token_source,
-}
-import std.types { Secret, String, NonEmptyStr }
 
 test fn a_workflow_run_resolves_the_workload_arm() -> Bool {
-  match selected_access_token_source(workload_present: true, supplied: none) {
-    AccessTokenSourceSelected { source: WorkloadIdentityToken } => true
-    AccessTokenSourceSelected { source: OperatorSuppliedToken { token: _ } } => false
-    AccessTokenSourceSelected { source: GcloudPrintToken } => false
-    AccessTokenSourceUnavailable { cause: _ } => false
+  match gunbc.auth.access_token_source.selected_access_token_source(workload_present: true, supplied: none) {
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.WorkloadIdentityToken } => true
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.OperatorSuppliedToken { token: _ } } => false
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.GcloudPrintToken } => false
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: _ } => false
   }
 }
 
 test fn the_workload_arm_wins_over_a_supplied_token_when_both_are_present() -> Bool {
-  match selected_access_token_source(
+  match gunbc.auth.access_token_source.selected_access_token_source(
     workload_present: true,
-    supplied: Present { value: SuppliedTokenReady { token: "operator-token" as Secret } },
+    supplied: Present { value: (gunbc.auth.access_token_source.SuppliedTokenReady { token: "operator-token" as Secret }) },
   ) {
-    AccessTokenSourceSelected { source: WorkloadIdentityToken } => true
-    AccessTokenSourceSelected { source: OperatorSuppliedToken { token: _ } } => false
-    AccessTokenSourceSelected { source: GcloudPrintToken } => false
-    AccessTokenSourceUnavailable { cause: _ } => false
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.WorkloadIdentityToken } => true
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.OperatorSuppliedToken { token: _ } } => false
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.GcloudPrintToken } => false
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: _ } => false
   }
 }
 
 test fn a_session_run_resolves_the_operator_arm() -> Bool {
-  match selected_access_token_source(
+  match gunbc.auth.access_token_source.selected_access_token_source(
     workload_present: false,
-    supplied: Present { value: SuppliedTokenReady { token: "ya29.witness" as Secret } },
+    supplied: Present { value: (gunbc.auth.access_token_source.SuppliedTokenReady { token: "ya29.witness" as Secret }) },
   ) {
-    AccessTokenSourceSelected { source: OperatorSuppliedToken { token: t } } =>
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.OperatorSuppliedToken { token: t } } =>
       t == ("ya29.witness" as Secret)
-    AccessTokenSourceSelected { source: WorkloadIdentityToken } => false
-    AccessTokenSourceSelected { source: GcloudPrintToken } => false
-    AccessTokenSourceUnavailable { cause: _ } => false
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.WorkloadIdentityToken } => false
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.GcloudPrintToken } => false
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: _ } => false
   }
 }
 
 test fn no_source_refuses_and_names_both_variables() -> Bool {
-  match selected_access_token_source(workload_present: false, supplied: none) {
-    AccessTokenSourceUnavailable { cause: cause } =>
+  match gunbc.auth.access_token_source.selected_access_token_source(workload_present: false, supplied: none) {
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: cause } =>
       string_contains(s: cause as String, pattern: "WIF_ACCESS_TOKEN")
         && string_contains(s: cause as String, pattern: "GUNBC_GCP_ACCESS_TOKEN_FILE")
-    AccessTokenSourceSelected { source: _ } => false
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: _ } => false
   }
 }
 
 test fn an_unreadable_supplied_token_carries_its_own_cause() -> Bool {
-  match selected_access_token_source(
+  match gunbc.auth.access_token_source.selected_access_token_source(
     workload_present: false,
-    supplied: Present { value: SuppliedTokenUnavailable { cause: "the access token file is empty, which is never a usable bearer token" as NonEmptyStr } },
+    supplied: Present { value: (gunbc.auth.access_token_source.SuppliedTokenUnavailable { cause: "the access token file is empty, which is never a usable bearer token" as std.types.NonEmptyStr }) },
   ) {
-    AccessTokenSourceUnavailable { cause: cause } =>
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: cause } =>
       string_contains(s: cause as String, pattern: "never a usable bearer token")
-    AccessTokenSourceSelected { source: _ } => false
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: _ } => false
   }
 }

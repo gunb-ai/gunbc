@@ -1,41 +1,28 @@
 module gunbc.guest_image_delivery
 
-import std.types { String, NonEmptyStr, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import gunbc.command_runner { run_shell_commands, LocalExec }
-import gunbc.compute.vm_guest_artifacts {
-  GuestBaseArtifact, runner_guest_kernel_artifact, runner_guest_base_dir, runner_guest_base_artifact_path,
-  guest_artifact_verdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact, ArtifactBuildReceipt,
-  ArtifactContradictsPin, ArtifactNotMeasured,
-}
 
-fn guest_image_stage_inputs(root: String, label: String, prepare: List<ArgvCommand>, downloads: List<GuestBaseArtifact>) -> ProcessExit {
-  match run_shell_commands(commands: concat(concat([mkdir_parents_command(path: runner_guest_base_dir(root: root))], prepare),
-    map(concat([runner_guest_kernel_artifact], downloads), a => curl_download_command(url: a.url as String,
-      destination: runner_guest_base_artifact_path(root: root, artifact: a)))), transport: LocalExec) {
-    ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-    ExitSuccess => match guest_artifact_verdict(artifact: runner_guest_kernel_artifact,
-      observed: sha256sum_file_digest_via_shell(path: runner_guest_base_artifact_path(root: root, artifact: runner_guest_kernel_artifact) as NonEmptyStr)) {
-      ArtifactMatchesPin => ExitSuccess
-      ArtifactUnpinnedFirstContact { digest_hex: _ } => exit_failure(reason: concat(label, ": kernel is unpinned"))
-      ArtifactBuildReceipt { digest_hex: _ } => exit_failure(reason: concat(label, ": kernel is not a pinned input"))
-      ArtifactContradictsPin { expected_hex: _, observed_hex: _ } => exit_failure(reason: concat(label, ": kernel contradicts pin"))
-      ArtifactNotMeasured { reason } => exit_failure(reason: reason)
+fn guest_image_stage_inputs(root: String, label: String, prepare: std.types.List<extdeps.exec.command.ArgvCommand>, downloads: std.types.List<gunbc.compute.vm_guest_artifacts.GuestBaseArtifact>) -> std.process.ProcessExit {
+  match gunbc.command_runner.run_shell_commands(commands: concat(concat([extdeps.tools.mkdir.mkdir_parents_command(path: gunbc.compute.vm_guest_artifacts.runner_guest_base_dir(root: root))], prepare),
+    map(concat([gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact], downloads), a => extdeps.tools.curl.curl_download_command(url: a.url as String,
+      destination: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: a)))), transport: extdeps.exec.command.LocalExec) {
+    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+    std.process.ExitSuccess => match gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact,
+      observed: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact) as std.types.NonEmptyStr)) {
+      gunbc.compute.vm_guest_artifacts.ArtifactMatchesPin => std.process.ExitSuccess
+      gunbc.compute.vm_guest_artifacts.ArtifactUnpinnedFirstContact { digest_hex: _ } => std.process.exit_failure(reason: concat(label, ": kernel is unpinned"))
+      gunbc.compute.vm_guest_artifacts.ArtifactBuildReceipt { digest_hex: _ } => std.process.exit_failure(reason: concat(label, ": kernel is not a pinned input"))
+      gunbc.compute.vm_guest_artifacts.ArtifactContradictsPin { expected_hex: _, observed_hex: _ } => std.process.exit_failure(reason: concat(label, ": kernel contradicts pin"))
+      gunbc.compute.vm_guest_artifacts.ArtifactNotMeasured { reason } => std.process.exit_failure(reason: reason)
     }
   }
 }
 
-fn guest_image_write_digest_receipt(image_path: String, receipt_path: String, key: String) -> ProcessExit {
-  match sha256sum_file_digest_via_shell(path: image_path as NonEmptyStr) {
-    Sha256FileDigestUnavailable { path: _, reason } => exit_failure(reason: reason)
-    Sha256FileDigest { digest } => {
-      let receipt = Filesystem.Write(path: receipt_path, content: join([key, "=", digest.hex as String, "\n"], ""))
-      if receipt.success { ExitSuccess } else { exit_failure(reason: receipt.error) }
+fn guest_image_write_digest_receipt(image_path: String, receipt_path: String, key: String) -> std.process.ProcessExit {
+  match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: image_path as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason } => std.process.exit_failure(reason: reason)
+    extdeps.tools.sha256sum.Sha256FileDigest { digest } => {
+      let receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: join([key, "=", digest.hex as String, "\n"], ""))
+      if receipt.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: receipt.error) }
     }
   }
 }

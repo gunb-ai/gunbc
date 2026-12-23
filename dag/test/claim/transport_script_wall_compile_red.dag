@@ -1,35 +1,26 @@
 module test.claim.transport_script_wall_compile_red
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn w_control_clean_shell_service() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module wallctl\n\nservice shell.Run {\n  operation Exec {\n    input { script: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-lc\", \"\{script\}\"] }\n    mock_response {\n      0 => \"done\" \"result\"\n    }\n  }\n}\n"))
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn w_control_clean_shell_service() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module wallctl\n\nservice shell.Run {\n  operation Exec {\n    input { script: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-lc\", \"\{script\}\"] }\n    mock_response {\n      0 => \"done\" \"result\"\n    }\n  }\n}\n"))
+fn w_red_a_string_join_into_retained_record() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module wallreda\n\nimport std.types { String }\nimport extdeps.shell.exec { TransportScript }\nimport gunbc.retained_shell_script { retained_shell_script_to_transport }\n\nfn argv_joined() -> String { concat(\"hostname\", concat(\" \", \"-s\")) }\n\nfn fake_join_into_record() -> TransportScript {\n  retained_shell_script_to_transport(rss: concat(argv_joined(), \" 2>/dev/null || true\"))\n}\n"))
 }
 
-fn w_red_a_string_join_into_retained_record() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module wallreda\n\nimport std.types { String }\nimport extdeps.shell.exec { TransportScript }\nimport gunbc.retained_shell_script { retained_shell_script_to_transport }\n\nfn argv_joined() -> String { concat(\"hostname\", concat(\" \", \"-s\")) }\n\nfn fake_join_into_record() -> TransportScript {\n  retained_shell_script_to_transport(rss: concat(argv_joined(), \" 2>/dev/null || true\"))\n}\n"))
+fn w_red_b_deleted_free_minter() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module wallredb\n\nimport std.types { String }\nimport extdeps.shell.exec { TransportScript, transport_script_from_body }\n\nfn argv_joined() -> String { concat(\"hostname\", concat(\" \", \"-s\")) }\n\nfn fake_deleted_minter() -> TransportScript {\n  transport_script_from_body(body: concat(argv_joined(), \" 2>/dev/null || true\"))\n}\n"))
 }
 
-fn w_red_b_deleted_free_minter() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module wallredb\n\nimport std.types { String }\nimport extdeps.shell.exec { TransportScript, transport_script_from_body }\n\nfn argv_joined() -> String { concat(\"hostname\", concat(\" \", \"-s\")) }\n\nfn fake_deleted_minter() -> TransportScript {\n  transport_script_from_body(body: concat(argv_joined(), \" 2>/dev/null || true\"))\n}\n"))
-}
+test data wall_control_clean_shell_service_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_control_clean_shell_service(), "src/wallctl.rs", ["Command::new(\"sh\")", ".arg(\"-lc\")"], [])
 
-test data wall_control_clean_shell_service_compiles: CompileFixtureRow =
-  row_with_emitted_text(w_control_clean_shell_service(), "src/wallctl.rs", ["Command::new(\"sh\")", ".arg(\"-lc\")"], [])
+test data wall_red_string_join_into_retained_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(w_red_a_string_join_into_retained_record(), "src/wallreda.rs")
 
-test data wall_red_string_join_into_retained_record_refuses: CompileFixtureRow =
-  row_refused(w_red_a_string_join_into_retained_record(), "src/wallreda.rs")
-
-test data wall_red_deleted_free_minter_refuses: CompileFixtureRow =
-  row_refused(w_red_b_deleted_free_minter(), "src/wallredb.rs")
+test data wall_red_deleted_free_minter_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(w_red_b_deleted_free_minter(), "src/wallredb.rs")

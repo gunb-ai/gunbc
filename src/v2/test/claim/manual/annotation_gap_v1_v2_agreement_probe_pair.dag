@@ -1,20 +1,14 @@
 module v2.test.claim.manual.annotation_gap_v1_v2_agreement_probe_pair
 
-import v2.test.claim.manual.annotation_gap_v1_v2_agreement {
-  ManualUngated, GatedRow,
-  agreement_control_module_name, agreement_control_rung
-}
-import v2.workflow.required_floor { required_gate_admits }
-import std.dissolution { DissolutionCondition, dissolution_is_bound, unbound_dissolution }
 
 
-data front_end_placement_control_next_rung: DissolutionCondition = unbound_dissolution(description: "GATE THE PLACEMENT HALF WHEN v2.test.claim.manual.annotation_gap_v1_v2_agreement is both enrolled by name in v2.workflow.required_floor required_gate_authored_modules on an operator ruling AND executed by some floor that can execute -- gunbc.rung_drop_amendment.manual_required_floor_runner_deleted records the required-floor runner as deleted (amended 2026-10-14) and no workflow passes a --required flag, so neither half holds today. Until both halves hold, this control stays manual and ungated. At that moment agreement_control_rung in the control must be restated, which the claim in this module refuses if it is left stale.")
+data front_end_placement_control_next_rung: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "GATE THE PLACEMENT HALF WHEN v2.test.claim.manual.annotation_gap_v1_v2_agreement is both enrolled by name in v2.workflow.required_floor required_gate_authored_modules on an operator ruling AND executed by some floor that can execute -- gunbc.rung_drop_amendment.manual_required_floor_runner_deleted records the required-floor runner as deleted (amended 2026-10-14) and no workflow passes a --required flag, so neither half holds today. Until both halves hold, this control stays manual and ungated. At that moment agreement_control_rung in the control must be restated, which the claim in this module refuses if it is left stale.")
 
 test fn probe_pair_rung_agrees_with_the_floors_own_admission() -> Bool {
-  let admits = required_gate_admits(module_path: agreement_control_module_name)
-  let rung_agrees = match agreement_control_rung {
-    ManualUngated => !admits
-    GatedRow => admits
+  let admits = v2.workflow.required_floor.required_gate_admits(module_path: v2.test.claim.manual.annotation_gap_v1_v2_agreement.agreement_control_module_name)
+  let rung_agrees = match v2.test.claim.manual.annotation_gap_v1_v2_agreement.agreement_control_rung {
+    v2.test.claim.manual.annotation_gap_v1_v2_agreement.ManualUngated => !admits
+    v2.test.claim.manual.annotation_gap_v1_v2_agreement.GatedRow => admits
   }
-  rung_agrees && (dissolution_is_bound(condition: front_end_placement_control_next_rung) == admits)
+  rung_agrees && (std.dissolution.dissolution_is_bound(condition: front_end_placement_control_next_rung) == admits)
 }

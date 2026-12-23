@@ -1,20 +1,18 @@
 module gunbc.planning.piece.market_buy_order_replacement
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.market_fix_product_mapping { market_fix_product_mapping }
 
-data market_buy_order_witness_module: NewModule = new_module(path: "test.claim.fabric.market_buy_order_witness")
+data market_buy_order_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fabric.market_buy_order_witness")
 
-data market_buy_order_replacement: Piece = Piece {
-  id: pid(s: "market-buy-order-replacement"),
-  identity: minted(s: "rn_16HWZMCDDBQTSNJSASQQ09D1BN"),
-  owner: FleetOwner,
+data market_buy_order_replacement: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "market-buy-order-replacement"),
+  identity: gunbc.planning.piece.minted(s: "rn_16HWZMCDDBQTSNJSASQQ09D1BN"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "The buy order replaces BuyTerms with every monetary distinction kept",
-  produces: [changes(module_path: "product.fabric.demand", decl_name: "BuyTerms"), creates(module_path: market_buy_order_witness_module)],
+  produces: [gunbc.planning.piece.changes(module_path: "product.fabric.demand", decl_name: "BuyTerms"), gunbc.planning.piece.creates(module_path: market_buy_order_witness_module)],
   delivers: [],
-  needs: [market_fix_product_mapping.id],
+  needs: [gunbc.planning.piece.market_fix_product_mapping.market_fix_product_mapping.id],
   checks: [
-    owed_tests(module_path: market_buy_order_witness_module),
-    seed_tests(module_path: "test.claim.fabric.fabric_budget_encumbrance_witness", anchor: "a_reservation_over_the_ceiling_refuses_rather_than_partially_holding"),
+    gunbc.planning.piece.owed_tests(module_path: market_buy_order_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fabric.fabric_budget_encumbrance_witness", anchor: "a_reservation_over_the_ceiling_refuses_rather_than_partially_holding"),
   ],
 }

@@ -1,44 +1,40 @@
 module extdeps.deepseek.deepspec
 
-import std.types { String, Bool, List, Int, NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/deepseek-ai/DeepSpec"
   }
 }
 
-data dspark_paper_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dspark_paper_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "arxiv.org/abs/2607.05147"
   }
 }
 
-data dflash_paper_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dflash_paper_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "arxiv.org/abs/2602.06036"
   }
 }
 
-data eagle3_paper_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data eagle3_paper_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "arxiv.org/abs/2503.01840"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.deepseek.deepspec",
       decl_name: "SpeculativeDraftAlgorithm",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -50,11 +46,11 @@ type SpeculativeDraftAlgorithm
   | DFlash
   | Eagle3
 
-fn speculative_draft_algorithm_wire(a: SpeculativeDraftAlgorithm) -> NonEmptyStr {
+fn speculative_draft_algorithm_wire(a: SpeculativeDraftAlgorithm) -> std.types.NonEmptyStr {
   match a {
-    DSpark => "dspark" as NonEmptyStr
-    DFlash => "dflash" as NonEmptyStr
-    Eagle3 => "eagle3" as NonEmptyStr
+    DSpark => "dspark" as std.types.NonEmptyStr
+    DFlash => "dflash" as std.types.NonEmptyStr
+    Eagle3 => "eagle3" as std.types.NonEmptyStr
   }
 }
 
@@ -67,10 +63,10 @@ type SpeculativeDraftAttachment
   = DraftAsSeparateArtifact
   | DraftFusedIntoCheckpoint
 
-fn speculative_draft_attachment_wire(a: SpeculativeDraftAttachment) -> NonEmptyStr {
+fn speculative_draft_attachment_wire(a: SpeculativeDraftAttachment) -> std.types.NonEmptyStr {
   match a {
-    DraftAsSeparateArtifact => "separate-artifact" as NonEmptyStr
-    DraftFusedIntoCheckpoint => "fused-into-checkpoint" as NonEmptyStr
+    DraftAsSeparateArtifact => "separate-artifact" as std.types.NonEmptyStr
+    DraftFusedIntoCheckpoint => "fused-into-checkpoint" as std.types.NonEmptyStr
   }
 }
 
@@ -84,16 +80,16 @@ fn base_weights_separately_obtainable(a: SpeculativeDraftAttachment) -> Bool {
 type SpeculativeDraftBinding sole_constructor {
   algorithm: SpeculativeDraftAlgorithm
   attachment: SpeculativeDraftAttachment
-  draft_repository: NonEmptyStr
-  target_repository: NonEmptyStr
+  draft_repository: std.types.NonEmptyStr
+  target_repository: std.types.NonEmptyStr
   draft_block_size: Int
 }
 
 fn speculative_draft_binding(
   algorithm: SpeculativeDraftAlgorithm,
   attachment: SpeculativeDraftAttachment,
-  draft_repository: NonEmptyStr,
-  target_repository: NonEmptyStr,
+  draft_repository: std.types.NonEmptyStr,
+  target_repository: std.types.NonEmptyStr,
   draft_block_size: Int,
 ) -> SpeculativeDraftBinding? {
   if draft_block_size < 1 {
@@ -111,43 +107,43 @@ fn speculative_draft_binding(
   }
 }
 
-fn draft_serves_target(binding: SpeculativeDraftBinding, target_repository: NonEmptyStr) -> Bool {
+fn draft_serves_target(binding: SpeculativeDraftBinding, target_repository: std.types.NonEmptyStr) -> Bool {
   (binding.target_repository as String) == (target_repository as String)
 }
 
 data dspark_qwen3_4b_block7: SpeculativeDraftBinding? = speculative_draft_binding(
   algorithm: DSpark,
   attachment: DraftAsSeparateArtifact,
-  draft_repository: "deepseek-ai/dspark_qwen3_4b_block7" as NonEmptyStr,
-  target_repository: "Qwen/Qwen3-4B" as NonEmptyStr,
+  draft_repository: "deepseek-ai/dspark_qwen3_4b_block7" as std.types.NonEmptyStr,
+  target_repository: "Qwen/Qwen3-4B" as std.types.NonEmptyStr,
   draft_block_size: 7)
 
 data dspark_qwen3_8b_block7: SpeculativeDraftBinding? = speculative_draft_binding(
   algorithm: DSpark,
   attachment: DraftAsSeparateArtifact,
-  draft_repository: "deepseek-ai/dspark_qwen3_8b_block7" as NonEmptyStr,
-  target_repository: "Qwen/Qwen3-8B" as NonEmptyStr,
+  draft_repository: "deepseek-ai/dspark_qwen3_8b_block7" as std.types.NonEmptyStr,
+  target_repository: "Qwen/Qwen3-8B" as std.types.NonEmptyStr,
   draft_block_size: 7)
 
 data dspark_qwen3_14b_block7: SpeculativeDraftBinding? = speculative_draft_binding(
   algorithm: DSpark,
   attachment: DraftAsSeparateArtifact,
-  draft_repository: "deepseek-ai/dspark_qwen3_14b_block7" as NonEmptyStr,
-  target_repository: "Qwen/Qwen3-14B" as NonEmptyStr,
+  draft_repository: "deepseek-ai/dspark_qwen3_14b_block7" as std.types.NonEmptyStr,
+  target_repository: "Qwen/Qwen3-14B" as std.types.NonEmptyStr,
   draft_block_size: 7)
 
 data dspark_deepseek_v4_flash: SpeculativeDraftBinding? = speculative_draft_binding(
   algorithm: DSpark,
   attachment: DraftFusedIntoCheckpoint,
-  draft_repository: "deepseek-ai/DeepSeek-V4-Flash-DSpark" as NonEmptyStr,
-  target_repository: "deepseek-ai/DeepSeek-V4-Flash" as NonEmptyStr,
+  draft_repository: "deepseek-ai/DeepSeek-V4-Flash-DSpark" as std.types.NonEmptyStr,
+  target_repository: "deepseek-ai/DeepSeek-V4-Flash" as std.types.NonEmptyStr,
   draft_block_size: 5)
 
-fn vllm_speculative_method_name(a: SpeculativeDraftAlgorithm) -> NonEmptyStr {
+fn vllm_speculative_method_name(a: SpeculativeDraftAlgorithm) -> std.types.NonEmptyStr {
   speculative_draft_algorithm_wire(a: a)
 }
 
-fn deepspec_released_dspark_bindings() -> List<SpeculativeDraftBinding> {
+fn deepspec_released_dspark_bindings() -> std.types.List<SpeculativeDraftBinding> {
   flat_map([dspark_qwen3_4b_block7, dspark_qwen3_8b_block7, dspark_qwen3_14b_block7, dspark_deepseek_v4_flash], b =>
     match b {
       Present { value: v } => [v]

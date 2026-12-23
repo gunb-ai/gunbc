@@ -1,22 +1,17 @@
 module test.claim.keyed_read_preparation_touch_witness
 
-import std.types { Bool, Int, List }
-import std.algebra { for_all }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn preparation_touch(tag: Int) -> Bool {
   tag >= 0 &&
-    match dag_prepared_grammar() {
-      Rejected { diagnostics: _ } => false
-      Accepted { value: prepared, diagnostics: _ } =>
+    match v2.compiler.program_assembly.dag_prepared_grammar() {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
         match prepared {
           PreparedVoidGrammar => false
           _ =>
-            match dag_prepared_lex() {
+            match v2.compiler.program_assembly.dag_prepared_lex() {
               PreparedVoidLexRules => false
               _ => true
             }
@@ -33,5 +28,5 @@ test fn preparation_touch_eight_times_are_accepted() -> Bool {
     xs: [1, 2, 3, 4, 5, 6, 7, 8],
     f: fn(k) { preparation_touch(k) }
   )
-  length(xs: touches) == 8 && for_all(xs: touches, predicate: fn(t) { t })
+  length(xs: touches) == 8 && std.algebra.for_all(xs: touches, predicate: fn(t) { t })
 }

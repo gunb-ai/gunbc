@@ -54,7 +54,8 @@ pub use crate::std_execution_mode::{
 };
 use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
-use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
+use crate::v1_compiler_emit::extract_string_interp_parts;
+use crate::v1_compiler_emit_core_support::has_mock_prefix;
 use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
 // PR-2 of the emitted-REST-leak closure: the four declared-side RestBodyUndecodable cause renderers
 // below read their fixed wording from the single authority `v1.compiler.rest_cause_text`
@@ -19239,6 +19240,16 @@ fn cast_identity_result(
     target_node: Rc<Node>,
     target_name: &str,
 ) -> Option<Value> {
+    // List literals infer the kernel spelling even when the cast names its
+    // declaration. Only std.types owns that spelling. A foreign List is distinct.
+    if matches!(val, Value::List(_))
+        && matches!(
+            (source_name, target_name),
+            ("List", "std.types.List") | ("std.types.List", "List")
+        )
+    {
+        return Some(val.clone());
+    }
     if !source_name.is_empty() && source_name == target_name {
         return Some(val.clone());
     }

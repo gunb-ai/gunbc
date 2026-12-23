@@ -1,159 +1,55 @@
 module test.claim.github_app_registry
 
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import std.algebra { fold_list }
-import gunbc.host.bmc_control_binding { bmc_control_binding }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.auth.github_credential {
-  unsatisfied_capabilities,
-  GitHubCredentialAuthority, ActionsJobCredential,
-  InstallationResolved, InstallationUnresolved,
-  credential_authorizes, resolved_target_credential,
-  heal_push_migration_target,
-}
-import gunbc.auth.github_apps {
-  GitHubAppControlPlaneState, app_control_plane_state,
-  gunbai_bot_declared, gunbai_bot_signer_custody,
-  AppRegistrationReadbackUnavailable,
-  InstallationReadbackUnavailable, InstallationReadbackNotAttempted,
-  AcceptInstallationPermissions, InstallationHoldsPermissions,
-  AppHasRegisteredSigningKey, GenerateAppSigningKey, ObservationProducerBound,
-  app_key_settings_locator, app_settings_permissions_locator,
-  control_plane_next_action, key_fingerprint_matches, next_action_owner,
-  operator_packet_or_producer_binding, signer_seals_app,
-  gunbai_bot_declared_key, gunbai_bot_observations, gunbai_ci_declared,
-  gunbai_ci_declared_installation_id, no_bound_observations,
-}
-import extdeps.github.actions { WorkflowPermissions, PermWrite }
-import extdeps.github.actions_token {
-  EffectiveActionsJobGrant, PullRequestEvent, SameRepositoryOrigin,
-  ActionsRepositoryPolicyUnobserved,
-  actions_token_may_declare_permission, actions_token_may_write_workflow_files,
-}
-import extdeps.github.effect {
-  contents_write, workflows_write,
-  GenerateOrganizationJitConfig, RegisterOrganizationRunner,
-  github_effect_required_permissions, is_workflow_projection_path,
-}
-import extdeps.github.app {
-  ContentsAxis, ActionsAxis, PullRequestsAxis, SecurityEventsAxis, ModelsAxis, MetadataAxis, RepositoryProjectsAxis,
-  AdministrationAxis, OrganizationSelfHostedRunnersAxis, WorkflowsAxis,
-  AppAccessWrite, AppAccessRead, SelectedPermissions, PermissionNarrowingOmitted,
-  as_observed_permission, permission_axis_from_wire, permission_axis_wire_name,
-  permission_access_at_least, permission_access_in,
-  permission_narrowing_is_within, permission_narrowing_verdict,
-  sha256_base64_key_fingerprint,
-  all_permission_axes,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import gunbc.repository { gunbc_repository }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.runner.runner_slot_allocation { runner_label_sets_equal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.runner.runner_microvm_attempt {
-  MicroVmCellBinding, VmUnboundCellNotOwned,
-  MicroVmAttemptResult, MicroVmAttemptAccepted, MicroVmAttemptRefused,
-  microvm_attempt, bind_owned_attempt, runner_microvm_attempt_unit_name,
-}
-import extdeps.github.actions_jit_runner {
-  JitRunnerGroupId, JitConfigMintOutcome, jit_config_mint_outcome,
-}
-import gunbc.runner.runner_jit_admission {
-  jit_admission_axis_standing, AttemptBindingAxis, AxisDeferred,
-}
-import gunbc.runner.runner_jit_mint {
-  JitMintRefusedSubject, JitMintRefusedRunnerGroupForAnotherWorkflow,
-  JitMintPlan, JitMintAuthorized, JitMintRefusedCredential,
-  JitMintRefusedAttemptUnbound, JitMintRefusedRunnerGroupUnrestricted,
-  plan_jit_mint,
-}
-import gunbc.runner.jit_registration_subject {
-  JitRegistrationSubject, JitRegistrationSubjectStanding, SubjectCellNotOwned, SubjectHostUnitSlotRefused,
-  microvm_registration_subject, host_unit_registration_subject, microvm_registration_subject_of,
-}
-import gunbc.fleet.org_actions_inspection { runner_groups_of_rest_read }
-import extdeps.transports.rest { RestResult, RestAnswered }
-import extdeps.github.org_actions { OrgRunnerGroupWire, OrgRunnerGroupListWire }
-import gunbc.runner.runner_group_restriction_observation {
-  MicrovmRunnerGroupStanding, RunnerGroupRestrictionNotYetObserved,
-  observe_shakedown_runner_group_restriction, observe_runner_group_restriction, runner_group_restriction_not_yet_observed,
-  microvm_shakedown_selected_workflow, microvm_shakedown_runner_group_name,
-}
-import gunbc.runner.runner_jit_perform {
-  JitMintDispatch, JitMintDispatchAuthorized, JitMintDispatchRefused,
-  JitDispatchRefusal, DispatchRefusedSubject, DispatchRefusedCredential,
-  DispatchRefusedAttemptUnbound,
-  JitCredentialDelivery, JitCredentialBoundToAttempt, JitCredentialNotDispatched,
-  JitCredentialMintNotCreated,
-  dispatch_jit_mint, receive_jit_mint, jit_credential_delivered,
-}
 
-import extdeps.uri { Uri, uri_https }
-import extdeps.auth.jws { JwsSigningKeyRef, HostKeyFile }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.managed_host { ManagedHost, managed_hosts }
-import gunbc.host.bmc_control_binding { BmcControlAccessUnobserved }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.github.actions_runner { ActionsRunnerLinuxArm64 }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
-import gunbc.runner.runner_throughput_qualification_route { ephemeral_slot_unit, ephemeral_slot_labels, ephemeral_slot_command }
-import gunbc.runner.runner_jit_deregistration { JitRegistration, JitDeregistrationSubject, AuthorizedDispatchRegistration, jit_registration_of, readback_subject_refusal, DeregistrationReadbackForAnotherSubject }
-import gunbc.host.host_control_route { bmc_controlled_host, BmcRouteNotBound }
-import gunbc.runner.runner_host_unit_slot {
-  HostUnitSlotStanding, HostUnitSlotBound, HostUnitSlotRefused, HostUnitSlotHostNotControlled, host_unit_slot_for, AttemptSlot, host_unit_slot_listener_argv, host_unit_slot_root,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data control_plane_probe_ref: DeclarationRef = DeclarationRef {
+data control_plane_probe_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.auth.github_apps",
   decl_name: "app_control_plane_state",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data a_pull_request_workflow_ref: DeclarationRef = DeclarationRef {
+data a_pull_request_workflow_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "test.claim.github_app_registry",
   decl_name: "a_pull_request_job_grant",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data a_pull_request_job_ref: DeclarationRef = DeclarationRef {
+data a_pull_request_job_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "test.claim.github_app_registry",
   decl_name: "a_pull_request_job_permissions",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data a_pull_request_job_permissions: WorkflowPermissions = WorkflowPermissions {
-  contents: Present { value: PermWrite },
+data a_pull_request_job_permissions: extdeps.github.actions.WorkflowPermissions = extdeps.github.actions.WorkflowPermissions {
+  contents: Present { value: extdeps.github.actions.PermWrite },
   pull_requests: none,
   issues: none,
-  actions: Present { value: PermWrite },
+  actions: Present { value: extdeps.github.actions.PermWrite },
   id_token: none,
   pages: none
 }
 
-data a_pull_request_job_grant: EffectiveActionsJobGrant = EffectiveActionsJobGrant {
+data a_pull_request_job_grant: extdeps.github.actions_token.EffectiveActionsJobGrant = extdeps.github.actions_token.EffectiveActionsJobGrant {
   workflow: a_pull_request_workflow_ref,
   job: a_pull_request_job_ref,
-  event: PullRequestEvent,
-  origin: SameRepositoryOrigin,
-  repository_policy: ActionsRepositoryPolicyUnobserved,
+  event: extdeps.github.actions_token.PullRequestEvent,
+  origin: extdeps.github.actions_token.SameRepositoryOrigin,
+  repository_policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved,
   permissions: a_pull_request_job_permissions
 }
 
-data a_pull_request_job_credential: GitHubCredentialAuthority = ActionsJobCredential {
+data a_pull_request_job_credential: gunbc.auth.github_credential.GitHubCredentialAuthority = gunbc.auth.github_credential.ActionsJobCredential {
   grant: a_pull_request_job_grant
 }
 
-data bot_app_control_plane: GitHubAppControlPlaneState = app_control_plane_state(
-  app: gunbai_bot_declared,
-  custody: gunbai_bot_signer_custody,
-  registration: AppRegistrationReadbackUnavailable,
-  observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
-  required: [contents_write, workflows_write],
+data bot_app_control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState = gunbc.auth.github_apps.app_control_plane_state(
+  app: gunbc.auth.github_apps.gunbai_bot_declared,
+  custody: gunbc.auth.github_apps.gunbai_bot_signer_custody,
+  registration: gunbc.auth.github_apps.AppRegistrationReadbackUnavailable,
+  observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
+  required: [extdeps.github.effect.contents_write, extdeps.github.effect.workflows_write],
   reason: "branch advance over .github/workflows/**"
 )
 
@@ -162,13 +58,13 @@ fn perm(axis: GitHubPermissionAxis, access: GitHubAppPermissionAccess) -> GitHub
 }
 
 data workflow_advance_effect: GitHubEffect = AdvanceRepositoryBranch {
-  repository: gunbc_repository,
+  repository: gunbc.repository.gunbc_repository,
   branch: GitBranchRef { name: "refs/heads/attempt" },
   changed_paths: [RepositoryPath { value: ".github/workflows/ci.yml" }]
 }
 
 data ordinary_advance_effect: GitHubEffect = AdvanceRepositoryBranch {
-  repository: gunbc_repository,
+  repository: gunbc.repository.gunbc_repository,
   branch: GitBranchRef { name: "refs/heads/attempt" },
   changed_paths: [RepositoryPath { value: "DESIGN.md" }]
 }
@@ -176,7 +72,7 @@ data ordinary_advance_effect: GitHubEffect = AdvanceRepositoryBranch {
 data bot_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 999 }
 data other_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 1000 }
 
-data bot_installation_locator: Uri = uri_https(
+data bot_installation_locator: extdeps.uri.Uri = extdeps.uri.uri_https(
   locator: "github.com/organizations/gunb-ai/settings/installations/999"
 )
 
@@ -192,23 +88,23 @@ fn installation_of(
     html_url: bot_installation_locator,
     account: GitHubUser { login: "gunb-ai", id: 0, type: Organization },
     repository_selection: SelectionAll,
-    permissions: map(perms, p => as_observed_permission(p: p)),
+    permissions: map(perms, p => extdeps.github.app.as_observed_permission(p: p)),
     subscribed_events: [],
   }
 }
 
 fn installation_holding(perms: List<GitHubAppPermission>) -> GitHubAppInstallation {
-  installation_of(app: gunbai_bot_declared, installation_id: bot_installation_id, perms: perms)
+  installation_of(app: gunbc.auth.github_apps.gunbai_bot_declared, installation_id: bot_installation_id, perms: perms)
 }
 
 data hypothetical_bot_pem: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
   secret: "gunbai-bot-private-key-not-yet-provisioned",
   version: "latest",
   hash_state: HashPending,
 }
 
-data witness_signing_key: JwsSigningKeyRef = HostKeyFile { path: "/nonexistent/witness-app.pem" }
+data witness_signing_key: extdeps.auth.jws.JwsSigningKeyRef = extdeps.auth.jws.HostKeyFile { path: "/nonexistent/witness-app.pem" }
 
 fn signer_accepted_as(app: DeclaredGitHubApp) -> SignerCustody {
   SignerCustodyObserved {
@@ -220,48 +116,48 @@ fn signer_accepted_as(app: DeclaredGitHubApp) -> SignerCustody {
   }
 }
 
-data sealed_bot_signer: SignerCustody = signer_accepted_as(app: gunbai_bot_declared)
+data sealed_bot_signer: SignerCustody = signer_accepted_as(app: gunbc.auth.github_apps.gunbai_bot_declared)
 
-data cross_app_signer: SignerCustody = signer_accepted_as(app: gunbai_ci_declared)
+data cross_app_signer: SignerCustody = signer_accepted_as(app: gunbc.auth.github_apps.gunbai_ci_declared)
 
 data unregistered_key_signer: SignerCustody = SignerReadbackFailed {
   cause: SignerKeyRejected { status: 401, body: "{\"message\":\"A JSON web token could not be decoded\"}" },
 }
 
-data app_credential: GitHubCredentialAuthority = ManagedAppInstallationCredential {
-  app: gunbai_bot_declared,
+data app_credential: gunbc.auth.github_credential.GitHubCredentialAuthority = ManagedAppInstallationCredential {
+  app: gunbc.auth.github_apps.gunbai_bot_declared,
   installation: bot_installation_id,
   profile: GitHubCredentialProfileRef { name: "heal-branch-advance" }
 }
 
-data other_app_credential: GitHubCredentialAuthority = ManagedAppInstallationCredential {
-  app: gunbai_ci_declared,
+data other_app_credential: gunbc.auth.github_credential.GitHubCredentialAuthority = ManagedAppInstallationCredential {
+  app: gunbc.auth.github_apps.gunbai_ci_declared,
   installation: bot_installation_id,
   profile: GitHubCredentialProfileRef { name: "heal-branch-advance" }
 }
 
-data other_installation_credential: GitHubCredentialAuthority = ManagedAppInstallationCredential {
-  app: gunbai_bot_declared,
+data other_installation_credential: gunbc.auth.github_credential.GitHubCredentialAuthority = ManagedAppInstallationCredential {
+  app: gunbc.auth.github_apps.gunbai_bot_declared,
   installation: other_installation_id,
   profile: GitHubCredentialProfileRef { name: "heal-branch-advance" }
 }
 
-data workflows_write_perm: GitHubAppPermission = perm(axis: WorkflowsAxis, access: AppAccessWrite)
-data contents_write_perm: GitHubAppPermission = perm(axis: ContentsAxis, access: AppAccessWrite)
-data metadata_read_perm: GitHubAppPermission = perm(axis: MetadataAxis, access: AppAccessRead)
+data workflows_write_perm: GitHubAppPermission = perm(axis: extdeps.github.app.WorkflowsAxis, access: extdeps.github.app.AppAccessWrite)
+data contents_write_perm: GitHubAppPermission = perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessWrite)
+data metadata_read_perm: GitHubAppPermission = perm(axis: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessRead)
 
 data full_workflow_grant: List<GitHubAppPermission> = [metadata_read_perm, contents_write_perm, workflows_write_perm]
 
 fn observed_grant_with(
   custody: SignerCustody,
   perms: List<GitHubAppPermission>
-) -> GitHubAppControlPlaneState {
-  app_control_plane_state(
-    app: gunbai_bot_declared,
+) -> gunbc.auth.github_apps.GitHubAppControlPlaneState {
+  gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: custody,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
     observed: InstallationReadback { installation: installation_holding(perms: perms) },
     required: full_workflow_grant,
@@ -269,21 +165,21 @@ fn observed_grant_with(
   )
 }
 
-fn observed_grant(perms: List<GitHubAppPermission>) -> GitHubAppControlPlaneState {
+fn observed_grant(perms: List<GitHubAppPermission>) -> gunbc.auth.github_apps.GitHubAppControlPlaneState {
   observed_grant_with(custody: sealed_bot_signer, perms: perms)
 }
 
 test fn witness_app_grant_cannot_rescue_actions_job_credential() -> Bool {
   let control_plane = observed_grant(perms: full_workflow_grant)
-  !credential_authorizes(
+  !gunbc.auth.github_credential.credential_authorizes(
     authority: a_pull_request_job_credential,
     control_plane: control_plane,
     effect: workflow_advance_effect
-  ) && credential_authorizes(
+  ) && gunbc.auth.github_credential.credential_authorizes(
     authority: a_pull_request_job_credential,
     control_plane: control_plane,
     effect: ordinary_advance_effect
-  ) && credential_authorizes(
+  ) && gunbc.auth.github_credential.credential_authorizes(
     authority: app_credential,
     control_plane: control_plane,
     effect: workflow_advance_effect
@@ -292,18 +188,18 @@ test fn witness_app_grant_cannot_rescue_actions_job_credential() -> Bool {
 
 test fn witness_actions_token_refusal_is_kind_not_grant() -> Bool {
   let control_plane = observed_grant(perms: full_workflow_grant)
-  let unsatisfied = unsatisfied_capabilities(
+  let unsatisfied = gunbc.auth.github_credential.unsatisfied_capabilities(
     authority: a_pull_request_job_credential,
     control_plane: control_plane,
     effect: workflow_advance_effect
   )
   count(unsatisfied) == 1
-    && fold_list(
+    && std.algebra.fold_list(
          xs: unsatisfied,
          empty: false,
          cons: fn(_acc, c) {
            match c {
-             CredentialKindCannotSatisfy { missing } => permission_axis_wire_name(axis: missing) == "workflows"
+             CredentialKindCannotSatisfy { missing } => extdeps.github.app.permission_axis_wire_name(axis: missing) == "workflows"
              _ => false
            }
          }
@@ -311,32 +207,32 @@ test fn witness_actions_token_refusal_is_kind_not_grant() -> Bool {
 }
 
 test fn witness_actions_token_scope_vocabulary_has_no_workflows() -> Bool {
-  !actions_token_may_write_workflow_files()
-    && actions_token_may_declare_permission(name: ContentsAxis)
-    && actions_token_may_declare_permission(name: ActionsAxis)
-    && actions_token_may_declare_permission(name: PullRequestsAxis)
-    && actions_token_may_declare_permission(name: SecurityEventsAxis)
-    && actions_token_may_declare_permission(name: ModelsAxis)
-    && !actions_token_may_declare_permission(name: MetadataAxis)
-    && !actions_token_may_declare_permission(name: RepositoryProjectsAxis)
-    && !actions_token_may_declare_permission(name: AdministrationAxis)
-    && !actions_token_may_declare_permission(name: OrganizationSelfHostedRunnersAxis)
+  !extdeps.github.actions_token.actions_token_may_write_workflow_files()
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.ContentsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.ActionsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.PullRequestsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.SecurityEventsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.ModelsAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.MetadataAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.RepositoryProjectsAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.AdministrationAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.OrganizationSelfHostedRunnersAxis)
 }
 
 test fn witness_axis_wire_names_are_a_bijection() -> Bool {
-  count(all_permission_axes) == 22
-    && fold_list(
-         xs: all_permission_axes,
+  count(extdeps.github.app.all_permission_axes) == 22
+    && std.algebra.fold_list(
+         xs: extdeps.github.app.all_permission_axes,
          empty: true,
          cons: fn(ok, axis) {
-           ok && match permission_axis_from_wire(name: permission_axis_wire_name(axis: axis)) {
+           ok && match extdeps.github.app.permission_axis_from_wire(name: extdeps.github.app.permission_axis_wire_name(axis: axis)) {
              Absent => false
              Present { value: found } =>
-               permission_axis_wire_name(axis: found) == permission_axis_wire_name(axis: axis)
+               extdeps.github.app.permission_axis_wire_name(axis: found) == extdeps.github.app.permission_axis_wire_name(axis: axis)
            }
          }
        )
-    && match permission_axis_from_wire(name: "not_a_github_permission") {
+    && match extdeps.github.app.permission_axis_from_wire(name: "not_a_github_permission") {
          Absent => true
          Present { value: _ } => false
        }
@@ -348,10 +244,10 @@ test fn witness_installation_approval_pending_when_grant_incomplete() -> Bool {
       count(request.accept) == 1
         && request.installation.value == 999
         && request.installation_locator.locator == "github.com/organizations/gunb-ai/settings/installations/999"
-        && fold_list(
+        && std.algebra.fold_list(
              xs: request.accept,
              empty: false,
-             cons: fn(_a, p) { permission_axis_wire_name(axis: p.name) == "workflows" }
+             cons: fn(_a, p) { extdeps.github.app.permission_axis_wire_name(axis: p.name) == "workflows" }
            )
     _ => false
   }
@@ -367,12 +263,12 @@ test fn witness_grant_observed_when_installation_holds_everything() -> Bool {
 }
 
 test fn witness_signer_custody_missing_precedes_every_readback() -> Bool {
-  match app_control_plane_state(
-    app: gunbai_bot_declared,
-    custody: gunbai_bot_signer_custody,
+  match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
+    custody: gunbc.auth.github_apps.gunbai_bot_signer_custody,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
     observed: InstallationReadback { installation: installation_holding(perms: full_workflow_grant) },
     required: full_workflow_grant,
@@ -392,8 +288,8 @@ test fn witness_cross_app_signer_does_not_seal_the_selected_app() -> Bool {
     _ => false
   } && match sealed_bot_signer {
     SignerCustodyObserved { signer } =>
-      signer_seals_app(signer: signer, app: gunbai_bot_declared)
-        && !signer_seals_app(signer: signer, app: gunbai_ci_declared)
+      gunbc.auth.github_apps.signer_seals_app(signer: signer, app: gunbc.auth.github_apps.gunbai_bot_declared)
+        && !gunbc.auth.github_apps.signer_seals_app(signer: signer, app: gunbc.auth.github_apps.gunbai_ci_declared)
     _ => false
   }
 }
@@ -425,20 +321,20 @@ test fn witness_seal_failure_names_which_of_the_two_causes_fired() -> Bool {
 
 test fn witness_credential_app_must_match_the_observed_subject() -> Bool {
   let control_plane = observed_grant(perms: full_workflow_grant)
-  credential_authorizes(
+  gunbc.auth.github_credential.credential_authorizes(
     authority: app_credential,
     control_plane: control_plane,
     effect: workflow_advance_effect
-  ) && !credential_authorizes(
+  ) && !gunbc.auth.github_credential.credential_authorizes(
     authority: other_app_credential,
     control_plane: control_plane,
     effect: workflow_advance_effect
-  ) && !credential_authorizes(
+  ) && !gunbc.auth.github_credential.credential_authorizes(
     authority: other_installation_credential,
     control_plane: control_plane,
     effect: workflow_advance_effect
-  ) && fold_list(
-    xs: unsatisfied_capabilities(
+  ) && std.algebra.fold_list(
+    xs: gunbc.auth.github_credential.unsatisfied_capabilities(
       authority: other_app_credential,
       control_plane: control_plane,
       effect: workflow_advance_effect
@@ -454,16 +350,16 @@ test fn witness_credential_app_must_match_the_observed_subject() -> Bool {
 }
 
 test fn witness_installation_readback_naming_another_app_is_unobserved() -> Bool {
-  match app_control_plane_state(
-    app: gunbai_bot_declared,
+  match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
     observed: InstallationReadback {
       installation: installation_of(
-        app: gunbai_ci_declared,
+        app: gunbc.auth.github_apps.gunbai_ci_declared,
         installation_id: bot_installation_id,
         perms: full_workflow_grant
       )
@@ -473,35 +369,35 @@ test fn witness_installation_readback_naming_another_app_is_unobserved() -> Bool
   ) {
     InstallationUnobserved { app, reason } => app.app_id.value == 3909950 && match reason {
       InstallationReadbackFailed { detail: _ } => true
-      InstallationReadbackNotAttempted => false
+      gunbc.auth.github_apps.InstallationReadbackNotAttempted => false
     }
     _ => false
   }
 }
 
 test fn witness_unobserved_readback_never_authorizes() -> Bool {
-  let unobserved = app_control_plane_state(
-    app: gunbai_bot_declared,
+  let unobserved = gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
     required: full_workflow_grant,
     reason: "heal branch advance"
   )
-  !credential_authorizes(
+  !gunbc.auth.github_credential.credential_authorizes(
     authority: app_credential,
     control_plane: unobserved,
     effect: workflow_advance_effect
-  ) && !credential_authorizes(
+  ) && !gunbc.auth.github_credential.credential_authorizes(
     authority: app_credential,
     control_plane: unobserved,
     effect: ordinary_advance_effect
   ) && match unobserved {
     InstallationUnobserved { app, reason } => app.app_id.value == 3909950 && match reason {
-      InstallationReadbackNotAttempted => true
+      gunbc.auth.github_apps.InstallationReadbackNotAttempted => true
       InstallationReadbackFailed { detail: _ } => false
     }
     _ => false
@@ -509,7 +405,7 @@ test fn witness_unobserved_readback_never_authorizes() -> Bool {
 }
 
 test fn witness_operator_action_waits_for_a_bound_observation_producer() -> Bool {
-  match control_plane_next_action(state: observed_grant(perms: [metadata_read_perm, contents_write_perm]), producers: no_bound_observations) {
+  match gunbc.auth.github_apps.control_plane_next_action(state: observed_grant(perms: [metadata_read_perm, contents_write_perm]), producers: gunbc.auth.github_apps.no_bound_observations) {
     MachineActionRequired { action } => match action {
       BindObservationProducer { required_observation } => match required_observation {
         InstallationReadbackObservation => true
@@ -518,8 +414,8 @@ test fn witness_operator_action_waits_for_a_bound_observation_producer() -> Bool
       _ => false
     }
     _ => false
-  } && match next_action_owner(
-    action: control_plane_next_action(state: observed_grant(perms: [metadata_read_perm, contents_write_perm]), producers: no_bound_observations)
+  } && match gunbc.auth.github_apps.next_action_owner(
+    action: gunbc.auth.github_apps.control_plane_next_action(state: observed_grant(perms: [metadata_read_perm, contents_write_perm]), producers: gunbc.auth.github_apps.no_bound_observations)
   ) {
     MachineOwner => true
     OperatorOwner => false
@@ -527,23 +423,23 @@ test fn witness_operator_action_waits_for_a_bound_observation_producer() -> Bool
 }
 
 test fn witness_bound_producer_yields_the_operator_packet() -> Bool {
-  match operator_packet_or_producer_binding(
-    action: AcceptInstallationPermissions,
+  match gunbc.auth.github_apps.operator_packet_or_producer_binding(
+    action: gunbc.auth.github_apps.AcceptInstallationPermissions,
     locator: bot_installation_locator,
-    postcondition: InstallationHoldsPermissions { accept: [workflows_write_perm] },
-    observation: ObservationProducerBound {
+    postcondition: (gunbc.auth.github_apps.InstallationHoldsPermissions { accept: [workflows_write_perm] }),
+    observation: (gunbc.auth.github_apps.ObservationProducerBound {
       bound: BoundObservationProducer { producer: control_plane_probe_ref }
-    }
+    })
   ) {
     OperatorActionRequired { action, locator, postcondition, readback } =>
       match action {
-        AcceptInstallationPermissions => true
+        gunbc.auth.github_apps.AcceptInstallationPermissions => true
         ApplyAppPermissionChange => false
-        GenerateAppSigningKey => false
+        gunbc.auth.github_apps.GenerateAppSigningKey => false
       }
         && locator.locator == "github.com/organizations/gunb-ai/settings/installations/999"
         && match postcondition {
-             InstallationHoldsPermissions { accept } => count(accept) == 1
+             gunbc.auth.github_apps.InstallationHoldsPermissions { accept } => count(accept) == 1
              _ => false
            }
         && readback.producer.decl_name == "app_control_plane_state"
@@ -552,33 +448,33 @@ test fn witness_bound_producer_yields_the_operator_packet() -> Bool {
 }
 
 test fn witness_unobserved_states_are_machine_owned_not_operator_owned() -> Bool {
-  let unobserved = app_control_plane_state(
-    app: gunbai_bot_declared,
+  let unobserved = gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
     required: full_workflow_grant,
     reason: "heal branch advance"
   )
-  match control_plane_next_action(state: unobserved, producers: no_bound_observations) {
+  match gunbc.auth.github_apps.control_plane_next_action(state: unobserved, producers: gunbc.auth.github_apps.no_bound_observations) {
     MachineActionRequired { action } => match action {
       ReadBackInstallation { app } => app.app_id.value == 3909950
       _ => false
     }
     _ => false
-  } && match control_plane_next_action(
+  } && match gunbc.auth.github_apps.control_plane_next_action(
     state: observed_grant(perms: [metadata_read_perm, contents_write_perm]),
-    producers: no_bound_observations
+    producers: gunbc.auth.github_apps.no_bound_observations
   ) {
     MachineActionRequired { action } => match action {
       BindObservationProducer { required_observation: _ } => true
       _ => false
     }
     _ => false
-  } && match next_action_owner(action: control_plane_next_action(state: unobserved, producers: no_bound_observations)) {
+  } && match gunbc.auth.github_apps.next_action_owner(action: gunbc.auth.github_apps.control_plane_next_action(state: unobserved, producers: gunbc.auth.github_apps.no_bound_observations)) {
     MachineOwner => true
     OperatorOwner => false
   }
@@ -591,10 +487,10 @@ test fn witness_live_control_plane_starts_at_material_discovery() -> Bool {
       _ => false
     }
     _ => false
-  } && match next_action_owner(action: control_plane_next_action(state: bot_app_control_plane, producers: gunbai_bot_observations)) {
+  } && match gunbc.auth.github_apps.next_action_owner(action: gunbc.auth.github_apps.control_plane_next_action(state: bot_app_control_plane, producers: gunbc.auth.github_apps.gunbai_bot_observations)) {
     MachineOwner => true
     OperatorOwner => false
-  } && match control_plane_next_action(state: bot_app_control_plane, producers: gunbai_bot_observations) {
+  } && match gunbc.auth.github_apps.control_plane_next_action(state: bot_app_control_plane, producers: gunbc.auth.github_apps.gunbai_bot_observations) {
     MachineActionRequired { action } => match action {
       DiscoverSignerMaterial { app } => app.app_id.value == 3909950
       _ => false
@@ -604,18 +500,18 @@ test fn witness_live_control_plane_starts_at_material_discovery() -> Bool {
 }
 
 test fn witness_key_generation_is_operator_work_only_after_discovery_fails() -> Bool {
-  let must_generate = app_control_plane_state(
-    app: gunbai_bot_declared,
+  let must_generate = gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: SignerKeyGenerationRequired,
-    registration: AppRegistrationReadbackUnavailable,
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    registration: gunbc.auth.github_apps.AppRegistrationReadbackUnavailable,
+    observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
     required: full_workflow_grant,
     reason: "heal branch advance"
   )
-  match next_action_owner(action: control_plane_next_action(state: must_generate, producers: no_bound_observations)) {
+  match gunbc.auth.github_apps.next_action_owner(action: gunbc.auth.github_apps.control_plane_next_action(state: must_generate, producers: gunbc.auth.github_apps.no_bound_observations)) {
     MachineOwner => true
     OperatorOwner => false
-  } && match control_plane_next_action(state: must_generate, producers: no_bound_observations) {
+  } && match gunbc.auth.github_apps.control_plane_next_action(state: must_generate, producers: gunbc.auth.github_apps.no_bound_observations) {
     MachineActionRequired { action } => match action {
       BindObservationProducer { required_observation } => match required_observation {
         SignerFingerprintObservation => true
@@ -624,23 +520,23 @@ test fn witness_key_generation_is_operator_work_only_after_discovery_fails() -> 
       _ => false
     }
     _ => false
-  } && match operator_packet_or_producer_binding(
-    action: GenerateAppSigningKey,
-    locator: app_key_settings_locator(app: gunbai_bot_declared),
-    postcondition: AppHasRegisteredSigningKey { app: gunbai_bot_declared },
-    observation: ObservationProducerBound {
+  } && match gunbc.auth.github_apps.operator_packet_or_producer_binding(
+    action: gunbc.auth.github_apps.GenerateAppSigningKey,
+    locator: gunbc.auth.github_apps.app_key_settings_locator(app: gunbc.auth.github_apps.gunbai_bot_declared),
+    postcondition: (gunbc.auth.github_apps.AppHasRegisteredSigningKey { app: gunbc.auth.github_apps.gunbai_bot_declared }),
+    observation: (gunbc.auth.github_apps.ObservationProducerBound {
       bound: BoundObservationProducer { producer: control_plane_probe_ref }
-    }
+    })
   ) {
     OperatorActionRequired { action, locator, postcondition, readback: _ } =>
       match action {
-        GenerateAppSigningKey => true
-        AcceptInstallationPermissions => false
+        gunbc.auth.github_apps.GenerateAppSigningKey => true
+        gunbc.auth.github_apps.AcceptInstallationPermissions => false
         ApplyAppPermissionChange => false
       }
         && locator.locator == "github.com/organizations/gunb-ai/settings/apps/gunbai-bot"
         && match postcondition {
-             AppHasRegisteredSigningKey { app: a } => a.app_id.value == 3909950
+             gunbc.auth.github_apps.AppHasRegisteredSigningKey { app: a } => a.app_id.value == 3909950
              _ => false
            }
     _ => false
@@ -648,92 +544,92 @@ test fn witness_key_generation_is_operator_work_only_after_discovery_fails() -> 
 }
 
 test fn witness_importable_signer_material_is_machine_work() -> Bool {
-  let importable = app_control_plane_state(
-    app: gunbai_bot_declared,
+  let importable = gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: SignerMaterialAvailableForImport { source: hypothetical_bot_pem },
-    registration: AppRegistrationReadbackUnavailable,
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    registration: gunbc.auth.github_apps.AppRegistrationReadbackUnavailable,
+    observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
     required: full_workflow_grant,
     reason: "heal branch advance"
   )
-  match next_action_owner(action: control_plane_next_action(state: importable, producers: no_bound_observations)) {
+  match gunbc.auth.github_apps.next_action_owner(action: gunbc.auth.github_apps.control_plane_next_action(state: importable, producers: gunbc.auth.github_apps.no_bound_observations)) {
     MachineOwner => true
     OperatorOwner => false
   }
 }
 
 test fn witness_effect_permissions_are_derived_not_authored() -> Bool {
-  count(github_effect_required_permissions(effect: workflow_advance_effect)) == 2
-    && count(github_effect_required_permissions(effect: ordinary_advance_effect)) == 1
-    && count(github_effect_required_permissions(
-         effect: RegisterOrganizationRunner { organization: GitHubOrganizationRef { login: "gunb-ai" } }
+  count(extdeps.github.effect.github_effect_required_permissions(effect: workflow_advance_effect)) == 2
+    && count(extdeps.github.effect.github_effect_required_permissions(effect: ordinary_advance_effect)) == 1
+    && count(extdeps.github.effect.github_effect_required_permissions(
+         effect: extdeps.github.effect.RegisterOrganizationRunner { organization: GitHubOrganizationRef { login: "gunb-ai" } }
        )) == 1
-    && fold_list(
-         xs: github_effect_required_permissions(
-           effect: RegisterOrganizationRunner { organization: GitHubOrganizationRef { login: "gunb-ai" } }
+    && std.algebra.fold_list(
+         xs: extdeps.github.effect.github_effect_required_permissions(
+           effect: extdeps.github.effect.RegisterOrganizationRunner { organization: GitHubOrganizationRef { login: "gunb-ai" } }
          ),
          empty: false,
-         cons: fn(found, p) { found || permission_axis_wire_name(axis: p.name) == "organization_self_hosted_runners" }
+         cons: fn(found, p) { found || extdeps.github.app.permission_axis_wire_name(axis: p.name) == "organization_self_hosted_runners" }
        )
-    && count(github_effect_required_permissions(
-         effect: GenerateOrganizationJitConfig { organization: GitHubOrganizationRef { login: "gunb-ai" } }
+    && count(extdeps.github.effect.github_effect_required_permissions(
+         effect: extdeps.github.effect.GenerateOrganizationJitConfig { organization: GitHubOrganizationRef { login: "gunb-ai" } }
        )) == 1
-    && fold_list(
-         xs: github_effect_required_permissions(
-           effect: GenerateOrganizationJitConfig { organization: GitHubOrganizationRef { login: "gunb-ai" } }
+    && std.algebra.fold_list(
+         xs: extdeps.github.effect.github_effect_required_permissions(
+           effect: extdeps.github.effect.GenerateOrganizationJitConfig { organization: GitHubOrganizationRef { login: "gunb-ai" } }
          ),
          empty: false,
-         cons: fn(found, p) { found || permission_axis_wire_name(axis: p.name) == "organization_self_hosted_runners" }
+         cons: fn(found, p) { found || extdeps.github.app.permission_axis_wire_name(axis: p.name) == "organization_self_hosted_runners" }
        )
 }
 
 test fn witness_workflow_path_rule_is_prefix_not_substring() -> Bool {
-  is_workflow_projection_path(path: RepositoryPath { value: ".github/workflows/ci.yml" })
-    && is_workflow_projection_path(path: RepositoryPath { value: ".github/workflows/falsifier.yml" })
-    && !is_workflow_projection_path(path: RepositoryPath { value: ".github/live-deploy-srv1-apply.sh" })
-    && !is_workflow_projection_path(path: RepositoryPath { value: "docs/.github/workflows/ci.yml" })
-    && !is_workflow_projection_path(path: RepositoryPath { value: "DESIGN.md" })
+  extdeps.github.effect.is_workflow_projection_path(path: RepositoryPath { value: ".github/workflows/ci.yml" })
+    && extdeps.github.effect.is_workflow_projection_path(path: RepositoryPath { value: ".github/workflows/falsifier.yml" })
+    && !extdeps.github.effect.is_workflow_projection_path(path: RepositoryPath { value: ".github/live-deploy-srv1-apply.sh" })
+    && !extdeps.github.effect.is_workflow_projection_path(path: RepositoryPath { value: "docs/.github/workflows/ci.yml" })
+    && !extdeps.github.effect.is_workflow_projection_path(path: RepositoryPath { value: "DESIGN.md" })
 }
 
 test fn witness_two_apps_are_distinct() -> Bool {
-  gunbai_bot_declared.app_id.value != gunbai_ci_declared.app_id.value
-    && gunbai_bot_declared.client_id != gunbai_ci_declared.client_id
-    && gunbai_bot_declared.app_id.value == 3909950
-    && gunbai_ci_declared.app_id.value == 2653532
-    && gunbai_bot_declared.owner_login == gunbai_ci_declared.owner_login
-    && gunbai_ci_declared_installation_id.value == 104134109
+  gunbc.auth.github_apps.gunbai_bot_declared.app_id.value != gunbc.auth.github_apps.gunbai_ci_declared.app_id.value
+    && gunbc.auth.github_apps.gunbai_bot_declared.client_id != gunbc.auth.github_apps.gunbai_ci_declared.client_id
+    && gunbc.auth.github_apps.gunbai_bot_declared.app_id.value == 3909950
+    && gunbc.auth.github_apps.gunbai_ci_declared.app_id.value == 2653532
+    && gunbc.auth.github_apps.gunbai_bot_declared.owner_login == gunbc.auth.github_apps.gunbai_ci_declared.owner_login
+    && gunbc.auth.github_apps.gunbai_ci_declared_installation_id.value == 104134109
 }
 
 test fn witness_permission_access_order_is_asymmetric() -> Bool {
-  permission_access_at_least(held: AppAccessWrite, requested: AppAccessRead)
-    && permission_access_at_least(held: AppAccessRead, requested: AppAccessRead)
-    && !permission_access_at_least(held: AppAccessRead, requested: AppAccessWrite)
+  extdeps.github.app.permission_access_at_least(held: extdeps.github.app.AppAccessWrite, requested: extdeps.github.app.AppAccessRead)
+    && extdeps.github.app.permission_access_at_least(held: extdeps.github.app.AppAccessRead, requested: extdeps.github.app.AppAccessRead)
+    && !extdeps.github.app.permission_access_at_least(held: extdeps.github.app.AppAccessRead, requested: extdeps.github.app.AppAccessWrite)
 
 }
 
 test fn witness_absent_permission_is_absent_not_read() -> Bool {
-  match permission_access_in(perms: [contents_write_perm], name: WorkflowsAxis) {
+  match extdeps.github.app.permission_access_in(perms: [contents_write_perm], name: extdeps.github.app.WorkflowsAxis) {
     Absent => true
     Present { value: _ } => false
-  } && match permission_access_in(perms: [contents_write_perm], name: ContentsAxis) {
-    Present { value: a } => match a { AppAccessWrite => true  _ => false }
+  } && match extdeps.github.app.permission_access_in(perms: [contents_write_perm], name: extdeps.github.app.ContentsAxis) {
+    Present { value: a } => match a { extdeps.github.app.AppAccessWrite => true  _ => false }
     Absent => false
   }
 }
 
 test fn witness_duplicate_permission_observation_refuses_in_production() -> Bool {
   let dup = [
-    perm(axis: ContentsAxis, access: AppAccessRead),
-    perm(axis: ContentsAxis, access: AppAccessWrite),
+    perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead),
+    perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessWrite),
     metadata_read_perm,
     workflows_write_perm,
   ]
-  match app_control_plane_state(
-    app: gunbai_bot_declared,
+  match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
     observed: InstallationReadback { installation: installation_holding(perms: dup) },
     required: full_workflow_grant,
@@ -751,24 +647,24 @@ test fn witness_duplicate_permission_observation_refuses_in_production() -> Bool
 test fn witness_unknown_provider_permission_survives_refusal_verbatim() -> Bool {
   let unknown = ObservedGitHubPermission {
     name: ObservedGitHubPermissionName { wire_name: "future_provider_permission" },
-    access: AppAccessRead
+    access: extdeps.github.app.AppAccessRead
   }
   let observed_dup = GitHubAppInstallation {
     installation_id: bot_installation_id,
-    app_id: gunbai_bot_declared.app_id,
-    app_slug: gunbai_bot_declared.slug,
+    app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+    app_slug: gunbc.auth.github_apps.gunbai_bot_declared.slug,
     html_url: bot_installation_locator,
     account: GitHubUser { login: "gunb-ai", id: 0, type: Organization },
     repository_selection: SelectionAll,
     permissions: [unknown, unknown],
     subscribed_events: [],
   }
-  match app_control_plane_state(
-    app: gunbai_bot_declared,
+  match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
     observed: InstallationReadback { installation: observed_dup },
     required: full_workflow_grant,
@@ -777,7 +673,7 @@ test fn witness_unknown_provider_permission_survives_refusal_verbatim() -> Bool 
     PermissionObservationRefused { app: _, duplicate } =>
       duplicate.wire_name == "future_provider_permission"
     _ => false
-  } && match permission_axis_from_wire(name: "future_provider_permission") {
+  } && match extdeps.github.app.permission_axis_from_wire(name: "future_provider_permission") {
     Absent => true
     Present { value: _ } => false
   }
@@ -786,30 +682,30 @@ test fn witness_unknown_provider_permission_survives_refusal_verbatim() -> Bool 
 test fn witness_registration_readback_preserves_unknown_provider_permission() -> Bool {
   let unknown = ObservedGitHubPermission {
     name: ObservedGitHubPermissionName { wire_name: "future_provider_permission" },
-    access: AppAccessRead
+    access: extdeps.github.app.AppAccessRead
   }
-  match app_control_plane_state(
-    app: gunbai_bot_declared,
+  match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
       requested_permissions: [unknown, unknown]
     },
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    observed: (gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted }),
     required: full_workflow_grant,
     reason: "heal branch advance"
   ) {
     PermissionObservationRefused { app: _, duplicate } =>
       duplicate.wire_name == "future_provider_permission"
     _ => false
-  } && match app_control_plane_state(
-    app: gunbai_bot_declared,
+  } && match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
       requested_permissions: [unknown]
     },
-    observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
+    observed: (gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted }),
     required: full_workflow_grant,
     reason: "heal branch advance"
   ) {
@@ -819,37 +715,37 @@ test fn witness_registration_readback_preserves_unknown_provider_permission() ->
 }
 
 test fn witness_settings_locator_names_the_app_slug() -> Bool {
-  app_settings_permissions_locator(app: gunbai_bot_declared).locator == "github.com/organizations/gunb-ai/settings/apps/gunbai-bot/permissions"
+  gunbc.auth.github_apps.app_settings_permissions_locator(app: gunbc.auth.github_apps.gunbai_bot_declared).locator == "github.com/organizations/gunb-ai/settings/apps/gunbai-bot/permissions"
 }
 
 test fn witness_fingerprint_mismatch_is_detected() -> Bool {
   let wrong = ManagedGitHubAppKey {
-    fingerprint: sha256_base64_key_fingerprint(digest: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+    fingerprint: extdeps.github.app.sha256_base64_key_fingerprint(digest: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
     role: ActiveSigningKey,
   }
-  !key_fingerprint_matches(declared: gunbai_bot_declared_key, observed: wrong)
-    && key_fingerprint_matches(declared: gunbai_bot_declared_key, observed: gunbai_bot_declared_key)
+  !gunbc.auth.github_apps.key_fingerprint_matches(declared: gunbc.auth.github_apps.gunbai_bot_declared_key, observed: wrong)
+    && gunbc.auth.github_apps.key_fingerprint_matches(declared: gunbc.auth.github_apps.gunbai_bot_declared_key, observed: gunbc.auth.github_apps.gunbai_bot_declared_key)
 }
 
 test fn witness_narrowing_may_only_narrow() -> Bool {
-  let inst = installation_holding(perms: [perm(axis: ContentsAxis, access: AppAccessRead)])
-  permission_narrowing_is_within(
-    narrowing: SelectedPermissions { permissions: [perm(axis: ContentsAxis, access: AppAccessRead)] },
+  let inst = installation_holding(perms: [perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead)])
+  extdeps.github.app.permission_narrowing_is_within(
+    narrowing: extdeps.github.app.SelectedPermissions { permissions: [perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead)] },
     installation: inst
-  ) && !permission_narrowing_is_within(
-    narrowing: SelectedPermissions { permissions: [contents_write_perm] },
+  ) && !extdeps.github.app.permission_narrowing_is_within(
+    narrowing: extdeps.github.app.SelectedPermissions { permissions: [contents_write_perm] },
     installation: inst
-  ) && !permission_narrowing_is_within(
-    narrowing: SelectedPermissions { permissions: [perm(axis: ActionsAxis, access: AppAccessRead)] },
+  ) && !extdeps.github.app.permission_narrowing_is_within(
+    narrowing: extdeps.github.app.SelectedPermissions { permissions: [perm(axis: extdeps.github.app.ActionsAxis, access: extdeps.github.app.AppAccessRead)] },
     installation: inst
-  ) && permission_narrowing_is_within(narrowing: PermissionNarrowingOmitted, installation: inst)
+  ) && extdeps.github.app.permission_narrowing_is_within(narrowing: extdeps.github.app.PermissionNarrowingOmitted, installation: inst)
 }
 
 test fn witness_unmodeled_installation_permission_refuses_rather_than_narrowing() -> Bool {
   let inst = installation_of(
-    app: gunbai_bot_declared,
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     installation_id: bot_installation_id,
-    perms: [perm(axis: ContentsAxis, access: AppAccessRead)]
+    perms: [perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead)]
   )
   let with_unknown = GitHubAppInstallation {
     installation_id: inst.installation_id,
@@ -862,29 +758,29 @@ test fn witness_unmodeled_installation_permission_refuses_rather_than_narrowing(
       inst.permissions,
       [ObservedGitHubPermission {
         name: ObservedGitHubPermissionName { wire_name: "future_provider_permission" },
-        access: AppAccessWrite
+        access: extdeps.github.app.AppAccessWrite
       }]
     ),
     subscribed_events: inst.subscribed_events,
   }
-  match permission_narrowing_verdict(narrowing: PermissionNarrowingOmitted, installation: with_unknown) {
+  match extdeps.github.app.permission_narrowing_verdict(narrowing: extdeps.github.app.PermissionNarrowingOmitted, installation: with_unknown) {
     NarrowingUnverifiable { unknown_wire_name } => unknown_wire_name == "future_provider_permission"
     _ => false
   }
-    && !permission_narrowing_is_within(narrowing: PermissionNarrowingOmitted, installation: with_unknown)
-    && match permission_narrowing_verdict(narrowing: PermissionNarrowingOmitted, installation: inst) {
+    && !extdeps.github.app.permission_narrowing_is_within(narrowing: extdeps.github.app.PermissionNarrowingOmitted, installation: with_unknown)
+    && match extdeps.github.app.permission_narrowing_verdict(narrowing: extdeps.github.app.PermissionNarrowingOmitted, installation: inst) {
       NarrowingWithinInstallation => true
       _ => false
     }
 }
 
 test fn witness_registration_gap_precedes_installation_approval() -> Bool {
-  match app_control_plane_state(
-    app: gunbai_bot_declared,
+  match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_bot_declared.app_id,
-      requested_permissions: map([metadata_read_perm, contents_write_perm], p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
+      requested_permissions: map([metadata_read_perm, contents_write_perm], p => extdeps.github.app.as_observed_permission(p: p))
     },
     observed: InstallationReadback { installation: installation_holding(perms: full_workflow_grant) },
     required: full_workflow_grant,
@@ -893,28 +789,28 @@ test fn witness_registration_gap_precedes_installation_approval() -> Bool {
     AppRegistrationPermissionMissing { request } =>
       count(request.add) == 1
         && request.settings_locator.locator == "github.com/organizations/gunb-ai/settings/apps/gunbai-bot/permissions"
-        && fold_list(xs: request.add, empty: false, cons: fn(_a, p) { permission_axis_wire_name(axis: p.name) == "workflows" })
+        && std.algebra.fold_list(xs: request.add, empty: false, cons: fn(_a, p) { extdeps.github.app.permission_axis_wire_name(axis: p.name) == "workflows" })
     _ => false
   }
 }
 
 test fn witness_registration_unobserved_is_not_a_gap() -> Bool {
-  match app_control_plane_state(
-    app: gunbai_bot_declared,
+  match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
-    registration: AppRegistrationReadbackUnavailable,
+    registration: gunbc.auth.github_apps.AppRegistrationReadbackUnavailable,
     observed: InstallationReadback { installation: installation_holding(perms: full_workflow_grant) },
     required: full_workflow_grant,
     reason: "heal branch advance"
   ) {
     AppRegistrationUnobserved { app } => app.app_id.value == 3909950
     _ => false
-  } && match app_control_plane_state(
-    app: gunbai_bot_declared,
+  } && match gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_bot_declared,
     custody: sealed_bot_signer,
     registration: AppRegistrationReadback {
-      app_id: gunbai_ci_declared.app_id,
-      requested_permissions: map(full_workflow_grant, p => as_observed_permission(p: p))
+      app_id: gunbc.auth.github_apps.gunbai_ci_declared.app_id,
+      requested_permissions: map(full_workflow_grant, p => extdeps.github.app.as_observed_permission(p: p))
     },
     observed: InstallationReadback { installation: installation_holding(perms: full_workflow_grant) },
     required: full_workflow_grant,
@@ -926,18 +822,18 @@ test fn witness_registration_unobserved_is_not_a_gap() -> Bool {
 }
 
 data dispatch_effect: GitHubEffect = DispatchWorkflow {
-  repository: gunbc_repository,
+  repository: gunbc.repository.gunbc_repository,
   workflow: GitHubWorkflowRef { file_name: "ci.yml" },
   subject: "0000000000000000000000000000000000000000"
 }
 
 test fn witness_dispatch_and_push_credentials_differ_in_outcome() -> Bool {
   let control_plane = observed_grant(perms: full_workflow_grant)
-  credential_authorizes(
+  gunbc.auth.github_credential.credential_authorizes(
     authority: a_pull_request_job_credential,
     control_plane: control_plane,
     effect: dispatch_effect
-  ) && !credential_authorizes(
+  ) && !gunbc.auth.github_credential.credential_authorizes(
     authority: a_pull_request_job_credential,
     control_plane: control_plane,
     effect: workflow_advance_effect
@@ -945,29 +841,29 @@ test fn witness_dispatch_and_push_credentials_differ_in_outcome() -> Bool {
 }
 
 test fn witness_unresolved_migration_target_yields_no_credential() -> Bool {
-  match resolved_target_credential(target: heal_push_migration_target) {
+  match gunbc.auth.github_credential.resolved_target_credential(target: gunbc.auth.github_credential.heal_push_migration_target) {
     Absent => true
     Present { value: _ } => false
-  } && match heal_push_migration_target {
+  } && match gunbc.auth.github_credential.heal_push_migration_target {
     AppUndecided { profile, pending: _ } => profile.name == "heal-branch-advance"
-    InstallationUnresolved { app: _, profile: _ } => false
-    InstallationResolved { app: _, installation: _, profile: _ } => false
-  } && match resolved_target_credential(
-    target: InstallationUnresolved {
-      app: gunbai_bot_declared,
+    gunbc.auth.github_credential.InstallationUnresolved { app: _, profile: _ } => false
+    gunbc.auth.github_credential.InstallationResolved { app: _, installation: _, profile: _ } => false
+  } && match gunbc.auth.github_credential.resolved_target_credential(
+    target: (gunbc.auth.github_credential.InstallationUnresolved {
+      app: gunbc.auth.github_apps.gunbai_bot_declared,
       profile: GitHubCredentialProfileRef { name: "heal-branch-advance" }
-    }
+    })
   ) {
     Absent => true
     Present { value: _ } => false
-  } && match resolved_target_credential(
-    target: InstallationResolved {
-      app: gunbai_bot_declared,
+  } && match gunbc.auth.github_credential.resolved_target_credential(
+    target: (gunbc.auth.github_credential.InstallationResolved {
+      app: gunbc.auth.github_apps.gunbai_bot_declared,
       installation: bot_installation_id,
       profile: GitHubCredentialProfileRef { name: "heal-branch-advance" }
-    }
+    })
   ) {
-    Present { value: c } => credential_authorizes(
+    Present { value: c } => gunbc.auth.github_credential.credential_authorizes(
       authority: c,
       control_plane: observed_grant(perms: full_workflow_grant),
       effect: workflow_advance_effect
@@ -977,24 +873,24 @@ test fn witness_unresolved_migration_target_yields_no_credential() -> Bool {
 }
 
 data fully_bound_observations: AppObservationProducers = AppObservationProducers {
-  app_registration: ObservationProducerBound {
+  app_registration: gunbc.auth.github_apps.ObservationProducerBound {
     bound: BoundObservationProducer { producer: control_plane_probe_ref }
   },
-  installation: ObservationProducerBound {
+  installation: gunbc.auth.github_apps.ObservationProducerBound {
     bound: BoundObservationProducer { producer: control_plane_probe_ref }
   },
-  signer_fingerprint: ObservationProducerBound {
+  signer_fingerprint: gunbc.auth.github_apps.ObservationProducerBound {
     bound: BoundObservationProducer { producer: control_plane_probe_ref }
   },
 }
 
 test fn witness_producer_binding_is_per_app_not_module_wide() -> Bool {
   let pending = observed_grant(perms: [metadata_read_perm, contents_write_perm])
-  let bound_owner = next_action_owner(
-    action: control_plane_next_action(state: pending, producers: fully_bound_observations)
+  let bound_owner = gunbc.auth.github_apps.next_action_owner(
+    action: gunbc.auth.github_apps.control_plane_next_action(state: pending, producers: fully_bound_observations)
   )
-  let absent_owner = next_action_owner(
-    action: control_plane_next_action(state: pending, producers: no_bound_observations)
+  let absent_owner = gunbc.auth.github_apps.next_action_owner(
+    action: gunbc.auth.github_apps.control_plane_next_action(state: pending, producers: gunbc.auth.github_apps.no_bound_observations)
   )
   match bound_owner {
     OperatorOwner => match absent_owner {
@@ -1007,78 +903,78 @@ test fn witness_producer_binding_is_per_app_not_module_wide() -> Bool {
 
 
 data org_runners_write_perm: GitHubAppPermission = perm(
-  axis: OrganizationSelfHostedRunnersAxis, access: AppAccessWrite
+  axis: extdeps.github.app.OrganizationSelfHostedRunnersAxis, access: extdeps.github.app.AppAccessWrite
 )
 
 data runner_grant: List<GitHubAppPermission> = concat(full_workflow_grant, [org_runners_write_perm])
 
 data gunbai_org_ref: GitHubOrganizationRef = GitHubOrganizationRef { login: "gunb-ai" }
 
-data jit_test_slot: RunnerSlotIdentity = RunnerSlotIdentity {
-  host: operator_host_srv2,
+data jit_test_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
   slot_index: 2,
 }
 
-fn jit_binding(owned: Bool) -> JitRegistrationSubjectStanding {
-  microvm_registration_subject(
-    binding: match microvm_attempt(slot: jit_test_slot, attempt_id: "w-11") {
-      MicroVmAttemptAccepted { attempt: a } => bind_owned_attempt(attempt: a, owned: owned)
-      MicroVmAttemptRefused { refusal: _ } =>
-        VmUnboundCellNotOwned {
+fn jit_binding(owned: Bool) -> gunbc.runner.jit_registration_subject.JitRegistrationSubjectStanding {
+  gunbc.runner.jit_registration_subject.microvm_registration_subject(
+    binding: match gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(slot: jit_test_slot, attempt_id: "w-11") {
+      gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: a } => gunbc.runner.runner_microvm_attempt.bind_owned_attempt(attempt: a, owned: owned)
+      gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptRefused { refusal: _ } =>
+        gunbc.runner.runner_microvm_attempt.VmUnboundCellNotOwned {
           cause: "the witness fixture's attempt id was refused, so this binding is not the subject under test",
         }
     },
   )
 }
 
-fn is_fixture_attempt_subject(subject: JitRegistrationSubject) -> Bool {
-  match microvm_attempt(slot: jit_test_slot, attempt_id: "w-11") {
-    MicroVmAttemptAccepted { attempt: a } =>
-      subject == microvm_registration_subject_of(attempt: a)
-        && (subject.name.value as String) == (runner_microvm_attempt_unit_name(attempt: a) as String)
-    MicroVmAttemptRefused { refusal: _ } => false
+fn is_fixture_attempt_subject(subject: gunbc.runner.jit_registration_subject.JitRegistrationSubject) -> Bool {
+  match gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(slot: jit_test_slot, attempt_id: "w-11") {
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: a } =>
+      subject == gunbc.runner.jit_registration_subject.microvm_registration_subject_of(attempt: a)
+        && (subject.name.value as String) == (gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: a) as String)
+    gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptRefused { refusal: _ } => false
   }
 }
 
-fn restricted_group_1() -> MicrovmRunnerGroupStanding {
-  observe_shakedown_runner_group_restriction(
-    name: microvm_shakedown_runner_group_name,
-    listed: runner_groups_of_rest_read(outcome: RestAnswered { answer: OrgRunnerGroupListWire {
+fn restricted_group_1() -> gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding {
+  gunbc.runner.runner_group_restriction_observation.observe_shakedown_runner_group_restriction(
+    name: gunbc.runner.runner_group_restriction_observation.microvm_shakedown_runner_group_name,
+    listed: gunbc.fleet.org_actions_inspection.runner_groups_of_rest_read(outcome: extdeps.transports.rest.RestAnswered { answer: extdeps.github.org_actions.OrgRunnerGroupListWire {
       total_count: 1,
-      runner_groups: [OrgRunnerGroupWire {
+      runner_groups: [extdeps.github.org_actions.OrgRunnerGroupWire {
         id: 1,
-        name: microvm_shakedown_runner_group_name as String,
+        name: gunbc.runner.runner_group_restriction_observation.microvm_shakedown_runner_group_name as String,
         visibility: "selected",
         allows_public_repositories: false,
         restricted_to_workflows: true,
-        selected_workflows: [microvm_shakedown_selected_workflow() as String],
+        selected_workflows: [gunbc.runner.runner_group_restriction_observation.microvm_shakedown_selected_workflow() as String],
         workflow_restrictions_read_only: false,
       }],
     } }),
   )
 }
 
-fn planned(owned: Bool, perms: List<GitHubAppPermission>) -> JitMintPlan {
-  plan_jit_mint(
+fn planned(owned: Bool, perms: List<GitHubAppPermission>) -> gunbc.runner.runner_jit_mint.JitMintPlan {
+  gunbc.runner.runner_jit_mint.plan_jit_mint(
     subject: jit_binding(owned: owned),
     authority: app_credential,
     control_plane: observed_grant(perms: perms),
     organization: gunbai_org_ref,
     runner_group: restricted_group_1(),
-    attempt_binding: jit_admission_axis_standing(axis: AttemptBindingAxis),
+    attempt_binding: gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.AttemptBindingAxis),
   )
 }
 
 test fn witness_jit_mint_refuses_an_unowned_cell_even_with_a_sufficient_credential() -> Bool {
   match planned(owned: false, perms: runner_grant) {
-    JitMintRefusedSubject { refusal: SubjectCellNotOwned { cause: c } } => string_contains(s: c, pattern: "not owned")
+    gunbc.runner.runner_jit_mint.JitMintRefusedSubject { refusal: gunbc.runner.jit_registration_subject.SubjectCellNotOwned { cause: c } } => string_contains(s: c, pattern: "not owned")
     _ => false
   }
 }
 
 test fn witness_jit_mint_refuses_a_credential_missing_the_runner_permission() -> Bool {
   match planned(owned: true, perms: full_workflow_grant) {
-    JitMintRefusedCredential { organization: org, unsatisfied: u } =>
+    gunbc.runner.runner_jit_mint.JitMintRefusedCredential { organization: org, unsatisfied: u } =>
       (org as String) == "gunb-ai" && count(u) > 0
     _ => false
   }
@@ -1086,13 +982,13 @@ test fn witness_jit_mint_refuses_a_credential_missing_the_runner_permission() ->
 
 test fn witness_jit_mint_authorizes_an_owned_cell_with_the_runner_permission() -> Bool {
   match planned(owned: true, perms: runner_grant) {
-    JitMintAuthorized {
+    gunbc.runner.runner_jit_mint.JitMintAuthorized {
       subject: sub,
       request: req,
     } =>
       is_fixture_attempt_subject(subject: sub)
         && req.name == sub.name
-        && runner_label_sets_equal(
+        && gunbc.runner.runner_slot_allocation.runner_label_sets_equal(
              a: map(req.labels, l => l.value as String),
              b: ["self-hosted", sub.name.value as String],
            )
@@ -1102,7 +998,7 @@ test fn witness_jit_mint_authorizes_an_owned_cell_with_the_runner_permission() -
 
 test fn witness_jit_mint_carries_no_host_production_label() -> Bool {
   match planned(owned: true, perms: runner_grant) {
-    JitMintAuthorized { subject: _, request: req } =>
+    gunbc.runner.runner_jit_mint.JitMintAuthorized { subject: _, request: req } =>
       let wire = map(req.labels, l => l.value as String)
       count(filter(wire, w => w == "srv2" || w == "gunbc-heavy" || w == "linux" || w == "arm64")) == 0
         && count(wire) == 2
@@ -1111,66 +1007,66 @@ test fn witness_jit_mint_carries_no_host_production_label() -> Bool {
 }
 
 test fn witness_jit_mint_refuses_a_runner_group_not_observed_restricted() -> Bool {
-  match plan_jit_mint(
+  match gunbc.runner.runner_jit_mint.plan_jit_mint(
     subject: jit_binding(owned: true),
     authority: app_credential,
     control_plane: observed_grant(perms: runner_grant),
     organization: gunbai_org_ref,
-    runner_group: runner_group_restriction_not_yet_observed(name: microvm_shakedown_runner_group_name),
-    attempt_binding: jit_admission_axis_standing(axis: AttemptBindingAxis),
+    runner_group: gunbc.runner.runner_group_restriction_observation.runner_group_restriction_not_yet_observed(name: gunbc.runner.runner_group_restriction_observation.microvm_shakedown_runner_group_name),
+    attempt_binding: gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.AttemptBindingAxis),
   ) {
-    JitMintRefusedRunnerGroupUnrestricted { group: g, cause: RunnerGroupRestrictionNotYetObserved } => (g as String) == "microvm-shakedown"
+    gunbc.runner.runner_jit_mint.JitMintRefusedRunnerGroupUnrestricted { group: g, cause: gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionNotYetObserved } => (g as String) == "microvm-shakedown"
     _ => false
   }
 }
 
 test fn witness_jit_mint_refuses_when_attempt_binding_is_deferred() -> Bool {
-  match plan_jit_mint(
+  match gunbc.runner.runner_jit_mint.plan_jit_mint(
     subject: jit_binding(owned: true),
     authority: app_credential,
     control_plane: observed_grant(perms: runner_grant),
     organization: gunbai_org_ref,
     runner_group: restricted_group_1(),
-    attempt_binding: AxisDeferred {
+    attempt_binding: (gunbc.runner.runner_jit_admission.AxisDeferred {
       trigger: "fixture: deferred standing must refuse a mint that would not carry the attempt identity" as NonEmptyStr,
-    },
+    }),
   ) {
-    JitMintRefusedAttemptUnbound { cause: _ } => true
+    gunbc.runner.runner_jit_mint.JitMintRefusedAttemptUnbound { cause: _ } => true
     _ => false
   }
 }
 
-fn dispatched(owned: Bool, perms: List<GitHubAppPermission>) -> JitMintDispatch admit_callers: [
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_an_unowned_cell_before_naming_a_token_url"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_a_credential_missing_the_runner_permission"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_authorizes_and_names_both_steps_of_the_app_path"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_refused_dispatch_delivers_nothing_even_from_a_minted_credential"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_an_authorized_dispatch_delivers_nothing_when_the_mint_was_not_created"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_minted_credential_is_bound_to_the_dispatched_attempt"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_deregistration_subject_exists_only_for_an_authorized_dispatch"),
-  decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_readback_for_another_subject_is_refused"),
-  decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_generate_step_delivers_refuses_or_reports_ambiguity_by_what_github_answered"),
-  decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_a_dispatch_for_another_app_is_refused_before_signing"),
-  decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_a_refused_dispatch_performs_no_mint"),
+fn dispatched(owned: Bool, perms: List<GitHubAppPermission>) -> gunbc.runner.runner_jit_perform.JitMintDispatch admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_an_unowned_cell_before_naming_a_token_url"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_refuses_a_credential_missing_the_runner_permission"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_jit_dispatch_authorizes_and_names_both_steps_of_the_app_path"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_refused_dispatch_delivers_nothing_even_from_a_minted_credential"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_an_authorized_dispatch_delivers_nothing_when_the_mint_was_not_created"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_minted_credential_is_bound_to_the_dispatched_attempt"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_deregistration_subject_exists_only_for_an_authorized_dispatch"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_app_registry", decl_name: "witness_a_readback_for_another_subject_is_refused"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_generate_step_delivers_refuses_or_reports_ambiguity_by_what_github_answered"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_a_dispatch_for_another_app_is_refused_before_signing"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_a_refused_dispatch_performs_no_mint"),
 ] {
-  dispatch_jit_mint(
+  gunbc.runner.runner_jit_perform.dispatch_jit_mint(
     subject: jit_binding(owned: owned),
     authority: app_credential,
     control_plane: observed_grant(perms: perms),
     organization: gunbai_org_ref,
     runner_group: restricted_group_1(),
-    attempt_binding: jit_admission_axis_standing(axis: AttemptBindingAxis),
+    attempt_binding: gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.AttemptBindingAxis),
   )
 }
 
-data minted_outcome: JitConfigMintOutcome = jit_config_mint_outcome(
+data minted_outcome: extdeps.github.actions_jit_runner.JitConfigMintOutcome = extdeps.github.actions_jit_runner.jit_config_mint_outcome(
   status: 201,
   encoded: "ZmFrZS1qaXQtY29uZmln",
   runner_id: 4242,
   error_body: "",
 )
 
-data conflicting_outcome: JitConfigMintOutcome = jit_config_mint_outcome(
+data conflicting_outcome: extdeps.github.actions_jit_runner.JitConfigMintOutcome = extdeps.github.actions_jit_runner.jit_config_mint_outcome(
   status: 409,
   encoded: "",
   runner_id: 0,
@@ -1179,7 +1075,7 @@ data conflicting_outcome: JitConfigMintOutcome = jit_config_mint_outcome(
 
 test fn witness_jit_dispatch_refuses_an_unowned_cell_before_naming_a_token_url() -> Bool {
   match dispatched(owned: false, perms: runner_grant) {
-    JitMintDispatchRefused { refusal: DispatchRefusedSubject { refusal: SubjectCellNotOwned { cause: c } } } =>
+    gunbc.runner.runner_jit_perform.JitMintDispatchRefused { refusal: gunbc.runner.runner_jit_perform.DispatchRefusedSubject { refusal: gunbc.runner.jit_registration_subject.SubjectCellNotOwned { cause: c } } } =>
       string_contains(s: c, pattern: "not owned")
     _ => false
   }
@@ -1187,34 +1083,34 @@ test fn witness_jit_dispatch_refuses_an_unowned_cell_before_naming_a_token_url()
 
 test fn witness_jit_dispatch_refuses_a_credential_missing_the_runner_permission() -> Bool {
   match dispatched(owned: true, perms: full_workflow_grant) {
-    JitMintDispatchRefused {
-      refusal: DispatchRefusedCredential { organization: org, unsatisfied: u },
+    gunbc.runner.runner_jit_perform.JitMintDispatchRefused {
+      refusal: gunbc.runner.runner_jit_perform.DispatchRefusedCredential { organization: org, unsatisfied: u },
     } => (org as String) == "gunb-ai" && count(u) > 0
     _ => false
   }
 }
 
 test fn witness_jit_dispatch_refuses_when_the_attempt_binding_is_deferred() -> Bool {
-  match dispatch_jit_mint(
+  match gunbc.runner.runner_jit_perform.dispatch_jit_mint(
     subject: jit_binding(owned: true),
     authority: app_credential,
     control_plane: observed_grant(perms: runner_grant),
     organization: gunbai_org_ref,
     runner_group: restricted_group_1(),
-    attempt_binding: AxisDeferred {
+    attempt_binding: (gunbc.runner.runner_jit_admission.AxisDeferred {
       trigger: "fixture: deferred standing must refuse a dispatch that would not carry the attempt identity" as NonEmptyStr,
-    },
+    }),
   ) {
-    JitMintDispatchRefused { refusal: DispatchRefusedAttemptUnbound { cause: _ } } => true
+    gunbc.runner.runner_jit_perform.JitMintDispatchRefused { refusal: gunbc.runner.runner_jit_perform.DispatchRefusedAttemptUnbound { cause: _ } } => true
     _ => false
   }
 }
 
 test fn witness_jit_dispatch_authorizes_and_names_both_steps_of_the_app_path() -> Bool {
   match dispatched(owned: true, perms: runner_grant) {
-    JitMintDispatchAuthorized { dispatch: d } =>
+    gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized { dispatch: d } =>
       d.installation.value == 999
-        && d.app == gunbai_bot_declared
+        && d.app == gunbc.auth.github_apps.gunbai_bot_declared
         && (d.organization.login as String) == "gunb-ai"
         && is_fixture_attempt_subject(subject: d.subject)
         && d.request.name == d.subject.name
@@ -1223,39 +1119,39 @@ test fn witness_jit_dispatch_authorizes_and_names_both_steps_of_the_app_path() -
 }
 
 test fn witness_a_refused_dispatch_delivers_nothing_even_from_a_minted_credential() -> Bool {
-  let delivery = receive_jit_mint(
+  let delivery = gunbc.runner.runner_jit_perform.receive_jit_mint(
     dispatch: dispatched(owned: false, perms: runner_grant),
     outcome: minted_outcome,
   )
-  !jit_credential_delivered(delivery: delivery)
+  !gunbc.runner.runner_jit_perform.jit_credential_delivered(delivery: delivery)
     && match delivery {
-      JitCredentialNotDispatched { refusal: DispatchRefusedSubject { refusal: SubjectCellNotOwned { cause: _ } } } => true
+      gunbc.runner.runner_jit_perform.JitCredentialNotDispatched { refusal: gunbc.runner.runner_jit_perform.DispatchRefusedSubject { refusal: gunbc.runner.jit_registration_subject.SubjectCellNotOwned { cause: _ } } } => true
       _ => false
     }
 }
 
 test fn witness_an_authorized_dispatch_delivers_nothing_when_the_mint_was_not_created() -> Bool {
-  let delivery = receive_jit_mint(
+  let delivery = gunbc.runner.runner_jit_perform.receive_jit_mint(
     dispatch: dispatched(owned: true, perms: runner_grant),
     outcome: conflicting_outcome,
   )
-  !jit_credential_delivered(delivery: delivery)
+  !gunbc.runner.runner_jit_perform.jit_credential_delivered(delivery: delivery)
     && match delivery {
-      JitCredentialMintNotCreated { outcome: _ } => true
+      gunbc.runner.runner_jit_perform.JitCredentialMintNotCreated { outcome: _ } => true
       _ => false
     }
 }
 
 test fn witness_a_minted_credential_is_bound_to_the_dispatched_attempt() -> Bool {
-  let delivery = receive_jit_mint(
+  let delivery = gunbc.runner.runner_jit_perform.receive_jit_mint(
     dispatch: dispatched(owned: true, perms: runner_grant),
     outcome: minted_outcome,
   )
-  jit_credential_delivered(delivery: delivery)
+  gunbc.runner.runner_jit_perform.jit_credential_delivered(delivery: delivery)
     && match delivery {
-      JitCredentialBoundToAttempt { bound: b } =>
+      gunbc.runner.runner_jit_perform.JitCredentialBoundToAttempt { bound: b } =>
         match dispatched(owned: true, perms: runner_grant) {
-          JitMintDispatchAuthorized { dispatch: d } => b.dispatch.subject == d.subject && b.dispatch == d
+          gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized { dispatch: d } => b.dispatch.subject == d.subject && b.dispatch == d
           _ => false
         }
           && (b.credential.encoded as String) == "ZmFrZS1qaXQtY29uZmln"
@@ -1266,13 +1162,13 @@ test fn witness_a_minted_credential_is_bound_to_the_dispatched_attempt() -> Bool
 
 data qualification_workflow: NonEmptyStr = "gunb-ai/gunbc/.github/workflows/runner-qualification.yml@refs/heads/main"
 
-fn group_restricted_to(workflow: NonEmptyStr) -> MicrovmRunnerGroupStanding {
-  observe_runner_group_restriction(
+fn group_restricted_to(workflow: NonEmptyStr) -> gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding {
+  gunbc.runner.runner_group_restriction_observation.observe_runner_group_restriction(
     name: "runner-qualification",
     selected_workflow: workflow,
-    listed: runner_groups_of_rest_read(outcome: RestAnswered { answer: OrgRunnerGroupListWire {
+    listed: gunbc.fleet.org_actions_inspection.runner_groups_of_rest_read(outcome: extdeps.transports.rest.RestAnswered { answer: extdeps.github.org_actions.OrgRunnerGroupListWire {
       total_count: 1,
-      runner_groups: [OrgRunnerGroupWire {
+      runner_groups: [extdeps.github.org_actions.OrgRunnerGroupWire {
         id: 3,
         name: "runner-qualification",
         visibility: "selected",
@@ -1285,96 +1181,96 @@ fn group_restricted_to(workflow: NonEmptyStr) -> MicrovmRunnerGroupStanding {
   )
 }
 
-fn host_unit_slot(h: ManagedHost) -> HostUnitSlotStanding {
-  host_unit_slot_for(host: bmc_controlled_host(host: h.host, standing: bmc_control_binding(observed: h.access, secured: h.secure)), purpose: AttemptSlot { attempt: "q-1" }, workflow: qualification_workflow, receipt: ReceiptAbsent)
+fn host_unit_slot(h: gunbc.host.managed_host.ManagedHost) -> gunbc.runner.runner_host_unit_slot.HostUnitSlotStanding {
+  gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: gunbc.host.host_control_route.bmc_controlled_host(host: h.host, standing: gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure)), purpose: gunbc.runner.runner_host_unit_slot.AttemptSlot { attempt: "q-1" }, workflow: qualification_workflow, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)
 }
 
-fn host_unit_planned(standing: HostUnitSlotStanding, perms: List<GitHubAppPermission>, group: MicrovmRunnerGroupStanding) -> JitMintPlan {
-  plan_jit_mint(
-    subject: host_unit_registration_subject(standing: standing),
+fn host_unit_planned(standing: gunbc.runner.runner_host_unit_slot.HostUnitSlotStanding, perms: List<GitHubAppPermission>, group: gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding) -> gunbc.runner.runner_jit_mint.JitMintPlan {
+  gunbc.runner.runner_jit_mint.plan_jit_mint(
+    subject: gunbc.runner.jit_registration_subject.host_unit_registration_subject(standing: standing),
     authority: app_credential,
     control_plane: observed_grant(perms: perms),
     organization: gunbai_org_ref,
     runner_group: group,
-    attempt_binding: jit_admission_axis_standing(axis: AttemptBindingAxis),
+    attempt_binding: gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.AttemptBindingAxis),
   )
 }
 
 test fn witness_jit_mint_authorizes_a_managed_host_unit_slot_under_the_routes_own_spelling() -> Bool {
-  let hosts = managed_hosts()
+  let hosts = gunbc.host.managed_host.managed_hosts()
   count(hosts) > 0 && hosts |> all(h =>
     match host_unit_planned(standing: host_unit_slot(h: h), perms: runner_grant, group: group_restricted_to(workflow: qualification_workflow)) {
-      JitMintAuthorized { subject: _, request: req } =>
-        (match canonical_hostname_for_fleet_slot(fleet_slot: h.host) {
+      gunbc.runner.runner_jit_mint.JitMintAuthorized { subject: _, request: req } =>
+        (match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: h.host) {
           Absent => false
           Present { value: name } =>
-            (req.name.value as String) == (ephemeral_slot_unit(name: name, attempt: "q-1") as String)
-              && runner_label_sets_equal(a: map(req.labels, l => l.value as String), b: ephemeral_slot_labels(name: name, attempt: "q-1"))
+            (req.name.value as String) == (gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_unit(name: name, attempt: "q-1") as String)
+              && gunbc.runner.runner_slot_allocation.runner_label_sets_equal(a: map(req.labels, l => l.value as String), b: gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_labels(name: name, attempt: "q-1"))
         })
           && req.runner_group_id.value == 3
           && match host_unit_slot(h: h) {
-            HostUnitSlotBound { slot: u } =>
-              match ephemeral_slot_command(unit: u.unit, desired: gunbc_runner_slot_desired(), command_argv: host_unit_slot_listener_argv(root: host_unit_slot_root(unit: u.unit))) {
-                SystemdRunCommandReady { command: c } => u.argv == c
-                SystemdRunCommandRefused { cause: _ } => false
+            gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: u } =>
+              match gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_command(unit: u.unit, desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired(), command_argv: gunbc.runner.runner_host_unit_slot.host_unit_slot_listener_argv(root: gunbc.runner.runner_host_unit_slot.host_unit_slot_root(unit: u.unit))) {
+                extdeps.systemd.systemd_run.SystemdRunCommandReady { command: c } => u.argv == c
+                extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
               }
-                && match u.runner.arch { ActionsRunnerLinuxArm64 => true _ => false }
-            HostUnitSlotRefused { refusal: _ } => false
+                && match u.runner.arch { extdeps.github.actions_runner.ActionsRunnerLinuxArm64 => true _ => false }
+            gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: _ } => false
           }
       _ => false
     })
 }
 
 test fn witness_jit_mint_refuses_a_group_restricted_to_another_workflow() -> Bool {
-  let host_refused = managed_hosts() |> all(h =>
+  let host_refused = gunbc.host.managed_host.managed_hosts() |> all(h =>
     match host_unit_planned(standing: host_unit_slot(h: h), perms: runner_grant, group: restricted_group_1()) {
-      JitMintRefusedRunnerGroupForAnotherWorkflow { group: _, selected: s, intended: i } =>
-        (s as String) == (microvm_shakedown_selected_workflow() as String) && (i as String) == (qualification_workflow as String)
+      gunbc.runner.runner_jit_mint.JitMintRefusedRunnerGroupForAnotherWorkflow { group: _, selected: s, intended: i } =>
+        (s as String) == (gunbc.runner.runner_group_restriction_observation.microvm_shakedown_selected_workflow() as String) && (i as String) == (qualification_workflow as String)
       _ => false
     })
-  let microvm_into_qualification_refused = match plan_jit_mint(
+  let microvm_into_qualification_refused = match gunbc.runner.runner_jit_mint.plan_jit_mint(
     subject: jit_binding(owned: true),
     authority: app_credential,
     control_plane: observed_grant(perms: runner_grant),
     organization: gunbai_org_ref,
     runner_group: group_restricted_to(workflow: qualification_workflow),
-    attempt_binding: jit_admission_axis_standing(axis: AttemptBindingAxis),
+    attempt_binding: gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.AttemptBindingAxis),
   ) {
-    JitMintRefusedRunnerGroupForAnotherWorkflow { group: _, selected: _, intended: _ } => true
+    gunbc.runner.runner_jit_mint.JitMintRefusedRunnerGroupForAnotherWorkflow { group: _, selected: _, intended: _ } => true
     _ => false
   }
-  count(managed_hosts()) > 0 && host_refused && microvm_into_qualification_refused
+  count(gunbc.host.managed_host.managed_hosts()) > 0 && host_refused && microvm_into_qualification_refused
 }
 
 test fn witness_jit_mint_refuses_a_host_the_managed_host_seam_does_not_bind() -> Bool {
-  let unbound = BmcControlAccessUnobserved { endpoint: BmcControllerEndpoint { host: "fixture-bmc" } }
+  let unbound = gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-bmc" } }
   match host_unit_planned(
-    standing: host_unit_slot_for(host: bmc_controlled_host(host: operator_host_srv2, standing: unbound), purpose: AttemptSlot { attempt: "q-1" }, workflow: qualification_workflow, receipt: ReceiptAbsent),
+    standing: gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: gunbc.host.host_control_route.bmc_controlled_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, standing: unbound), purpose: (gunbc.runner.runner_host_unit_slot.AttemptSlot { attempt: "q-1" }), workflow: qualification_workflow, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
     perms: runner_grant,
     group: group_restricted_to(workflow: qualification_workflow),
   ) {
-    JitMintRefusedSubject { refusal: SubjectHostUnitSlotRefused { refusal: HostUnitSlotHostNotControlled { refusal: BmcRouteNotBound { standing: BmcControlAccessUnobserved { endpoint: e } } } } } =>
+    gunbc.runner.runner_jit_mint.JitMintRefusedSubject { refusal: gunbc.runner.jit_registration_subject.SubjectHostUnitSlotRefused { refusal: gunbc.runner.runner_host_unit_slot.HostUnitSlotHostNotControlled { refusal: gunbc.host.host_control_route.BmcRouteNotBound { standing: gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } } } } } =>
       (e.host as String) == "fixture-bmc"
     _ => false
   }
 }
 
 test fn witness_a_host_unit_slot_passes_through_the_same_credential_gate() -> Bool {
-  managed_hosts() |> all(h =>
+  gunbc.host.managed_host.managed_hosts() |> all(h =>
     match host_unit_planned(standing: host_unit_slot(h: h), perms: full_workflow_grant, group: group_restricted_to(workflow: qualification_workflow)) {
-      JitMintRefusedCredential { organization: org, unsatisfied: u } => (org as String) == "gunb-ai" && count(u) > 0
+      gunbc.runner.runner_jit_mint.JitMintRefusedCredential { organization: org, unsatisfied: u } => (org as String) == "gunb-ai" && count(u) > 0
       _ => false
     })
 }
 
 test fn witness_a_deregistration_subject_exists_only_for_an_authorized_dispatch() -> Bool {
-  let refused_none = match jit_registration_of(dispatch: dispatched(owned: false, perms: runner_grant)) {
+  let refused_none = match gunbc.runner.runner_jit_deregistration.jit_registration_of(dispatch: dispatched(owned: false, perms: runner_grant)) {
     Absent => true
     Present { value: _ } => false
   }
   refused_none && match dispatched(owned: true, perms: runner_grant) {
-    JitMintDispatchAuthorized { dispatch: d } =>
-      match jit_registration_of(dispatch: dispatched(owned: true, perms: runner_grant)) {
+    gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized { dispatch: d } =>
+      match gunbc.runner.runner_jit_deregistration.jit_registration_of(dispatch: dispatched(owned: true, perms: runner_grant)) {
         Present { value: reg } =>
           (reg.name.value as String) == (d.request.name.value as String) && reg.app == d.app && reg.installation == d.installation
         Absent => false
@@ -1383,24 +1279,24 @@ test fn witness_a_deregistration_subject_exists_only_for_an_authorized_dispatch(
   }
 }
 
-fn readback_for_another_subject_refuses(reg: JitRegistration, org: NonEmptyStr, name: NonEmptyStr, app: DeclaredGitHubApp, i: GitHubAppInstallationId) -> Bool {
-  match readback_subject_refusal(subject: AuthorizedDispatchRegistration { registration: reg }, organization: org, name: name, app: app, installation: i) {
-    Present { value: DeregistrationReadbackForAnotherSubject { organization: _, name: _, app: _, installation: _ } } => true
+fn readback_for_another_subject_refuses(reg: gunbc.runner.runner_jit_deregistration.JitRegistration, org: NonEmptyStr, name: NonEmptyStr, app: DeclaredGitHubApp, i: GitHubAppInstallationId) -> Bool {
+  match gunbc.runner.runner_jit_deregistration.readback_subject_refusal(subject: (gunbc.runner.runner_jit_deregistration.AuthorizedDispatchRegistration { registration: reg }), organization: org, name: name, app: app, installation: i) {
+    Present { value: gunbc.runner.runner_jit_deregistration.DeregistrationReadbackForAnotherSubject { organization: _, name: _, app: _, installation: _ } } => true
     _ => false
   }
 }
 
 test fn witness_a_readback_for_another_subject_is_refused() -> Bool {
-  match jit_registration_of(dispatch: dispatched(owned: true, perms: runner_grant)) {
+  match gunbc.runner.runner_jit_deregistration.jit_registration_of(dispatch: dispatched(owned: true, perms: runner_grant)) {
     Absent => false
     Present { value: reg } =>
-      (match readback_subject_refusal(subject: AuthorizedDispatchRegistration { registration: reg }, organization: reg.organization.login, name: reg.name.value, app: reg.app, installation: reg.installation) {
+      (match gunbc.runner.runner_jit_deregistration.readback_subject_refusal(subject: (gunbc.runner.runner_jit_deregistration.AuthorizedDispatchRegistration { registration: reg }), organization: reg.organization.login, name: reg.name.value, app: reg.app, installation: reg.installation) {
         Absent => true
         Present { value: _ } => false
       })
         && readback_for_another_subject_refuses(reg: reg, org: reg.organization.login, name: "other-name", app: reg.app, i: reg.installation)
         && readback_for_another_subject_refuses(reg: reg, org: "another-org", name: reg.name.value, app: reg.app, i: reg.installation)
-        && readback_for_another_subject_refuses(reg: reg, org: reg.organization.login, name: reg.name.value, app: gunbai_ci_declared, i: reg.installation)
+        && readback_for_another_subject_refuses(reg: reg, org: reg.organization.login, name: reg.name.value, app: gunbc.auth.github_apps.gunbai_ci_declared, i: reg.installation)
         && readback_for_another_subject_refuses(reg: reg, org: reg.organization.login, name: reg.name.value, app: reg.app, i: other_installation_id)
   }
 }

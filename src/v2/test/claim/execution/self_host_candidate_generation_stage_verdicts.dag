@@ -1,46 +1,31 @@
 module v2.test.claim.execution.self_host_candidate_generation_stage_verdicts
 
-import std.types { List }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import v2.compiler.self_host.candidate_generation_stage_verdicts {
-  CandidateGenerationStageVerdicts,
-  candidate_generation_stage_verdicts
-}
-import v2.test.claim.execution.dag_add_emit_round_trip {
-  dag_add_emitted_root,
-  dag_add_target_model
-}
-import std.algebra { list_snoc_item, Empty, fold_list, is_empty }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol, symbol_lexeme }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn add_slice_stage_verdicts() -> CandidateGenerationStageVerdicts {
-  candidate_generation_stage_verdicts(
-    resolved_module: claim_resolved_tree_without_declarations(root: dag_add_emitted_root),
-    dag_target: dag_add_target_model
+fn add_slice_stage_verdicts() -> v2.compiler.self_host.candidate_generation_stage_verdicts.CandidateGenerationStageVerdicts {
+  v2.compiler.self_host.candidate_generation_stage_verdicts.candidate_generation_stage_verdicts(
+    resolved_module: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.test.claim.execution.dag_add_emit_round_trip.dag_add_emitted_root),
+    dag_target: v2.test.claim.execution.dag_add_emit_round_trip.dag_add_target_model
   )
 }
 
-fn symbol_list_text(xs: List<Symbol>) -> String {
+fn symbol_list_text(xs: std.types.List<v2.std.node.Symbol>) -> String {
   join(
-    fold_list(
+    std.algebra.fold_list(
       xs: xs,
-      empty: Empty,
-      cons: fn(acc, sym) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: sym)) }
+      empty: std.algebra.Empty,
+      cons: fn(acc, sym) { std.algebra.list_snoc_item(xs: acc, item: v2.std.node.symbol_lexeme(sym: sym)) }
     ),
     ", "
   )
 }
 
-fn add_slice_stage_verdicts_text(v: CandidateGenerationStageVerdicts) -> String {
+fn add_slice_stage_verdicts_text(v: v2.compiler.self_host.candidate_generation_stage_verdicts.CandidateGenerationStageVerdicts) -> String {
   concat(
     "add-slice per-stage verdicts: infer=",
     concat(
-      symbol_lexeme(sym: v.infer_verdict),
+      v2.std.node.symbol_lexeme(sym: v.infer_verdict),
       concat(
         " infer_carried=[",
         concat(
@@ -48,7 +33,7 @@ fn add_slice_stage_verdicts_text(v: CandidateGenerationStageVerdicts) -> String 
           concat(
             "] composition=",
             concat(
-              symbol_lexeme(sym: v.composition_verdict),
+              v2.std.node.symbol_lexeme(sym: v.composition_verdict),
               concat(
                 " composition_carried=[",
                 concat(symbol_list_text(xs: v.composition_carried_reasons), "]")
@@ -61,15 +46,15 @@ fn add_slice_stage_verdicts_text(v: CandidateGenerationStageVerdicts) -> String 
   )
 }
 
-fn add_slice_stage_verdicts_entry() -> ProcessExit {
+fn add_slice_stage_verdicts_entry() -> std.process.ProcessExit {
   let verdicts = add_slice_stage_verdicts()
   if (verdicts.infer_verdict == ^infer_accepted)
-    && is_empty(xs: verdicts.infer_carried_reasons)
+    && std.algebra.is_empty(xs: verdicts.infer_carried_reasons)
     && (verdicts.composition_verdict == ^candidate_accepted)
-    && is_empty(xs: verdicts.composition_carried_reasons) {
-    ExitSuccess
+    && std.algebra.is_empty(xs: verdicts.composition_carried_reasons) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: add_slice_stage_verdicts_text(v: verdicts))
+    std.process.exit_failure(reason: add_slice_stage_verdicts_text(v: verdicts))
   }
 }
 
@@ -80,7 +65,7 @@ test fn add_slice_infer_accepts_holds() -> Bool {
 test fn add_slice_composition_accepts_holds() -> Bool {
   let verdicts = add_slice_stage_verdicts()
   (verdicts.infer_verdict == ^infer_accepted)
-    && is_empty(xs: verdicts.infer_carried_reasons)
+    && std.algebra.is_empty(xs: verdicts.infer_carried_reasons)
     && (verdicts.composition_verdict == ^candidate_accepted)
-    && is_empty(xs: verdicts.composition_carried_reasons)
+    && std.algebra.is_empty(xs: verdicts.composition_carried_reasons)
 }

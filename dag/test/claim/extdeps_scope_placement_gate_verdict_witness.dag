@@ -1,27 +1,11 @@
 module test.claim.extdeps_scope_placement_gate_verdict_witness
 
-import std.process { ExitFailure, ExitSuccess }
-import std.types { Bool }
-import gunbc.extdeps_scope_frontier {
-  AddedPathsObserved,
-  DiffObserveFailed,
-  ManifestLinesAdded,
-  ManifestUntouched,
-  scope_carrier_paths,
-  scope_frontier_strings_contain,
-  scope_machinery_exempt_paths,
-}
-import gunbc.instruments.extdeps_scope_placement_gate {
-  manifest_remove_only_exit,
-  scope_placement_failure_reason,
-  scope_placement_membership_verdict,
-}
 
 data membership_probe_path: String = "dag/extdeps/zz_loudness_control_not_a_real_module.dag"
 
 fn probe_is_in_neither_roster() -> Bool {
-  !scope_frontier_strings_contain(xs: scope_carrier_paths, s: membership_probe_path)
-    && !scope_frontier_strings_contain(xs: scope_machinery_exempt_paths, s: membership_probe_path)
+  !gunbc.extdeps_scope_frontier.scope_frontier_strings_contain(xs: gunbc.extdeps_scope_frontier.scope_carrier_paths, s: membership_probe_path)
+    && !gunbc.extdeps_scope_frontier.scope_frontier_strings_contain(xs: gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, s: membership_probe_path)
 }
 
 fn membership_names_the_path(reason: String) -> Bool {
@@ -35,55 +19,55 @@ fn remove_only_names_the_row(reason: String) -> Bool {
 }
 
 test fn an_added_extdeps_file_in_neither_roster_refuses_the_membership_arm() -> Bool {
-  let exit = scope_placement_membership_verdict(
-    observation: AddedPathsObserved { paths: [membership_probe_path] }
+  let exit = gunbc.instruments.extdeps_scope_placement_gate.scope_placement_membership_verdict(
+    observation: gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: [membership_probe_path] }
   )
   match exit {
-    ExitSuccess => false
-    ExitFailure { code: _, reason: reason } => probe_is_in_neither_roster() && membership_names_the_path(reason: reason)
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: reason } => probe_is_in_neither_roster() && membership_names_the_path(reason: reason)
   }
 }
 
 test fn paths_already_enrolled_in_the_carrier_roster_are_not_refused() -> Bool {
-  match scope_placement_membership_verdict(observation: AddedPathsObserved { paths: scope_carrier_paths }) {
-    ExitSuccess => true
+  match gunbc.instruments.extdeps_scope_placement_gate.scope_placement_membership_verdict(observation: (gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: gunbc.extdeps_scope_frontier.scope_carrier_paths })) {
+    std.process.ExitSuccess => true
     _ => false
   }
 }
 
 test fn an_added_frozen_manifest_row_refuses_the_remove_only_arm() -> Bool {
-  match manifest_remove_only_exit(observation: ManifestLinesAdded { rows: [membership_probe_path] }) {
-    ExitSuccess => false
-    ExitFailure { code: _, reason: reason } => remove_only_names_the_row(reason: reason)
+  match gunbc.instruments.extdeps_scope_placement_gate.manifest_remove_only_exit(observation: (gunbc.extdeps_scope_frontier.ManifestLinesAdded { rows: [membership_probe_path] })) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: reason } => remove_only_names_the_row(reason: reason)
   }
 }
 
 test fn the_failure_receipt_carries_the_refusing_reason_not_an_empty_string() -> Bool {
-  let reason = scope_placement_failure_reason(
-    exit: manifest_remove_only_exit(observation: ManifestLinesAdded { rows: [membership_probe_path] })
+  let reason = gunbc.instruments.extdeps_scope_placement_gate.scope_placement_failure_reason(
+    exit: gunbc.instruments.extdeps_scope_placement_gate.manifest_remove_only_exit(observation: gunbc.extdeps_scope_frontier.ManifestLinesAdded { rows: [membership_probe_path] })
   )
   reason != "" && string_contains(s: reason, pattern: membership_probe_path)
 }
 
 test fn an_unreadable_diff_refuses_rather_than_reporting_clean() -> Bool {
-  match scope_placement_membership_verdict(observation: DiffObserveFailed) {
-    ExitSuccess => false
-    ExitFailure { code: _, reason: reason } => string_contains(s: reason, pattern: "refusing, never skipping")
+  match gunbc.instruments.extdeps_scope_placement_gate.scope_placement_membership_verdict(observation: gunbc.extdeps_scope_frontier.DiffObserveFailed) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: reason } => string_contains(s: reason, pattern: "refusing, never skipping")
   }
 }
 
 test fn an_untouched_manifest_passes_the_remove_only_arm() -> Bool {
-  match manifest_remove_only_exit(observation: ManifestUntouched) {
-    ExitSuccess => true
+  match gunbc.instruments.extdeps_scope_placement_gate.manifest_remove_only_exit(observation: gunbc.extdeps_scope_frontier.ManifestUntouched) {
+    std.process.ExitSuccess => true
     _ => false
   }
 }
 
 test fn a_change_adding_no_extdeps_file_passes_the_membership_arm() -> Bool {
-  match scope_placement_membership_verdict(
-    observation: AddedPathsObserved { paths: ["README.md", "dag/gunbc/commit_workflow.dag"] }
+  match gunbc.instruments.extdeps_scope_placement_gate.scope_placement_membership_verdict(
+    observation: (gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: ["README.md", "dag/gunbc/commit_workflow.dag"] })
   ) {
-    ExitSuccess => true
+    std.process.ExitSuccess => true
     _ => false
   }
 }

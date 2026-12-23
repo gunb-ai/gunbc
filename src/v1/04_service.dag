@@ -1,39 +1,9 @@
 module v1.compiler.infer_service
 
-import std.occurrence_identity { OccurrenceSynthetic }
 
-import std.types { SourceSpan }
-import std.syntax { LitStr }
 
-import v1.std.core { Unmarked,
-  call_semantics_target, callable_identity, DeclaredCallableIdentity,
-  CallSemantics, FunctionValueCallSemantics,
-  CallTargetIdentity, SourceDeclarationCall, RuntimePrimitiveCall, CallableTargetUndetermined, LocallyBoundCall,
-  Node,
-  Connective, Conj, NoConnective,
-  ExprData, NoExprData,
-  ExprFieldAccess, ExprMethodCall, ExprCall, ExprVar, ExprLiteral,
-  service_config_endpoint, param_node_name_at,
-  Cardinality, Required,
-  InferredNode, Resolved,
-  NewlineIndex,
-  no_span,
-  unit_type,
-  expr_var_name_at, expr_call_func_at, field_access_field_at, field_access_base,
-  method_receiver, param_node_type_expr,
-  authored_name_at,
-  is_rest_transport,
-  ParsedModuleItemKind, ModuleItemDataValue
-}
 
-import v1.compiler.infer_types {
-  emit_map_has, nominal_type_ref, type_is_kernel_string
-}
 
-import v1.compiler.infer_items {
-  ItemInfo, ItemKind, TypedModule,
-  inferred_to_outputs
-}
 
 
 type UniqueAccum {
@@ -43,53 +13,53 @@ type UniqueAccum {
 
 type OpEntry {
   name: String
-  outputs: List<Node>
-  params: List<Node>
+  outputs: List<v1.std.core.Node>
+  params: List<v1.std.core.Node>
   rest: Bool
 }
 
 type ServiceMethodResult {
-  result_type: Node
-  op_params: List<Node>
+  result_type: v1.std.core.Node
+  op_params: List<v1.std.core.Node>
   rest: Bool
 }
 
-fn service_receiver_resolved_name(receiver: Node, source_indices: Map<String, NewlineIndex>) -> String? {
+fn service_receiver_resolved_name(receiver: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
   match receiver.expr_data {
-    ExprVar { binding_kind: Present { value: bk } } =>
+    v1.std.core.ExprVar { binding_kind: Present { value: bk } } =>
       match bk {
         ServiceValueBinding =>
-          Present { value: expr_var_name_at(texpr: receiver, source_indices: source_indices) }
+          Present { value: v1.std.core.expr_var_name_at(texpr: receiver, source_indices: source_indices) }
         _ => none
       }
     _ => none
   }
 }
 
-fn is_typed_service_call_receiver(receiver: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn is_typed_service_call_receiver(receiver: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match service_receiver_resolved_name(receiver: receiver, source_indices: source_indices) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
-fn extract_typed_service_name(receiver: Node, source_indices: Map<String, NewlineIndex>) -> String? {
+fn extract_typed_service_name(receiver: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
   service_receiver_resolved_name(receiver: receiver, source_indices: source_indices)
 }
 
-fn collect_typed_service_calls(texpr: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn collect_typed_service_calls(texpr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let result = collect_typed_service_calls_into(texpr: texpr, acc: UniqueAccum { seen: empty_map(), result: [] }, source_indices: source_indices)
   result.result
 }
 
-fn collect_typed_service_calls_into(texpr: Node, acc: UniqueAccum, source_indices: Map<String, NewlineIndex>) -> UniqueAccum {
+fn collect_typed_service_calls_into(texpr: v1.std.core.Node, acc: UniqueAccum, source_indices: Map<String, v1.std.core.NewlineIndex>) -> UniqueAccum {
   let this_acc = match texpr.expr_data {
-    ExprMethodCall { method_semantics: _ } =>
-      let r = method_receiver(texpr: texpr)
+    v1.std.core.ExprMethodCall { method_semantics: _ } =>
+      let r = v1.std.core.method_receiver(texpr: texpr)
       if is_typed_service_call_receiver(receiver: r, source_indices: source_indices) {
         match extract_typed_service_name(receiver: r, source_indices: source_indices) {
           Present { value: service_name } =>
-            if emit_map_has(m: acc.seen, key: service_name) { acc }
+            if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: service_name) { acc }
             else { UniqueAccum { seen: map_insert(acc.seen, service_name, true), result: list_push(acc.result, service_name) } }
           Absent => acc
         }
@@ -103,28 +73,28 @@ fn collect_typed_service_calls_into(texpr: Node, acc: UniqueAccum, source_indice
 }
 
 type CalleeEdge
-  = ResolvedCallee { identity: DeclaredCallableIdentity, call_site: SourceSpan }
+  = ResolvedCallee { identity: v1.std.core.DeclaredCallableIdentity, call_site: std.types.SourceSpan }
   | PrimitiveCallee
-  | FunctionValueCallee { call_site: SourceSpan }
-  | LocalBindingCallee { name: String, call_site: SourceSpan }
-  | UnresolvedCallee { spelling: String, call_site: SourceSpan }
+  | FunctionValueCallee { call_site: std.types.SourceSpan }
+  | LocalBindingCallee { name: String, call_site: std.types.SourceSpan }
+  | UnresolvedCallee { spelling: String, call_site: std.types.SourceSpan }
 
 type CalleeAccum {
   seen: Map<String, Bool>
   result: List<CalleeEdge>
 }
 
-fn callee_edge_of_semantics(cs: CallSemantics?, spelling: String, call_site: SourceSpan) -> CalleeEdge {
+fn callee_edge_of_semantics(cs: v1.std.core.CallSemantics?, spelling: String, call_site: std.types.SourceSpan) -> CalleeEdge {
   match cs {
-    Present { value: FunctionValueCallSemantics } => FunctionValueCallee { call_site: call_site }
+    Present { value: v1.std.core.FunctionValueCallSemantics } => FunctionValueCallee { call_site: call_site }
     Absent => UnresolvedCallee { spelling: spelling, call_site: call_site }
     _ =>
-      match call_semantics_target(cs: cs) {
-        SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-          ResolvedCallee { identity: DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }, call_site: call_site }
-        RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => PrimitiveCallee
-        LocallyBoundCall { name: n } => LocalBindingCallee { name: n, call_site: call_site }
-        CallableTargetUndetermined => UnresolvedCallee { spelling: spelling, call_site: call_site }
+      match v1.std.core.call_semantics_target(cs: cs) {
+        v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+          ResolvedCallee { identity: v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }, call_site: call_site }
+        v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => PrimitiveCallee
+        v1.std.core.LocallyBoundCall { name: n } => LocalBindingCallee { name: n, call_site: call_site }
+        v1.std.core.CallableTargetUndetermined => UnresolvedCallee { spelling: spelling, call_site: call_site }
       }
   }
 }
@@ -135,7 +105,7 @@ type CalleeEdgeDedup
 
 fn callee_edge_dedup_key(edge: CalleeEdge) -> CalleeEdgeDedup {
   match edge {
-    ResolvedCallee { identity: identity, call_site: _ } => Tracked { key: concat("d:", callable_identity(id: identity)) }
+    ResolvedCallee { identity: identity, call_site: _ } => Tracked { key: concat("d:", v1.std.core.callable_identity(id: identity)) }
     UnresolvedCallee { spelling: spelling, call_site: _ } => Tracked { key: concat("u:", spelling) }
     FunctionValueCallee { call_site: _ } => Tracked { key: "v:" }
     LocalBindingCallee { name: n, call_site: _ } => Tracked { key: concat("l:", n) }
@@ -143,14 +113,14 @@ fn callee_edge_dedup_key(edge: CalleeEdge) -> CalleeEdgeDedup {
   }
 }
 
-fn collect_callee_edges_into(texpr: Node, acc: CalleeAccum, source_indices: Map<String, NewlineIndex>) -> CalleeAccum {
+fn collect_callee_edges_into(texpr: v1.std.core.Node, acc: CalleeAccum, source_indices: Map<String, v1.std.core.NewlineIndex>) -> CalleeAccum {
   let this_acc = match texpr.expr_data {
-    ExprCall { call_semantics: cs, descent_evidence: _ } =>
-      let edge = callee_edge_of_semantics(cs: cs, spelling: expr_call_func_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span)
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      let edge = callee_edge_of_semantics(cs: cs, spelling: v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span)
       match callee_edge_dedup_key(edge: edge) {
         NotTracked => acc
         Tracked { key: key } =>
-          if emit_map_has(m: acc.seen, key: key) { acc }
+          if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: key) { acc }
           else { CalleeAccum { seen: map_insert(acc.seen, key, true), result: list_push(acc.result, edge) } }
       }
     _ => acc
@@ -161,7 +131,7 @@ fn collect_callee_edges_into(texpr: Node, acc: CalleeAccum, source_indices: Map<
   result
 }
 
-fn collect_callee_edges(texpr: Node, source_indices: Map<String, NewlineIndex>) -> List<CalleeEdge> {
+fn collect_callee_edges(texpr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<CalleeEdge> {
   let result = collect_callee_edges_into(texpr: texpr, acc: CalleeAccum { seen: empty_map(), result: [] }, source_indices: source_indices)
   result.result
 }
@@ -170,7 +140,7 @@ fn push_callee_edge_unique(acc: CalleeAccum, edge: CalleeEdge) -> CalleeAccum {
   match callee_edge_dedup_key(edge: edge) {
     NotTracked => acc
     Tracked { key: key } =>
-      if emit_map_has(m: acc.seen, key: key) { acc }
+      if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: key) { acc }
       else { CalleeAccum { seen: map_insert(acc.seen, key, true), result: list_push(acc.result, edge) } }
   }
 }
@@ -186,7 +156,7 @@ type AuthorityFindingAccum {
   result: List<EffectIncompleteness>
 }
 
-fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
+fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> List<EffectIncompleteness> {
   let callers = map_keys(derived)
   let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
   let walked = fold(callers, init: seeded, f: (acc, caller) =>
@@ -195,8 +165,8 @@ fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, regis
       Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
         match edge {
           ResolvedCallee { identity: authority, call_site: call_site } =>
-            let key = callable_identity(id: authority)
-            if emit_map_has(m: a.seen, key: key) { a }
+            let key = v1.std.core.callable_identity(id: authority)
+            if v1.compiler.infer_types.emit_map_has(m: a.seen, key: key) { a }
             else {
               let found = match map_get(registry, key: key) {
                 Present { value: _ } =>
@@ -214,7 +184,7 @@ fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, regis
   walked.result
 }
 
-fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
+fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> List<EffectIncompleteness> {
   let callers = map_keys(derived)
   let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
   let walked = fold(callers, init: seeded, f: (acc, caller) =>
@@ -223,8 +193,8 @@ fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>
       Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
         match edge {
           ResolvedCallee { identity: authority, call_site: call_site } =>
-            let key = callable_identity(id: authority)
-            if emit_map_has(m: a.seen, key: key) { a }
+            let key = v1.std.core.callable_identity(id: authority)
+            if v1.compiler.infer_types.emit_map_has(m: a.seen, key: key) { a }
             else {
               let found = match map_get(registry, key: key) {
                 Present { value: info } =>
@@ -246,7 +216,7 @@ fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>
 }
 
 type ItemCallees {
-  item_identity: DeclaredCallableIdentity
+  item_identity: v1.std.core.DeclaredCallableIdentity
   has_body: Bool
   called: List<CalleeEdge>
 }
@@ -255,17 +225,17 @@ type ModuleCallees {
   items: List<ItemCallees>
 }
 
-fn item_callees_for(m: TypedModule, module_name: String, item: Node, derived: Map<String, List<CalleeEdge>>) -> ItemCallees {
-  let item_identity = DeclaredCallableIdentity {
+fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String, item: v1.std.core.Node, derived: Map<String, List<CalleeEdge>>) -> ItemCallees {
+  let item_identity = v1.std.core.DeclaredCallableIdentity {
     owner_module_path: module_name,
-    decl_name: authored_name_at(source_indices: m.type_env.source_indices, node: item)
+    decl_name: v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: item)
   }
   let has_no_body = item.body == none
   if has_no_body {
     ItemCallees { item_identity: item_identity, has_body: false, called: [] }
   } else {
     let own = collect_callee_edges(texpr: item.body.value, source_indices: m.type_env.source_indices)
-    let derived_for_item = match map_get(derived, callable_identity(id: item_identity)) {
+    let derived_for_item = match map_get(derived, v1.std.core.callable_identity(id: item_identity)) {
       Absent => []
       Present { value: edges } => edges
     }
@@ -277,18 +247,18 @@ fn item_callees_for(m: TypedModule, module_name: String, item: Node, derived: Ma
   }
 }
 
-fn build_module_callees(modules: List<TypedModule>, derived: Map<String, List<CalleeEdge>>) -> List<ModuleCallees> {
+fn build_module_callees(modules: List<v1.compiler.infer_items.TypedModule>, derived: Map<String, List<CalleeEdge>>) -> List<ModuleCallees> {
   modules |> map(m =>
-    let module_name = authored_name_at(source_indices: m.type_env.source_indices, node: m.module)
+    let module_name = v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: m.module)
     ModuleCallees { items: m.items |> map(item => item_callees_for(m: m, module_name: module_name, item: item, derived: derived)) }
   )
 }
 
-fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry: Map<String, ItemInfo>) -> Map<String, ItemInfo> {
+fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Map<String, v1.compiler.infer_items.ItemInfo> {
   module_callees |> fold(init: registry, f: (reg, m) =>
     m.items |> fold(init: reg, f: (reg2, entry) =>
     let item_identity = entry.item_identity
-    match map_get(reg2, callable_identity(id: item_identity)) {
+    match map_get(reg2, v1.std.core.callable_identity(id: item_identity)) {
       Present { value: info } =>
         let has_no_body = !entry.has_body
         if has_no_body { reg2 }
@@ -297,7 +267,7 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
           let extra = called |> flat_map(edge =>
             match edge {
               ResolvedCallee { identity: callee_identity, call_site: _ } =>
-                match map_get(reg2, callable_identity(id: callee_identity)) {
+                match map_get(reg2, v1.std.core.callable_identity(id: callee_identity)) {
                   Present { value: callee_info } => callee_info.service_names
                   Absent => []
                 }
@@ -312,13 +282,13 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
             result: info.service_names
           }
           let merged = (extra |> fold(init: seeded, f: (acc, svc) =>
-            if emit_map_has(m: acc.seen, key: svc) { acc }
+            if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: svc) { acc }
             else { UniqueAccum { seen: map_insert(acc.seen, svc, true), result: list_push(acc.result, svc) } }
           )).result
           let same_count = merged |> count == info.service_names |> count
           if same_count { reg2 }
           else {
-            map_insert(reg2, callable_identity(id: item_identity), ItemInfo {
+            map_insert(reg2, v1.std.core.callable_identity(id: item_identity), v1.compiler.infer_items.ItemInfo {
               name: info.name,
               module_name: info.module_name,
               kind: info.kind,
@@ -335,22 +305,22 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
   ))
 }
 
-fn total_service_count(registry: Map<String, ItemInfo>) -> Int {
+fn total_service_count(registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Int {
   map_values(registry) |> fold(init: 0, f: (acc, info) => acc + info.service_names |> count)
 }
 
 type ServiceEffectAnalysis
-  = EffectsComplete { registry: Map<String, ItemInfo> }
-  | EffectsIncomplete { partial: Map<String, ItemInfo>, causes: List<EffectIncompleteness> }
+  = EffectsComplete { registry: Map<String, v1.compiler.infer_items.ItemInfo> }
+  | EffectsIncomplete { partial: Map<String, v1.compiler.infer_items.ItemInfo>, causes: List<EffectIncompleteness> }
 
 type EffectIncompleteness
-  = UnresolvedCalleeEdge { item_identity: DeclaredCallableIdentity, spelling: String, call_site: SourceSpan }
+  = UnresolvedCalleeEdge { item_identity: v1.std.core.DeclaredCallableIdentity, spelling: String, call_site: std.types.SourceSpan }
   | ExpansionBudgetExhausted { remaining_delta: Int }
-  | ResolvedCalleeRegistryRowAbsent { caller: DeclaredCallableIdentity, callee: DeclaredCallableIdentity, call_site: SourceSpan }
-  | FunctionValueEffectsUnresolved { caller: DeclaredCallableIdentity, call_site: SourceSpan }
-  | LocalBindingEffectsUnresolved { caller: DeclaredCallableIdentity, name: String, call_site: SourceSpan }
-  | AdmittedKeyAuthorityUngrounded { authority: DeclaredCallableIdentity, call_site: SourceSpan }
-  | AdmittedKeyAuthorityNotEffectFree { authority: DeclaredCallableIdentity, service: String, call_site: SourceSpan }
+  | ResolvedCalleeRegistryRowAbsent { caller: v1.std.core.DeclaredCallableIdentity, callee: v1.std.core.DeclaredCallableIdentity, call_site: std.types.SourceSpan }
+  | FunctionValueEffectsUnresolved { caller: v1.std.core.DeclaredCallableIdentity, call_site: std.types.SourceSpan }
+  | LocalBindingEffectsUnresolved { caller: v1.std.core.DeclaredCallableIdentity, name: String, call_site: std.types.SourceSpan }
+  | AdmittedKeyAuthorityUngrounded { authority: v1.std.core.DeclaredCallableIdentity, call_site: std.types.SourceSpan }
+  | AdmittedKeyAuthorityNotEffectFree { authority: v1.std.core.DeclaredCallableIdentity, service: String, call_site: std.types.SourceSpan }
 
 fn unresolved_callee_edges(module_callees: List<ModuleCallees>) -> List<EffectIncompleteness> {
   module_callees |> flat_map(m =>
@@ -369,10 +339,10 @@ fn unresolved_callee_edges(module_callees: List<ModuleCallees>) -> List<EffectIn
   )
 }
 
-fn unjoinable_callee_edges(module_callees: List<ModuleCallees>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
+fn unjoinable_callee_edges(module_callees: List<ModuleCallees>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> List<EffectIncompleteness> {
   module_callees |> flat_map(m =>
     m.items |> flat_map(entry =>
-      match map_get(registry, callable_identity(id: entry.item_identity)) {
+      match map_get(registry, v1.std.core.callable_identity(id: entry.item_identity)) {
         Absent => []
         Present { value: _ } =>
           if !entry.has_body { [] }
@@ -380,7 +350,7 @@ fn unjoinable_callee_edges(module_callees: List<ModuleCallees>, registry: Map<St
             entry.called |> flat_map(edge =>
               match edge {
                 ResolvedCallee { identity: callee_identity, call_site: call_site } =>
-                  match map_get(registry, callable_identity(id: callee_identity)) {
+                  match map_get(registry, v1.std.core.callable_identity(id: callee_identity)) {
                     Present { value: _ } => []
                     Absent => [ResolvedCalleeRegistryRowAbsent { caller: entry.item_identity, callee: callee_identity, call_site: call_site }]
                   }
@@ -396,7 +366,7 @@ fn unjoinable_callee_edges(module_callees: List<ModuleCallees>, registry: Map<St
   )
 }
 
-fn expand_transitive_services_loop(module_callees: List<ModuleCallees>, registry: Map<String, ItemInfo>, remaining_passes: Int, before: Int) -> ServiceEffectAnalysis {
+fn expand_transitive_services_loop(module_callees: List<ModuleCallees>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, remaining_passes: Int, before: Int) -> ServiceEffectAnalysis {
   let next = expand_transitive_services_once(module_callees: module_callees, registry: registry)
   let after = total_service_count(registry: next)
   if before == after {
@@ -411,7 +381,7 @@ fn expand_transitive_services_loop(module_callees: List<ModuleCallees>, registry
   }
 }
 
-fn expansion_pass_bound(registry: Map<String, ItemInfo>) -> Int {
+fn expansion_pass_bound(registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Int {
   let item_count = registry |> map_keys |> count
   let distinct_service_keys = registry |> map_keys |> fold(init: empty_map(), f: (acc, key) =>
     match map_get(registry, key) {
@@ -423,7 +393,7 @@ fn expansion_pass_bound(registry: Map<String, ItemInfo>) -> Int {
   item_count * (distinct_service_keys |> map_keys |> count) + 1
 }
 
-fn expand_transitive_services(modules: List<TypedModule>, registry: Map<String, ItemInfo>, derived: Map<String, List<CalleeEdge>>) -> ServiceEffectAnalysis {
+fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, derived: Map<String, List<CalleeEdge>>) -> ServiceEffectAnalysis {
   let module_callees = build_module_callees(modules: modules, derived: derived)
   let unresolved = concat(
     concat(
@@ -446,33 +416,33 @@ fn expand_transitive_services(modules: List<TypedModule>, registry: Map<String, 
   }
 }
 
-fn check_service_field_access_node(base_type: Node, field: String, service_registry: Map<String, List<OpEntry>>, source_indices: Map<String, NewlineIndex>) -> Node? {
-  if base_type.connective == NoConnective && base_type.children |> count == 0 {
-    let path = concat(authored_name_at(source_indices: source_indices, node: base_type), ".", field)
+fn check_service_field_access_node(base_type: v1.std.core.Node, field: String, service_registry: Map<String, List<OpEntry>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  if base_type.connective == v1.std.core.NoConnective && base_type.children |> count == 0 {
+    let path = concat(v1.std.core.authored_name_at(source_indices: source_indices, node: base_type), ".", field)
     match map_get(service_registry, path) {
-      Present { value: _ } => Present { value: nominal_type_ref(name: path) }
+      Present { value: _ } => Present { value: v1.compiler.infer_types.nominal_type_ref(name: path) }
       Absent => none
     }
   } else { none }
 }
 
-fn check_service_method_call_node(receiver_type: Node, method: String, service_registry: Map<String, List<OpEntry>>, source_indices: Map<String, NewlineIndex>) -> ServiceMethodResult? {
-  if receiver_type.connective == NoConnective && receiver_type.children |> count == 0 {
-    match map_get(service_registry, authored_name_at(source_indices: source_indices, node: receiver_type)) {
+fn check_service_method_call_node(receiver_type: v1.std.core.Node, method: String, service_registry: Map<String, List<OpEntry>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ServiceMethodResult? {
+  if receiver_type.connective == v1.std.core.NoConnective && receiver_type.children |> count == 0 {
+    match map_get(service_registry, v1.std.core.authored_name_at(source_indices: source_indices, node: receiver_type)) {
       Present { value: ops } =>
         let matching = ops |> filter(op => op.name == method)
         match matching |> first {
           Present { value: op } =>
             if op.outputs |> count == 0 {
-              Present { value: ServiceMethodResult { result_type: unit_type, op_params: op.params, rest: op.rest } }
+              Present { value: ServiceMethodResult { result_type: v1.std.core.unit_type, op_params: op.params, rest: op.rest } }
             } else {
               Present { value: ServiceMethodResult {
-                result_type: Node {
+                result_type: v1.std.core.Node {
                   ident: Absent,
-                  occurrence_identity: OccurrenceSynthetic, name: "", span: no_span(), ident_span: none,
-                  children: map(op.outputs, f => Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: f.name, span: f.span, ident_span: f.ident_span, children: [], connective: NoConnective, params: [], inferred: Present { value: Resolved { node: param_node_type_expr(n: f) } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }),
-                  connective: Conj,
-                  params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+                  occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none,
+                  children: map(op.outputs, f => v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: f.name, span: f.span, ident_span: f.ident_span, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: v1.std.core.param_node_type_expr(n: f) } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }),
+                  connective: v1.std.core.Conj,
+                  params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
                 },
                 op_params: op.params,
                 rest: op.rest
@@ -485,40 +455,40 @@ fn check_service_method_call_node(receiver_type: Node, method: String, service_r
   } else { none }
 }
 
-fn service_operation_is_rest(op: Node, service: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn service_operation_is_rest(op: v1.std.core.Node, service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match op.transport {
-    Present { value: t } => is_rest_transport(t: t, source_indices: source_indices)
+    Present { value: t } => v1.std.core.is_rest_transport(t: t, source_indices: source_indices)
     Absent => match service.transport {
-      Present { value: t } => is_rest_transport(t: t, source_indices: source_indices)
+      Present { value: t } => v1.std.core.is_rest_transport(t: t, source_indices: source_indices)
       Absent => false
     }
   }
 }
 
-fn service_operation_items(service: Node) -> List<Node> { service.children }
+fn service_operation_items(service: v1.std.core.Node) -> List<v1.std.core.Node> { service.children }
 
 type ServiceEndpointSupply
   = EndpointNotDeclared
   | EndpointLiteral { value: String }
-  | EndpointOperationParameter { name: String, declared_type: Node }
+  | EndpointOperationParameter { name: String, declared_type: v1.std.core.Node }
   | EndpointModuleDataLiteral { name: String, value: String }
   | EndpointModuleExpression
   | EndpointParameterNameUnbound
 
-fn operation_input_string_type(op: Node, name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match op.params |> filter(p => param_node_name_at(n: p, source_indices: source_indices) == name) |> first() {
+fn operation_input_string_type(op: v1.std.core.Node, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  match op.params |> filter(p => v1.std.core.param_node_name_at(n: p, source_indices: source_indices) == name) |> first() {
     Present { value: p } =>
-      let declared = param_node_type_expr(n: p)
-      if type_is_kernel_string(t: declared, source_indices: source_indices) { Present { value: declared } } else { none }
+      let declared = v1.std.core.param_node_type_expr(n: p)
+      if v1.compiler.infer_types.type_is_kernel_string(t: declared, source_indices: source_indices) { Present { value: declared } } else { none }
     Absent => none
   }
 }
 
-fn service_data_values(items: List<Node>) -> List<Node> {
-  items |> filter(i => i.module_item_kind == ModuleItemDataValue)
+fn service_data_values(items: List<v1.std.core.Node>) -> List<v1.std.core.Node> {
+  items |> filter(i => i.module_item_kind == v1.std.core.ModuleItemDataValue)
 }
 
-fn service_endpoint_answer(service: Node, operations: List<Node>, data_values: List<Node>, imported_data_values: List<Node>, source_indices: Map<String, NewlineIndex>) -> ServiceEndpointSupply {
+fn service_endpoint_answer(service: v1.std.core.Node, operations: List<v1.std.core.Node>, data_values: List<v1.std.core.Node>, imported_data_values: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ServiceEndpointSupply {
   let probe_name = endpoint_reader_probe_name(service: service, source_indices: source_indices)
   let rest_total = count(operations |> filter(op => service_operation_is_rest(op: op, service: service, source_indices: source_indices)))
   let rest_unbound = count(operations |> filter(op => service_operation_is_rest(op: op, service: service, source_indices: source_indices) && operation_input_string_type(op: op, name: probe_name, source_indices: source_indices) == none))
@@ -534,51 +504,51 @@ fn service_endpoint_answer(service: Node, operations: List<Node>, data_values: L
   )
 }
 
-fn endpoint_reader_probe_name(service: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  match service_config_endpoint(n: service, source_indices: source_indices) {
+fn endpoint_reader_probe_name(service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  match v1.std.core.service_config_endpoint(n: service, source_indices: source_indices) {
     Absent => ""
     Present { value: endpoint_node } =>
       match endpoint_node.expr_data {
-        ExprVar { binding_kind: _ } => expr_var_name_at(texpr: endpoint_node, source_indices: source_indices)
+        v1.std.core.ExprVar { binding_kind: _ } => v1.std.core.expr_var_name_at(texpr: endpoint_node, source_indices: source_indices)
         _ => ""
       }
   }
 }
 
-fn module_data_string_literal(data_values: List<Node>, imported_data_values: List<Node>, name: String, source_indices: Map<String, NewlineIndex>) -> String? {
-  match data_values |> filter(d => authored_name_at(source_indices: source_indices, node: d) == name) |> first() {
+fn module_data_string_literal(data_values: List<v1.std.core.Node>, imported_data_values: List<v1.std.core.Node>, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  match data_values |> filter(d => v1.std.core.authored_name_at(source_indices: source_indices, node: d) == name) |> first() {
     Present { value: d } => data_string_literal_text(d: d)
     Absent => imported_data_string_literal(imported_data_values: imported_data_values, name: name, source_indices: source_indices)
   }
 }
 
-fn imported_data_string_literal(imported_data_values: List<Node>, name: String, source_indices: Map<String, NewlineIndex>) -> String? {
-  match imported_data_values |> filter(d => authored_name_at(source_indices: source_indices, node: d) == name) |> first() {
+fn imported_data_string_literal(imported_data_values: List<v1.std.core.Node>, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  match imported_data_values |> filter(d => v1.std.core.authored_name_at(source_indices: source_indices, node: d) == name) |> first() {
     Present { value: d } => data_string_literal_text(d: d)
     Absent => none
   }
 }
 
-fn data_string_literal_text(d: Node) -> String? {
+fn data_string_literal_text(d: v1.std.core.Node) -> String? {
   match d.body {
     Present { value: v } =>
       match v.expr_data {
-        ExprLiteral { value: LitStr { value: text } } => if text == "" { none } else { Present { value: text } }
+        v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: text } } => if text == "" { none } else { Present { value: text } }
         _ => none
       }
     Absent => none
   }
 }
 
-fn service_endpoint_supply(service: Node, operations: List<Node>, has_rest_operations: Bool, has_unbound_inputs: Bool, binds_in_no_operation: Bool, data_values: List<Node>, imported_data_values: List<Node>, source_indices: Map<String, NewlineIndex>) -> ServiceEndpointSupply {
-  match service_config_endpoint(n: service, source_indices: source_indices) {
+fn service_endpoint_supply(service: v1.std.core.Node, operations: List<v1.std.core.Node>, has_rest_operations: Bool, has_unbound_inputs: Bool, binds_in_no_operation: Bool, data_values: List<v1.std.core.Node>, imported_data_values: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ServiceEndpointSupply {
+  match v1.std.core.service_config_endpoint(n: service, source_indices: source_indices) {
     Absent => EndpointNotDeclared
     Present { value: endpoint_node } =>
       match endpoint_node.expr_data {
-        ExprLiteral { value: LitStr { value: text } } =>
+        v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: text } } =>
           if text == "" { EndpointNotDeclared } else { EndpointLiteral { value: text } }
-        ExprVar { binding_kind: _ } =>
-          let name = expr_var_name_at(texpr: endpoint_node, source_indices: source_indices)
+        v1.std.core.ExprVar { binding_kind: _ } =>
+          let name = v1.std.core.expr_var_name_at(texpr: endpoint_node, source_indices: source_indices)
           if has_rest_operations == false {
             match module_data_string_literal(data_values: data_values, imported_data_values: imported_data_values, name: name, source_indices: source_indices) {
               Present { value: text } => EndpointModuleDataLiteral { name: name, value: text }
@@ -608,6 +578,6 @@ fn service_endpoint_supply(service: Node, operations: List<Node>, has_rest_opera
   }
 }
 
-fn service_op_entry(child: Node, service: Node, source_indices: Map<String, NewlineIndex>) -> OpEntry {
-  OpEntry { name: authored_name_at(source_indices: source_indices, node: child), outputs: inferred_to_outputs(inferred: child.inferred, span: child.span, source_indices: source_indices), params: child.params, rest: service_operation_is_rest(op: child, service: service, source_indices: source_indices) }
+fn service_op_entry(child: v1.std.core.Node, service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> OpEntry {
+  OpEntry { name: v1.std.core.authored_name_at(source_indices: source_indices, node: child), outputs: v1.compiler.infer_items.inferred_to_outputs(inferred: child.inferred, span: child.span, source_indices: source_indices), params: child.params, rest: service_operation_is_rest(op: child, service: service, source_indices: source_indices) }
 }

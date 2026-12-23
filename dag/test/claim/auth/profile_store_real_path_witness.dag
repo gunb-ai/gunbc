@@ -1,124 +1,105 @@
 module test.claim.auth.profile_store_real_path_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { String, FilePath, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.auth.session { AuthenticatedSession, AuthMethodGoogleOidc, SessionClientTrackerWeb, CsrfToken, SessionProfile }
-import gunbc.principal_projection { PrincipalRef, principal_ref_eq }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardObserveOnly, DashboardLocalProvision }
-import gunbc.auth.profile_store_root { ProfileStoreReading, ProfileStoreReady, ProfileStoreUnready, profile_store, profile_store_slots_path }
-import gunbc.auth.profile_projection {
-  PrincipalProfile,
-  ProfileStoreUpsert, ProfileStoreUpserted, ProfileStoreUpsertRefused,
-  ProfileStoreReadAll, ProfileStoreRead, ProfileStoreUnread,
-  profile_store_upsert_from_session, profile_store_read_all, profile_store_roster,
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ps_with_temp_dir(scenario: fn(FilePath) -> ProcessExit) -> ProcessExit {
-  let dir = shell.Mktemp.Dir()
-  if !dir.success { exit_failure(reason: "the fixture directory could not be created") } else {
+fn ps_with_temp_dir(scenario: fn(std.types.FilePath) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  if !dir.success { std.process.exit_failure(reason: "the fixture directory could not be created") } else {
     let observed = scenario(dir.path)
-    let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
     match observed {
-      ExitSuccess => if cleaned.success { ExitSuccess } else { exit_failure(reason: "the fixture directory could not be removed") }
-      ExitFailure { code: _, reason: _ } => observed
+      std.process.ExitSuccess => if cleaned.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: "the fixture directory could not be removed") }
+      std.process.ExitFailure { code: _, reason: _ } => observed
     }
   }
 }
 
-fn ps_instance(dir: FilePath) -> HostDashboardInstance {
-  isolated_dashboard_instance(deployment: deployment_id(name: "profile-store-fixture" as NonEmptyStr), instance_id: "profile-store-fixture", stage: Dev, layout: srv1_host_layout(), root: dir,
-    serve_function: "unused", listen_port: 18746, source_anchor_ref: "refs/heads/fixture", actuation: DashboardObserveOnly, actuator_host: srv1_host_layout().host_identity)
+fn ps_instance(dir: std.types.FilePath) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(deployment: gunbc.deployment_risk.deployment_id(name: "profile-store-fixture" as std.types.NonEmptyStr), instance_id: "profile-store-fixture", stage: gunbc.roadmap.roadmap_deployment_stage.Dev, layout: gunbc.host.host_layout.srv1_host_layout(), root: dir,
+    serve_function: "unused", listen_port: 18746, source_anchor_ref: "refs/heads/fixture", actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly, actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity)
 }
 
-fn ps_store_dir(dir: FilePath) -> FilePath {
-  profile_store_slots_path(instance: ps_instance(dir: dir))
+fn ps_store_dir(dir: std.types.FilePath) -> std.types.FilePath {
+  gunbc.auth.profile_store_root.profile_store_slots_path(instance: ps_instance(dir: dir))
 }
 
-fn ps_store(dir: FilePath) -> ProfileStoreReading {
-  let made = shell.Mkdir.Parents(path: ps_store_dir(dir: dir))
-  profile_store(instance: ps_instance(dir: dir))
+fn ps_store(dir: std.types.FilePath) -> gunbc.auth.profile_store_root.ProfileStoreReading {
+  let made = extdeps.shell.shell.Mkdir.Parents(path: ps_store_dir(dir: dir))
+  gunbc.auth.profile_store_root.profile_store(instance: ps_instance(dir: dir))
 }
 
-fn ps_principal() -> PrincipalRef {
-  PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "profile-store-witness" }
+fn ps_principal() -> gunbc.principal_projection.PrincipalRef {
+  gunbc.principal_projection.PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "profile-store-witness" }
 }
 
-fn ps_session(name: String, authenticated_at: String) -> AuthenticatedSession {
-  AuthenticatedSession {
-    session_id: "profile-store-witness" as NonEmptyStr,
+fn ps_session(name: String, authenticated_at: String) -> gunbc.auth.session.AuthenticatedSession {
+  gunbc.auth.session.AuthenticatedSession {
+    session_id: "profile-store-witness" as std.types.NonEmptyStr,
     principal: ps_principal(),
     authenticated_at: authenticated_at,
     expires_at: "2026-10-01T00:00:00Z",
-    auth_method: AuthMethodGoogleOidc,
-    client: SessionClientTrackerWeb,
-    csrf: CsrfToken { token: "profile-store-witness-csrf" as NonEmptyStr },
-    profile: SessionProfile { picture: none, name: Present { value: name }, email: none },
+    auth_method: gunbc.auth.session.AuthMethodGoogleOidc,
+    client: gunbc.auth.session.SessionClientTrackerWeb,
+    csrf: gunbc.auth.session.CsrfToken { token: "profile-store-witness-csrf" as std.types.NonEmptyStr },
+    profile: gunbc.auth.session.SessionProfile { picture: none, name: std.optional.Present { value: name }, email: none },
   }
 }
 
-fn ps_upserted(u: ProfileStoreUpsert) -> ProcessExit {
+fn ps_upserted(u: gunbc.auth.profile_projection.ProfileStoreUpsert) -> std.process.ProcessExit {
   match u {
-    ProfileStoreUpserted { principal: p } => if principal_ref_eq(a: p, b: ps_principal()) { ExitSuccess } else { exit_failure(reason: "the upsert answered a different principal") }
-    ProfileStoreUpsertRefused { step: s, reason: r } => exit_failure(reason: join(["the upsert refused at ", s, ": ", r], ""))
+    gunbc.auth.profile_projection.ProfileStoreUpserted { principal: p } => if gunbc.principal_projection.principal_ref_eq(a: p, b: ps_principal()) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "the upsert answered a different principal") }
+    gunbc.auth.profile_projection.ProfileStoreUpsertRefused { step: s, reason: r } => std.process.exit_failure(reason: join(["the upsert refused at ", s, ": ", r], ""))
   }
 }
 
-fn ps_profile_is(p: PrincipalProfile, name: String) -> Bool {
-  principal_ref_eq(a: p.principal, b: ps_principal())
-    && (match p.name { Present { value: n } => n == name, Absent => false })
+fn ps_profile_is(p: gunbc.auth.profile_projection.PrincipalProfile, name: String) -> Bool {
+  gunbc.principal_projection.principal_ref_eq(a: p.principal, b: ps_principal())
+    && (match p.name { std.optional.Present { value: n } => n == name, std.optional.Absent => false })
 }
 
-fn ps_read_exactly_one(r: ProfileStoreReadAll, name: String) -> ProcessExit {
+fn ps_read_exactly_one(r: gunbc.auth.profile_projection.ProfileStoreReadAll, name: String) -> std.process.ProcessExit {
   match r {
-    ProfileStoreUnread { step: s, reason: why } => exit_failure(reason: join(["the read-all refused at ", s, ": ", why], ""))
-    ProfileStoreRead { profiles: ps, skipped: sk } =>
-      if count(ps) == 1 && count(sk) == 0 && (match ps.first() { Present { value: p } => ps_profile_is(p: p, name: name), Absent => false }) { ExitSuccess }
-      else { exit_failure(reason: "the read-all did not return exactly the one upserted profile with nothing skipped") }
+    gunbc.auth.profile_projection.ProfileStoreUnread { step: s, reason: why } => std.process.exit_failure(reason: join(["the read-all refused at ", s, ": ", why], ""))
+    gunbc.auth.profile_projection.ProfileStoreRead { profiles: ps, skipped: sk } =>
+      if count(ps) == 1 && count(sk) == 0 && (match ps.first() { std.optional.Present { value: p } => ps_profile_is(p: p, name: name), std.optional.Absent => false }) { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: "the read-all did not return exactly the one upserted profile with nothing skipped") }
   }
 }
 
-fn ps_upsert_then_read(dir: FilePath, name: String) -> ProcessExit {
+fn ps_upsert_then_read(dir: std.types.FilePath, name: String) -> std.process.ProcessExit {
   match ps_store(dir: dir) {
-    ProfileStoreUnready { detail: d } => exit_failure(reason: join(["the profile store mint refused over the fixture tree: ", d], ""))
-    ProfileStoreReady { store: st } =>
-      match ps_upserted(u: profile_store_upsert_from_session(store: st, session: ps_session(name: name, authenticated_at: "2026-09-30T00:00:00Z"))) {
-        ExitSuccess => ps_read_exactly_one(r: profile_store_read_all(store: st), name: name)
-        ExitFailure { code: c, reason: r } => ExitFailure { code: c, reason: r }
+    gunbc.auth.profile_store_root.ProfileStoreUnready { detail: d } => std.process.exit_failure(reason: join(["the profile store mint refused over the fixture tree: ", d], ""))
+    gunbc.auth.profile_store_root.ProfileStoreReady { store: st } =>
+      match ps_upserted(u: gunbc.auth.profile_projection.profile_store_upsert_from_session(store: st, session: ps_session(name: name, authenticated_at: "2026-09-30T00:00:00Z"))) {
+        std.process.ExitSuccess => ps_read_exactly_one(r: gunbc.auth.profile_projection.profile_store_read_all(store: st), name: name)
+        std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
       }
   }
 }
 
-test fn profile_store_read_all_returns_the_upserted_profile_by_real_execution() -> ProcessExit {
+test fn profile_store_read_all_returns_the_upserted_profile_by_real_execution() -> std.process.ProcessExit {
   ps_with_temp_dir(scenario: fn(dir) { ps_upsert_then_read(dir: dir, name: "Ada Witness") })
 }
 
-test fn profile_store_read_all_ignores_a_non_json_entry_by_real_execution() -> ProcessExit {
+test fn profile_store_read_all_ignores_a_non_json_entry_by_real_execution() -> std.process.ProcessExit {
   ps_with_temp_dir(scenario: fn(dir) {
-    let made = shell.Mkdir.Parents(path: ps_store_dir(dir: dir))
-    let stray = Filesystem.Write(path: concat(ps_store_dir(dir: dir) as String, "/README.txt"), content: "not a profile")
-    if !(made.success && stray.success) { exit_failure(reason: "the stray entry could not be planted") }
+    let made = extdeps.shell.shell.Mkdir.Parents(path: ps_store_dir(dir: dir))
+    let stray = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(ps_store_dir(dir: dir) as String, "/README.txt"), content: "not a profile")
+    if !(made.success && stray.success) { std.process.exit_failure(reason: "the stray entry could not be planted") }
     else { ps_upsert_then_read(dir: dir, name: "Ada Witness") }
   })
 }
 
-test fn profile_store_read_all_of_a_missing_directory_is_unread_at_list_by_real_execution() -> ProcessExit {
+test fn profile_store_read_all_of_a_missing_directory_is_unread_at_list_by_real_execution() -> std.process.ProcessExit {
   ps_with_temp_dir(scenario: fn(dir) {
-    let reading = profile_store(instance: ps_instance(dir: dir))
+    let reading = gunbc.auth.profile_store_root.profile_store(instance: ps_instance(dir: dir))
     match reading {
-      ProfileStoreReady { store: _ } => exit_failure(reason: "the profile store minted over a directory that does not exist")
-      ProfileStoreUnready { detail: _ } =>
-        match profile_store_roster(reading: reading) {
-          ProfileStoreUnread { step: s, reason: _ } => if s == "list" { ExitSuccess } else { exit_failure(reason: join(["the roster refused at ", s, ", not at list"], "")) }
-          ProfileStoreRead { profiles: _, skipped: _ } => exit_failure(reason: "the roster over a refused mint answered a roster")
+      gunbc.auth.profile_store_root.ProfileStoreReady { store: _ } => std.process.exit_failure(reason: "the profile store minted over a directory that does not exist")
+      gunbc.auth.profile_store_root.ProfileStoreUnready { detail: _ } =>
+        match gunbc.auth.profile_projection.profile_store_roster(reading: reading) {
+          gunbc.auth.profile_projection.ProfileStoreUnread { step: s, reason: _ } => if s == "list" { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["the roster refused at ", s, ", not at list"], "")) }
+          gunbc.auth.profile_projection.ProfileStoreRead { profiles: _, skipped: _ } => std.process.exit_failure(reason: "the roster over a refused mint answered a roster")
         }
     }
   })

@@ -1,198 +1,151 @@
 module test.claim.runner.runner_slot_actuation_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List, FilePath }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words }
-import extdeps.procps.ps { ps_unit_runs_command }
-import extdeps.systemd { UnitLoadError, Failed }
-import gunbc.runner.runner_local_state { MainProcessUngrounded, NoMainProcess, StartUnread, ProcessAbsoluteStart }
-import extdeps.systemd.service_exec { ServiceResultSuccess }
-import gunbc.runner.runner_disk_reclaim { SlotActivityObservation, SlotHasLiveWorker, SlotIdle, SlotActivityUnobserved, runner_job_process_comm }
-import extdeps.systemd.systemctl { systemctl_stop_argv, systemctl_mask_argv, systemctl_unmask_verb, systemctl_enable_verb, systemctl_start_verb }
-import gunbc.fleet.fleet_posix_accounts { ci_runner_sudo_binary_path, SudoSystemctl }
-import gunbc.runner.runner_slot_actuation {
-  SlotLocalObservation, SlotLocalObserved, SlotLocalUnobserved, slot_local_observation_settled, slot_main_process_of, slot_main_process_wire,
-  SlotActuationReading,
-  DrainWaitForStop, DrainPendingJobRunningLeftUnmasked, DrainPendingStopInProgressLeftUnmasked,
-  SlotActivationPlan, ActivationAlreadyActive, ActivationSteps, ActivationRefused,
-  SlotDrainPlan, DrainAlreadyMasked, DrainSteps, DrainWaitForJob, DrainRefused,
-  slot_activation_plan, slot_activation_read_back_holds,
-  slot_drain_read_back_holds,
-  slot_drain_plan_under, NeverMaskARunningUnit,
-  slot_actuation_reading_of, slot_is_masked, slot_state_stopped,
-  slot_activity_of_listing,
-  slot_task_count_of_show,
-  slot_activity_with_task_count,
-  SlotCgroupAbsent, SlotTasks, SlotTasksUnread,
-  slot_actuation_reading_typed,
-  SlotReadingTyped, SlotReadingUnknownWord,
-  slot_actuation_argvs,
-  SlotActuationNoop, SlotActivated, SlotDrainPending, SlotActuationRefused, SlotNotInstalled,
-  SlotRetirementWithheld, SlotRetirementRefused, SlotRetirementUndecided,
-  DrainUnitNotInstalled, slot_actuation_outcome_wire,
-  slot_actuation_settled,
-  slot_activation_fresh_read_back_holds }
-import gunbc.runner.runner_retirement_causes {
-  WaitingOnReplacement, RegistrationPending, NotRegistered, NoDecisionFor,
-  HandStartedOutsideTheDerivedPopulation,
-}
-import gunbc.runner.runner_host_file_converge {
-  FleetHostFileDesired,
-  fleet_host_file_scope,
-  RunnerHostFileWithheld,
-  runner_host_cpu_dropin_gate,
-  FleetHostFilesApply,
-  ActuationAdmitted,
-}
-import gunbc.host.host_converge { gunbc_runner_per_slot_cpu_dropin_path }
-import gunbc.typed_remote_file_write { RemoteFileModeOwnerReadWriteWorldRead, NoValidation }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data slot_u: NonEmptyStr = "actions-runner@srv3-18.service" as NonEmptyStr
+data slot_u: std.types.NonEmptyStr = "actions-runner@srv3-18.service" as std.types.NonEmptyStr
 
-fn abs_na() -> ProcessAbsoluteStart { StartUnread { cause: "not under test" as NonEmptyStr } }
+fn abs_na() -> gunbc.runner.runner_local_state.ProcessAbsoluteStart { gunbc.runner.runner_local_state.StartUnread { cause: "not under test" as std.types.NonEmptyStr } }
 
-fn reading(load: String, file: String, active: String) -> SlotActuationReading {
-  match slot_actuation_reading_typed(unit: slot_u, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
-    SlotReadingTyped { reading: r } => r
-    SlotReadingUnknownWord { property: _, raw: _ } => SlotActuationReading { unit: "fixture-word-refused" as NonEmptyStr, load: UnitLoadError, file: none, active: Failed, result: ServiceResultSuccess, main_pid: NoMainProcess }
+fn reading(load: String, file: String, active: String) -> gunbc.runner.runner_slot_actuation.SlotActuationReading {
+  match gunbc.runner.runner_slot_actuation.slot_actuation_reading_typed(unit: slot_u, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
+    gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } => r
+    gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } => gunbc.runner.runner_slot_actuation.SlotActuationReading { unit: "fixture-word-refused" as std.types.NonEmptyStr, load: extdeps.systemd.UnitLoadError, file: none, active: extdeps.systemd.Failed, result: extdeps.systemd.service_exec.ServiceResultSuccess, main_pid: gunbc.runner.runner_local_state.NoMainProcess }
   }
 }
 
-fn steps_of_activation(p: SlotActivationPlan) -> List<List<String>> {
-  match p { ActivationSteps { steps: ss } => ss ActivationAlreadyActive => [] ActivationRefused { reason: _ } => [] }
+fn steps_of_activation(p: gunbc.runner.runner_slot_actuation.SlotActivationPlan) -> std.types.List<std.types.List<String>> {
+  match p { gunbc.runner.runner_slot_actuation.ActivationSteps { steps: ss } => ss gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => [] gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => [] }
 }
 
-fn steps_of_drain(p: SlotDrainPlan) -> List<List<String>> {
-  match p { DrainSteps { steps: ss } => ss DrainWaitForJob { mask: m } => m DrainWaitForStop { mask: m } => m DrainAlreadyMasked => [] DrainUnitNotInstalled => [] DrainRefused { reason: _ } => [] }
+fn steps_of_drain(p: gunbc.runner.runner_slot_actuation.SlotDrainPlan) -> std.types.List<std.types.List<String>> {
+  match p { gunbc.runner.runner_slot_actuation.DrainSteps { steps: ss } => ss gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: m } => m gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: m } => m gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => [] gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => [] gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => [] }
 }
 
 test fn a_masked_desired_slot_plans_unmask_enable_start() -> Bool {
-  steps_of_activation(p: slot_activation_plan(r: reading(load: "masked", file: "masked", active: "inactive")))
+  steps_of_activation(p: gunbc.runner.runner_slot_actuation.slot_activation_plan(r: reading(load: "masked", file: "masked", active: "inactive")))
     == [
-         [ci_runner_sudo_binary_path(b: SudoSystemctl) as String, systemctl_unmask_verb as String, slot_u as String],
-         [ci_runner_sudo_binary_path(b: SudoSystemctl) as String, systemctl_enable_verb as String, slot_u as String],
-         [ci_runner_sudo_binary_path(b: SudoSystemctl) as String, systemctl_start_verb as String, slot_u as String],
+         [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_unmask_verb as String, slot_u as String],
+         [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_enable_verb as String, slot_u as String],
+         [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_start_verb as String, slot_u as String],
        ]
-    && slot_activation_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "active"))
+    && gunbc.runner.runner_slot_actuation.slot_activation_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "active"))
 }
 
 test fn an_active_slot_is_a_noop() -> Bool {
-  match slot_activation_plan(r: reading(load: "loaded", file: "enabled", active: "active")) {
-    ActivationAlreadyActive => true
-    ActivationSteps { steps: _ } => false
-    ActivationRefused { reason: _ } => false
+  match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: reading(load: "loaded", file: "enabled", active: "active")) {
+    gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => true
+    gunbc.runner.runner_slot_actuation.ActivationSteps { steps: _ } => false
+    gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => false
   }
 }
 
 test fn activation_refuses_an_uninstalled_unit_and_a_failed_readback() -> Bool {
-  (match slot_activation_plan(r: reading(load: "not-found", file: "", active: "inactive")) {
-    ActivationRefused { reason: _ } => true
-    ActivationAlreadyActive => false
-    ActivationSteps { steps: _ } => false
+  (match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: reading(load: "not-found", file: "", active: "inactive")) {
+    gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => true
+    gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => false
+    gunbc.runner.runner_slot_actuation.ActivationSteps { steps: _ } => false
   })
-    && !slot_activation_read_back_holds(r: reading(load: "loaded", file: "masked", active: "inactive"))
-    && !slot_activation_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "failed"))
+    && !gunbc.runner.runner_slot_actuation.slot_activation_read_back_holds(r: reading(load: "loaded", file: "masked", active: "inactive"))
+    && !gunbc.runner.runner_slot_actuation.slot_activation_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "failed"))
 }
 
 test fn a_slot_running_a_job_gets_no_mask_and_no_stop() -> Bool {
-  let running = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
-  let coming_up = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "activating"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
+  let running = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  let coming_up = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "activating"), worker: gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
   (match running {
-    DrainWaitForJob { mask: m } => m == [] && !any(m, step => step == systemctl_stop_argv(unit: slot_u))
-    DrainWaitForStop { mask: _ } => false
-    DrainSteps { steps: _ } => false
-    DrainAlreadyMasked => false DrainUnitNotInstalled => false
-    DrainRefused { reason: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: m } => m == [] && !any(m, step => step == extdeps.systemd.systemctl.systemctl_stop_argv(unit: slot_u))
+    gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false
+    gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false
   })
     && (match coming_up {
-      DrainWaitForJob { mask: m } => m == []
+      gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: m } => m == []
       _ => false
     })
 }
 
 test fn an_idle_slot_is_stopped_before_it_is_masked() -> Bool {
-  steps_of_drain(p: slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, admission: NeverMaskARunningUnit {}))
-    == [systemctl_stop_argv(unit: slot_u), systemctl_mask_argv(unit: slot_u)]
-    && slot_drain_read_back_holds(r: reading(load: "masked", file: "masked", active: "inactive"))
+  steps_of_drain(p: gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {}))
+    == [extdeps.systemd.systemctl.systemctl_stop_argv(unit: slot_u), extdeps.systemd.systemctl.systemctl_mask_argv(unit: slot_u)]
+    && gunbc.runner.runner_slot_actuation.slot_drain_read_back_holds(r: reading(load: "masked", file: "masked", active: "inactive"))
 }
 
 test fn never_mask_a_running_unit_leaves_a_busy_slot_untouched_and_stops_an_idle_one_before_masking() -> Bool {
-  let busy = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
-  let stopping = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: SlotIdle, admission: NeverMaskARunningUnit {})
-  let idle = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, admission: NeverMaskARunningUnit {})
-  let stopped = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {})
-  (match busy { DrainWaitForJob { mask: m } => m == [] _ => false })
-    && (match stopping { DrainWaitForStop { mask: m } => m == [] _ => false })
-    && steps_of_drain(p: idle) == [systemctl_stop_argv(unit: slot_u), systemctl_mask_argv(unit: slot_u)]
-    && steps_of_drain(p: stopped) == [systemctl_mask_argv(unit: slot_u)]
+  let busy = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  let stopping = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  let idle = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  let stopped = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "inactive"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  (match busy { gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: m } => m == [] _ => false })
+    && (match stopping { gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: m } => m == [] _ => false })
+    && steps_of_drain(p: idle) == [extdeps.systemd.systemctl.systemctl_stop_argv(unit: slot_u), extdeps.systemd.systemctl.systemctl_mask_argv(unit: slot_u)]
+    && steps_of_drain(p: stopped) == [extdeps.systemd.systemctl.systemctl_mask_argv(unit: slot_u)]
 }
 
 test fn never_mask_a_running_unit_is_the_only_admission_and_no_leg_lands_on_a_running_unit() -> Bool {
-  let busy = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {})
-  let stopping = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: SlotIdle, admission: NeverMaskARunningUnit {})
-  let idle = slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, admission: NeverMaskARunningUnit {})
-  (match busy { DrainWaitForJob { mask: bm } => bm == [] _ => false })
-    && (match stopping { DrainWaitForStop { mask: sm } => sm == [] _ => false })
-    && steps_of_drain(p: idle) == [systemctl_stop_argv(unit: slot_u), systemctl_mask_argv(unit: slot_u)]
-    && string_contains(s: slot_actuation_outcome_wire(o: SlotDrainPending { unit: slot_u, cause: DrainPendingJobRunningLeftUnmasked }), pattern: "unmasked")
-    && string_contains(s: slot_actuation_outcome_wire(o: SlotDrainPending { unit: slot_u, cause: DrainPendingStopInProgressLeftUnmasked }), pattern: "unmasked")
+  let busy = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  let stopping = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  let idle = gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})
+  (match busy { gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: bm } => bm == [] _ => false })
+    && (match stopping { gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: sm } => sm == [] _ => false })
+    && steps_of_drain(p: idle) == [extdeps.systemd.systemctl.systemctl_stop_argv(unit: slot_u), extdeps.systemd.systemctl.systemctl_mask_argv(unit: slot_u)]
+    && string_contains(s: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: gunbc.runner.runner_slot_actuation.SlotDrainPending { unit: slot_u, cause: gunbc.runner.runner_slot_actuation.DrainPendingJobRunningLeftUnmasked }), pattern: "unmasked")
+    && string_contains(s: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: gunbc.runner.runner_slot_actuation.SlotDrainPending { unit: slot_u, cause: gunbc.runner.runner_slot_actuation.DrainPendingStopInProgressLeftUnmasked }), pattern: "unmasked")
 }
 
 test fn a_drained_slot_is_a_noop() -> Bool {
-  (match slot_drain_plan_under(r: reading(load: "masked", file: "masked", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) { DrainAlreadyMasked => true DrainUnitNotInstalled => false DrainSteps { steps: _ } => false DrainWaitForJob { mask: _ } => false DrainWaitForStop { mask: _ } => false DrainRefused { reason: _ } => false })
-    && (match slot_drain_plan_under(r: reading(load: "not-found", file: "", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) { DrainAlreadyMasked => false DrainUnitNotInstalled => true DrainSteps { steps: _ } => false DrainWaitForJob { mask: _ } => false DrainWaitForStop { mask: _ } => false DrainRefused { reason: _ } => false })
-    && steps_of_drain(p: slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {})) == [systemctl_mask_argv(unit: slot_u)]
+  (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "masked", file: "masked", active: "inactive"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) { gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => true gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false })
+    && (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "not-found", file: "", active: "inactive"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) { gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => true gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false })
+    && steps_of_drain(p: gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "inactive"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) == [extdeps.systemd.systemctl.systemctl_mask_argv(unit: slot_u)]
 }
 
 test fn an_unread_worker_refuses_and_partial_states_are_not_drained() -> Bool {
-  (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotActivityUnobserved { cause: "ps refused" as NonEmptyStr }, admission: NeverMaskARunningUnit {}) { DrainRefused { reason: _ } => true DrainSteps { steps: _ } => false DrainWaitForJob { mask: _ } => false DrainWaitForStop { mask: _ } => false DrainAlreadyMasked => false DrainUnitNotInstalled => false })
-    && !slot_drain_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "inactive"))
-    && !slot_drain_read_back_holds(r: reading(load: "masked", file: "masked", active: "active"))
-    && !slot_actuation_settled(o: SlotDrainPending { unit: slot_u, cause: DrainPendingJobRunningLeftUnmasked })
-    && slot_actuation_settled(o: SlotActuationNoop { unit: slot_u, state: "masked-and-stopped" })
+  (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: (gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "ps refused" as std.types.NonEmptyStr }), admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) { gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => true gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false })
+    && !gunbc.runner.runner_slot_actuation.slot_drain_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "inactive"))
+    && !gunbc.runner.runner_slot_actuation.slot_drain_read_back_holds(r: reading(load: "masked", file: "masked", active: "active"))
+    && !gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: gunbc.runner.runner_slot_actuation.SlotDrainPending { unit: slot_u, cause: gunbc.runner.runner_slot_actuation.DrainPendingJobRunningLeftUnmasked })
+    && gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: gunbc.runner.runner_slot_actuation.SlotActuationNoop { unit: slot_u, state: "masked-and-stopped" })
 }
 
 test fn the_job_process_is_attributed_to_its_own_unit() -> Bool {
   let listing = "actions-runner@srv3-17.service Runner.Worker\nactions-runner@srv3-18.service Runner.Listener\n- systemd\n"
-  !ps_unit_runs_command(listing: listing, unit: slot_u as String, comm: runner_job_process_comm)
-    && ps_unit_runs_command(listing: concat(listing, "actions-runner@srv3-18.service Runner.Worker\n"), unit: slot_u as String, comm: runner_job_process_comm)
+  !extdeps.procps.ps.ps_unit_runs_command(listing: listing, unit: slot_u as String, comm: gunbc.runner.runner_disk_reclaim.runner_job_process_comm)
+    && extdeps.procps.ps.ps_unit_runs_command(listing: concat(listing, "actions-runner@srv3-18.service Runner.Worker\n"), unit: slot_u as String, comm: gunbc.runner.runner_disk_reclaim.runner_job_process_comm)
 }
 
 test fn a_reading_is_joined_by_id_and_a_missing_block_is_unread() -> Bool {
   let show = "Id=actions-runner@srv3-17.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=active\nResult=success\nMainPID=4242\n\nId=actions-runner@srv3-18.service\nLoadState=masked\nUnitFileState=masked\nActiveState=inactive\nResult=success\nMainPID=0"
-  (match slot_actuation_reading_of(unit: slot_u, show_stdout: show) {
-    Present { value: res } => match res { SlotReadingTyped { reading: r } => slot_drain_read_back_holds(r: r) SlotReadingUnknownWord { property: _, raw: _ } => false }
-    Absent => false
+  (match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: slot_u, show_stdout: show) {
+    std.optional.Present { value: res } => match res { gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } => gunbc.runner.runner_slot_actuation.slot_drain_read_back_holds(r: r) gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } => false }
+    std.optional.Absent => false
   })
-    && (match slot_actuation_reading_of(unit: "actions-runner@srv3-17.service" as NonEmptyStr, show_stdout: show) {
-        Present { value: res } => match res { SlotReadingTyped { reading: r } => !slot_is_masked(r: r) && !slot_state_stopped(active: r.active) SlotReadingUnknownWord { property: _, raw: _ } => false }
-        Absent => false
+    && (match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: "actions-runner@srv3-17.service" as std.types.NonEmptyStr, show_stdout: show) {
+        std.optional.Present { value: res } => match res { gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } => !gunbc.runner.runner_slot_actuation.slot_is_masked(r: r) && !gunbc.runner.runner_slot_actuation.slot_state_stopped(active: r.active) gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } => false }
+        std.optional.Absent => false
       })
-    && (match slot_actuation_reading_of(unit: "actions-runner@srv3-19.service" as NonEmptyStr, show_stdout: show) { Present { value: _ } => false Absent => true })
+    && (match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: "actions-runner@srv3-19.service" as std.types.NonEmptyStr, show_stdout: show) { std.optional.Present { value: _ } => false std.optional.Absent => true })
 }
 
 test fn every_actuation_argv_crosses_the_ssh_edge() -> Bool {
-  all(slot_actuation_argvs(unit: slot_u), a => match portable_remote_words(raws: a) { Absent => false Present { value: _ } => true })
+  all(gunbc.runner.runner_slot_actuation.slot_actuation_argvs(unit: slot_u), a => match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: a) { std.optional.Absent => false std.optional.Present { value: _ } => true })
 }
 
-fn cpu_file() -> FleetHostFileDesired {
-  FleetHostFileDesired { subject: "runner-cpu-dropin" as NonEmptyStr, path: gunbc_runner_per_slot_cpu_dropin_path as FilePath, scope: fleet_host_file_scope, content: "[Service]\nCPUQuota=500%\n", mode: RemoteFileModeOwnerReadWriteWorldRead, validation: NoValidation }
+fn cpu_file() -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+  gunbc.runner.runner_host_file_converge.FleetHostFileDesired { subject: "runner-cpu-dropin" as std.types.NonEmptyStr, path: gunbc.host.host_converge.gunbc_runner_per_slot_cpu_dropin_path as std.types.FilePath, scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope, content: "[Service]\nCPUQuota=500%\n", mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead, validation: gunbc.typed_remote_file_write.NoValidation }
 }
 
 test fn the_cpu_dropin_waits_for_the_slot_population() -> Bool {
-  let pending = runner_host_cpu_dropin_gate(files: [cpu_file()], withheld: [], actuations: [SlotActivated { unit: slot_u }, SlotDrainPending { unit: "actions-runner@srv3-07.service" as NonEmptyStr, cause: DrainPendingJobRunningLeftUnmasked }], admission: ActuationAdmitted)
-  let settled = runner_host_cpu_dropin_gate(files: [cpu_file()], withheld: [], actuations: [SlotActivated { unit: slot_u }, SlotActuationNoop { unit: "actions-runner@srv3-07.service" as NonEmptyStr, state: "masked-and-stopped" }], admission: ActuationAdmitted)
+  let pending = gunbc.runner.runner_host_file_converge.runner_host_cpu_dropin_gate(files: [cpu_file()], withheld: [], actuations: [gunbc.runner.runner_slot_actuation.SlotActivated { unit: slot_u }, gunbc.runner.runner_slot_actuation.SlotDrainPending { unit: "actions-runner@srv3-07.service" as std.types.NonEmptyStr, cause: gunbc.runner.runner_slot_actuation.DrainPendingJobRunningLeftUnmasked }], admission: gunbc.runner.runner_host_file_converge.ActuationAdmitted)
+  let settled = gunbc.runner.runner_host_file_converge.runner_host_cpu_dropin_gate(files: [cpu_file()], withheld: [], actuations: [gunbc.runner.runner_slot_actuation.SlotActivated { unit: slot_u }, gunbc.runner.runner_slot_actuation.SlotActuationNoop { unit: "actions-runner@srv3-07.service" as std.types.NonEmptyStr, state: "masked-and-stopped" }], admission: gunbc.runner.runner_host_file_converge.ActuationAdmitted)
   length(pending.files) == 0 && length(pending.withheld) == 1
     && length(settled.files) == 1 && length(settled.withheld) == 0
 }
 
 fn refuses_word(load: String, file: String, active: String, property: String) -> Bool {
-  match slot_actuation_reading_typed(unit: slot_u, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
-    SlotReadingUnknownWord { property: p, raw: _ } => p == property
-    SlotReadingTyped { reading: _ } => false
+  match gunbc.runner.runner_slot_actuation.slot_actuation_reading_typed(unit: slot_u, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
+    gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: p, raw: _ } => p == property
+    gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: _ } => false
   }
 }
 
@@ -200,48 +153,48 @@ test fn an_unknown_systemd_word_refuses_and_is_never_planned() -> Bool {
   refuses_word(load: "loaded", file: "alias", active: "active", property: "UnitFileState")
     && refuses_word(load: "loaded", file: "enabled", active: "maintenance", property: "ActiveState")
     && refuses_word(load: "stub", file: "enabled", active: "active", property: "LoadState")
-    && (match slot_actuation_reading_typed(unit: slot_u, load_raw: "not-found", file_raw: "", active_raw: "inactive", result_raw: "success", main_pid_raw: "0") {
-      SlotReadingTyped { reading: r } =>
-        (match slot_activation_plan(r: r) { ActivationRefused { reason: _ } => true ActivationAlreadyActive => false ActivationSteps { steps: _ } => false })
-          && (match slot_drain_plan_under(r: r, worker: SlotIdle, admission: NeverMaskARunningUnit {}) { DrainAlreadyMasked => false DrainUnitNotInstalled => true DrainSteps { steps: _ } => false DrainWaitForJob { mask: _ } => false DrainWaitForStop { mask: _ } => false DrainRefused { reason: _ } => false })
-      SlotReadingUnknownWord { property: _, raw: _ } => false
+    && (match gunbc.runner.runner_slot_actuation.slot_actuation_reading_typed(unit: slot_u, load_raw: "not-found", file_raw: "", active_raw: "inactive", result_raw: "success", main_pid_raw: "0") {
+      gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } =>
+        (match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: r) { gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => true gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => false gunbc.runner.runner_slot_actuation.ActivationSteps { steps: _ } => false })
+          && (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: r, worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) { gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => true gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false })
+      gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } => false
     })
 }
 
 test fn a_static_or_linked_unit_refuses_activation() -> Bool {
-  (match slot_activation_plan(r: reading(load: "loaded", file: "static", active: "inactive")) { ActivationRefused { reason: _ } => true ActivationAlreadyActive => false ActivationSteps { steps: _ } => false })
-    && (match slot_activation_plan(r: reading(load: "loaded", file: "linked", active: "inactive")) { ActivationRefused { reason: _ } => true ActivationAlreadyActive => false ActivationSteps { steps: _ } => false })
+  (match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: reading(load: "loaded", file: "static", active: "inactive")) { gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => true gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => false gunbc.runner.runner_slot_actuation.ActivationSteps { steps: _ } => false })
+    && (match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: reading(load: "loaded", file: "linked", active: "inactive")) { gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => true gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => false gunbc.runner.runner_slot_actuation.ActivationSteps { steps: _ } => false })
 }
 
 test fn a_deactivating_slot_waits_for_its_stop_and_is_not_a_running_job() -> Bool {
-  (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) {
-    DrainWaitForStop { mask: m } => m == [] && !any(m, st => st == systemctl_stop_argv(unit: slot_u))
-    DrainWaitForJob { mask: _ } => false
-    DrainSteps { steps: _ } => false
-    DrainAlreadyMasked => false DrainUnitNotInstalled => false
-    DrainRefused { reason: _ } => false
+  (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "deactivating"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) {
+    gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: m } => m == [] && !any(m, st => st == extdeps.systemd.systemctl.systemctl_stop_argv(unit: slot_u))
+    gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false
+    gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false
   })
-    && (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotHasLiveWorker, admission: NeverMaskARunningUnit {}) {
-      DrainWaitForJob { mask: _ } => true
-      DrainWaitForStop { mask: _ } => false
-      DrainSteps { steps: _ } => false
-      DrainAlreadyMasked => false DrainUnitNotInstalled => false
-      DrainRefused { reason: _ } => false
+    && (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker, admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) {
+      gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => true
+      gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false
+      gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false
     })
 }
 
 test fn a_missing_unit_is_not_installed_not_masked() -> Bool {
-  (match slot_drain_plan_under(r: reading(load: "not-found", file: "", active: "inactive"), worker: SlotIdle, admission: NeverMaskARunningUnit {}) {
-    DrainUnitNotInstalled => true
-    DrainAlreadyMasked => false
-    DrainSteps { steps: _ } => false
-    DrainWaitForJob { mask: _ } => false
-    DrainWaitForStop { mask: _ } => false
-    DrainRefused { reason: _ } => false
+  (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "not-found", file: "", active: "inactive"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) {
+    gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => true
+    gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false
+    gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false
+    gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false
   })
-    && string_contains(s: slot_actuation_outcome_wire(o: SlotNotInstalled { unit: slot_u }), pattern: "not-installed")
-    && !string_contains(s: slot_actuation_outcome_wire(o: SlotNotInstalled { unit: slot_u }), pattern: "masked-and-stopped")
-    && slot_actuation_settled(o: SlotNotInstalled { unit: slot_u })
+    && string_contains(s: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: gunbc.runner.runner_slot_actuation.SlotNotInstalled { unit: slot_u }), pattern: "not-installed")
+    && !string_contains(s: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: gunbc.runner.runner_slot_actuation.SlotNotInstalled { unit: slot_u }), pattern: "masked-and-stopped")
+    && gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: gunbc.runner.runner_slot_actuation.SlotNotInstalled { unit: slot_u })
 }
 
 data blind_listing: String = "- Runner.Worker\n- Runner.Listener\n"
@@ -250,131 +203,131 @@ data no_cgroup_show: String = "ControlGroup=\nTasksCurrent=[not set]\n"
 data busy_show: String = "ControlGroup=/system.slice/system-actions\\x2drunner.slice/actions-runner@srv1-02.service\nTasksCurrent=7\n"
 data unset_show: String = "ControlGroup=/system.slice/system-actions\\x2drunner.slice/actions-runner@srv1-02.service\nTasksCurrent=[not set]\n"
 
-fn blind_with(show: String) -> SlotActivityObservation {
-  slot_activity_with_task_count(listing: slot_activity_of_listing(listing: blind_listing, unit: slot_u), tasks: slot_task_count_of_show(show_stdout: show))
+fn blind_with(show: String) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation {
+  gunbc.runner.runner_slot_actuation.slot_activity_with_task_count(listing: gunbc.runner.runner_slot_actuation.slot_activity_of_listing(listing: blind_listing, unit: slot_u), tasks: gunbc.runner.runner_slot_actuation.slot_task_count_of_show(show_stdout: show))
 }
 
 test fn an_empty_crashlooping_slot_reads_idle_and_drains() -> Bool {
-  (match slot_task_count_of_show(show_stdout: crashloop_show) { SlotTasks { count: n } => n == 0  SlotCgroupAbsent => false  SlotTasksUnread { cause: _ } => false })
-    && (match slot_task_count_of_show(show_stdout: no_cgroup_show) { SlotCgroupAbsent => true  SlotTasks { count: _ } => false  SlotTasksUnread { cause: _ } => false })
-    && (match blind_with(show: no_cgroup_show) { SlotIdle => true  SlotActivityUnobserved { cause: _ } => false  SlotHasLiveWorker => false })
-    && (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "activating"), worker: blind_with(show: crashloop_show), admission: NeverMaskARunningUnit {}) {
-      DrainSteps { steps: ss } => any(ss, st => st == systemctl_stop_argv(unit: slot_u))
-      DrainRefused { reason: _ } => false
-      DrainWaitForJob { mask: _ } => false
-      DrainWaitForStop { mask: _ } => false
-      DrainAlreadyMasked => false
-      DrainUnitNotInstalled => false
+  (match gunbc.runner.runner_slot_actuation.slot_task_count_of_show(show_stdout: crashloop_show) { gunbc.runner.runner_slot_actuation.SlotTasks { count: n } => n == 0  gunbc.runner.runner_slot_actuation.SlotCgroupAbsent => false  gunbc.runner.runner_slot_actuation.SlotTasksUnread { cause: _ } => false })
+    && (match gunbc.runner.runner_slot_actuation.slot_task_count_of_show(show_stdout: no_cgroup_show) { gunbc.runner.runner_slot_actuation.SlotCgroupAbsent => true  gunbc.runner.runner_slot_actuation.SlotTasks { count: _ } => false  gunbc.runner.runner_slot_actuation.SlotTasksUnread { cause: _ } => false })
+    && (match blind_with(show: no_cgroup_show) { gunbc.runner.runner_disk_reclaim.SlotIdle => true  gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => false  gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => false })
+    && (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "activating"), worker: blind_with(show: crashloop_show), admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) {
+      gunbc.runner.runner_slot_actuation.DrainSteps { steps: ss } => any(ss, st => st == extdeps.systemd.systemctl.systemctl_stop_argv(unit: slot_u))
+      gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false
+      gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false
     })
 }
 
 test fn a_nonzero_or_unread_task_count_keeps_the_blind_listing_refused() -> Bool {
-  (match blind_with(show: busy_show) { SlotActivityUnobserved { cause: c } => string_contains(s: c as String, pattern: "TasksCurrent=7")  SlotIdle => false  SlotHasLiveWorker => false })
-    && (match blind_with(show: unset_show) { SlotActivityUnobserved { cause: _ } => true  SlotIdle => false  SlotHasLiveWorker => false })
-    && (match blind_with(show: "TasksCurrent=0\n") { SlotActivityUnobserved { cause: _ } => true  SlotIdle => false  SlotHasLiveWorker => false })
-    && (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: blind_with(show: busy_show), admission: NeverMaskARunningUnit {}) {
-      DrainRefused { reason: _ } => true
-      DrainSteps { steps: _ } => false
-      DrainWaitForJob { mask: _ } => false
-      DrainWaitForStop { mask: _ } => false
-      DrainAlreadyMasked => false
-      DrainUnitNotInstalled => false
+  (match blind_with(show: busy_show) { gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: c } => string_contains(s: c as String, pattern: "TasksCurrent=7")  gunbc.runner.runner_disk_reclaim.SlotIdle => false  gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => false })
+    && (match blind_with(show: unset_show) { gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => true  gunbc.runner.runner_disk_reclaim.SlotIdle => false  gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => false })
+    && (match blind_with(show: "TasksCurrent=0\n") { gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => true  gunbc.runner.runner_disk_reclaim.SlotIdle => false  gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => false })
+    && (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: blind_with(show: busy_show), admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) {
+      gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => true
+      gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false
+      gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false
     })
 }
 
 test fn an_attributed_worker_is_a_job_whatever_the_count() -> Bool {
-  match slot_activity_with_task_count(
-    listing: slot_activity_of_listing(listing: "actions-runner@srv3-18.service Runner.Worker\n", unit: slot_u),
-    tasks: SlotTasks { count: 0 },
+  match gunbc.runner.runner_slot_actuation.slot_activity_with_task_count(
+    listing: gunbc.runner.runner_slot_actuation.slot_activity_of_listing(listing: "actions-runner@srv3-18.service Runner.Worker\n", unit: slot_u),
+    tasks: (gunbc.runner.runner_slot_actuation.SlotTasks { count: 0 }),
   ) {
-    SlotHasLiveWorker => true
-    SlotIdle => false
-    SlotActivityUnobserved { cause: _ } => false
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => true
+    gunbc.runner.runner_disk_reclaim.SlotIdle => false
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => false
   }
 }
 
 test fn an_unattributed_listing_refuses_and_does_not_stop() -> Bool {
-  let blind = slot_activity_of_listing(listing: "- Runner.Worker\n- Runner.Listener\n", unit: slot_u)
-  (match blind { SlotActivityUnobserved { cause: _ } => true SlotIdle => false SlotHasLiveWorker => false })
-    && (match slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: blind, admission: NeverMaskARunningUnit {}) {
-      DrainRefused { reason: _ } => true
-      DrainSteps { steps: _ } => false
-      DrainWaitForJob { mask: _ } => false
-      DrainWaitForStop { mask: _ } => false
-      DrainAlreadyMasked => false
-      DrainUnitNotInstalled => false
+  let blind = gunbc.runner.runner_slot_actuation.slot_activity_of_listing(listing: "- Runner.Worker\n- Runner.Listener\n", unit: slot_u)
+  (match blind { gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => true gunbc.runner.runner_disk_reclaim.SlotIdle => false gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => false })
+    && (match gunbc.runner.runner_slot_actuation.slot_drain_plan_under(r: reading(load: "loaded", file: "enabled", active: "active"), worker: blind, admission: (gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {})) {
+      gunbc.runner.runner_slot_actuation.DrainRefused { reason: _ } => true
+      gunbc.runner.runner_slot_actuation.DrainSteps { steps: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainWaitForJob { mask: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainWaitForStop { mask: _ } => false
+      gunbc.runner.runner_slot_actuation.DrainAlreadyMasked => false
+      gunbc.runner.runner_slot_actuation.DrainUnitNotInstalled => false
     })
-    && (match slot_activity_of_listing(listing: "actions-runner@srv3-18.service Runner.Listener\n", unit: slot_u) { SlotIdle => true SlotActivityUnobserved { cause: _ } => false SlotHasLiveWorker => false })
+    && (match gunbc.runner.runner_slot_actuation.slot_activity_of_listing(listing: "actions-runner@srv3-18.service Runner.Listener\n", unit: slot_u) { gunbc.runner.runner_disk_reclaim.SlotIdle => true gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => false gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => false })
 }
 
 test fn a_fully_read_local_observation_is_settled_and_carries_the_grounded_main_process() -> Bool {
-  let m = slot_main_process_of(raw: "333", boot: Present { value: "boot-a\n" }, stat: Present { value: "333 (runner) S 1 333 333 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 0 0" }, abs: abs_na())
-  let o = SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, main: m }
-  slot_local_observation_settled(o: o) && slot_main_process_wire(m: m) == "main=pid 333 boot=boot-a start=987654"
+  let m = gunbc.runner.runner_slot_actuation.slot_main_process_of(raw: "333", boot: std.optional.Present { value: "boot-a\n" }, stat: std.optional.Present { value: "333 (runner) S 1 333 333 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 0 0" }, abs: abs_na())
+  let o = gunbc.runner.runner_slot_actuation.SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, main: m }
+  gunbc.runner.runner_slot_actuation.slot_local_observation_settled(o: o) && gunbc.runner.runner_slot_actuation.slot_main_process_wire(m: m) == "main=pid 333 boot=boot-a start=987654"
 }
 
 test fn a_zero_main_pid_is_no_main_process_and_an_unread_one_never_settles() -> Bool {
-  let idle = SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, main: slot_main_process_of(raw: "0", boot: none, stat: none, abs: abs_na()) }
-  let unread = SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, main: slot_main_process_of(raw: "unread:ssh refused", boot: none, stat: none, abs: abs_na()) }
-  let junk = SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotIdle, main: slot_main_process_of(raw: "abc", boot: none, stat: none, abs: abs_na()) }
-  slot_main_process_wire(m: slot_main_process_of(raw: "0", boot: none, stat: none, abs: abs_na())) == "main=none"
-    && slot_local_observation_settled(o: idle)
-    && !slot_local_observation_settled(o: unread)
-    && !slot_local_observation_settled(o: junk)
+  let idle = gunbc.runner.runner_slot_actuation.SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, main: gunbc.runner.runner_slot_actuation.slot_main_process_of(raw: "0", boot: none, stat: none, abs: abs_na()) }
+  let unread = gunbc.runner.runner_slot_actuation.SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, main: gunbc.runner.runner_slot_actuation.slot_main_process_of(raw: "unread:ssh refused", boot: none, stat: none, abs: abs_na()) }
+  let junk = gunbc.runner.runner_slot_actuation.SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, main: gunbc.runner.runner_slot_actuation.slot_main_process_of(raw: "abc", boot: none, stat: none, abs: abs_na()) }
+  gunbc.runner.runner_slot_actuation.slot_main_process_wire(m: gunbc.runner.runner_slot_actuation.slot_main_process_of(raw: "0", boot: none, stat: none, abs: abs_na())) == "main=none"
+    && gunbc.runner.runner_slot_actuation.slot_local_observation_settled(o: idle)
+    && !gunbc.runner.runner_slot_actuation.slot_local_observation_settled(o: unread)
+    && !gunbc.runner.runner_slot_actuation.slot_local_observation_settled(o: junk)
 }
 
 test fn a_garbled_main_pid_never_holds_the_activation_readback() -> Bool {
-  let junk = slot_actuation_reading_typed(unit: slot_u, load_raw: "loaded", file_raw: "enabled", active_raw: "active", result_raw: "success", main_pid_raw: "not-a-number")
-  let good = slot_actuation_reading_typed(unit: slot_u, load_raw: "loaded", file_raw: "enabled", active_raw: "active", result_raw: "success", main_pid_raw: "333")
+  let junk = gunbc.runner.runner_slot_actuation.slot_actuation_reading_typed(unit: slot_u, load_raw: "loaded", file_raw: "enabled", active_raw: "active", result_raw: "success", main_pid_raw: "not-a-number")
+  let good = gunbc.runner.runner_slot_actuation.slot_actuation_reading_typed(unit: slot_u, load_raw: "loaded", file_raw: "enabled", active_raw: "active", result_raw: "success", main_pid_raw: "333")
   (match junk {
-    SlotReadingTyped { reading: r } => !slot_activation_fresh_read_back_holds(r: r)
-    SlotReadingUnknownWord { property: _, raw: _ } => true
+    gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } => !gunbc.runner.runner_slot_actuation.slot_activation_fresh_read_back_holds(r: r)
+    gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } => true
   })
     && (match good {
-      SlotReadingTyped { reading: r } => slot_activation_fresh_read_back_holds(r: r)
-      SlotReadingUnknownWord { property: _, raw: _ } => false
+      gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } => gunbc.runner.runner_slot_actuation.slot_activation_fresh_read_back_holds(r: r)
+      gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } => false
     })
 }
 
 test fn a_pid_without_its_grounding_is_ungrounded_not_an_identity() -> Bool {
-  match slot_main_process_of(raw: "333", boot: none, stat: Present { value: "333 (runner) S 1 333 333 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 0 0" }, abs: abs_na()) {
-    MainProcessUngrounded { pid: _, cause: _ } => true
+  match gunbc.runner.runner_slot_actuation.slot_main_process_of(raw: "333", boot: none, stat: (std.optional.Present { value: "333 (runner) S 1 333 333 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 0 0" }), abs: abs_na()) {
+    gunbc.runner.runner_local_state.MainProcessUngrounded { pid: _, cause: _ } => true
     _ => false
   }
 }
 
 test fn an_unobserved_worker_or_unit_leg_never_settles_the_local_observation() -> Bool {
-  !slot_local_observation_settled(o: SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: SlotActivityUnobserved { cause: "ps refused" as NonEmptyStr }, main: NoMainProcess })
-    && !slot_local_observation_settled(o: SlotLocalUnobserved { unit: slot_u, step: "unit-read", reason: "ssh refused" })
+  !gunbc.runner.runner_slot_actuation.slot_local_observation_settled(o: gunbc.runner.runner_slot_actuation.SlotLocalObserved { unit: slot_u, reading: reading(load: "loaded", file: "enabled", active: "active"), worker: gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "ps refused" as std.types.NonEmptyStr }, main: gunbc.runner.runner_local_state.NoMainProcess })
+    && !gunbc.runner.runner_slot_actuation.slot_local_observation_settled(o: gunbc.runner.runner_slot_actuation.SlotLocalUnobserved { unit: slot_u, step: "unit-read", reason: "ssh refused" })
 }
 
 test fn a_withheld_retirement_renders_the_standing_it_carries() -> Bool {
-  let held = SlotRetirementWithheld {
+  let held = gunbc.runner.runner_slot_actuation.SlotRetirementWithheld {
     unit: slot_u,
-    cause: WaitingOnReplacement {
-      replacement: "srv3-06" as NonEmptyStr,
-      pending: RegistrationPending { standing: NotRegistered { slot: "srv3-06" as NonEmptyStr } },
+    cause: gunbc.runner.runner_retirement_causes.WaitingOnReplacement {
+      replacement: "srv3-06" as std.types.NonEmptyStr,
+      pending: gunbc.runner.runner_retirement_causes.RegistrationPending { standing: gunbc.runner.runner_retirement_causes.NotRegistered { slot: "srv3-06" as std.types.NonEmptyStr } },
     },
   }
-  contains(slot_actuation_outcome_wire(o: held), "RETIRE-WITHHELD")
-    && contains(slot_actuation_outcome_wire(o: held), "waiting on srv3-06")
-    && contains(slot_actuation_outcome_wire(o: held), "is not registered in the org runner roster")
-    && !slot_actuation_settled(o: held)
+  contains(gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: held), "RETIRE-WITHHELD")
+    && contains(gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: held), "waiting on srv3-06")
+    && contains(gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: held), "is not registered in the org runner roster")
+    && !gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: held)
 }
 
 test fn a_silent_gate_is_undecided_rather_than_refused_and_never_settles() -> Bool {
-  let quiet = SlotRetirementUndecided { unit: slot_u, cause: NoDecisionFor { candidate: slot_u } }
-  contains(slot_actuation_outcome_wire(o: quiet), "RETIRE-UNDECIDED")
-    && contains(slot_actuation_outcome_wire(o: quiet), "produced no decision")
-    && !slot_actuation_settled(o: quiet)
+  let quiet = gunbc.runner.runner_slot_actuation.SlotRetirementUndecided { unit: slot_u, cause: gunbc.runner.runner_retirement_causes.NoDecisionFor { candidate: slot_u } }
+  contains(gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: quiet), "RETIRE-UNDECIDED")
+    && contains(gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: quiet), "produced no decision")
+    && !gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: quiet)
 }
 
 test fn a_hand_capacity_notice_reports_the_refusal_and_settles() -> Bool {
-  let refused = SlotRetirementRefused {
+  let refused = gunbc.runner.runner_slot_actuation.SlotRetirementRefused {
     unit: slot_u,
-    cause: HandStartedOutsideTheDerivedPopulation { unit: slot_u },
+    cause: gunbc.runner.runner_retirement_causes.HandStartedOutsideTheDerivedPopulation { unit: slot_u },
   }
-  contains(slot_actuation_outcome_wire(o: refused), "RETIRE-REFUSED")
-    && contains(slot_actuation_outcome_wire(o: refused), "hand-started")
-    && !slot_actuation_settled(o: refused)
+  contains(gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: refused), "RETIRE-REFUSED")
+    && contains(gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: refused), "hand-started")
+    && !gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: refused)
 }

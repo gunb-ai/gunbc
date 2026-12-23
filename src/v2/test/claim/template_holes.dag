@@ -1,19 +1,16 @@
 module v2.test.claim.template_holes
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.template { Template, TemplateHolePart, TemplateLiteralPart, template_holes }
-import std.operation_argv { ArgvTemplate, OperationInputName }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data git_path_template: ArgvTemplate = Template {
+data git_path_template: std.operation_argv.ArgvTemplate = std.template.Template {
   parts: [
-    TemplateHolePart { hole: "repository_path" as OperationInputName },
-    TemplateLiteralPart { text: "/" },
-    TemplateHolePart { hole: "sub" as OperationInputName }
+    std.template.TemplateHolePart { hole: "repository_path" as std.operation_argv.OperationInputName },
+    std.template.TemplateLiteralPart { text: "/" },
+    std.template.TemplateHolePart { hole: "sub" as std.operation_argv.OperationInputName }
   ]
 }
 
 test fn template_holes_are_names_in_authored_order() -> Bool {
-  template_holes(t: git_path_template) == ["repository_path" as OperationInputName, "sub" as OperationInputName]
+  std.template.template_holes(t: git_path_template) == ["repository_path" as std.operation_argv.OperationInputName, "sub" as std.operation_argv.OperationInputName]
 }

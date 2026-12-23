@@ -1,91 +1,39 @@
 module test.claim.runner.runner_microvm_network_witness
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.nat { Nat }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.network.ipv4 { render_ipv4_address }
-import extdeps.network.mac { MacAddressScope, LocallyAdministered, mac_address_scope, render_mac_address }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv1 }
-import gunbc.runner.runner_microvm_network {
-  runner_microvm_host_network_install_operations, runner_microvm_nft_ruleset_path,
-  runner_microvm_nft_ruleset_dir,
-  runner_slot_network, runner_slot_tap_device_name, runner_slot_guest_mac,
-  runner_slot_host_address, runner_slot_guest_address,
-  runner_slot_guest_ip_boot_arg, runner_microvm_shared_host_nft_ruleset_text,
-  runner_slot_netdev_text, runner_slot_network_file_text,
-  runner_slot_netdev_path, runner_slot_network_file_path,
-  netmask_of_prefix, runner_microvm_network_supernet,
-  runner_microvm_network_prefix_length, runner_microvm_network_supernet_prefix,
-  SlotNetworkReadback, SlotNetworkConfirmed, SlotNetworkRefuted, SlotNetworkUnobservable,
-  SlotNetworkFact, TapUnheldFact, GuestOriginatedConntrackEmptyFact, GuestDestinedConntrackEmptyFact,
-  RulesetMatchesConvergedFact,
-  SlotNetworkSubject, slot_network_subject, runner_slot_host_cidr,
-  ConvergedSlot, ConvergedSlotNetwork, ConvergeGeneration, HelperStanding,
-  HelperSurfaceReading, HelperSurfaceCounted, HelperSurfaceUnread,
-  AutoAssignmentAbsentFromKernel, AutoAssignmentSysctlOff, AutoAssignmentOn,
-  TapIpv6Standing, TapIpv6Disabled, TapIpv6Enabled,
-  SanitationSubjectResult, SanitationSubjectAdmitted, SanitationSubjectRefused,
-  ReceiptForDifferentHost, SlotNotInConvergedPopulation, ConvergedSlotDisagreesWithDerivation,
-  TapIpv6NotEstablishedDisabled, HelpersNotExcluded, slot_network_sanitation_subject,
-  bound_slot_network_readback_slot, bound_slot_network_readback_result,
-  TapReading, TapIpv6Reading, SlotResidueReading, HostResidueReading, RulesetReading, SlotNetworkReadings,
-  ResidueObservation, ResidueAbsent, ResiduePresent, ResidueUnreadable,
-  TapIpv6DisabledFact, GuestNeighbourAbsentFact, ExpectationTableEmptyFact,
-  runner_slot_teardown_flush_commands, runner_slot_guest_neighbour_show_command, runner_host_expectation_list_command,
-  runner_slot_ipv6_sysctl_text, runner_slot_ipv6_sysctl_path, runner_slot_network_install_operations, runner_slot_ipv6_disabled_proc_path,
-  runner_slot_guest_network_boot_args, guest_ipv6_disabled_readback_frontier,
-  TapPresentUnheld, TapHeld, TapMissing, TapHoldersUnreadable,
-  RulesetListed, RulesetUnreadable, slot_network_readback,
-  runner_slot_guest_originated_conntrack_list_command, runner_slot_guest_destined_conntrack_list_command,
-  runner_microvm_nft_list_command, slot_network_readback_consumer_frontier,
-  runner_microvm_guest_resolver, guest_resolver_configuration_frontier,
-  runner_microvm_nft_ruleset_text_for,
-}
-import gunbc.runner.runner_host_filtered_egress { runner_host_egress_policy }
-import std.dissolution { UnboundDissolution, BoundDissolution }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import gunbc.runner.runner_microvm_network { TapHolderObservation }
-import product.host_identity { HostIdentity }
-import extdeps.exec.command { argv_words }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation, InstallFile, SystemdReloadUnit,
-  EnsureOwnedDirectory, SystemdDaemonReload, SystemdEnableUnit, SystemdRestartUnit,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn slot(i: Nat) -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv2, slot_index: i }
+fn slot(i: std.nat.Nat) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: i }
 }
 
 test fn two_slots_share_no_address_and_no_tap_device() -> Bool {
-  let a = runner_slot_network(slot: slot(i: 1))
-  let b = runner_slot_network(slot: slot(i: 2))
+  let a = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 1))
+  let b = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 2))
   (a.tap_device as String) != (b.tap_device as String)
-    && (render_ipv4_address(addr: a.guest_address) as String) != (render_ipv4_address(addr: b.guest_address) as String)
-    && (render_ipv4_address(addr: a.host_address) as String) != (render_ipv4_address(addr: b.host_address) as String)
-    && (render_mac_address(addr: a.guest_mac) as String) != (render_mac_address(addr: b.guest_mac) as String)
+    && (extdeps.network.ipv4.render_ipv4_address(addr: a.guest_address) as String) != (extdeps.network.ipv4.render_ipv4_address(addr: b.guest_address) as String)
+    && (extdeps.network.ipv4.render_ipv4_address(addr: a.host_address) as String) != (extdeps.network.ipv4.render_ipv4_address(addr: b.host_address) as String)
+    && (extdeps.network.mac.render_mac_address(addr: a.guest_mac) as String) != (extdeps.network.mac.render_mac_address(addr: b.guest_mac) as String)
 }
 
 test fn a_guest_mac_is_locally_administered_and_never_a_vendor_address() -> Bool {
-  match mac_address_scope(addr: runner_slot_guest_mac(slot: slot(i: 3))) {
-    LocallyAdministered => true
+  match extdeps.network.mac.mac_address_scope(addr: gunbc.runner.runner_microvm_network.runner_slot_guest_mac(slot: slot(i: 3))) {
+    extdeps.network.mac.LocallyAdministered => true
     _ => false
   }
 }
 
 test fn the_guest_ip_directive_carries_every_positional_separator() -> Bool {
-  let net = runner_slot_network(slot: slot(i: 4))
-  let arg = runner_slot_guest_ip_boot_arg(net: net)
-  string_contains(s: arg, pattern: render_ipv4_address(addr: net.guest_address) as String)
-    && string_contains(s: arg, pattern: render_ipv4_address(addr: net.host_address) as String)
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 4))
+  let arg = gunbc.runner.runner_microvm_network.runner_slot_guest_ip_boot_arg(net: net)
+  string_contains(s: arg, pattern: extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String)
+    && string_contains(s: arg, pattern: extdeps.network.ipv4.render_ipv4_address(addr: net.host_address) as String)
     && string_contains(s: arg, pattern: "::")
     && string_contains(s: arg, pattern: ":eth0:off")
 }
 
 test fn the_forward_chain_defaults_to_accept_and_drops_only_tap_to_tap() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "hook forward")
     && string_contains(s: text, pattern: "policy accept")
     && !string_contains(s: text, pattern: "policy drop")
@@ -93,74 +41,74 @@ test fn the_forward_chain_defaults_to_accept_and_drops_only_tap_to_tap() -> Bool
 }
 
 test fn the_ruleset_replaces_its_own_table_and_guards_the_delete() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "add table inet gunbc_microvm")
     && string_contains(s: text, pattern: "delete table inet gunbc_microvm")
 }
 
 test fn the_masquerade_matches_the_supernet_and_names_no_interface() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "ip saddr 172.30.0.0/16 masquerade")
     && !string_contains(s: text, pattern: "enP3p3s0f1")
 }
 
 test fn the_netdev_hands_the_tap_to_the_executor_rather_than_to_root() -> Bool {
-  let text = runner_slot_netdev_text(net: runner_slot_network(slot: slot(i: 5)), owner: "ghrunner" as NonEmptyStr)
+  let text = gunbc.runner.runner_microvm_network.runner_slot_netdev_text(net: gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 5)), owner: "ghrunner" as std.types.NonEmptyStr)
   string_contains(s: text, pattern: "Kind=tap")
     && string_contains(s: text, pattern: "User=ghrunner")
     && string_contains(s: text, pattern: "[Tap]")
 }
 
 test fn the_network_file_configures_the_tap_before_any_guest_provides_carrier() -> Bool {
-  let net = runner_slot_network(slot: slot(i: 6))
-  let text = runner_slot_network_file_text(net: net)
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 6))
+  let text = gunbc.runner.runner_microvm_network.runner_slot_network_file_text(net: net)
   string_contains(s: text, pattern: "ConfigureWithoutCarrier=yes")
     && string_contains(s: text, pattern: "Address=")
     && string_contains(s: text, pattern: net.tap_device as String)
 }
 
 test fn two_slots_install_to_different_unit_paths() -> Bool {
-  let a = runner_slot_network(slot: slot(i: 7))
-  let b = runner_slot_network(slot: slot(i: 8))
-  runner_slot_netdev_path(net: a) != runner_slot_netdev_path(net: b)
-    && runner_slot_network_file_path(net: a) != runner_slot_network_file_path(net: b)
-    && runner_slot_netdev_path(net: a) != runner_slot_network_file_path(net: a)
+  let a = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 7))
+  let b = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 8))
+  gunbc.runner.runner_microvm_network.runner_slot_netdev_path(net: a) != gunbc.runner.runner_microvm_network.runner_slot_netdev_path(net: b)
+    && gunbc.runner.runner_microvm_network.runner_slot_network_file_path(net: a) != gunbc.runner.runner_microvm_network.runner_slot_network_file_path(net: b)
+    && gunbc.runner.runner_microvm_network.runner_slot_netdev_path(net: a) != gunbc.runner.runner_microvm_network.runner_slot_network_file_path(net: a)
 }
 
 test fn the_netmask_is_computed_from_the_prefix_and_not_a_constant() -> Bool {
-  (render_ipv4_address(addr: netmask_of_prefix(prefix: 30)) as String) == "255.255.255.252"
-    && (render_ipv4_address(addr: netmask_of_prefix(prefix: 24)) as String) == "255.255.255.0"
-    && (render_ipv4_address(addr: netmask_of_prefix(prefix: 16)) as String) == "255.255.0.0"
-    && (render_ipv4_address(addr: netmask_of_prefix(prefix: 31)) as String) == "255.255.255.254"
+  (extdeps.network.ipv4.render_ipv4_address(addr: gunbc.runner.runner_microvm_network.netmask_of_prefix(prefix: 30)) as String) == "255.255.255.252"
+    && (extdeps.network.ipv4.render_ipv4_address(addr: gunbc.runner.runner_microvm_network.netmask_of_prefix(prefix: 24)) as String) == "255.255.255.0"
+    && (extdeps.network.ipv4.render_ipv4_address(addr: gunbc.runner.runner_microvm_network.netmask_of_prefix(prefix: 16)) as String) == "255.255.0.0"
+    && (extdeps.network.ipv4.render_ipv4_address(addr: gunbc.runner.runner_microvm_network.netmask_of_prefix(prefix: 31)) as String) == "255.255.255.254"
 }
 
 test fn the_guest_mask_and_the_host_prefix_describe_one_subnet() -> Bool {
-  let net = runner_slot_network(slot: slot(i: 9))
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 9))
   string_contains(
-    s: runner_slot_guest_ip_boot_arg(net: net),
-    pattern: render_ipv4_address(addr: netmask_of_prefix(prefix: runner_microvm_network_prefix_length)) as String,
+    s: gunbc.runner.runner_microvm_network.runner_slot_guest_ip_boot_arg(net: net),
+    pattern: extdeps.network.ipv4.render_ipv4_address(addr: gunbc.runner.runner_microvm_network.netmask_of_prefix(prefix: gunbc.runner.runner_microvm_network.runner_microvm_network_prefix_length)) as String,
   )
 }
 
 test fn the_nat_supernet_contains_the_slot_addresses_it_claims_to() -> Bool {
-  let net = runner_slot_network(slot: slot(i: 10))
-  let supernet = runner_microvm_network_supernet() as String
-  let host_octets = render_ipv4_address(addr: net.host_address) as String
-  string_contains(s: supernet, pattern: to_string(runner_microvm_network_supernet_prefix))
-    && string_contains(s: runner_microvm_shared_host_nft_ruleset_text(), pattern: supernet)
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 10))
+  let supernet = gunbc.runner.runner_microvm_network.runner_microvm_network_supernet() as String
+  let host_octets = extdeps.network.ipv4.render_ipv4_address(addr: net.host_address) as String
+  string_contains(s: supernet, pattern: to_string(gunbc.runner.runner_microvm_network.runner_microvm_network_supernet_prefix))
+    && string_contains(s: gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text(), pattern: supernet)
     && string_contains(s: host_octets, pattern: "172.30.")
     && string_contains(s: supernet, pattern: "172.30.")
 }
 
 test fn the_nat_chain_is_typed_nat_and_the_filter_chain_stays_filter() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "type nat hook postrouting")
     && string_contains(s: text, pattern: "type filter hook forward")
     && !string_contains(s: text, pattern: "type filter hook postrouting")
 }
 
 test fn guest_egress_is_default_deny_at_tap_grain_in_the_receipted_order() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "iifname \"gunbc-tap*\" oifname \"gunbc-tap*\" drop\n    oifname \"gunbc-tap*\" meta nfproto ipv6 drop\n    oifname \"gunbc-tap*\" ct state established,related accept\n    iifname \"gunbc-tap*\" ip daddr 10.0.0.0/8 drop\n")
     && string_contains(s: text, pattern: "iifname \"gunbc-tap*\" ip daddr 224.0.0.0/4 drop\n    iifname \"gunbc-tap*\" ct state established,related accept\n    iifname \"gunbc-tap*\" ip daddr 1.1.1.1/32 udp dport 53 accept\n    iifname \"gunbc-tap*\" ip daddr 1.1.1.1/32 tcp dport 53 accept\n    iifname \"gunbc-tap*\" tcp dport 443 accept\n    iifname \"gunbc-tap*\" drop\n    oifname \"gunbc-tap*\" drop\n  }")
     && string_contains(s: text, pattern: "policy accept")
@@ -168,179 +116,179 @@ test fn guest_egress_is_default_deny_at_tap_grain_in_the_receipted_order() -> Bo
 }
 
 test fn no_guest_side_accept_precedes_an_invariant_denial() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   !string_contains(s: text, pattern: "iifname \"gunbc-tap*\" ct state established,related accept\n    iifname \"gunbc-tap*\" ip daddr 10.0.0.0/8 drop")
     && string_contains(s: text, pattern: "oifname \"gunbc-tap*\" ct state established,related accept\n    iifname \"gunbc-tap*\" ip daddr 10.0.0.0/8 drop")
 }
 
 test fn tap_ipv6_is_refused_at_raw_before_conntrack_and_not_in_forward() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "type filter hook prerouting priority -300; policy accept;\n    iifname \"gunbc-tap*\" meta nfproto ipv6 drop\n  }")
     && !string_contains(s: text, pattern: "hook forward priority 0; policy accept;\n    iifname \"gunbc-tap*\" oifname \"gunbc-tap*\" drop\n    iifname \"gunbc-tap*\" meta nfproto ipv6")
     && length(split(s: text, delimiter: "iifname \"gunbc-tap*\" meta nfproto ipv6")) == 2
 }
 
-data converged_digest: Sha256Digest = Sha256Digest {
-  hex: "1111111111111111111111111111111111111111111111111111111111111111" as Sha256DigestHex,
+data converged_digest: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.content_hash.Sha256DigestHex,
 }
 
-data drifted_digest: Sha256Digest = Sha256Digest {
-  hex: "2222222222222222222222222222222222222222222222222222222222222222" as Sha256DigestHex,
+data drifted_digest: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.content_hash.Sha256DigestHex,
 }
 
-fn subject(i: Nat) -> SlotNetworkSubject {
-  slot_network_subject(slot: slot(i: i))
+fn subject(i: std.nat.Nat) -> gunbc.runner.runner_microvm_network.SlotNetworkSubject {
+  gunbc.runner.runner_microvm_network.slot_network_subject(slot: slot(i: i))
 }
 
-data converged_generation: ConvergeGeneration = "run-7" as ConvergeGeneration
+data converged_generation: gunbc.runner.runner_microvm_network.ConvergeGeneration = "run-7" as gunbc.runner.runner_microvm_network.ConvergeGeneration
 
-fn converged_slot(i: Nat) -> ConvergedSlot {
-  let net = runner_slot_network(slot: slot(i: i))
-  ConvergedSlot {
+fn converged_slot(i: std.nat.Nat) -> gunbc.runner.runner_microvm_network.ConvergedSlot {
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: i))
+  gunbc.runner.runner_microvm_network.ConvergedSlot {
     subject: subject(i: i),
-    host_address_cidr: runner_slot_host_cidr(net: net) as NonEmptyStr,
-    guest_route: join([runner_slot_host_cidr(net: net), " dev ", net.tap_device as String], "") as NonEmptyStr,
-    tap_ipv6: TapIpv6Disabled,
+    host_address_cidr: gunbc.runner.runner_microvm_network.runner_slot_host_cidr(net: net) as std.types.NonEmptyStr,
+    guest_route: join([gunbc.runner.runner_microvm_network.runner_slot_host_cidr(net: net), " dev ", net.tap_device as String], "") as std.types.NonEmptyStr,
+    tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Disabled,
   }
 }
 
-fn excluded_helpers() -> HelperStanding {
-  HelperStanding {
-    auto_assignment: AutoAssignmentAbsentFromKernel { kernel_release: "6.8.0-138-generic" as NonEmptyStr },
-    nft_ct_helper_statements: HelperSurfaceCounted { count: 0 },
-    xtables_ct_helper_targets: HelperSurfaceCounted { count: 0 },
-    userspace_helpers: HelperSurfaceCounted { count: 0 },
-    expectations_at_generation: HelperSurfaceCounted { count: 0 },
+fn excluded_helpers() -> gunbc.runner.runner_microvm_network.HelperStanding {
+  gunbc.runner.runner_microvm_network.HelperStanding {
+    auto_assignment: gunbc.runner.runner_microvm_network.AutoAssignmentAbsentFromKernel { kernel_release: "6.8.0-138-generic" as std.types.NonEmptyStr },
+    nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+    xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+    userspace_helpers: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+    expectations_at_generation: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
   }
 }
 
-fn receipt_on(host: HostIdentity, slots: List<ConvergedSlot>, helpers: HelperStanding) -> ConvergedSlotNetwork {
-  ConvergedSlotNetwork { host: host, generation: converged_generation, slots: slots, helpers: helpers, nft_digest: converged_digest }
+fn receipt_on(host: product.host_identity.HostIdentity, slots: std.types.List<gunbc.runner.runner_microvm_network.ConvergedSlot>, helpers: gunbc.runner.runner_microvm_network.HelperStanding) -> gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
+  gunbc.runner.runner_microvm_network.ConvergedSlotNetwork { host: host, generation: converged_generation, slots: slots, helpers: helpers, nft_digest: converged_digest }
 }
 
-fn srv2_receipt() -> ConvergedSlotNetwork {
-  receipt_on(host: operator_host_srv2, slots: [converged_slot(i: 1), converged_slot(i: 2)], helpers: excluded_helpers())
+fn srv2_receipt() -> gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
+  receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1), converged_slot(i: 2)], helpers: excluded_helpers())
 }
 
-fn admission(r: SanitationSubjectResult) -> String {
+fn admission(r: gunbc.runner.runner_microvm_network.SanitationSubjectResult) -> String {
   match r {
-    SanitationSubjectAdmitted { subject: _ } => "admitted"
-    SanitationSubjectRefused { refusal: f } => match f {
-      ReceiptForDifferentHost { slot_host: _, receipt_host: _ } => "other-host"
-      SlotNotInConvergedPopulation => "not-in-population"
-      ConvergedSlotDisagreesWithDerivation => "disagrees"
-      TapIpv6NotEstablishedDisabled => "tap-ipv6"
-      HelpersNotExcluded => "helpers"
+    gunbc.runner.runner_microvm_network.SanitationSubjectAdmitted { subject: _ } => "admitted"
+    gunbc.runner.runner_microvm_network.SanitationSubjectRefused { refusal: f } => match f {
+      gunbc.runner.runner_microvm_network.ReceiptForDifferentHost { slot_host: _, receipt_host: _ } => "other-host"
+      gunbc.runner.runner_microvm_network.SlotNotInConvergedPopulation => "not-in-population"
+      gunbc.runner.runner_microvm_network.ConvergedSlotDisagreesWithDerivation => "disagrees"
+      gunbc.runner.runner_microvm_network.TapIpv6NotEstablishedDisabled => "tap-ipv6"
+      gunbc.runner.runner_microvm_network.HelpersNotExcluded => "helpers"
     }
   }
 }
 
 test fn the_sanitation_subject_is_only_the_slots_own_hosts_established_receipt() -> Bool {
-  let srv1_slot = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
-  admission(r: slot_network_sanitation_subject(slot: slot(i: 1), receipt: srv2_receipt())) == "admitted"
-    && admission(r: slot_network_sanitation_subject(slot: srv1_slot, receipt: srv2_receipt())) == "other-host"
-    && admission(r: slot_network_sanitation_subject(slot: slot(i: 3), receipt: srv2_receipt())) == "not-in-population"
-    && admission(r: slot_network_sanitation_subject(
+  let srv1_slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }
+  admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot(i: 1), receipt: srv2_receipt())) == "admitted"
+    && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: srv1_slot, receipt: srv2_receipt())) == "other-host"
+    && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot(i: 3), receipt: srv2_receipt())) == "not-in-population"
+    && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: operator_host_srv2, slots: [ConvergedSlot {
-        subject: subject(i: 1), host_address_cidr: "172.30.1.1/30" as NonEmptyStr,
-        guest_route: "172.30.1.0/30 dev gunbc-tap1" as NonEmptyStr, tap_ipv6: TapIpv6Enabled,
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [gunbc.runner.runner_microvm_network.ConvergedSlot {
+        subject: subject(i: 1), host_address_cidr: "172.30.1.1/30" as std.types.NonEmptyStr,
+        guest_route: "172.30.1.0/30 dev gunbc-tap1" as std.types.NonEmptyStr, tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Enabled,
       }], helpers: excluded_helpers()),
     )) == "tap-ipv6"
-    && admission(r: slot_network_sanitation_subject(
+    && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: operator_host_srv2, slots: [converged_slot(i: 1)], helpers: HelperStanding {
-        auto_assignment: AutoAssignmentSysctlOff,
-        nft_ct_helper_statements: HelperSurfaceCounted { count: 1 },
-        xtables_ct_helper_targets: HelperSurfaceCounted { count: 0 },
-        userspace_helpers: HelperSurfaceCounted { count: 0 },
-        expectations_at_generation: HelperSurfaceCounted { count: 0 },
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: gunbc.runner.runner_microvm_network.HelperStanding {
+        auto_assignment: gunbc.runner.runner_microvm_network.AutoAssignmentSysctlOff,
+        nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 1 },
+        xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+        userspace_helpers: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+        expectations_at_generation: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
       }),
     )) == "helpers"
-    && admission(r: slot_network_sanitation_subject(
+    && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: operator_host_srv2, slots: [converged_slot(i: 1)], helpers: HelperStanding {
-        auto_assignment: AutoAssignmentOn,
-        nft_ct_helper_statements: HelperSurfaceCounted { count: 0 },
-        xtables_ct_helper_targets: HelperSurfaceCounted { count: 0 },
-        userspace_helpers: HelperSurfaceCounted { count: 0 },
-        expectations_at_generation: HelperSurfaceCounted { count: 0 },
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: gunbc.runner.runner_microvm_network.HelperStanding {
+        auto_assignment: gunbc.runner.runner_microvm_network.AutoAssignmentOn,
+        nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+        xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+        userspace_helpers: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+        expectations_at_generation: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
       }),
     )) == "helpers"
 }
 
-fn clean_readings(i: Nat) -> SlotNetworkReadings {
-  SlotNetworkReadings {
-    tap: TapReading { subject: subject(i: i), observation: TapPresentUnheld },
-    tap_ipv6: TapIpv6Reading { subject: subject(i: i), observation: TapIpv6Disabled },
-    guest_originated_conntrack: SlotResidueReading { subject: subject(i: i), observation: ResidueAbsent },
-    guest_destined_conntrack: SlotResidueReading { subject: subject(i: i), observation: ResidueAbsent },
-    guest_neighbour: SlotResidueReading { subject: subject(i: i), observation: ResidueAbsent },
-    expectations: HostResidueReading { host: operator_host_srv2, generation: converged_generation, observation: ResidueAbsent },
-    ruleset: RulesetReading { host: operator_host_srv2, generation: converged_generation, observation: RulesetListed { digest: converged_digest } },
+fn clean_readings(i: std.nat.Nat) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+    tap: gunbc.runner.runner_microvm_network.TapReading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.TapPresentUnheld },
+    tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Reading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.TapIpv6Disabled },
+    guest_originated_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    guest_destined_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    guest_neighbour: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: subject(i: i), observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    expectations: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResidueAbsent },
+    ruleset: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: converged_digest } },
   }
 }
 
-fn readback_slot_1(r: SlotNetworkReadings) -> SlotNetworkReadback? {
-  match slot_network_sanitation_subject(slot: slot(i: 1), receipt: srv2_receipt()) {
-    SanitationSubjectAdmitted { subject: s } => Present { value: bound_slot_network_readback_result(b: slot_network_readback(s: s, readings: r)) }
-    SanitationSubjectRefused { refusal: _ } => none
+fn readback_slot_1(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings) -> gunbc.runner.runner_microvm_network.SlotNetworkReadback? {
+  match gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot(i: 1), receipt: srv2_receipt()) {
+    gunbc.runner.runner_microvm_network.SanitationSubjectAdmitted { subject: s } => Present { value: gunbc.runner.runner_microvm_network.bound_slot_network_readback_result(b: gunbc.runner.runner_microvm_network.slot_network_readback(s: s, readings: r)) }
+    gunbc.runner.runner_microvm_network.SanitationSubjectRefused { refusal: _ } => none
   }
 }
 
-fn fact_name(f: SlotNetworkFact) -> String {
+fn fact_name(f: gunbc.runner.runner_microvm_network.SlotNetworkFact) -> String {
   match f {
-    TapUnheldFact => "tap"
-    TapIpv6DisabledFact => "tap-ipv6"
-    GuestOriginatedConntrackEmptyFact => "conntrack-from"
-    GuestDestinedConntrackEmptyFact => "conntrack-to"
-    GuestNeighbourAbsentFact => "neighbour"
-    ExpectationTableEmptyFact => "expectations"
-    RulesetMatchesConvergedFact => "ruleset"
+    gunbc.runner.runner_microvm_network.TapUnheldFact => "tap"
+    gunbc.runner.runner_microvm_network.TapIpv6DisabledFact => "tap-ipv6"
+    gunbc.runner.runner_microvm_network.GuestOriginatedConntrackEmptyFact => "conntrack-from"
+    gunbc.runner.runner_microvm_network.GuestDestinedConntrackEmptyFact => "conntrack-to"
+    gunbc.runner.runner_microvm_network.GuestNeighbourAbsentFact => "neighbour"
+    gunbc.runner.runner_microvm_network.ExpectationTableEmptyFact => "expectations"
+    gunbc.runner.runner_microvm_network.RulesetMatchesConvergedFact => "ruleset"
   }
 }
 
-fn verdict(r: SlotNetworkReadback?) -> String {
+fn verdict(r: gunbc.runner.runner_microvm_network.SlotNetworkReadback?) -> String {
   match r {
     Absent => "no-subject"
     Present { value: v } => match v {
-      SlotNetworkConfirmed => "confirmed"
-      SlotNetworkRefuted { fact: f, detail: _ } => join(["refuted:", fact_name(f: f)], "")
-      SlotNetworkUnobservable { fact: f, reason: _ } => join(["unobservable:", fact_name(f: f)], "")
+      gunbc.runner.runner_microvm_network.SlotNetworkConfirmed => "confirmed"
+      gunbc.runner.runner_microvm_network.SlotNetworkRefuted { fact: f, detail: _ } => join(["refuted:", fact_name(f: f)], "")
+      gunbc.runner.runner_microvm_network.SlotNetworkUnobservable { fact: f, reason: _ } => join(["unobservable:", fact_name(f: f)], "")
     }
   }
 }
 
-fn with_tap(r: SlotNetworkReadings, t: TapReading) -> SlotNetworkReadings {
-  SlotNetworkReadings { tap: t, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
+fn with_tap(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings, t: gunbc.runner.runner_microvm_network.TapReading) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings { tap: t, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
 }
 
-fn with_tap_ipv6(r: SlotNetworkReadings, t: TapIpv6Reading) -> SlotNetworkReadings {
-  SlotNetworkReadings { tap: r.tap, tap_ipv6: t, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
+fn with_tap_ipv6(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings, t: gunbc.runner.runner_microvm_network.TapIpv6Reading) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings { tap: r.tap, tap_ipv6: t, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
 }
 
-fn with_from(r: SlotNetworkReadings, c: SlotResidueReading) -> SlotNetworkReadings {
-  SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: c, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
+fn with_from(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings, c: gunbc.runner.runner_microvm_network.SlotResidueReading) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: c, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
 }
 
-fn with_to(r: SlotNetworkReadings, c: SlotResidueReading) -> SlotNetworkReadings {
-  SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: c, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
+fn with_to(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings, c: gunbc.runner.runner_microvm_network.SlotResidueReading) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: c, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: r.ruleset }
 }
 
-fn with_neighbour(r: SlotNetworkReadings, c: SlotResidueReading) -> SlotNetworkReadings {
-  SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: c, expectations: r.expectations, ruleset: r.ruleset }
+fn with_neighbour(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings, c: gunbc.runner.runner_microvm_network.SlotResidueReading) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: c, expectations: r.expectations, ruleset: r.ruleset }
 }
 
-fn with_expectations(r: SlotNetworkReadings, e: HostResidueReading) -> SlotNetworkReadings {
-  SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: e, ruleset: r.ruleset }
+fn with_expectations(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings, e: gunbc.runner.runner_microvm_network.HostResidueReading) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: e, ruleset: r.ruleset }
 }
 
-fn with_ruleset(r: SlotNetworkReadings, l: RulesetReading) -> SlotNetworkReadings {
-  SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: l }
+fn with_ruleset(r: gunbc.runner.runner_microvm_network.SlotNetworkReadings, l: gunbc.runner.runner_microvm_network.RulesetReading) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings { tap: r.tap, tap_ipv6: r.tap_ipv6, guest_originated_conntrack: r.guest_originated_conntrack, guest_destined_conntrack: r.guest_destined_conntrack, guest_neighbour: r.guest_neighbour, expectations: r.expectations, ruleset: l }
 }
 
-fn slot_residue(i: Nat, o: ResidueObservation) -> SlotResidueReading {
-  SlotResidueReading { subject: subject(i: i), observation: o }
+fn slot_residue(i: std.nat.Nat, o: gunbc.runner.runner_microvm_network.ResidueObservation) -> gunbc.runner.runner_microvm_network.SlotResidueReading {
+  gunbc.runner.runner_microvm_network.SlotResidueReading { subject: subject(i: i), observation: o }
 }
 
 test fn a_clean_slot_network_is_confirmed_only_when_every_fact_holds() -> Bool {
@@ -349,88 +297,88 @@ test fn a_clean_slot_network_is_confirmed_only_when_every_fact_holds() -> Bool {
 
 test fn each_fact_refutes_alone_and_names_itself() -> Bool {
   let c = clean_readings(i: 1)
-  verdict(r: readback_slot_1(r: with_tap(r: c, t: TapReading { subject: subject(i: 1), observation: TapHeld { holders: 1 } }))) == "refuted:tap"
-    && verdict(r: readback_slot_1(r: with_tap(r: c, t: TapReading { subject: subject(i: 1), observation: TapMissing }))) == "refuted:tap"
-    && verdict(r: readback_slot_1(r: with_tap_ipv6(r: c, t: TapIpv6Reading { subject: subject(i: 1), observation: TapIpv6Enabled }))) == "refuted:tap-ipv6"
-    && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 1, o: ResiduePresent { entries: 2 })))) == "refuted:conntrack-from"
-    && verdict(r: readback_slot_1(r: with_to(r: c, c: slot_residue(i: 1, o: ResiduePresent { entries: 1 })))) == "refuted:conntrack-to"
-    && verdict(r: readback_slot_1(r: with_neighbour(r: c, c: slot_residue(i: 1, o: ResiduePresent { entries: 1 })))) == "refuted:neighbour"
-    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: HostResidueReading { host: operator_host_srv2, generation: converged_generation, observation: ResiduePresent { entries: 1 } }))) == "refuted:expectations"
-    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: RulesetReading { host: operator_host_srv2, generation: converged_generation, observation: RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
+  verdict(r: readback_slot_1(r: with_tap(r: c, t: gunbc.runner.runner_microvm_network.TapReading { subject: subject(i: 1), observation: gunbc.runner.runner_microvm_network.TapHeld { holders: 1 } }))) == "refuted:tap"
+    && verdict(r: readback_slot_1(r: with_tap(r: c, t: gunbc.runner.runner_microvm_network.TapReading { subject: subject(i: 1), observation: gunbc.runner.runner_microvm_network.TapMissing }))) == "refuted:tap"
+    && verdict(r: readback_slot_1(r: with_tap_ipv6(r: c, t: gunbc.runner.runner_microvm_network.TapIpv6Reading { subject: subject(i: 1), observation: gunbc.runner.runner_microvm_network.TapIpv6Enabled }))) == "refuted:tap-ipv6"
+    && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 2 })))) == "refuted:conntrack-from"
+    && verdict(r: readback_slot_1(r: with_to(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 })))) == "refuted:conntrack-to"
+    && verdict(r: readback_slot_1(r: with_neighbour(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 })))) == "refuted:neighbour"
+    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 } }))) == "refuted:expectations"
+    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
 }
 
 test fn an_unreadable_fact_is_unobservable_and_a_refutation_elsewhere_outranks_it() -> Bool {
   let c = clean_readings(i: 1)
-  let unreadable_neighbour = with_neighbour(r: c, c: slot_residue(i: 1, o: ResidueUnreadable { reason: "ip neigh show refused" as NonEmptyStr }))
+  let unreadable_neighbour = with_neighbour(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: "ip neigh show refused" as std.types.NonEmptyStr }))
   verdict(r: readback_slot_1(r: unreadable_neighbour)) == "unobservable:neighbour"
-    && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 1, o: ResidueUnreadable { reason: "conntrack table not readable" as NonEmptyStr })))) == "unobservable:conntrack-from"
-    && verdict(r: readback_slot_1(r: with_ruleset(r: unreadable_neighbour, l: RulesetReading { host: operator_host_srv2, generation: converged_generation, observation: RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
+    && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 1, o: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: "conntrack table not readable" as std.types.NonEmptyStr })))) == "unobservable:conntrack-from"
+    && verdict(r: readback_slot_1(r: with_ruleset(r: unreadable_neighbour, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: drifted_digest } }))) == "refuted:ruleset"
 }
 
 test fn readings_about_another_subject_never_sanitize_this_one() -> Bool {
   let c = clean_readings(i: 1)
-  verdict(r: readback_slot_1(r: with_tap(r: c, t: TapReading { subject: subject(i: 2), observation: TapPresentUnheld }))) == "unobservable:tap"
-    && verdict(r: readback_slot_1(r: with_tap_ipv6(r: c, t: TapIpv6Reading { subject: subject(i: 2), observation: TapIpv6Disabled }))) == "unobservable:tap-ipv6"
-    && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 2, o: ResidueAbsent)))) == "unobservable:conntrack-from"
-    && verdict(r: readback_slot_1(r: with_to(r: c, c: slot_residue(i: 2, o: ResidueAbsent)))) == "unobservable:conntrack-to"
-    && verdict(r: readback_slot_1(r: with_neighbour(r: c, c: slot_residue(i: 2, o: ResidueAbsent)))) == "unobservable:neighbour"
-    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: HostResidueReading { host: operator_host_srv1, generation: converged_generation, observation: ResidueAbsent }))) == "unobservable:expectations"
-    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: RulesetReading { host: operator_host_srv2, generation: "run-6" as ConvergeGeneration, observation: RulesetListed { digest: converged_digest } }))) == "unobservable:ruleset"
+  verdict(r: readback_slot_1(r: with_tap(r: c, t: gunbc.runner.runner_microvm_network.TapReading { subject: subject(i: 2), observation: gunbc.runner.runner_microvm_network.TapPresentUnheld }))) == "unobservable:tap"
+    && verdict(r: readback_slot_1(r: with_tap_ipv6(r: c, t: gunbc.runner.runner_microvm_network.TapIpv6Reading { subject: subject(i: 2), observation: gunbc.runner.runner_microvm_network.TapIpv6Disabled }))) == "unobservable:tap-ipv6"
+    && verdict(r: readback_slot_1(r: with_from(r: c, c: slot_residue(i: 2, o: gunbc.runner.runner_microvm_network.ResidueAbsent)))) == "unobservable:conntrack-from"
+    && verdict(r: readback_slot_1(r: with_to(r: c, c: slot_residue(i: 2, o: gunbc.runner.runner_microvm_network.ResidueAbsent)))) == "unobservable:conntrack-to"
+    && verdict(r: readback_slot_1(r: with_neighbour(r: c, c: slot_residue(i: 2, o: gunbc.runner.runner_microvm_network.ResidueAbsent)))) == "unobservable:neighbour"
+    && verdict(r: readback_slot_1(r: with_expectations(r: c, e: gunbc.runner.runner_microvm_network.HostResidueReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, generation: converged_generation, observation: gunbc.runner.runner_microvm_network.ResidueAbsent }))) == "unobservable:expectations"
+    && verdict(r: readback_slot_1(r: with_ruleset(r: c, l: gunbc.runner.runner_microvm_network.RulesetReading { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, generation: "run-6" as gunbc.runner.runner_microvm_network.ConvergeGeneration, observation: gunbc.runner.runner_microvm_network.RulesetListed { digest: converged_digest } }))) == "unobservable:ruleset"
 }
 
 test fn teardown_commands_cover_every_slot_keyed_state_for_this_slot() -> Bool {
-  let net = runner_slot_network(slot: slot(i: 6))
-  let guest = render_ipv4_address(addr: net.guest_address) as String
-  map(runner_slot_teardown_flush_commands(net: net), c => join(argv_words(command: c), " "))
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 6))
+  let guest = extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String
+  map(gunbc.runner.runner_microvm_network.runner_slot_teardown_flush_commands(net: net), c => join(extdeps.exec.command.argv_words(command: c), " "))
     == [
       join(["conntrack -D -s ", guest], ""),
       join(["conntrack -D -d ", guest], ""),
       join(["ip neigh flush to ", guest, " dev gunbc-tap6"], ""),
     ]
-    && argv_words(command: runner_slot_guest_originated_conntrack_list_command(net: net)) == ["conntrack", "-L", "-s", guest]
-    && argv_words(command: runner_slot_guest_destined_conntrack_list_command(net: net)) == ["conntrack", "-L", "-d", guest]
-    && argv_words(command: runner_slot_guest_neighbour_show_command(net: net)) == ["ip", "neigh", "show", "to", guest, "dev", "gunbc-tap6"]
-    && argv_words(command: runner_host_expectation_list_command()) == ["conntrack", "-L", "expect"]
+    && extdeps.exec.command.argv_words(command: gunbc.runner.runner_microvm_network.runner_slot_guest_originated_conntrack_list_command(net: net)) == ["conntrack", "-L", "-s", guest]
+    && extdeps.exec.command.argv_words(command: gunbc.runner.runner_microvm_network.runner_slot_guest_destined_conntrack_list_command(net: net)) == ["conntrack", "-L", "-d", guest]
+    && extdeps.exec.command.argv_words(command: gunbc.runner.runner_microvm_network.runner_slot_guest_neighbour_show_command(net: net)) == ["ip", "neigh", "show", "to", guest, "dev", "gunbc-tap6"]
+    && extdeps.exec.command.argv_words(command: gunbc.runner.runner_microvm_network.runner_host_expectation_list_command()) == ["conntrack", "-L", "expect"]
     && guest == "172.30.6.2"
 }
 
 test fn ipv6_is_disabled_on_the_tap_and_in_the_guest() -> Bool {
-  let net = runner_slot_network(slot: slot(i: 4))
-  runner_slot_ipv6_sysctl_text(net: net) == "net.ipv6.conf.gunbc-tap4.disable_ipv6 = 1\n"
-    && runner_slot_ipv6_sysctl_path(net: net) == "/etc/sysctl.d/50-gunbc-tap4-ipv6.conf"
-    && runner_slot_ipv6_disabled_proc_path(net: net) == "/proc/sys/net/ipv6/conf/gunbc-tap4/disable_ipv6"
-    && string_contains(s: runner_slot_guest_network_boot_args(net: net), pattern: " ipv6.disable=1")
-    && string_contains(s: runner_slot_guest_network_boot_args(net: net), pattern: runner_slot_guest_ip_boot_arg(net: net))
-    && match guest_ipv6_disabled_readback_frontier {
-      UnboundDissolution { description: _ } => true
-      BoundDissolution { trigger: _ } => false
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 4))
+  gunbc.runner.runner_microvm_network.runner_slot_ipv6_sysctl_text(net: net) == "net.ipv6.conf.gunbc-tap4.disable_ipv6 = 1\n"
+    && gunbc.runner.runner_microvm_network.runner_slot_ipv6_sysctl_path(net: net) == "/etc/sysctl.d/50-gunbc-tap4-ipv6.conf"
+    && gunbc.runner.runner_microvm_network.runner_slot_ipv6_disabled_proc_path(net: net) == "/proc/sys/net/ipv6/conf/gunbc-tap4/disable_ipv6"
+    && string_contains(s: gunbc.runner.runner_microvm_network.runner_slot_guest_network_boot_args(net: net), pattern: " ipv6.disable=1")
+    && string_contains(s: gunbc.runner.runner_microvm_network.runner_slot_guest_network_boot_args(net: net), pattern: gunbc.runner.runner_microvm_network.runner_slot_guest_ip_boot_arg(net: net))
+    && match gunbc.runner.runner_microvm_network.guest_ipv6_disabled_readback_frontier {
+      std.dissolution.UnboundDissolution { description: _ } => true
+      std.dissolution.BoundDissolution { trigger: _ } => false
     }
 }
 
 test fn the_ruleset_readback_lists_our_table_and_its_consumer_is_a_frontier() -> Bool {
-  argv_words(command: runner_microvm_nft_list_command()) == ["nft", "list", "table", "inet", "gunbc_microvm"]
-    && match slot_network_readback_consumer_frontier {
-      UnboundDissolution { description: _ } => true
-      BoundDissolution { trigger: _ } => false
+  extdeps.exec.command.argv_words(command: gunbc.runner.runner_microvm_network.runner_microvm_nft_list_command()) == ["nft", "list", "table", "inet", "gunbc_microvm"]
+    && match gunbc.runner.runner_microvm_network.slot_network_readback_consumer_frontier {
+      std.dissolution.UnboundDissolution { description: _ } => true
+      std.dissolution.BoundDissolution { trigger: _ } => false
     }
 }
 
 test fn the_dns_grant_is_the_booted_resolver_and_no_other_host() -> Bool {
-  let resolver = render_ipv4_address(addr: runner_microvm_guest_resolver()) as String
-  let text = runner_microvm_shared_host_nft_ruleset_text()
-  let arg = runner_slot_guest_ip_boot_arg(net: runner_slot_network(slot: slot(i: 7)))
+  let resolver = extdeps.network.ipv4.render_ipv4_address(addr: gunbc.runner.runner_microvm_network.runner_microvm_guest_resolver()) as String
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
+  let arg = gunbc.runner.runner_microvm_network.runner_slot_guest_ip_boot_arg(net: gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 7)))
   !string_contains(s: text, pattern: "\" udp dport 53")
     && !string_contains(s: text, pattern: "\" tcp dport 53")
     && string_contains(s: text, pattern: join(["ip daddr ", resolver, "/32 udp dport 53 accept"], ""))
     && string_contains(s: arg, pattern: join([":eth0:off:", resolver], ""))
-    && match guest_resolver_configuration_frontier {
-      UnboundDissolution { description: _ } => true
-      BoundDissolution { trigger: _ } => false
+    && match gunbc.runner.runner_microvm_network.guest_resolver_configuration_frontier {
+      std.dissolution.UnboundDissolution { description: _ } => true
+      std.dissolution.BoundDissolution { trigger: _ } => false
     }
 }
 
 test fn a_chain_dropping_host_folds_its_own_grain_and_still_carries_replies() -> Bool {
-  let text = runner_microvm_nft_ruleset_text_for(host: runner_host_egress_policy.host)
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_nft_ruleset_text_for(host: gunbc.runner.runner_host_filtered_egress.runner_host_egress_policy.host)
   string_contains(s: text, pattern: "hook forward priority 0; policy drop;")
     && string_contains(s: text, pattern: "oifname \"gunbc-tap*\" ct state established,related accept")
     && !string_contains(s: text, pattern: "meta nfproto ipv6")
@@ -439,93 +387,93 @@ test fn a_chain_dropping_host_folds_its_own_grain_and_still_carries_replies() ->
 }
 
 test fn the_readback_result_carries_the_slot_it_was_taken_for() -> Bool {
-  match slot_network_sanitation_subject(slot: slot(i: 2), receipt: srv2_receipt()) {
-    SanitationSubjectAdmitted { subject: s } => {
-      let clean = slot_network_readback(s: s, readings: clean_readings(i: 2))
-      let refuted = slot_network_readback(s: s, readings: with_neighbour(r: clean_readings(i: 2), c: slot_residue(i: 2, o: ResiduePresent { entries: 1 })))
-      runner_slot_identity_equal(a: bound_slot_network_readback_slot(b: clean), b: slot(i: 2))
-        && !runner_slot_identity_equal(a: bound_slot_network_readback_slot(b: clean), b: slot(i: 1))
-        && runner_slot_identity_equal(a: bound_slot_network_readback_slot(b: refuted), b: slot(i: 2))
-        && verdict(r: Present { value: bound_slot_network_readback_result(b: refuted) }) == "refuted:neighbour"
+  match gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot(i: 2), receipt: srv2_receipt()) {
+    gunbc.runner.runner_microvm_network.SanitationSubjectAdmitted { subject: s } => {
+      let clean = gunbc.runner.runner_microvm_network.slot_network_readback(s: s, readings: clean_readings(i: 2))
+      let refuted = gunbc.runner.runner_microvm_network.slot_network_readback(s: s, readings: with_neighbour(r: clean_readings(i: 2), c: slot_residue(i: 2, o: gunbc.runner.runner_microvm_network.ResiduePresent { entries: 1 })))
+      gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: gunbc.runner.runner_microvm_network.bound_slot_network_readback_slot(b: clean), b: slot(i: 2))
+        && !gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: gunbc.runner.runner_microvm_network.bound_slot_network_readback_slot(b: clean), b: slot(i: 1))
+        && gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: gunbc.runner.runner_microvm_network.bound_slot_network_readback_slot(b: refuted), b: slot(i: 2))
+        && verdict(r: Present { value: gunbc.runner.runner_microvm_network.bound_slot_network_readback_result(b: refuted) }) == "refuted:neighbour"
     }
-    SanitationSubjectRefused { refusal: _ } => false
+    gunbc.runner.runner_microvm_network.SanitationSubjectRefused { refusal: _ } => false
   }
 }
 
 test fn a_guest_reaches_nothing_on_the_host_on_either_grain() -> Bool {
-  let shared = runner_microvm_shared_host_nft_ruleset_text()
-  let raw = runner_microvm_nft_ruleset_text_for(host: runner_host_egress_policy.host)
+  let shared = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
+  let raw = gunbc.runner.runner_microvm_network.runner_microvm_nft_ruleset_text_for(host: gunbc.runner.runner_host_filtered_egress.runner_host_egress_policy.host)
   string_contains(s: shared, pattern: "type filter hook input priority 0; policy accept;\n    iifname \"gunbc-tap*\" ct state established,related accept\n    iifname \"gunbc-tap*\" drop\n  }")
     && string_contains(s: raw, pattern: "type filter hook input priority 0; policy drop;\n    iifname \"lo\" accept\n    ct state established,related accept\n    iifname \"gunbc-tap*\" ct state established,related accept\n    iifname \"gunbc-tap*\" drop\n  }")
 }
 
 test fn the_rendered_table_drops_ipv6_egress_toward_the_tap() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "hook forward priority 0; policy accept;\n    iifname \"gunbc-tap*\" oifname \"gunbc-tap*\" drop\n    oifname \"gunbc-tap*\" meta nfproto ipv6 drop\n    oifname \"gunbc-tap*\" ct state established,related accept\n")
     && string_contains(s: text, pattern: "type filter hook output priority 0; policy accept;\n    oifname \"gunbc-tap*\" meta nfproto ipv6 drop\n  }")
 }
 
 test fn a_new_flow_toward_a_tap_is_dropped_on_the_shared_hosts() -> Bool {
-  let text = runner_microvm_shared_host_nft_ruleset_text()
+  let text = gunbc.runner.runner_microvm_network.runner_microvm_shared_host_nft_ruleset_text()
   string_contains(s: text, pattern: "    iifname \"gunbc-tap*\" drop\n    oifname \"gunbc-tap*\" drop\n  }\n  chain output")
 }
 
 test fn a_slots_install_set_carries_every_network_file_it_declares() -> Bool {
-  let net = runner_slot_network(slot: slot(i: 5))
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot(i: 5))
   map(
-    runner_slot_network_install_operations(
+    gunbc.runner.runner_microvm_network.runner_slot_network_install_operations(
       net: net,
-      staged_netdev: "/stage/netdev" as NonEmptyStr,
-      staged_network: "/stage/network" as NonEmptyStr,
-      staged_ipv6_sysctl: "/stage/ipv6.conf" as NonEmptyStr,
+      staged_netdev: "/stage/netdev" as std.types.NonEmptyStr,
+      staged_network: "/stage/network" as std.types.NonEmptyStr,
+      staged_ipv6_sysctl: "/stage/ipv6.conf" as std.types.NonEmptyStr,
     ),
     op => match op {
-      InstallFile { source: _, destination: d, owner: _, group: _, mode: _ } => d as String
-      SystemdReloadUnit { unit: u } => join(["reload ", u as String], "")
+      gunbc.executor_privileged_operation.InstallFile { source: _, destination: d, owner: _, group: _, mode: _ } => d as String
+      gunbc.executor_privileged_operation.SystemdReloadUnit { unit: u } => join(["reload ", u as String], "")
       _ => "other"
     },
   ) == [
-    runner_slot_netdev_path(net: net),
-    runner_slot_network_file_path(net: net),
-    runner_slot_ipv6_sysctl_path(net: net),
+    gunbc.runner.runner_microvm_network.runner_slot_netdev_path(net: net),
+    gunbc.runner.runner_microvm_network.runner_slot_network_file_path(net: net),
+    gunbc.runner.runner_microvm_network.runner_slot_ipv6_sysctl_path(net: net),
     "reload systemd-networkd",
   ]
 }
 
 test fn a_subject_refuses_when_a_helper_surface_was_unread() -> Bool {
-  let unread_xtables = HelperStanding {
-    auto_assignment: AutoAssignmentAbsentFromKernel { kernel_release: "6.8.0-138-generic" as NonEmptyStr },
-    nft_ct_helper_statements: HelperSurfaceCounted { count: 0 },
-    xtables_ct_helper_targets: HelperSurfaceUnread { reason: "iptables-legacy-save is not installed" as NonEmptyStr },
-    userspace_helpers: HelperSurfaceCounted { count: 0 },
-    expectations_at_generation: HelperSurfaceCounted { count: 0 },
+  let unread_xtables = gunbc.runner.runner_microvm_network.HelperStanding {
+    auto_assignment: gunbc.runner.runner_microvm_network.AutoAssignmentAbsentFromKernel { kernel_release: "6.8.0-138-generic" as std.types.NonEmptyStr },
+    nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+    xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceUnread { reason: "iptables-legacy-save is not installed" as std.types.NonEmptyStr },
+    userspace_helpers: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
+    expectations_at_generation: gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: 0 },
   }
-  admission(r: slot_network_sanitation_subject(
+  admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
     slot: slot(i: 1),
-    receipt: receipt_on(host: operator_host_srv2, slots: [converged_slot(i: 1)], helpers: unread_xtables),
+    receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: unread_xtables),
   )) == "helpers"
-    && admission(r: slot_network_sanitation_subject(
+    && admission(r: gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(
       slot: slot(i: 1),
-      receipt: receipt_on(host: operator_host_srv2, slots: [converged_slot(i: 1)], helpers: excluded_helpers()),
+      receipt: receipt_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slots: [converged_slot(i: 1)], helpers: excluded_helpers()),
     )) == "admitted"
 }
 
 
 test fn the_ruleset_install_ensures_its_own_parent_directory_first() -> Bool {
-  map(runner_microvm_host_network_install_operations(
-    staged_ruleset: "/stage/microvm.nft" as NonEmptyStr,
-    staged_unit: "/stage/unit.service" as NonEmptyStr,
-    staged_forward_sysctl: "/stage/forward.conf" as NonEmptyStr,
+  map(gunbc.runner.runner_microvm_network.runner_microvm_host_network_install_operations(
+    staged_ruleset: "/stage/microvm.nft" as std.types.NonEmptyStr,
+    staged_unit: "/stage/unit.service" as std.types.NonEmptyStr,
+    staged_forward_sysctl: "/stage/forward.conf" as std.types.NonEmptyStr,
   ), o => match o {
-    EnsureOwnedDirectory { path: p, owner: _, group: _, mode: _ } => join(["ensure-dir:", p as String], "")
-    InstallFile { source: _, destination: d, owner: _, group: _, mode: _ } => join(["install:", d as String], "")
-    SystemdDaemonReload => "daemon-reload"
-    SystemdEnableUnit { unit: u } => join(["enable:", u as String], "")
-    SystemdRestartUnit { unit: u } => join(["restart:", u as String], "")
+    gunbc.executor_privileged_operation.EnsureOwnedDirectory { path: p, owner: _, group: _, mode: _ } => join(["ensure-dir:", p as String], "")
+    gunbc.executor_privileged_operation.InstallFile { source: _, destination: d, owner: _, group: _, mode: _ } => join(["install:", d as String], "")
+    gunbc.executor_privileged_operation.SystemdDaemonReload => "daemon-reload"
+    gunbc.executor_privileged_operation.SystemdEnableUnit { unit: u } => join(["enable:", u as String], "")
+    gunbc.executor_privileged_operation.SystemdRestartUnit { unit: u } => join(["restart:", u as String], "")
     _ => "other"
   }) == [
-    join(["ensure-dir:", runner_microvm_nft_ruleset_dir as String], ""),
-    join(["install:", runner_microvm_nft_ruleset_path as String], ""),
+    join(["ensure-dir:", gunbc.runner.runner_microvm_network.runner_microvm_nft_ruleset_dir as String], ""),
+    join(["install:", gunbc.runner.runner_microvm_network.runner_microvm_nft_ruleset_path as String], ""),
     "install:/etc/systemd/system/gunbc-microvm-nft.service",
     "install:/etc/sysctl.d/50-gunbc-microvm-forward.conf",
     "daemon-reload",
@@ -536,6 +484,6 @@ test fn the_ruleset_install_ensures_its_own_parent_directory_first() -> Bool {
 }
 
 test fn the_ruleset_path_is_derived_from_the_directory_it_ensures() -> Bool {
-  runner_microvm_nft_ruleset_path as String
-    == join([runner_microvm_nft_ruleset_dir as String, "/microvm.nft"], "")
+  gunbc.runner.runner_microvm_network.runner_microvm_nft_ruleset_path as String
+    == join([gunbc.runner.runner_microvm_network.runner_microvm_nft_ruleset_dir as String, "/microvm.nft"], "")
 }

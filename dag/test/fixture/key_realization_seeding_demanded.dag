@@ -1,24 +1,19 @@
 module test.fixture.key_realization_seeding_demanded
 
-import std.types { Bool, Map }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.optional { Present, Absent }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
-import v2.std.node { Atom, Node, NodeOccurrence, TypeNode }
 
 
-fn kr_seed_reader(m: Map<NodeOccurrence, Bool>, key: NodeOccurrence) -> Bool {
-  match map_lookup(m: m, key: key) {
+fn kr_seed_reader(m: Map<v2.std.node.NodeOccurrence, Bool>, key: v2.std.node.NodeOccurrence) -> Bool {
+  match std.algebra.map_lookup(m: m, key: key) {
     Present { value: v } => v
     Absent => false
   }
 }
 
-fn kr_seed_occurrence() -> NodeOccurrence {
-  NodeOccurrence { node: Node {
-    kind: TypeNode { connective: Atom { identity: ^kr_seed_probe } },
+fn kr_seed_occurrence() -> v2.std.node.NodeOccurrence {
+  v2.std.node.NodeOccurrence { node: v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^kr_seed_probe } },
     children: [],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 7 } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 7 } }
   } }
 }
 
@@ -37,7 +32,7 @@ fn node_occurrence_eq(k: Int) -> Int { k }
 fn node_occurrence_hash(k: Int) -> Int { k }
 
 fn kr_seed_int_reader(m: Map<Int, Bool>, key: Int) -> Bool {
-  match map_lookup(m: m, key: key) {
+  match std.algebra.map_lookup(m: m, key: key) {
     Present { value: v } => v
     Absent => false
   }
@@ -52,5 +47,5 @@ fn kr_seed_entry_with_homonyms() -> Bool {
   let structural_answer = kr_seed_int_reader(m: map_insert(m: empty_map(), key: structural_key, value: true), key: structural_key)
   let carried = kr_seed_generic_param(m: map_insert(m: empty_map(), key: structural_key, value: true))
   let homonym_sum = node_occurrence_eq(3) + node_occurrence_hash(4)
-  admitted_answer && structural_answer && map_lookup(m: carried, key: structural_key) == Present { value: true } && homonym_sum == 7
+  admitted_answer && structural_answer && std.algebra.map_lookup(m: carried, key: structural_key) == Present { value: true } && homonym_sum == 7
 }

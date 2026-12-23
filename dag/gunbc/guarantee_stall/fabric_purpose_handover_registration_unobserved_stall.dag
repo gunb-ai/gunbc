@@ -1,22 +1,18 @@
 module gunbc.guarantee_stall.fabric_purpose_handover_registration_unobserved_stall
 
-import std.algebra { Cons, Empty }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-data fabric_purpose_handover_registration_unobserved_stall: GuaranteeStall = GuaranteeStall {
+data fabric_purpose_handover_registration_unobserved_stall: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "committed runner slots reassigned to fabric execution, whose GitHub Actions registration is unobserved so the former authority's relinquishment cannot be established",
-  current: Mitigatable,
-  ceiling: StructurallyGuaranteed,
-  blocker: AwaitsOneGrounding {
-    grounding: GroundingUndeclared
+  current: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.AwaitsOneGrounding {
+    grounding: gunbc.rung_climb.GroundingUndeclared
   },
-  population: BoundedPopulation {
-    members: Cons {
+  population: gunbc.guarantee_stall.BoundedPopulation {
+    members: std.algebra.Cons {
       head: "gunbc.runner.runner_slot_allocation fabric_execution_slot_identities -- every member of the fabric execution roster, whatever it holds at the time the stall is read (it held srv3-06, srv3-07, srv4-06 and srv4-07 until the operator ruling of 2026-11-09, gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci, returned those four to GitHub Actions)",
-      tail: Empty {}
+      tail: std.algebra.Empty {}
     }
   },
-  next_rung_trigger: climbs_when(capability: "registration absence is constructible from an executed read, so a purpose handover can require BOTH local retirement and registration relinquishment and refuse when either is unobserved, instead of proving only the local half")
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "registration absence is constructible from an executed read, so a purpose handover can require BOTH local retirement and registration relinquishment and refuse when either is unobserved, instead of proving only the local half")
 }

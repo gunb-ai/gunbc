@@ -1,32 +1,22 @@
 module test.fixture.inference_index_key_realization
 
-import std.types { Bool, Int }
-import std.optional { Absent, Present }
-import std.algebra { empty_map }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
-import v2.std.node {
-  Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NotADeclaration, Positional, Symbol, TypeNode
-}
-import v2.compiler.infer { inferred_facts_index_enter, lookup_inferred_facts_in_entries }
-import v2.compiler.inferred_tree { InferredFacts, InferredFactsEntry }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts }
 
 
-fn iikr_leaf_with_declared_edge(name: Symbol, at: Int, decl: EdgeDeclaration) -> Node {
-  let child = Node {
-    kind: TypeNode { connective: Atom { identity: ^iikr_child } },
+fn iikr_leaf_with_declared_edge(name: v2.std.node.Symbol, at: Int, decl: v2.std.node.EdgeDeclaration) -> v2.std.node.Node {
+  let child = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^iikr_child } },
     children: [],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 100 } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 100 } }
   }
-  Node {
-    kind: TypeNode { connective: Atom { identity: name } },
-    children: [Edge { label: Positional, target: child, declaration: decl }],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: child, declaration: decl }],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
   }
 }
 
-fn iikr_facts() -> InferredFacts {
-  claim_inferred_facts(
+fn iikr_facts() -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts(
     type_symbol: ^iikr_type,
     algebra_symbol: ^iikr_algebra,
     descent_symbol: ^iikr_descent
@@ -34,30 +24,30 @@ fn iikr_facts() -> InferredFacts {
 }
 
 fn iikr_provenance_rewrite_keeps_facts_readable() -> Bool {
-  let stored = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 1, decl: NotADeclaration)
-  let index = inferred_facts_index_enter(
+  let stored = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 1, decl: v2.std.node.NotADeclaration)
+  let index = v2.compiler.infer.inferred_facts_index_enter(
     index: empty_map(),
-    entry: InferredFactsEntry { node: stored, facts: iikr_facts() }
+    entry: v2.compiler.inferred_tree.InferredFactsEntry { node: stored, facts: iikr_facts() }
   )
   let probe = iikr_leaf_with_declared_edge(
     name: ^iikr_a,
     at: 1,
-    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+    decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
   )
-  match lookup_inferred_facts_in_entries(entries: index, key: probe) {
+  match v2.compiler.infer.lookup_inferred_facts_in_entries(entries: index, key: probe) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 fn iikr_distinct_occurrences_stay_separate() -> Bool {
-  let stored = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 1, decl: NotADeclaration)
-  let index = inferred_facts_index_enter(
+  let stored = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 1, decl: v2.std.node.NotADeclaration)
+  let index = v2.compiler.infer.inferred_facts_index_enter(
     index: empty_map(),
-    entry: InferredFactsEntry { node: stored, facts: iikr_facts() }
+    entry: v2.compiler.inferred_tree.InferredFactsEntry { node: stored, facts: iikr_facts() }
   )
-  let other = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 2, decl: NotADeclaration)
-  match lookup_inferred_facts_in_entries(entries: index, key: other) {
+  let other = iikr_leaf_with_declared_edge(name: ^iikr_a, at: 2, decl: v2.std.node.NotADeclaration)
+  match v2.compiler.infer.lookup_inferred_facts_in_entries(entries: index, key: other) {
     Present { value: _ } => false
     Absent => true
   }

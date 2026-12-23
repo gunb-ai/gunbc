@@ -1,99 +1,76 @@
 module product.printed_chassis.group_cooling_plan
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { FreeSemigroup }
-import std.measure {
-  Watt, watt, watt_count, CelsiusDelta, celsius_delta, celsius_delta_count,
-  MillilitrePerSecond, millilitre_per_second, millilitre_per_second_count, Percent, percent, percent_count,
-}
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import std.process { ExitSuccess }
-import extdeps.gpu.passive_card_row { AirflowBidirectional, AirflowBracketToFarEnd, AirflowFarEndToBracket }
-import extdeps.cited_field { row_field_value }
-import extdeps.fans.types { FanCatalogRow, FreeAirFlowPublished, FreeAirFlowUnread }
-import extdeps.fans.noctua { noctua_nf_a9_pwm_catalog, noctua_nf_a9_hs_pwm_catalog }
-import extdeps.fans.arctic { arctic_p8_pwm_pst_catalog, arctic_p12_pro_reverse_catalog }
-import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
-import product.printed_chassis.card_cooling_route { required_flow, free_air_cfm_text }
-import product.printed_chassis.duct_card_catalog { DuctCard, EndFaceRead, EndFaceNeedsReading, duct_card_dims, duct_card_unread_reason }
-import product.printed_chassis.card_installation {
-  CardInstallation, InstalledCard, CardGroup, group_members, group_ids, Partition, Partitioned, PartitionRefused,
-  partition_by_sizes, partition_refusal_text,
-  group_contiguity, group_contiguity_text, card_separation,
-  a2_altra_installation, a16_installation,
-}
 
 type MemberDemand
-  = MemberDemandEstimated { instance: NonEmptyStr, heat: Watt, through_flow: MillilitrePerSecond }
-  | MemberPowerUnread { instance: NonEmptyStr }
-  | MemberAirflowDirectionRefused { instance: NonEmptyStr }
-  | MemberAirflowDirectionUnread { instance: NonEmptyStr }
+  = MemberDemandEstimated { instance: std.types.NonEmptyStr, heat: std.measure.Watt, through_flow: std.measure.MillilitrePerSecond }
+  | MemberPowerUnread { instance: std.types.NonEmptyStr }
+  | MemberAirflowDirectionRefused { instance: std.types.NonEmptyStr }
+  | MemberAirflowDirectionUnread { instance: std.types.NonEmptyStr }
 
-fn member_demand(m: InstalledCard, rise: CelsiusDelta) -> MemberDemand {
+fn member_demand(m: product.printed_chassis.card_installation.InstalledCard, rise: std.measure.CelsiusDelta) -> MemberDemand {
   let id = m.instance.id
   let row = m.instance.card.row
-  match row_field_value(field: row.airflow_direction) {
-    Absent => MemberAirflowDirectionUnread { instance: id }
-    Present { value: AirflowBracketToFarEnd } => MemberAirflowDirectionRefused { instance: id }
-    Present { value: _ } => match row_field_value(field: row.board_power) {
-      Absent => MemberPowerUnread { instance: id }
-      Present { value: w } => match required_flow(heat: w, rise: rise) {
-        Absent => MemberPowerUnread { instance: id }
-        Present { value: q } => MemberDemandEstimated { instance: id, heat: w, through_flow: q }
+  match extdeps.cited_field.row_field_value(field: row.airflow_direction) {
+    std.optional.Absent => MemberAirflowDirectionUnread { instance: id }
+    std.optional.Present { value: extdeps.gpu.passive_card_row.AirflowBracketToFarEnd } => MemberAirflowDirectionRefused { instance: id }
+    std.optional.Present { value: _ } => match extdeps.cited_field.row_field_value(field: row.board_power) {
+      std.optional.Absent => MemberPowerUnread { instance: id }
+      std.optional.Present { value: w } => match product.printed_chassis.card_cooling_route.required_flow(heat: w, rise: rise) {
+        std.optional.Absent => MemberPowerUnread { instance: id }
+        std.optional.Present { value: q } => MemberDemandEstimated { instance: id, heat: w, through_flow: q }
       }
     }
   }
 }
 
-fn demand_flow(d: MemberDemand) -> MillilitrePerSecond? {
-  match d { MemberDemandEstimated { instance: _, heat: _, through_flow: q } => Present { value: q } _ => Absent }
+fn demand_flow(d: MemberDemand) -> std.measure.MillilitrePerSecond? {
+  match d { MemberDemandEstimated { instance: _, heat: _, through_flow: q } => std.optional.Present { value: q } _ => std.optional.Absent }
 }
 
-fn ml_s(q: MillilitrePerSecond) -> Int { millilitre_per_second_count(f: q) as Int }
+fn ml_s(q: std.measure.MillilitrePerSecond) -> Int { std.measure.millilitre_per_second_count(f: q) as Int }
 
-type FanAssignment { fan: FanCatalogRow, serves: FreeSemigroup<NonEmptyStr> }
+type FanAssignment { fan: extdeps.fans.types.FanCatalogRow, serves: std.algebra.FreeSemigroup<std.types.NonEmptyStr> }
 
-fn assignment_ids(a: FanAssignment) -> List<NonEmptyStr> { concat([a.serves.head], a.serves.tail) }
+fn assignment_ids(a: FanAssignment) -> std.types.List<std.types.NonEmptyStr> { concat([a.serves.head], a.serves.tail) }
 
-type FanArrangement { name: String, fans: List<FanAssignment> }
+type FanArrangement { name: String, fans: std.types.List<FanAssignment> }
 
-fn one_fan_for_the_group(g: CardGroup, fan: FanCatalogRow) -> FanArrangement {
-  FanArrangement { name: join(["one ", fan.model as String, " for the group"], ""), fans: [FanAssignment { fan: fan, serves: FreeSemigroup { head: g.members.head.instance.id, tail: map(g.members.tail, m => m.instance.id) } }] }
+fn one_fan_for_the_group(g: product.printed_chassis.card_installation.CardGroup, fan: extdeps.fans.types.FanCatalogRow) -> FanArrangement {
+  FanArrangement { name: join(["one ", fan.model as String, " for the group"], ""), fans: [FanAssignment { fan: fan, serves: std.algebra.FreeSemigroup { head: g.members.head.instance.id, tail: map(g.members.tail, m => m.instance.id) } }] }
 }
 
-fn one_fan_per_card(g: CardGroup, fan: FanCatalogRow) -> FanArrangement {
-  FanArrangement { name: join(["one ", fan.model as String, " per card"], ""), fans: map(group_members(g: g), m => FanAssignment { fan: fan, serves: FreeSemigroup { head: m.instance.id, tail: [] } }) }
+fn one_fan_per_card(g: product.printed_chassis.card_installation.CardGroup, fan: extdeps.fans.types.FanCatalogRow) -> FanArrangement {
+  FanArrangement { name: join(["one ", fan.model as String, " per card"], ""), fans: map(product.printed_chassis.card_installation.group_members(g: g), m => FanAssignment { fan: fan, serves: std.algebra.FreeSemigroup { head: m.instance.id, tail: [] } }) }
 }
 
-fn candidate_arrangements(g: CardGroup, fans: List<FanCatalogRow>) -> List<FanArrangement> {
+fn candidate_arrangements(g: product.printed_chassis.card_installation.CardGroup, fans: std.types.List<extdeps.fans.types.FanCatalogRow>) -> std.types.List<FanArrangement> {
   fold(fans, init: [], f: (acc, fan) =>
-    if length(list: group_members(g: g)) == 1 { concat(acc, [one_fan_for_the_group(g: g, fan: fan)]) }
+    if length(list: product.printed_chassis.card_installation.group_members(g: g)) == 1 { concat(acc, [one_fan_for_the_group(g: g, fan: fan)]) }
     else { concat(acc, [one_fan_for_the_group(g: g, fan: fan), one_fan_per_card(g: g, fan: fan)]) })
 }
 
 type AssignmentScreen
-  = AssignmentPassesScreen { fan: NonEmptyStr, serves: List<NonEmptyStr>, assumed_delivered: MillilitrePerSecond, needed: MillilitrePerSecond }
-  | AssignmentBelowScreen { fan: NonEmptyStr, serves: List<NonEmptyStr>, assumed_delivered: MillilitrePerSecond, needed: MillilitrePerSecond }
-  | AssignmentFanFlowUnread { fan: NonEmptyStr, read_obligation: NonEmptyStr }
-  | AssignmentDemandUnestablished { fan: NonEmptyStr, instance: NonEmptyStr }
+  = AssignmentPassesScreen { fan: std.types.NonEmptyStr, serves: std.types.List<std.types.NonEmptyStr>, assumed_delivered: std.measure.MillilitrePerSecond, needed: std.measure.MillilitrePerSecond }
+  | AssignmentBelowScreen { fan: std.types.NonEmptyStr, serves: std.types.List<std.types.NonEmptyStr>, assumed_delivered: std.measure.MillilitrePerSecond, needed: std.measure.MillilitrePerSecond }
+  | AssignmentFanFlowUnread { fan: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
+  | AssignmentDemandUnestablished { fan: std.types.NonEmptyStr, instance: std.types.NonEmptyStr }
 
-fn served_need(a: FanAssignment, demands: List<MemberDemand>) -> MemberDemand? {
-  fold(assignment_ids(a: a), init: Absent, f: (acc, id) => match acc {
-    Present { value: v } => Present { value: v }
-    Absent => fold(demands, init: Absent, f: (inner, d) => match inner {
-      Present { value: v } => Present { value: v }
-      Absent => match d {
-        MemberDemandEstimated { instance: _, heat: _, through_flow: _ } => Absent
-        MemberPowerUnread { instance: i } => if i == id { Present { value: d } } else { Absent }
-        MemberAirflowDirectionRefused { instance: i } => if i == id { Present { value: d } } else { Absent }
-        MemberAirflowDirectionUnread { instance: i } => if i == id { Present { value: d } } else { Absent }
+fn served_need(a: FanAssignment, demands: std.types.List<MemberDemand>) -> MemberDemand? {
+  fold(assignment_ids(a: a), init: std.optional.Absent, f: (acc, id) => match acc {
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent => fold(demands, init: std.optional.Absent, f: (inner, d) => match inner {
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => match d {
+        MemberDemandEstimated { instance: _, heat: _, through_flow: _ } => std.optional.Absent
+        MemberPowerUnread { instance: i } => if i == id { std.optional.Present { value: d } } else { std.optional.Absent }
+        MemberAirflowDirectionRefused { instance: i } => if i == id { std.optional.Present { value: d } } else { std.optional.Absent }
+        MemberAirflowDirectionUnread { instance: i } => if i == id { std.optional.Present { value: d } } else { std.optional.Absent }
       }
     })
   })
 }
 
-fn demand_instance(d: MemberDemand) -> NonEmptyStr {
+fn demand_instance(d: MemberDemand) -> std.types.NonEmptyStr {
   match d {
     MemberDemandEstimated { instance: i, heat: _, through_flow: _ } => i
     MemberPowerUnread { instance: i } => i
@@ -102,17 +79,17 @@ fn demand_instance(d: MemberDemand) -> NonEmptyStr {
   }
 }
 
-fn needed_by(ids: List<NonEmptyStr>, demands: List<MemberDemand>) -> MillilitrePerSecond {
-  millilitre_per_second(count: fold(demands, init: 0, f: (acc, d) => if any(ids, i => i == demand_instance(d: d)) { match demand_flow(d: d) { Present { value: q } => acc + ml_s(q: q) Absent => acc } } else { acc }))
+fn needed_by(ids: std.types.List<std.types.NonEmptyStr>, demands: std.types.List<MemberDemand>) -> std.measure.MillilitrePerSecond {
+  std.measure.millilitre_per_second(count: fold(demands, init: 0, f: (acc, d) => if any(ids, i => i == demand_instance(d: d)) { match demand_flow(d: d) { std.optional.Present { value: q } => acc + ml_s(q: q) std.optional.Absent => acc } } else { acc }))
 }
 
-fn screen_assignment(a: FanAssignment, demands: List<MemberDemand>, fraction: Percent) -> AssignmentScreen {
+fn screen_assignment(a: FanAssignment, demands: std.types.List<MemberDemand>, fraction: std.measure.Percent) -> AssignmentScreen {
   match served_need(a: a, demands: demands) {
-    Present { value: d } => AssignmentDemandUnestablished { fan: a.fan.model, instance: demand_instance(d: d) }
-    Absent => match a.fan.free_air_flow {
-      FreeAirFlowUnread { read_obligation: o } => AssignmentFanFlowUnread { fan: a.fan.model, read_obligation: o }
-      FreeAirFlowPublished { flow: f, standing: _ } => {
-        let delivered = millilitre_per_second(count: ml_s(q: f) * (percent_count(p: fraction) as Int) / 100)
+    std.optional.Present { value: d } => AssignmentDemandUnestablished { fan: a.fan.model, instance: demand_instance(d: d) }
+    std.optional.Absent => match a.fan.free_air_flow {
+      extdeps.fans.types.FreeAirFlowUnread { read_obligation: o } => AssignmentFanFlowUnread { fan: a.fan.model, read_obligation: o }
+      extdeps.fans.types.FreeAirFlowPublished { flow: f, standing: _ } => {
+        let delivered = std.measure.millilitre_per_second(count: ml_s(q: f) * (std.measure.percent_count(p: fraction) as Int) / 100)
         let needed = needed_by(ids: assignment_ids(a: a), demands: demands)
         if ml_s(q: delivered) >= ml_s(q: needed) {
           AssignmentPassesScreen { fan: a.fan.model, serves: assignment_ids(a: a), assumed_delivered: delivered, needed: needed }
@@ -129,31 +106,31 @@ type ArrangementStanding
   | ScreenedOut
   | Unscreened
 
-fn arrangement_standing(screens: List<AssignmentScreen>) -> ArrangementStanding {
+fn arrangement_standing(screens: std.types.List<AssignmentScreen>) -> ArrangementStanding {
   if any(screens, s => match s { AssignmentFanFlowUnread { fan: _, read_obligation: _ } => true AssignmentDemandUnestablished { fan: _, instance: _ } => true _ => false }) { Unscreened }
   else { if all(screens, s => match s { AssignmentPassesScreen { fan: _, serves: _, assumed_delivered: _, needed: _ } => true _ => false }) { ShortlistedOnScreen } else { ScreenedOut } }
 }
 
-type MemberFlowObservation { instance: NonEmptyStr, through_flow: MillilitrePerSecond, source: NonEmptyStr }
+type MemberFlowObservation { instance: std.types.NonEmptyStr, through_flow: std.measure.MillilitrePerSecond, source: std.types.NonEmptyStr }
 
-type FanFailureResponse = FailureResponseDeclared { response: NonEmptyStr } | FailureResponseUndeclared
+type FanFailureResponse = FailureResponseDeclared { response: std.types.NonEmptyStr } | FailureResponseUndeclared
 
 type GroupQualification
   = GroupQualified
-  | GroupNotQualified { obligations: List<String> }
+  | GroupNotQualified { obligations: std.types.List<String> }
 
-fn observation_for(observed: List<MemberFlowObservation>, id: NonEmptyStr) -> MemberFlowObservation? {
-  fold(observed, init: Absent, f: (o, x) => match o { Present { value: v } => Present { value: v } Absent => if x.instance == id { Present { value: x } } else { Absent } })
+fn observation_for(observed: std.types.List<MemberFlowObservation>, id: std.types.NonEmptyStr) -> MemberFlowObservation? {
+  fold(observed, init: std.optional.Absent, f: (o, x) => match o { std.optional.Present { value: v } => std.optional.Present { value: v } std.optional.Absent => if x.instance == id { std.optional.Present { value: x } } else { std.optional.Absent } })
 }
 
-fn group_qualification(demands: List<MemberDemand>, observed: List<MemberFlowObservation>, failure: FanFailureResponse) -> GroupQualification {
+fn group_qualification(demands: std.types.List<MemberDemand>, observed: std.types.List<MemberFlowObservation>, failure: FanFailureResponse) -> GroupQualification {
   let per_member = fold(demands, init: [], f: (acc, d) => {
     let id = demand_instance(d: d)
     match demand_flow(d: d) {
-      Absent => concat(acc, [join([id as String, ": its demand is not established"], "")])
-      Present { value: need } => match observation_for(observed: observed, id: id) {
-        Absent => concat(acc, [join([id as String, ": no observed through-flow (needs ", to_string(value: ml_s(q: need)), " mL/s)"], "")])
-        Present { value: x } => if ml_s(q: x.through_flow) >= ml_s(q: need) { acc } else { concat(acc, [join([id as String, ": observed ", to_string(value: ml_s(q: x.through_flow)), " mL/s, below its ", to_string(value: ml_s(q: need)), " mL/s"], "")]) }
+      std.optional.Absent => concat(acc, [join([id as String, ": its demand is not established"], "")])
+      std.optional.Present { value: need } => match observation_for(observed: observed, id: id) {
+        std.optional.Absent => concat(acc, [join([id as String, ": no observed through-flow (needs ", to_string(value: ml_s(q: need)), " mL/s)"], "")])
+        std.optional.Present { value: x } => if ml_s(q: x.through_flow) >= ml_s(q: need) { acc } else { concat(acc, [join([id as String, ": observed ", to_string(value: ml_s(q: x.through_flow)), " mL/s, below its ", to_string(value: ml_s(q: need)), " mL/s"], "")]) }
       }
     }
   })
@@ -164,52 +141,52 @@ fn group_qualification(demands: List<MemberDemand>, observed: List<MemberFlowObs
 
 type GroupFabrication
   = GroupFabricableByExistingDucts
-  | GroupFabricationBlocked { reasons: List<String> }
+  | GroupFabricationBlocked { reasons: std.types.List<String> }
 
-fn add_unfit(acc: List<DuctCard>, m: InstalledCard) -> List<DuctCard> {
-  match duct_card_dims(card: m.instance.card) {
-    Present { value: _ } => acc
-    Absent => if any(acc, x => x.row.id == m.instance.card.row.id) { acc } else { concat(acc, [m.instance.card]) }
+fn add_unfit(acc: std.types.List<product.printed_chassis.duct_card_catalog.DuctCard>, m: product.printed_chassis.card_installation.InstalledCard) -> std.types.List<product.printed_chassis.duct_card_catalog.DuctCard> {
+  match product.printed_chassis.duct_card_catalog.duct_card_dims(card: m.instance.card) {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if any(acc, x => x.row.id == m.instance.card.row.id) { acc } else { concat(acc, [m.instance.card]) }
   }
 }
 
-fn unfit_cards(ms: List<InstalledCard>) -> List<DuctCard> {
-  let start: List<DuctCard> = []
+fn unfit_cards(ms: std.types.List<product.printed_chassis.card_installation.InstalledCard>) -> std.types.List<product.printed_chassis.duct_card_catalog.DuctCard> {
+  let start: std.types.List<product.printed_chassis.duct_card_catalog.DuctCard> = []
   fold(ms, init: start, f: (acc, m) => add_unfit(acc: acc, m: m))
 }
 
-fn group_fabrication(inst: CardInstallation, g: CardGroup) -> GroupFabrication {
-  let ms = group_members(g: g)
-  let reasons_unread = map(unfit_cards(ms: ms), c => duct_card_unread_reason(card: c))
-  let shape = if length(list: ms) == 1 { [] } else { concat(match group_contiguity_text(c: group_contiguity(inst: inst, g: g)) {
-    Absent => []
-    Present { value: r } => [join(["members are not side by side: ", r], "")]
+fn group_fabrication(inst: product.printed_chassis.card_installation.CardInstallation, g: product.printed_chassis.card_installation.CardGroup) -> GroupFabrication {
+  let ms = product.printed_chassis.card_installation.group_members(g: g)
+  let reasons_unread = map(unfit_cards(ms: ms), c => product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: c))
+  let shape = if length(list: ms) == 1 { [] } else { concat(match product.printed_chassis.card_installation.group_contiguity_text(c: product.printed_chassis.card_installation.group_contiguity(inst: inst, g: g)) {
+    std.optional.Absent => []
+    std.optional.Present { value: r } => [join(["members are not side by side: ", r], "")]
   }, ["no shared multi-card realization exists yet"]) }
   let reasons = concat(reasons_unread, shape)
   if length(list: reasons) == 0 { GroupFabricableByExistingDucts } else { GroupFabricationBlocked { reasons: reasons } }
 }
 
-data group_fan_candidates: List<FanCatalogRow> = [
-  noctua_nf_a9_pwm_catalog, noctua_nf_a9_hs_pwm_catalog, arctic_p8_pwm_pst_catalog, arctic_p12_pro_reverse_catalog, dynatron_df126025bu_pwmh_catalog,
+data group_fan_candidates: std.types.List<extdeps.fans.types.FanCatalogRow> = [
+  extdeps.fans.noctua.noctua_nf_a9_pwm_catalog, extdeps.fans.noctua.noctua_nf_a9_hs_pwm_catalog, extdeps.fans.arctic.arctic_p8_pwm_pst_catalog, extdeps.fans.arctic.arctic_p12_pro_reverse_catalog, extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog,
 ]
 
-data screening_free_air_fraction: Percent = percent(50)
+data screening_free_air_fraction: std.measure.Percent = std.measure.percent(50)
 
-data screening_rise: CelsiusDelta = celsius_delta(count: 15)
+data screening_rise: std.measure.CelsiusDelta = std.measure.celsius_delta(count: 15)
 
-data reported_rises: List<CelsiusDelta> = [celsius_delta(count: 10), celsius_delta(count: 15), celsius_delta(count: 20)]
+data reported_rises: std.types.List<std.measure.CelsiusDelta> = [std.measure.celsius_delta(count: 10), std.measure.celsius_delta(count: 15), std.measure.celsius_delta(count: 20)]
 
-data recorded_member_flow_observations: List<MemberFlowObservation> = []
+data recorded_member_flow_observations: std.types.List<MemberFlowObservation> = []
 
 data declared_fan_failure_response: FanFailureResponse = FailureResponseUndeclared
 
-fn flow_text(q: MillilitrePerSecond) -> String {
-  join([to_string(value: millilitre_per_second_count(f: q) as Int), " mL/s (", free_air_cfm_text(flow: q), ")"], "")
+fn flow_text(q: std.measure.MillilitrePerSecond) -> String {
+  join([to_string(value: std.measure.millilitre_per_second_count(f: q) as Int), " mL/s (", product.printed_chassis.card_cooling_route.free_air_cfm_text(flow: q), ")"], "")
 }
 
 fn demand_text(d: MemberDemand) -> String {
   match d {
-    MemberDemandEstimated { instance: i, heat: h, through_flow: _ } => join([i as String, " ", to_string(value: watt_count(w: h) as Int), " W"], "")
+    MemberDemandEstimated { instance: i, heat: h, through_flow: _ } => join([i as String, " ", to_string(value: std.measure.watt_count(w: h) as Int), " W"], "")
     MemberPowerUnread { instance: i } => join([i as String, " power unread"], "")
     MemberAirflowDirectionRefused { instance: i } => join([i as String, " does not take air at its far end"], "")
     MemberAirflowDirectionUnread { instance: i } => join([i as String, " airflow direction unread"], "")
@@ -225,20 +202,20 @@ fn screen_text(s: AssignmentScreen) -> String {
   }
 }
 
-fn arrangement_text(a: FanArrangement, demands: List<MemberDemand>) -> List<String> {
+fn arrangement_text(a: FanArrangement, demands: std.types.List<MemberDemand>) -> std.types.List<String> {
   let screens = map(a.fans, x => screen_assignment(a: x, demands: demands, fraction: screening_free_air_fraction))
   let standing = match arrangement_standing(screens: screens) { ShortlistedOnScreen => "shortlisted on the screen (provisional; not qualified)" ScreenedOut => "below the screen" Unscreened => "not screenable yet" }
   concat([join(["    ", a.name, ": ", standing], "")], map(screens, s => screen_text(s: s)))
 }
 
-fn group_text(inst: CardInstallation, g: CardGroup) -> List<String> {
-  let ms = group_members(g: g)
+fn group_text(inst: product.printed_chassis.card_installation.CardInstallation, g: product.printed_chassis.card_installation.CardGroup) -> std.types.List<String> {
+  let ms = product.printed_chassis.card_installation.group_members(g: g)
   let demands = map(ms, m => member_demand(m: m, rise: screening_rise))
   let head = join(["  group: ", join(map(demands, d => demand_text(d: d)), "; ")], "")
   let needs = map(reported_rises, r => {
     let ds = map(ms, m => member_demand(m: m, rise: r))
-    join(["    through-flow at a ", to_string(value: celsius_delta_count(delta: r) as Int), " K air rise: ", to_string(value: ml_s(q: needed_by(ids: map(ms, m => m.instance.id), demands: ds))), " mL/s in all, ",
-      join(map(ds, d => match demand_flow(d: d) { Present { value: q } => to_string(value: ml_s(q: q)) Absent => "?" }), " + ")], "")
+    join(["    through-flow at a ", to_string(value: std.measure.celsius_delta_count(delta: r) as Int), " K air rise: ", to_string(value: ml_s(q: needed_by(ids: map(ms, m => m.instance.id), demands: ds))), " mL/s in all, ",
+      join(map(ds, d => match demand_flow(d: d) { std.optional.Present { value: q } => to_string(value: ml_s(q: q)) std.optional.Absent => "?" }), " + ")], "")
   })
   let fabrication = match group_fabrication(inst: inst, g: g) {
     GroupFabricableByExistingDucts => ["    fabrication: the existing single-card ducts apply"]
@@ -249,23 +226,23 @@ fn group_text(inst: CardInstallation, g: CardGroup) -> List<String> {
     GroupNotQualified { obligations: os } => concat(["    not qualified:"], map(os, o => join(["      ", o], "")))
   }
   let arrangements = fold(candidate_arrangements(g: g, fans: group_fan_candidates), init: [], f: (acc, a) => concat(acc, arrangement_text(a: a, demands: demands)))
-  concat(concat(concat(concat([head], needs), fabrication), [join(["    fan arrangements, screened at ", to_string(value: celsius_delta_count(delta: screening_rise) as Int), " K with ", to_string(value: percent_count(p: screening_free_air_fraction) as Int), " % of free air assumed delivered:"], "")]), concat(arrangements, qualification))
+  concat(concat(concat(concat([head], needs), fabrication), [join(["    fan arrangements, screened at ", to_string(value: std.measure.celsius_delta_count(delta: screening_rise) as Int), " K with ", to_string(value: std.measure.percent_count(p: screening_free_air_fraction) as Int), " % of free air assumed delivered:"], "")]), concat(arrangements, qualification))
 }
 
-fn plan_text(inst: CardInstallation, sizes: List<Int>) -> List<String> {
+fn plan_text(inst: product.printed_chassis.card_installation.CardInstallation, sizes: std.types.List<Int>) -> std.types.List<String> {
   let label = join(["== ", inst.name as String, ", grouped [", join(map(sizes, n => to_string(value: n)), ", "), "]"], "")
-  match partition_by_sizes(inst: inst, sizes: sizes) {
-    PartitionRefused { causes: cs } => [label, join(["  partition refused: ", join(map(cs, c => partition_refusal_text(r: c)), "; ")], "")]
-    Partitioned { groups: gs } => concat([label], fold(gs, init: [], f: (acc, g) => concat(acc, group_text(inst: inst, g: g))))
+  match product.printed_chassis.card_installation.partition_by_sizes(inst: inst, sizes: sizes) {
+    product.printed_chassis.card_installation.PartitionRefused { causes: cs } => [label, join(["  partition refused: ", join(map(cs, c => product.printed_chassis.card_installation.partition_refusal_text(r: c)), "; ")], "")]
+    product.printed_chassis.card_installation.Partitioned { groups: gs } => concat([label], fold(gs, init: [], f: (acc, g) => concat(acc, group_text(inst: inst, g: g))))
   }
 }
 
-fn main() -> CliWireResponse {
+fn main() -> gunbc.cli_wire.CliWireResponse {
   let header = [
     "Cooling plan readings: what each group needs, which fan arrangements pass the preliminary screen, and what qualification still owes.",
     "Nothing here is a selection, a fabrication admission or a thermal qualification.",
   ]
-  let a2 = fold([[4], [2, 2], [1, 3], [3, 1], [1, 1, 1, 1]], init: [], f: (acc, sizes) => concat(acc, plan_text(inst: a2_altra_installation, sizes: sizes)))
-  let a16 = plan_text(inst: a16_installation, sizes: [1])
-  CliWirePrintable { bytes: join(concat(concat(concat(header, a2), a16), [""]), "\n"), exit: ExitSuccess }
+  let a2 = fold([[4], [2, 2], [1, 3], [3, 1], [1, 1, 1, 1]], init: [], f: (acc, sizes) => concat(acc, plan_text(inst: product.printed_chassis.card_installation.a2_altra_installation, sizes: sizes)))
+  let a16 = plan_text(inst: product.printed_chassis.card_installation.a16_installation, sizes: [1])
+  gunbc.cli_wire.CliWirePrintable { bytes: join(concat(concat(concat(header, a2), a16), [""]), "\n"), exit: std.process.ExitSuccess }
 }

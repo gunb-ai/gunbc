@@ -1,33 +1,15 @@
 module gunbc.auth.profile_projection
 
-import std.types { String, NonEmptyStr, Bool, List, FilePath, Timestamp, Email }
-import extdeps.languages.json.emit {
-  serialize_json, json_object, json_kv, json_string, JsonValue, JsonKeyValue,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, json_field_string, json_document_gap_text,
-  JsonDocumentUnreadable, JsonDocumentParsed, FieldAbsent, FieldRead, FieldMalformed,
-}
-import extdeps.uri { Uri, Https, Http, uri_wire }
-import extdeps.tools.sha256sum { sha256sum_stdin_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal_ref_parse_label }
-import gunbc.auth.profile_store_root {
-  ProfileStore, ProfileStoreReading, ProfileStoreReady, ProfileStoreUnready, profile_store_file_suffix,
-  profile_store_list, profile_store_read_record, profile_store_write_record, profile_store_read_listed,
-  ProfileRecordRead, ProfileRecordAbsent, ProfileRecordUnreadable, ProfileRecordWritten, ProfileRecordWriteRefused,
-  ProfileStoreEntriesListed, ProfileStoreEntriesRefused, ProfileListedEntryRead, ProfileListedEntryUnreadable,
-}
-import gunbc.auth.session { AuthenticatedSession }
 
 type ProfileSource
   = | ProfileSourceGoogleOidcLogin
 
 type PrincipalProfile {
-  principal: PrincipalRef
+  principal: gunbc.principal_projection.PrincipalRef
   name: String?
-  email: Email?
-  picture: Uri?
-  updated_at: Timestamp
+  email: std.types.Email?
+  picture: extdeps.uri.Uri?
+  updated_at: std.types.Timestamp
   source: ProfileSource
 }
 
@@ -40,31 +22,31 @@ fn profile_source_label(source: ProfileSource) -> String {
 }
 
 fn principal_profile_json(profile: PrincipalProfile) -> String {
-  serialize_json(v: json_object(members: concat(concat([
-    json_kv(key: "schema", value: json_string(s: profile_file_schema)),
-    json_kv(key: "principal", value: json_string(s: principal_ref_label(p: profile.principal))),
-    json_kv(key: "updated_at", value: json_string(s: profile.updated_at)),
-    json_kv(key: "source", value: json_string(s: profile_source_label(source: profile.source))),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: profile_file_schema)),
+    extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: gunbc.principal_projection.principal_ref_label(p: profile.principal))),
+    extdeps.languages.json.emit.json_kv(key: "updated_at", value: extdeps.languages.json.emit.json_string(s: profile.updated_at)),
+    extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: profile_source_label(source: profile.source))),
   ], profile_name_members(name: profile.name)), concat(profile_email_members(email: profile.email), profile_picture_members(picture: profile.picture)))))
 }
 
-fn profile_name_members(name: String?) -> List<JsonKeyValue> {
+fn profile_name_members(name: String?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match name {
-    Present { value: n } => [ json_kv(key: "name", value: json_string(s: n)) ]
+    Present { value: n } => [ extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: n)) ]
     Absent => []
   }
 }
 
-fn profile_email_members(email: Email?) -> List<JsonKeyValue> {
+fn profile_email_members(email: std.types.Email?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match email {
-    Present { value: e } => [ json_kv(key: "email", value: json_string(s: e as String)) ]
+    Present { value: e } => [ extdeps.languages.json.emit.json_kv(key: "email", value: extdeps.languages.json.emit.json_string(s: e as String)) ]
     Absent => []
   }
 }
 
-fn profile_picture_members(picture: Uri?) -> List<JsonKeyValue> {
+fn profile_picture_members(picture: extdeps.uri.Uri?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match picture {
-    Present { value: u } => [ json_kv(key: "picture", value: json_string(s: uri_wire(uri: u) as String)) ]
+    Present { value: u } => [ extdeps.languages.json.emit.json_kv(key: "picture", value: extdeps.languages.json.emit.json_string(s: extdeps.uri.uri_wire(uri: u) as String)) ]
     Absent => []
   }
 }
@@ -74,14 +56,14 @@ type ProfileFileDecode
   | ProfileFileMalformed { detail: String }
 
 fn principal_profile_of_json(text: String) -> ProfileFileDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } =>
-      ProfileFileMalformed { detail: concat("the profile file is not one JSON document: ", json_document_gap_text(gap: g)) }
-    JsonDocumentParsed { value: doc } =>
-      match json_field_string(obj: doc, key: "schema") {
-        FieldAbsent => ProfileFileMalformed { detail: "member schema is absent" }
-        FieldMalformed { cause: c } => ProfileFileMalformed { detail: concat("member schema refused: ", c) }
-        FieldRead { value: schema } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
+      ProfileFileMalformed { detail: concat("the profile file is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field_string(obj: doc, key: "schema") {
+        extdeps.languages.json.parse.FieldAbsent => ProfileFileMalformed { detail: "member schema is absent" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => ProfileFileMalformed { detail: concat("member schema refused: ", c) }
+        extdeps.languages.json.parse.FieldRead { value: schema } =>
           if schema != profile_file_schema {
             ProfileFileMalformed { detail: join(["member schema is \"", schema, "\", not \"", profile_file_schema, "\""], "") }
           } else {
@@ -91,7 +73,7 @@ fn principal_profile_of_json(text: String) -> ProfileFileDecode {
   }
 }
 
-fn profile_file_decode_body(doc: JsonValue) -> ProfileFileDecode {
+fn profile_file_decode_body(doc: extdeps.languages.json.emit.JsonValue) -> ProfileFileDecode {
   match profile_required_string(doc: doc, key: "principal") {
     ProfileFieldMalformed { detail: d } => ProfileFileMalformed { detail: d }
     ProfileFieldRead { value: label } =>
@@ -104,7 +86,7 @@ fn profile_file_decode_body(doc: JsonValue) -> ProfileFileDecode {
               if source != "google-oidc-login" {
                 ProfileFileMalformed { detail: join(["member source is \"", source, "\", not the admitted \"google-oidc-login\""], "") }
               } else {
-                match principal_ref_parse_label(s: label) {
+                match gunbc.principal_projection.principal_ref_parse_label(s: label) {
                   Absent => ProfileFileMalformed { detail: join(["member principal \"", label, "\" is not the principal label spelling"], "") }
                   Present { value: p } =>
                     match profile_optional_string_of(doc: doc, key: "name") {
@@ -121,7 +103,7 @@ fn profile_file_decode_body(doc: JsonValue) -> ProfileFileDecode {
                                     principal: p,
                                     name: nm,
                                     email: match em {
-                                      Present { value: e } => Present { value: e as Email }
+                                      Present { value: e } => Present { value: e as std.types.Email }
                                       Absent => none
                                     },
                                     picture: pic,
@@ -143,11 +125,11 @@ type ProfileField
   = ProfileFieldRead { value: String }
   | ProfileFieldMalformed { detail: String }
 
-fn profile_required_string(doc: JsonValue, key: String) -> ProfileField {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => ProfileFieldMalformed { detail: join(["member ", key, " is absent"], "") }
-    FieldMalformed { cause: c } => ProfileFieldMalformed { detail: join(["member ", key, " refused: ", c], "") }
-    FieldRead { value: v } =>
+fn profile_required_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ProfileField {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => ProfileFieldMalformed { detail: join(["member ", key, " is absent"], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => ProfileFieldMalformed { detail: join(["member ", key, " refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       if v == "" {
         ProfileFieldMalformed { detail: join(["member ", key, " is empty"], "") }
       } else {
@@ -160,11 +142,11 @@ type ProfileOptional
   = ProfileOptionalRead { value: String? }
   | ProfileOptionalMalformed { detail: String }
 
-fn profile_optional_string_of(doc: JsonValue, key: String) -> ProfileOptional {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => ProfileOptionalRead { value: none }
-    FieldMalformed { cause: c } => ProfileOptionalMalformed { detail: join(["member ", key, " refused: ", c], "") }
-    FieldRead { value: v } =>
+fn profile_optional_string_of(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ProfileOptional {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => ProfileOptionalRead { value: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => ProfileOptionalMalformed { detail: join(["member ", key, " refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       if v == "" {
         ProfileOptionalMalformed { detail: join(["member ", key, " is present but empty"], "") }
       } else {
@@ -174,21 +156,21 @@ fn profile_optional_string_of(doc: JsonValue, key: String) -> ProfileOptional {
 }
 
 type ProfileOptionalPicture
-  = ProfileOptionalPictureRead { picture: Uri? }
+  = ProfileOptionalPictureRead { picture: extdeps.uri.Uri? }
   | ProfileOptionalPictureMalformed { detail: String }
 
-fn profile_optional_picture_of(doc: JsonValue) -> ProfileOptionalPicture {
-  match json_field_string(obj: doc, key: "picture") {
-    FieldAbsent => ProfileOptionalPictureRead { picture: none }
-    FieldMalformed { cause: c } => ProfileOptionalPictureMalformed { detail: join(["member picture refused: ", c], "") }
-    FieldRead { value: raw } =>
+fn profile_optional_picture_of(doc: extdeps.languages.json.emit.JsonValue) -> ProfileOptionalPicture {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: "picture") {
+    extdeps.languages.json.parse.FieldAbsent => ProfileOptionalPictureRead { picture: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => ProfileOptionalPictureMalformed { detail: join(["member picture refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
       if starts_with(s: raw, prefix: "https://") {
         ProfileOptionalPictureRead {
-          picture: Present { value: Uri { scheme: Https, locator: substring(s: raw, start: 8, end: string_length(s: raw)) as NonEmptyStr } },
+          picture: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: substring(s: raw, start: 8, end: string_length(s: raw)) as std.types.NonEmptyStr } },
         }
       } else if starts_with(s: raw, prefix: "http://") {
         ProfileOptionalPictureRead {
-          picture: Present { value: Uri { scheme: Http, locator: substring(s: raw, start: 7, end: string_length(s: raw)) as NonEmptyStr } },
+          picture: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Http, locator: substring(s: raw, start: 7, end: string_length(s: raw)) as std.types.NonEmptyStr } },
         }
       } else {
         ProfileOptionalPictureMalformed { detail: "member picture is present but is not an http/https Uri spelling" }
@@ -197,22 +179,22 @@ fn profile_optional_picture_of(doc: JsonValue) -> ProfileOptionalPicture {
 }
 
 type ProfileStoreUpsert
-  = ProfileStoreUpserted { principal: PrincipalRef }
+  = ProfileStoreUpserted { principal: gunbc.principal_projection.PrincipalRef }
   | ProfileStoreUpsertRefused { step: String, reason: String }
 
-fn profile_store_upsert_from_session(store: ProfileStore, session: AuthenticatedSession) -> ProfileStoreUpsert {
-  let label = principal_ref_label(p: session.principal)
-  match sha256sum_stdin_digest_via_shell(content: label) {
-    Sha256FileDigestUnavailable { path: _, reason: r } =>
+fn profile_store_upsert_from_session(store: gunbc.auth.profile_store_root.ProfileStore, session: gunbc.auth.session.AuthenticatedSession) -> ProfileStoreUpsert {
+  let label = gunbc.principal_projection.principal_ref_label(p: session.principal)
+  match extdeps.tools.sha256sum.sha256sum_stdin_digest_via_shell(content: label) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } =>
       ProfileStoreUpsertRefused { step: "digest", reason: r }
-    Sha256FileDigest { digest: d } =>
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
       let digest_hex = d.hex as String
-      match profile_store_read_record(store: store, digest_hex: digest_hex) {
-        ProfileRecordUnreadable { detail: c } =>
+      match gunbc.auth.profile_store_root.profile_store_read_record(store: store, digest_hex: digest_hex) {
+        gunbc.auth.profile_store_root.ProfileRecordUnreadable { detail: c } =>
           ProfileStoreUpsertRefused { step: "read", reason: c }
-        ProfileRecordAbsent =>
+        gunbc.auth.profile_store_root.ProfileRecordAbsent =>
           profile_store_upsert_write(store: store, digest_hex: digest_hex, session: session, prior: none)
-        ProfileRecordRead { content: c } =>
+        gunbc.auth.profile_store_root.ProfileRecordRead { content: c } =>
           match principal_profile_of_json(text: c) {
             ProfileFileMalformed { detail: d2 } =>
               ProfileStoreUpsertRefused { step: "decode", reason: d2 }
@@ -223,7 +205,7 @@ fn profile_store_upsert_from_session(store: ProfileStore, session: Authenticated
   }
 }
 
-fn profile_store_upsert_write(store: ProfileStore, digest_hex: String, session: AuthenticatedSession, prior: PrincipalProfile?) -> ProfileStoreUpsert {
+fn profile_store_upsert_write(store: gunbc.auth.profile_store_root.ProfileStore, digest_hex: String, session: gunbc.auth.session.AuthenticatedSession, prior: PrincipalProfile?) -> ProfileStoreUpsert {
   let merged = PrincipalProfile {
     principal: session.principal,
     name: match session.profile.name {
@@ -250,9 +232,9 @@ fn profile_store_upsert_write(store: ProfileStore, digest_hex: String, session: 
     updated_at: session.authenticated_at,
     source: ProfileSourceGoogleOidcLogin,
   }
-  match profile_store_write_record(store: store, digest_hex: digest_hex, content: principal_profile_json(profile: merged)) {
-    ProfileRecordWritten => ProfileStoreUpserted { principal: session.principal }
-    ProfileRecordWriteRefused { error: e } => ProfileStoreUpsertRefused { step: "write", reason: e }
+  match gunbc.auth.profile_store_root.profile_store_write_record(store: store, digest_hex: digest_hex, content: principal_profile_json(profile: merged)) {
+    gunbc.auth.profile_store_root.ProfileRecordWritten => ProfileStoreUpserted { principal: session.principal }
+    gunbc.auth.profile_store_root.ProfileRecordWriteRefused { error: e } => ProfileStoreUpsertRefused { step: "write", reason: e }
   }
 }
 
@@ -262,13 +244,13 @@ type ProfileStoreSkipped {
 }
 
 type ProfileStoreReadAll
-  = ProfileStoreRead { profiles: List<PrincipalProfile>, skipped: List<ProfileStoreSkipped> }
+  = ProfileStoreRead { profiles: std.types.List<PrincipalProfile>, skipped: std.types.List<ProfileStoreSkipped> }
   | ProfileStoreUnread { step: String, reason: String }
 
-fn profile_store_read_all(store: ProfileStore) -> ProfileStoreReadAll {
-  match profile_store_list(store: store) {
-    ProfileStoreEntriesRefused { reason: r } => ProfileStoreUnread { step: "list", reason: r }
-    ProfileStoreEntriesListed { entries: names } => {
+fn profile_store_read_all(store: gunbc.auth.profile_store_root.ProfileStore) -> ProfileStoreReadAll {
+  match gunbc.auth.profile_store_root.profile_store_list(store: store) {
+    gunbc.auth.profile_store_root.ProfileStoreEntriesRefused { reason: r } => ProfileStoreUnread { step: "list", reason: r }
+    gunbc.auth.profile_store_root.ProfileStoreEntriesListed { entries: names } => {
       let decoded = profile_store_decode_entries(store: store, entries: names, acc: [], skipped_acc: [])
       ProfileStoreRead {
         profiles: decoded.profiles,
@@ -278,34 +260,34 @@ fn profile_store_read_all(store: ProfileStore) -> ProfileStoreReadAll {
   }
 }
 
-fn profile_store_roster(reading: ProfileStoreReading) -> ProfileStoreReadAll {
+fn profile_store_roster(reading: gunbc.auth.profile_store_root.ProfileStoreReading) -> ProfileStoreReadAll {
   match reading {
-    ProfileStoreUnready { detail: d } => ProfileStoreUnread { step: "list", reason: d }
-    ProfileStoreReady { store: profiles } => profile_store_read_all(store: profiles)
+    gunbc.auth.profile_store_root.ProfileStoreUnready { detail: d } => ProfileStoreUnread { step: "list", reason: d }
+    gunbc.auth.profile_store_root.ProfileStoreReady { store: profiles } => profile_store_read_all(store: profiles)
   }
 }
 
 fn profile_store_decode_entries(
-  store: ProfileStore,
-  entries: List<String>,
-  acc: List<PrincipalProfile>,
-  skipped_acc: List<ProfileStoreSkipped>,
-) -> { profiles: List<PrincipalProfile>, skipped: List<ProfileStoreSkipped> } {
+  store: gunbc.auth.profile_store_root.ProfileStore,
+  entries: std.types.List<String>,
+  acc: std.types.List<PrincipalProfile>,
+  skipped_acc: std.types.List<ProfileStoreSkipped>,
+) -> { profiles: std.types.List<PrincipalProfile>, skipped: std.types.List<ProfileStoreSkipped> } {
   match entries.first() {
     Absent => {
       let done = { profiles: acc, skipped: skipped_acc }
       done
     }
     Present { value: entry } =>
-      let stepped = if !ends_with(s: entry, suffix: profile_store_file_suffix) {
+      let stepped = if !ends_with(s: entry, suffix: gunbc.auth.profile_store_root.profile_store_file_suffix) {
         { profiles: acc, skipped: skipped_acc }
       } else {
-        match profile_store_read_listed(store: store, entry: entry) {
-          ProfileListedEntryUnreadable { error } => {
+        match gunbc.auth.profile_store_root.profile_store_read_listed(store: store, entry: entry) {
+          gunbc.auth.profile_store_root.ProfileListedEntryUnreadable { error } => {
             let refused_file = { profiles: acc, skipped: concat(skipped_acc, [ProfileStoreSkipped { entry: entry, reason: join(["read failed: ", error], "") }]) }
             refused_file
           }
-          ProfileListedEntryRead { content } =>
+          gunbc.auth.profile_store_root.ProfileListedEntryRead { content } =>
             match principal_profile_of_json(text: content) {
               ProfileFileMalformed { detail } => {
                 let skipped_file = { profiles: acc, skipped: concat(skipped_acc, [ProfileStoreSkipped { entry: entry, reason: join(["malformed: ", detail], "") }]) }

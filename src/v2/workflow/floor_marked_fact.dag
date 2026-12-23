@@ -1,26 +1,22 @@
 module v2.workflow.floor_marked_fact
 
-import std.algebra { empty_map, map_insert, map_lookup }
-import v2.workflow.floor_discovery_row { FloorMarkedSource }
-import std.optional { Absent, Present }
-import std.types { List, Map, String }
 
 type FloorMarkedFact
-  = FloorMarkedFactSupplied { marked: List<String> }
+  = FloorMarkedFactSupplied { marked: std.types.List<String> }
   | FloorMarkedFactDuplicated
 
-fn floor_marked_fact_index(marked_sources: List<FloorMarkedSource>) -> Map<String, FloorMarkedFact> {
+fn floor_marked_fact_index(marked_sources: std.types.List<v2.workflow.floor_discovery_row.FloorMarkedSource>) -> std.types.Map<String, FloorMarkedFact> {
   fold(
     marked_sources,
-    init: empty_map(),
+    init: std.algebra.empty_map(),
     f: fn(acc, source) {
-      match map_lookup(m: acc, key: source.repo_path) {
-        Absent => map_insert(
+      match std.algebra.map_lookup(m: acc, key: source.repo_path) {
+        std.optional.Absent => std.algebra.map_insert(
           m: acc,
           key: source.repo_path,
           value: FloorMarkedFactSupplied { marked: source.marked }
         )
-        Present { value: _ } => map_insert(
+        std.optional.Present { value: _ } => std.algebra.map_insert(
           m: acc,
           key: source.repo_path,
           value: FloorMarkedFactDuplicated

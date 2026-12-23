@@ -1,14 +1,8 @@
 module v2.test.claim.floor_discovery_source_authority
-import std.optional { Absent, Optional, Present }
-import v2.workflow.floor_discovery_row { FloorDiscoveryRow }
-import v2.workflow.floor_discovery_source_authority { FloorDiscoveryAccepted, FloorDiscoveryProducerResult, FloorDiscoveryRefused, discover_floor_rows_for_source, floor_discovery_finalize_source_outcomes }
-import std.algebra { length, list_head, fold_list }
-import std.types { Bool, String, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree, SubstrateInputsOnly }
 
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fdsa_plain_entry: String = "src/v2/lens/example.dag"
 data fdsa_second_entry: String = "src/v2/lens/other.dag"
@@ -17,8 +11,8 @@ data fdsa_contracts_entry: String = "src/v2/lens/example_contracts.dag"
 data fdsa_ordinary_content: String = "module m\n\nfn helper() -> Bool { true }\n"
 data fdsa_marked_content: String = "module m\n\ntest fn probe() -> Bool { true }\n"
 
-fn fdsa_rows_contain(rows: List<FloorDiscoveryRow>, entry: String, function: String) -> Bool {
-  fold_list(
+fn fdsa_rows_contain(rows: std.types.List<v2.workflow.floor_discovery_row.FloorDiscoveryRow>, entry: String, function: String) -> Bool {
+  std.algebra.fold_list(
     xs: rows,
     empty: false,
     cons: fn(found, row) {
@@ -27,32 +21,32 @@ fn fdsa_rows_contain(rows: List<FloorDiscoveryRow>, entry: String, function: Str
   )
 }
 
-fn fdsa_first_row_reads(rows: List<FloorDiscoveryRow>, expected: LiveTreeDisposition) -> Bool {
-  match list_head(xs: rows) {
-    Present { value: row } => (length(xs: rows) == 1) && (row.reads_live_tree == expected)
-    Absent => false
+fn fdsa_first_row_reads(rows: std.types.List<v2.workflow.floor_discovery_row.FloorDiscoveryRow>, expected: std.live_tree.LiveTreeDisposition) -> Bool {
+  match std.algebra.list_head(xs: rows) {
+    std.optional.Present { value: row } => (std.algebra.length(xs: rows) == 1) && (row.reads_live_tree == expected)
+    std.optional.Absent => false
   }
 }
 
 type FloorDiscoveryProducerResultView
-  = AcceptedRows { rows: List<FloorDiscoveryRow> }
+  = AcceptedRows { rows: std.types.List<v2.workflow.floor_discovery_row.FloorDiscoveryRow> }
   | RefusedReason { reason: String }
 
-fn fdsa_view(result: FloorDiscoveryProducerResult) -> FloorDiscoveryProducerResultView {
+fn fdsa_view(result: v2.workflow.floor_discovery_source_authority.FloorDiscoveryProducerResult) -> FloorDiscoveryProducerResultView {
   match result {
-    FloorDiscoveryAccepted { rows: rows } => AcceptedRows { rows: rows }
-    FloorDiscoveryRefused { reason: reason } => RefusedReason { reason: reason }
+    v2.workflow.floor_discovery_source_authority.FloorDiscoveryAccepted { rows: rows } => AcceptedRows { rows: rows }
+    v2.workflow.floor_discovery_source_authority.FloorDiscoveryRefused { reason: reason } => RefusedReason { reason: reason }
   }
 }
 
 fn fdsa_finalize_one(
   entry: String,
-  marked: List<String>,
+  marked: std.types.List<String>,
   content: String
 ) -> FloorDiscoveryProducerResultView {
   fdsa_view(
-    result: floor_discovery_finalize_source_outcomes(
-      outcomes: [discover_floor_rows_for_source(repo_path: entry, marked: marked, content: content)]
+    result: v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes(
+      outcomes: [v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source(repo_path: entry, marked: marked, content: content)]
     )
   )
 }
@@ -64,7 +58,7 @@ test fn marked_names_enrol_one_row_each_at_any_path() -> Bool {
     content: fdsa_marked_content
   ) {
     AcceptedRows { rows: rows } =>
-      (length(xs: rows) == 2)
+      (std.algebra.length(xs: rows) == 2)
         && fdsa_rows_contain(rows: rows, entry: fdsa_plain_entry, function: "probe")
         && fdsa_rows_contain(rows: rows, entry: fdsa_plain_entry, function: "flag")
     RefusedReason { reason: _ } => false
@@ -73,7 +67,7 @@ test fn marked_names_enrol_one_row_each_at_any_path() -> Bool {
 
 test fn retired_test_suffix_alone_enrols_and_refuses_nothing() -> Bool {
   match fdsa_finalize_one(entry: fdsa_retired_suffix_entry, marked: [], content: fdsa_ordinary_content) {
-    AcceptedRows { rows: rows } => length(xs: rows) == 0
+    AcceptedRows { rows: rows } => std.algebra.length(xs: rows) == 0
     RefusedReason { reason: _ } => false
   }
 }
@@ -92,14 +86,14 @@ test fn real_wire_contract_row_outside_contracts_sidecar_refuses() -> Bool {
 
 test fn wire_contract_row_inside_contracts_sidecar_is_admitted() -> Bool {
   match fdsa_finalize_one(entry: fdsa_contracts_entry, marked: [], content: fdsa_real_wire_contract_content) {
-    AcceptedRows { rows: rows } => length(xs: rows) == 0
+    AcceptedRows { rows: rows } => std.algebra.length(xs: rows) == 0
     RefusedReason { reason: _ } => false
   }
 }
 
 test fn quoted_wire_contract_in_a_string_row_is_not_a_wire_contract_decl() -> Bool {
   match fdsa_finalize_one(entry: fdsa_plain_entry, marked: [], content: fdsa_quoted_wire_contract_content) {
-    AcceptedRows { rows: rows } => length(xs: rows) == 0
+    AcceptedRows { rows: rows } => std.algebra.length(xs: rows) == 0
     RefusedReason { reason: _ } => false
   }
 }
@@ -122,30 +116,30 @@ test fn declared_live_tree_disposition_is_carried_onto_the_row() -> Bool {
     marked: ["probe"],
     content: fdsa_declared_substrate_only_content
   ) {
-    AcceptedRows { rows: rows } => fdsa_first_row_reads(rows: rows, expected: SubstrateInputsOnly)
+    AcceptedRows { rows: rows } => fdsa_first_row_reads(rows: rows, expected: std.live_tree.SubstrateInputsOnly)
     RefusedReason { reason: _ } => false
   }
 }
 
 test fn undeclared_live_tree_disposition_defaults_to_reads_live_tree() -> Bool {
   match fdsa_finalize_one(entry: fdsa_plain_entry, marked: ["probe"], content: fdsa_marked_content) {
-    AcceptedRows { rows: rows } => fdsa_first_row_reads(rows: rows, expected: ReadsLiveTree)
+    AcceptedRows { rows: rows } => fdsa_first_row_reads(rows: rows, expected: std.live_tree.ReadsLiveTree)
     RefusedReason { reason: _ } => false
   }
 }
 
 test fn finalize_unions_per_source_outcomes() -> Bool {
   match fdsa_view(
-    result: floor_discovery_finalize_source_outcomes(
+    result: v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes(
       outcomes: [
-        discover_floor_rows_for_source(repo_path: fdsa_plain_entry, marked: ["probe"], content: fdsa_marked_content),
-        discover_floor_rows_for_source(repo_path: fdsa_second_entry, marked: ["flag"], content: fdsa_marked_content),
-        discover_floor_rows_for_source(repo_path: fdsa_retired_suffix_entry, marked: [], content: fdsa_ordinary_content)
+        v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source(repo_path: fdsa_plain_entry, marked: ["probe"], content: fdsa_marked_content),
+        v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source(repo_path: fdsa_second_entry, marked: ["flag"], content: fdsa_marked_content),
+        v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source(repo_path: fdsa_retired_suffix_entry, marked: [], content: fdsa_ordinary_content)
       ]
     )
   ) {
     AcceptedRows { rows: rows } =>
-      (length(xs: rows) == 2)
+      (std.algebra.length(xs: rows) == 2)
         && fdsa_rows_contain(rows: rows, entry: fdsa_plain_entry, function: "probe")
         && fdsa_rows_contain(rows: rows, entry: fdsa_second_entry, function: "flag")
     RefusedReason { reason: _ } => false
@@ -154,10 +148,10 @@ test fn finalize_unions_per_source_outcomes() -> Bool {
 
 test fn one_violation_among_many_sources_stops_the_line() -> Bool {
   match fdsa_view(
-    result: floor_discovery_finalize_source_outcomes(
+    result: v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes(
       outcomes: [
-        discover_floor_rows_for_source(repo_path: fdsa_plain_entry, marked: ["probe"], content: fdsa_marked_content),
-        discover_floor_rows_for_source(repo_path: fdsa_second_entry, marked: [], content: fdsa_real_wire_contract_content)
+        v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source(repo_path: fdsa_plain_entry, marked: ["probe"], content: fdsa_marked_content),
+        v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source(repo_path: fdsa_second_entry, marked: [], content: fdsa_real_wire_contract_content)
       ]
     )
   ) {

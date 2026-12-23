@@ -1,96 +1,6 @@
 module v1.compiler.trait_derive_emit
 
-import v1.std.core { item_generic_param_names }
-import std.dissolution {
-  DissolutionCondition,
-  unbound_dissolution
-}
 
-import v1.compiler.emit { to_pascal, emit_ident }
-import v1.compiler.artifact { Rust }
-import v1.compiler.infer_types { node_is_finite_power_set_algebra_spelling, node_is_element_collection, child_type_node, is_coproduct_type, resolved_type }
-import v1.compiler.emit_core_support { unique_strings, is_type_alias_item, is_type_alias_return_node }
-import std.types { container_spelling_is_algebra }
-import std.decl_ref { decl_ref, declaration_ref_in_list }
-import std.literal_elaboration {
-  DeclarationOwnsTheMint, DeclarationDoesNotOwnTheMint, KernelMintOwnershipAmbiguous, kernel_mint_ownership
-}
-import gunbc.structural_realization_bindings { kernel_mint_declaration_rows, kernel_optional_mint_name }
-import gunbc.rust_source_type_bindings { rust_host_option_carrier_declarations }
-import v1.compiler.coercion { realized_checkpoint, declaration_realization }
-import v1.compiler.infer_emit_info {
-  TypeDeclIndex, TypeDeclResolution, TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared,
-  resolve_type_decl_reference, resolve_type_decl_leaf, type_decl_identities_of_leaf
-}
-import extdeps.languages.rust.derive_contracts {
-  RustVecSupplementalGenericBoundRow,
-  rust_vec_freemonoid_supplemental_generic_bound_rows,
-  rust_btree_set_supplemental_generic_bound_rows,
-}
-import v1.std.core {
-  Node,
-  NewlineIndex,
-  Resolved,
-  authored_name_at,
-  qualified_last_segment,
-  generic_param_name_at,
-  param_node_type_expr,
-  field_node_type_expr,
-  field_node_name_at,
-  NoConnective,
-  ModuleItemTypeDeclaration,
-  Arrow,
-  ContainerSpellingVerdict,
-  ContainerSpellingDeclared,
-  NotAContainerSpelling,
-  ContainerSpellingUnknown,
-  authored_container_spelling_verdict,
-  SingleOwner
-}
-import std.host_text { string_length, replace }
-import std.trait_derive_shape {
-  ReprDeriveElemKernelInt,
-  ReprDeriveElemNullaryEnumCopy,
-  ReprDeriveElemPayloadCoproduct,
-  ReprDeriveElemSymbolWrappedOrdCarrier,
-  ReprDeriveElemUnknown,
-  ReprGroundingDeriveElemShape,
-  repr_grounding_derive_completeness_predicate,
-  repr_grounding_group_completion_carrier
-}
-import extdeps.languages.rust.capabilities {
-  RustCapability,
-  RustClone,
-  RustDebug,
-  RustEq,
-  RustHash,
-  RustPartialEq,
-  RustSerialize,
-  RustDeserialize,
-  derive_traits_union,
-  fn_field_derive_traits,
-  kernel_int_arithmetic_traits,
-  map_key_required_derive_traits,
-  nullary_coproduct_derive_traits,
-  payload_coproduct_derive_traits,
-  record_derive_traits_copy,
-  record_derive_traits_heap,
-  rust_traits_for_construction_contract,
-  rust_capability_shape_table,
-  symbol_wrapped_ord_carrier_derive_traits
-}
-import extdeps.languages.rust.emit {
-  rust_trait_derive_attr_from_traits,
-  rust_trait_derive_spelling,
-  rust_supplemental_impls_group_completion
-}
-import std.types {
-  is_container_type,
-  container_template_algebra,
-  is_kernel_type,
-  container_expected_arity
-}
-import std.decl_ref { DeclarationRef, decl_ref }
 
 data trait_derive_emit_item_clone_bound_contract_fork_note: String = "MODEL-REALIZATION FORK (counted): supplemental generic bounds are also modeled at v2.std.compilers.target_model target_derive_supplemental_generic_bound_contract (trait_derive_supplemental_generic_bound_contract_test.dag) for target collection representation choices. That carrier has no consumer in v1 seed emit today; it is inhabited with cited upstream impl authorities (v2.extdeps.languages.rust) and consumed by the v2 translate path (v2.compiler.06_translate via target_derive_supplemental_generic_bound_contract_catalog_from_node). This v1 structural rule is a separate interim authority for generic struct item type-param bounds (bare field or direct container element) — an approximation of cited upstream requirements pending v2 emitter subsumption at that grain; dissolution re-grounds onto upstream impl requirements, not a mechanical lift of the same predicate — the two can disagree at the edges. PARTIALLY RE-GROUNDED (Row 1a, 2026-08-19): the DERIVE-facing half for FreeMonoid/im::Vector fields no longer approximates — v1_emit_struct_from_capability_table / v1_emit_enum_derives / v1_emit_enum_supplemental_impls consume extdeps.languages.rust.derive_contracts rust_vec_freemonoid_supplemental_generic_bound_rows (the same cited rows the v2 contract map folds), routing each row per trait_derive_emit_freemonoid_supplemental_note. The item-HEADER structural rule below remains the interim approximation; its dissolution condition is unchanged."
 
@@ -118,55 +28,55 @@ fn v1_trait_derive_refuse(message: String) -> String {
   concat("compile_error!(\"", message, "\");")
 }
 
-fn v1_coproduct_all_variants_nullary(children: List<Node>) -> Bool {
+fn v1_coproduct_all_variants_nullary(children: List<v1.std.core.Node>) -> Bool {
   children |> all(v => v.children |> count == 0)
 }
 
 fn v1_repr_grounding_derive_elem_shape_from_coproduct_children(
-  children: List<Node>,
-  source_indices: Map<String, NewlineIndex>
-) -> ReprGroundingDeriveElemShape {
+  children: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> std.trait_derive_shape.ReprGroundingDeriveElemShape {
   if v1_coproduct_all_variants_nullary(children: children) {
-    ReprDeriveElemNullaryEnumCopy
+    std.trait_derive_shape.ReprDeriveElemNullaryEnumCopy
   } else {
-    ReprDeriveElemPayloadCoproduct
+    std.trait_derive_shape.ReprDeriveElemPayloadCoproduct
   }
 }
 
-fn rust_nominal_identity_carrier_shape_eligible(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  authored_name_at(source_indices: source_indices, node: n) == "Symbol"
-    && (n.children |> count) == 0 && (n.params |> count) == 0 && n.connective == NoConnective
+fn rust_nominal_identity_carrier_shape_eligible(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  v1.std.core.authored_name_at(source_indices: source_indices, node: n) == "Symbol"
+    && (n.children |> count) == 0 && (n.params |> count) == 0 && n.connective == v1.std.core.NoConnective
 }
 
-fn rust_symbol_wrapped_ord_carrier_shape_eligible(children: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn rust_symbol_wrapped_ord_carrier_shape_eligible(children: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   if (children |> count) != 1 {
     false
   } else {
     match children |> first {
       Present { value: child } =>
-        rust_nominal_identity_carrier_shape_eligible(n: child_type_node(ch: child), source_indices: source_indices)
+        rust_nominal_identity_carrier_shape_eligible(n: v1.compiler.infer_types.child_type_node(ch: child), source_indices: source_indices)
       Absent => false
     }
   }
 }
 
 fn v1_repr_grounding_derive_elem_shape_for_ord_carrier(
-  children: List<Node>,
-  source_indices: Map<String, NewlineIndex>
-) -> ReprGroundingDeriveElemShape {
+  children: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> std.trait_derive_shape.ReprGroundingDeriveElemShape {
   if rust_symbol_wrapped_ord_carrier_shape_eligible(children: children, source_indices: source_indices) {
-    ReprDeriveElemSymbolWrappedOrdCarrier
+    std.trait_derive_shape.ReprDeriveElemSymbolWrappedOrdCarrier
   } else {
-    ReprDeriveElemUnknown
+    std.trait_derive_shape.ReprDeriveElemUnknown
   }
 }
 
 fn v1_with_map_key_requirement(
-  base: List<RustCapability>,
+  base: List<extdeps.languages.rust.capabilities.RustCapability>,
   map_key_required: Bool
-) -> List<RustCapability> {
+) -> List<extdeps.languages.rust.capabilities.RustCapability> {
   if map_key_required {
-    derive_traits_union(base: base, extra: map_key_required_derive_traits())
+    extdeps.languages.rust.capabilities.derive_traits_union(base: base, extra: extdeps.languages.rust.capabilities.map_key_required_derive_traits())
   } else {
     base
   }
@@ -177,34 +87,38 @@ type KeyedMapVerdict
   | NotKeyedMap
   | KeyedMapUndecidable { name: String }
 
-fn v1_type_expr_keyed_map_verdict(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> KeyedMapVerdict {
-  match authored_container_spelling_verdict(node: type_expr, source_indices: source_indices) {
-    ContainerSpellingUnknown { container_leaf: _ } =>
-      KeyedMapUndecidable { name: authored_name_at(source_indices: source_indices, node: type_expr) }
-    ContainerSpellingDeclared { arity: _ } =>
+fn v1_type_expr_keyed_map_verdict(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KeyedMapVerdict {
+  match v1.std.core.authored_container_spelling_verdict(node: type_expr, source_indices: source_indices) {
+    v1.std.core.ContainerSpellingUnknown { container_leaf: _ } =>
+      KeyedMapUndecidable { name: v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr) }
+    v1.std.core.ContainerSpellingDeclared { arity: _ } =>
       v1_keyed_map_verdict_from_algebra(type_expr: type_expr, source_indices: source_indices)
-    NotAContainerSpelling =>
+    v1.std.core.NotAContainerSpelling =>
       v1_keyed_map_verdict_from_algebra(type_expr: type_expr, source_indices: source_indices)
   }
 }
 
-fn v1_keyed_map_verdict_from_algebra(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> KeyedMapVerdict {
-  match container_template_algebra(name: authored_name_at(source_indices: source_indices, node: type_expr)) {
+fn v1_keyed_map_verdict_from_algebra(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KeyedMapVerdict {
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr)
+  let leaf = v1.std.core.qualified_last_segment(name: name)
+  match std.types.container_template_algebra(name: leaf) {
     Present { value: algebra } =>
-      if algebra == "FinitelySupportedFunction" || algebra == "PartialFunction" { KeyedMap } else { NotKeyedMap }
+      let declared_alias = name == concat("std.types.", leaf) && std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.types", decl_name: leaf)
+      let declared_carrier = name == concat("std.algebra.", algebra)
+      if (name == leaf || declared_alias || declared_carrier) && (algebra == "FinitelySupportedFunction" || algebra == "PartialFunction") { KeyedMap } else { NotKeyedMap }
     Absent => NotKeyedMap
   }
 }
 
 fn v1_map_key_head_type_exprs(
-  type_expr: Node,
-  source_indices: Map<String, NewlineIndex>
-) -> List<Node> {
+  type_expr: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> List<v1.std.core.Node> {
   let own = match v1_type_expr_keyed_map_verdict(type_expr: type_expr, source_indices: source_indices) {
     KeyedMap =>
       match type_expr.children |> first {
         Present { value: key_child } =>
-          [child_type_node(ch: key_child)]
+          [v1.compiler.infer_types.child_type_node(ch: key_child)]
         Absent => []
       }
     NotKeyedMap => []
@@ -214,7 +128,7 @@ fn v1_map_key_head_type_exprs(
     own,
     type_expr.children |> flat_map(ch =>
       v1_map_key_head_type_exprs(
-        type_expr: child_type_node(ch: ch),
+        type_expr: v1.compiler.infer_types.child_type_node(ch: ch),
         source_indices: source_indices
       )
     )
@@ -222,48 +136,48 @@ fn v1_map_key_head_type_exprs(
 }
 
 fn v1_map_key_head_names_in_type_expr(
-  type_expr: Node,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   v1_map_key_head_type_exprs(type_expr: type_expr, source_indices: source_indices)
-    |> map(key => authored_name_at(source_indices: source_indices, node: key))
+    |> map(key => v1.std.core.authored_name_at(source_indices: source_indices, node: key))
 }
 
 fn v1_type_expr_declared_identity(
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-    TypeDeclResolved { identity: identity, decl: _ } => identity
-    TypeDeclLeafAmbiguous { leaf: _ } => ""
-    TypeDeclKernelSpellingUndecided { leaf: _ } => ""
-    TypeDeclNotDeclared => ""
+  match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+    v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: _ } => identity
+    v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } => ""
+    v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } => ""
+    v1.compiler.infer_emit_info.TypeDeclNotDeclared => ""
   }
 }
 
 fn v1_type_expr_map_key_declared_identities(
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
-  match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-    TypeDeclResolved { identity: identity, decl: _ } => [identity]
-    TypeDeclLeafAmbiguous { leaf: leaf } => type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
-    TypeDeclKernelSpellingUndecided { leaf: leaf } => type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
-    TypeDeclNotDeclared => []
+  match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+    v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: _ } => [identity]
+    v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: leaf } => v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
+    v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: leaf } => v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
+    v1.compiler.infer_emit_info.TypeDeclNotDeclared => []
   }
 }
 
 fn v1_type_expr_head_declared_identities(
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   concat(
     v1_type_expr_map_key_declared_identities(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices),
     type_expr.children |> flat_map(ch =>
-      v1_type_expr_head_declared_identities(type_expr: child_type_node(ch: ch), type_decl_items: type_decl_items, source_indices: source_indices)
+      v1_type_expr_head_declared_identities(type_expr: v1.compiler.infer_types.child_type_node(ch: ch), type_decl_items: type_decl_items, source_indices: source_indices)
     )
   )
 }
@@ -288,8 +202,8 @@ data map_key_alias_hop_reconciliation_note: String = "RECONCILED (smart-ram-730,
 fn v1_map_key_propagate_round(
   round: MapKeyRequirementRound,
   declared_type_names: List<String>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> MapKeyRequirementRound {
   declared_type_names |> fold(init: round, f: (acc, type_name) =>
     if !set_contains(acc.names, type_name) { acc }
@@ -313,9 +227,9 @@ fn v1_map_key_propagate_round(
 fn v1_map_key_fixpoint_loop(
   round: MapKeyRequirementRound,
   declared_type_names: List<String>,
-  type_decl_items: TypeDeclIndex,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
   remaining: Int,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Set<String> {
   if remaining <= 0 {
     round.names
@@ -341,10 +255,10 @@ fn v1_map_key_fixpoint_loop(
 }
 
 fn v1_map_key_required_type_names(
-  seed_type_exprs: List<Node>,
+  seed_type_exprs: List<v1.std.core.Node>,
   extra_seed_names: List<String>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Set<String> {
   let declared_type_names = map_keys(type_decl_items.by_identity)
   let scanned = seed_type_exprs |> fold(init: MapKeyRequirementRound { names: empty_set(), added: 0 }, f: (acc, te) =>
@@ -355,11 +269,11 @@ fn v1_map_key_required_type_names(
       )
   )
   let seeded = extra_seed_names |> fold(init: scanned, f: (acc, key_name) =>
-    match resolve_type_decl_leaf(index: type_decl_items, leaf: key_name) {
-      TypeDeclResolved { identity: identity, decl: _ } => v1_map_key_round_add(round: acc, name: identity)
-      TypeDeclLeafAmbiguous { leaf: leaf } => type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> fold(init: acc, f: (inner, identity) => v1_map_key_round_add(round: inner, name: identity))
-      TypeDeclKernelSpellingUndecided { leaf: leaf } => type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> fold(init: acc, f: (inner, identity) => v1_map_key_round_add(round: inner, name: identity))
-      TypeDeclNotDeclared => acc
+    match v1.compiler.infer_emit_info.resolve_type_decl_leaf(index: type_decl_items, leaf: key_name) {
+      v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: _ } => v1_map_key_round_add(round: acc, name: identity)
+      v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: leaf } => v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> fold(init: acc, f: (inner, identity) => v1_map_key_round_add(round: inner, name: identity))
+      v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: leaf } => v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> fold(init: acc, f: (inner, identity) => v1_map_key_round_add(round: inner, name: identity))
+      v1.compiler.infer_emit_info.TypeDeclNotDeclared => acc
     }
   )
   v1_map_key_fixpoint_loop(
@@ -375,18 +289,18 @@ type V1FreeMonoidSupplementalRoute
   = FreeMonoidHandWrittenImpl
   | FreeMonoidSerdeBoundAttr
 
-fn v1_freemonoid_row_route(row: RustVecSupplementalGenericBoundRow) -> V1FreeMonoidSupplementalRoute? {
+fn v1_freemonoid_row_route(row: extdeps.languages.rust.derive_contracts.RustVecSupplementalGenericBoundRow) -> V1FreeMonoidSupplementalRoute? {
   match row.derive_trait {
-    RustDebug => Present { value: FreeMonoidHandWrittenImpl }
-    RustPartialEq => Present { value: FreeMonoidHandWrittenImpl }
-    RustSerialize => Present { value: FreeMonoidSerdeBoundAttr }
-    RustDeserialize => Present { value: FreeMonoidSerdeBoundAttr }
+    extdeps.languages.rust.capabilities.RustDebug => Present { value: FreeMonoidHandWrittenImpl }
+    extdeps.languages.rust.capabilities.RustPartialEq => Present { value: FreeMonoidHandWrittenImpl }
+    extdeps.languages.rust.capabilities.RustSerialize => Present { value: FreeMonoidSerdeBoundAttr }
+    extdeps.languages.rust.capabilities.RustDeserialize => Present { value: FreeMonoidSerdeBoundAttr }
     _ => Absent
   }
 }
 
 fn v1_freemonoid_unroutable_row_refusal() -> String {
-  let unroutable = rust_vec_freemonoid_supplemental_generic_bound_rows |> filter(row =>
+  let unroutable = extdeps.languages.rust.derive_contracts.rust_vec_freemonoid_supplemental_generic_bound_rows |> filter(row =>
     match v1_freemonoid_row_route(row: row) { Present { value: _ } => false  Absent => true }
   )
   if (unroutable |> count) == 0 { "" } else {
@@ -394,29 +308,29 @@ fn v1_freemonoid_unroutable_row_refusal() -> String {
   }
 }
 
-fn v1_freemonoid_hand_written_traits() -> List<RustCapability> {
-  rust_vec_freemonoid_supplemental_generic_bound_rows
+fn v1_freemonoid_hand_written_traits() -> List<extdeps.languages.rust.capabilities.RustCapability> {
+  extdeps.languages.rust.derive_contracts.rust_vec_freemonoid_supplemental_generic_bound_rows
     |> filter(row => match v1_freemonoid_row_route(row: row) { Present { value: FreeMonoidHandWrittenImpl } => true  _ => false })
     |> map(row => row.derive_trait)
 }
 
-fn v1_freemonoid_filter_hand_written(traits: List<RustCapability>) -> List<RustCapability> {
+fn v1_freemonoid_filter_hand_written(traits: List<extdeps.languages.rust.capabilities.RustCapability>) -> List<extdeps.languages.rust.capabilities.RustCapability> {
   traits |> filter(t => !(v1_freemonoid_hand_written_traits() |> any(h => h == t)))
 }
 
 fn v1_freemonoid_element_params(
   generic_param_names: List<String>,
-  field_type_exprs: List<Node>,
+  field_type_exprs: List<v1.std.core.Node>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   generic_param_names |> filter(p =>
     field_type_exprs |> any(te =>
       v1_type_expr_is_free_monoid_carrier(type_expr: te, source_indices: source_indices)
         && te.children |> any(c => v1_type_expr_clone_impl_needs_param(
           param_name: p,
-          type_expr: child_type_node(ch: c),
+          type_expr: v1.compiler.infer_types.child_type_node(ch: c),
           bounds: bounds,
           type_decl_items: type_decl_items,
           source_indices: source_indices
@@ -425,8 +339,8 @@ fn v1_freemonoid_element_params(
   )
 }
 
-fn v1_type_expr_is_free_monoid_carrier(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  match container_template_algebra(name: authored_name_at(source_indices: source_indices, node: type_expr)) {
+fn v1_type_expr_is_free_monoid_carrier(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match std.types.container_template_algebra(name: v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr)) {
     Present { value: algebra } => algebra == "FreeMonoid"
     Absent => false
   }
@@ -434,14 +348,14 @@ fn v1_type_expr_is_free_monoid_carrier(type_expr: Node, source_indices: Map<Stri
 
 fn v1_freemonoid_param_in_fields(
   param_name: String,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   field_type_exprs |> any(te => v1_type_expr_contains_param_name(param_name: param_name, type_expr: te, source_indices: source_indices))
 }
 
 fn v1_freemonoid_supplemental_bound_spelling() -> String {
-  unique_strings(items: rust_vec_freemonoid_supplemental_generic_bound_rows |> map(row => rust_trait_derive_spelling(row.required)))
+  v1.compiler.emit_core_support.unique_strings(items: extdeps.languages.rust.derive_contracts.rust_vec_freemonoid_supplemental_generic_bound_rows |> map(row => extdeps.languages.rust.emit.rust_trait_derive_spelling(row.required)))
     |> join(separator: " + ")
 }
 
@@ -454,21 +368,21 @@ fn v1_freemonoid_impl_type_params(
   header_clone_param_names: List<String>,
   fm_params: List<String>,
   ord_params: List<String>,
-  field_type_exprs: List<Node>,
+  field_type_exprs: List<v1.std.core.Node>,
   structural_spelling: String,
-  derive_trait: RustCapability,
-  source_indices: Map<String, NewlineIndex>
+  derive_trait: extdeps.languages.rust.capabilities.RustCapability,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   if (generic_param_names |> count) == 0 { "" } else {
     let entries = generic_param_names |> map(p =>
-      let pascal = to_pascal(name: p)
+      let pascal = v1.compiler.emit_core_support.to_pascal(name: p)
       let header = v1_item_header_bound_spellings(param_name: p, header_clone_param_names: header_clone_param_names)
       let supplemental = concat(
         if fm_params |> any(f => f == p) { [v1_freemonoid_supplemental_bound_spelling()] } else { [] },
         if ord_params |> any(f => f == p) { [v1_set_supplemental_bound_spelling_for(derive_trait)] } else { [] }
       )
       let structural = if v1_freemonoid_param_in_fields(param_name: p, field_type_exprs: field_type_exprs, source_indices: source_indices) { [structural_spelling] } else { [] }
-      let parts = unique_strings(items: concat(header, concat(supplemental, structural)))
+      let parts = v1.compiler.emit_core_support.unique_strings(items: concat(header, concat(supplemental, structural)))
       if (parts |> count) == 0 { pascal } else { concat(pascal, ": ", parts |> join(separator: " + ")) }
     )
     concat("<", entries |> join(separator: ", "), ">")
@@ -477,7 +391,7 @@ fn v1_freemonoid_impl_type_params(
 
 fn v1_freemonoid_bare_type_args(generic_param_names: List<String>) -> String {
   if (generic_param_names |> count) == 0 { "" } else {
-    concat("<", generic_param_names |> map(p => to_pascal(name: p)) |> join(separator: ", "), ">")
+    concat("<", generic_param_names |> map(p => v1.compiler.emit_core_support.to_pascal(name: p)) |> join(separator: ", "), ">")
   }
 }
 
@@ -487,25 +401,25 @@ fn v1_freemonoid_serde_bound_attr(
   ord_params: List<String>
 ) -> String {
   let supplement = v1_freemonoid_supplemental_bound_spelling()
-  let ser_ord = v1_set_supplemental_bound_spelling_for(RustSerialize)
-  let de_ord = v1_set_supplemental_bound_spelling_for(RustDeserialize)
+  let ser_ord = v1_set_supplemental_bound_spelling_for(extdeps.languages.rust.capabilities.RustSerialize)
+  let de_ord = v1_set_supplemental_bound_spelling_for(extdeps.languages.rust.capabilities.RustDeserialize)
   let ser_entries = generic_param_names |> map(p =>
-    let pascal = to_pascal(name: p)
+    let pascal = v1.compiler.emit_core_support.to_pascal(name: p)
     let parts = concat(
       if fm_params |> any(f => f == p) { [supplement] } else { [] },
       if ord_params |> any(f => f == p) { [ser_ord] } else { [] },
       ["serde::Serialize"]
     )
-    concat(pascal, ": ", unique_strings(items: parts) |> join(separator: " + "))
+    concat(pascal, ": ", v1.compiler.emit_core_support.unique_strings(items: parts) |> join(separator: " + "))
   )
   let de_entries = generic_param_names |> map(p =>
-    let pascal = to_pascal(name: p)
+    let pascal = v1.compiler.emit_core_support.to_pascal(name: p)
     let parts = concat(
       if fm_params |> any(f => f == p) { [supplement] } else { [] },
       if ord_params |> any(f => f == p) { [de_ord] } else { [] },
       ["serde::Deserialize<'de>"]
     )
-    concat(pascal, ": ", unique_strings(items: parts) |> join(separator: " + "))
+    concat(pascal, ": ", v1.compiler.emit_core_support.unique_strings(items: parts) |> join(separator: " + "))
   )
   concat(
     "#[serde(bound(serialize = \"", ser_entries |> join(separator: ", "),
@@ -515,8 +429,8 @@ fn v1_freemonoid_serde_bound_attr(
 
 fn v1_set_element_params(
   generic_param_names: List<String>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   generic_param_names |> filter(p =>
     field_type_exprs |> any(te =>
@@ -526,12 +440,12 @@ fn v1_set_element_params(
   )
 }
 
-fn v1_type_expr_is_finite_power_set_carrier(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  (type_expr.children |> count) > 0 && node_is_finite_power_set_algebra_spelling(n: type_expr, source_indices: source_indices)
+fn v1_type_expr_is_finite_power_set_carrier(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  (type_expr.children |> count) > 0 && v1.compiler.infer_types.node_is_finite_power_set_algebra_spelling(n: type_expr, source_indices: source_indices)
 }
 
 fn v1_set_unroutable_row_refusal() -> String {
-  let unroutable = rust_btree_set_supplemental_generic_bound_rows |> filter(row =>
+  let unroutable = extdeps.languages.rust.derive_contracts.rust_btree_set_supplemental_generic_bound_rows |> filter(row =>
     match v1_freemonoid_row_route(row: row) { Present { value: _ } => false  Absent => true }
   )
   if (unroutable |> count) == 0 { "" } else {
@@ -539,24 +453,24 @@ fn v1_set_unroutable_row_refusal() -> String {
   }
 }
 
-fn v1_set_hand_written_traits() -> List<RustCapability> {
-  rust_btree_set_supplemental_generic_bound_rows
+fn v1_set_hand_written_traits() -> List<extdeps.languages.rust.capabilities.RustCapability> {
+  extdeps.languages.rust.derive_contracts.rust_btree_set_supplemental_generic_bound_rows
     |> filter(row => match v1_freemonoid_row_route(row: row) { Present { value: FreeMonoidHandWrittenImpl } => true  _ => false })
     |> map(row => row.derive_trait)
 }
 
-fn v1_set_filter_hand_written(traits: List<RustCapability>) -> List<RustCapability> {
+fn v1_set_filter_hand_written(traits: List<extdeps.languages.rust.capabilities.RustCapability>) -> List<extdeps.languages.rust.capabilities.RustCapability> {
   traits |> filter(t => !(v1_set_hand_written_traits() |> any(h => h == t)))
 }
 
-fn v1_set_required_traits_for(derive_trait: RustCapability) -> List<RustCapability> {
-  rust_btree_set_supplemental_generic_bound_rows
+fn v1_set_required_traits_for(derive_trait: extdeps.languages.rust.capabilities.RustCapability) -> List<extdeps.languages.rust.capabilities.RustCapability> {
+  extdeps.languages.rust.derive_contracts.rust_btree_set_supplemental_generic_bound_rows
     |> filter(row => row.derive_trait == derive_trait)
     |> map(row => row.required)
 }
 
-fn v1_set_supplemental_bound_spelling_for(derive_trait: RustCapability) -> String {
-  unique_strings(items: v1_set_required_traits_for(derive_trait: derive_trait) |> map(t => rust_trait_derive_spelling(t)))
+fn v1_set_supplemental_bound_spelling_for(derive_trait: extdeps.languages.rust.capabilities.RustCapability) -> String {
+  v1.compiler.emit_core_support.unique_strings(items: v1_set_required_traits_for(derive_trait: derive_trait) |> map(t => extdeps.languages.rust.emit.rust_trait_derive_spelling(t)))
     |> join(separator: " + ")
 }
 
@@ -564,10 +478,10 @@ fn v1_set_serde_bound_attr(
   generic_param_names: List<String>,
   set_params: List<String>
 ) -> String {
-  let ser_supplement = v1_set_supplemental_bound_spelling_for(RustSerialize)
-  let de_supplement = v1_set_supplemental_bound_spelling_for(RustDeserialize)
+  let ser_supplement = v1_set_supplemental_bound_spelling_for(extdeps.languages.rust.capabilities.RustSerialize)
+  let de_supplement = v1_set_supplemental_bound_spelling_for(extdeps.languages.rust.capabilities.RustDeserialize)
   let ser_entries = generic_param_names |> map(p =>
-    let pascal = to_pascal(name: p)
+    let pascal = v1.compiler.emit_core_support.to_pascal(name: p)
     if set_params |> any(f => f == p) {
       concat(pascal, ": ", ser_supplement, " + serde::Serialize")
     } else {
@@ -575,7 +489,7 @@ fn v1_set_serde_bound_attr(
     }
   )
   let de_entries = generic_param_names |> map(p =>
-    let pascal = to_pascal(name: p)
+    let pascal = v1.compiler.emit_core_support.to_pascal(name: p)
     if set_params |> any(f => f == p) {
       concat(pascal, ": ", de_supplement, " + serde::Deserialize<'de>")
     } else {
@@ -589,13 +503,13 @@ fn v1_set_serde_bound_attr(
 }
 
 fn v1_set_serde_bound_attr_for_traits(
-  traits: List<RustCapability>,
+  traits: List<extdeps.languages.rust.capabilities.RustCapability>,
   generic_param_names: List<String>,
   set_params: List<String>
 ) -> String {
   if (set_params |> count) == 0 { "" } else {
     let refusal = v1_set_unroutable_row_refusal()
-    if refusal != "" { refusal } else if !(traits |> any(t => t == RustSerialize) && traits |> any(t => t == RustDeserialize)) {
+    if refusal != "" { refusal } else if !(traits |> any(t => t == extdeps.languages.rust.capabilities.RustSerialize) && traits |> any(t => t == extdeps.languages.rust.capabilities.RustDeserialize)) {
       v1_trait_derive_refuse("trait_derive_emit: a Set<P> field requires P: Ord + Clone for Serialize/Deserialize but the derive trait list for this coproduct elem shape omits one of them — supplemental bound cannot attach")
     } else {
       concat("\n", v1_set_serde_bound_attr(generic_param_names: generic_param_names, set_params: set_params))
@@ -609,14 +523,14 @@ fn v1_freemonoid_struct_debug_impl(
   header_clone_param_names: List<String>,
   fm_params: List<String>,
   ord_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: RustDebug, source_indices: source_indices)
+  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: extdeps.languages.rust.capabilities.RustDebug, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let field_calls = children |> map(f =>
-    let ident = emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust)
+    let ident = v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust)
     concat(".field(\"", ident, "\", &self.", ident, ")")
   )
   concat(
@@ -634,14 +548,14 @@ fn v1_freemonoid_struct_partial_eq_impl(
   header_clone_param_names: List<String>,
   fm_params: List<String>,
   ord_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: RustPartialEq, source_indices: source_indices)
+  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: extdeps.languages.rust.capabilities.RustPartialEq, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let comparisons = children |> map(f =>
-    let ident = emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust)
+    let ident = v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust)
     concat("self.", ident, " == other.", ident)
   )
   let body = if (comparisons |> count) == 0 { "true" } else { comparisons |> join(separator: " && ") }
@@ -660,18 +574,18 @@ fn v1_freemonoid_enum_debug_impl(
   header_clone_param_names: List<String>,
   fm_params: List<String>,
   ord_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: RustDebug, source_indices: source_indices)
+  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: extdeps.languages.rust.capabilities.RustDebug, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let arms = children |> map(variant =>
-    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: variant))
+    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: variant))
     if (variant.children |> count) == 0 {
       concat("            Self::", vname, " => f.write_str(\"", vname, "\"),")
     } else {
-      let fields = variant.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let fields = variant.children |> map(f => v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
       let bindings = fields |> join(separator: ", ")
       let field_calls = fields |> map(fi => concat(".field(\"", fi, "\", ", fi, ")")) |> join(separator: "")
       concat("            Self::", vname, " { ", bindings, " } => f.debug_struct(\"", vname, "\")", field_calls, ".finish(),")
@@ -694,18 +608,18 @@ fn v1_freemonoid_enum_partial_eq_impl(
   header_clone_param_names: List<String>,
   fm_params: List<String>,
   ord_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: RustPartialEq, source_indices: source_indices)
+  let tp = v1_freemonoid_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, fm_params: fm_params, ord_params: ord_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: extdeps.languages.rust.capabilities.RustPartialEq, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let arms = children |> map(variant =>
-    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: variant))
+    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: variant))
     if (variant.children |> count) == 0 {
       concat("            (Self::", vname, ", Self::", vname, ") => true,")
     } else {
-      let fields = variant.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let fields = variant.children |> map(f => v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
       let a_bindings = fields |> map(fi => concat(fi, ": a_", fi)) |> join(separator: ", ")
       let b_bindings = fields |> map(fi => concat(fi, ": b_", fi)) |> join(separator: ", ")
       let comparisons = fields |> map(fi => concat("a_", fi, " == b_", fi)) |> join(separator: " && ")
@@ -728,18 +642,18 @@ fn v1_set_impl_type_params(
   generic_param_names: List<String>,
   header_clone_param_names: List<String>,
   set_params: List<String>,
-  field_type_exprs: List<Node>,
+  field_type_exprs: List<v1.std.core.Node>,
   structural_spelling: String,
-  derive_trait: RustCapability,
-  source_indices: Map<String, NewlineIndex>
+  derive_trait: extdeps.languages.rust.capabilities.RustCapability,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   if (generic_param_names |> count) == 0 { "" } else {
     let entries = generic_param_names |> map(p =>
-      let pascal = to_pascal(name: p)
+      let pascal = v1.compiler.emit_core_support.to_pascal(name: p)
       let header = v1_item_header_bound_spellings(param_name: p, header_clone_param_names: header_clone_param_names)
       let supplemental = if set_params |> any(f => f == p) { [v1_set_supplemental_bound_spelling_for(derive_trait)] } else { [] }
       let structural = if v1_freemonoid_param_in_fields(param_name: p, field_type_exprs: field_type_exprs, source_indices: source_indices) { [structural_spelling] } else { [] }
-      let parts = unique_strings(items: concat(header, concat(supplemental, structural)))
+      let parts = v1.compiler.emit_core_support.unique_strings(items: concat(header, concat(supplemental, structural)))
       if (parts |> count) == 0 { pascal } else { concat(pascal, ": ", parts |> join(separator: " + ")) }
     )
     concat("<", entries |> join(separator: ", "), ">")
@@ -751,18 +665,18 @@ fn v1_set_enum_debug_impl(
   generic_param_names: List<String>,
   header_clone_param_names: List<String>,
   set_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: RustDebug, source_indices: source_indices)
+  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: extdeps.languages.rust.capabilities.RustDebug, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let arms = children |> map(variant =>
-    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: variant))
+    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: variant))
     if (variant.children |> count) == 0 {
       concat("            Self::", vname, " => f.write_str(\"", vname, "\"),")
     } else {
-      let fields = variant.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let fields = variant.children |> map(f => v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
       let bindings = fields |> join(separator: ", ")
       let field_calls = fields |> map(fi => concat(".field(\"", fi, "\", ", fi, ")")) |> join(separator: "")
       concat("            Self::", vname, " { ", bindings, " } => f.debug_struct(\"", vname, "\")", field_calls, ".finish(),")
@@ -784,18 +698,18 @@ fn v1_set_enum_partial_eq_impl(
   generic_param_names: List<String>,
   header_clone_param_names: List<String>,
   set_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: RustPartialEq, source_indices: source_indices)
+  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: extdeps.languages.rust.capabilities.RustPartialEq, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let arms = children |> map(variant =>
-    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: variant))
+    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: variant))
     if (variant.children |> count) == 0 {
       concat("            (Self::", vname, ", Self::", vname, ") => true,")
     } else {
-      let fields = variant.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let fields = variant.children |> map(f => v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
       let a_bindings = fields |> map(fi => concat(fi, ": a_", fi)) |> join(separator: ", ")
       let b_bindings = fields |> map(fi => concat(fi, ": b_", fi)) |> join(separator: ", ")
       let comparisons = fields |> map(fi => concat("a_", fi, " == b_", fi)) |> join(separator: " && ")
@@ -815,12 +729,12 @@ fn v1_set_enum_partial_eq_impl(
 }
 
 fn v1_item_own_set_affected_param_names(
-  item: Node,
-  source_indices: Map<String, NewlineIndex>,
+  item: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   declaring_module: String
 ) -> List<String> {
   v1_set_element_params(
-    generic_param_names: item_generic_param_names(item: item, source_indices: source_indices),
+    generic_param_names: v1.std.core.item_generic_param_names(item: item, source_indices: source_indices),
     field_type_exprs: v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module),
     source_indices: source_indices
   )
@@ -828,10 +742,10 @@ fn v1_item_own_set_affected_param_names(
 
 fn v1_ord_propagated_zip_loop(
   param_name: String,
-  decl_params: List<Node>,
-  type_args: List<Node>,
+  decl_params: List<v1.std.core.Node>,
+  type_args: List<v1.std.core.Node>,
   decl_set_affected_names: List<String>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   match decl_params |> first {
     Absent => false
@@ -839,7 +753,7 @@ fn v1_ord_propagated_zip_loop(
       match type_args |> first {
         Absent => false
         Present { value: type_arg } =>
-          let slot_name = generic_param_name_at(n: decl_param, source_indices: source_indices)
+          let slot_name = v1.std.core.generic_param_name_at(n: decl_param, source_indices: source_indices)
           let here =
             if decl_set_affected_names |> any(n => n == slot_name) {
               v1_type_expr_is_bare_param(param_name: param_name, type_expr: type_arg, source_indices: source_indices)
@@ -859,15 +773,15 @@ fn v1_ord_propagated_zip_loop(
 
 fn v1_field_type_expr_ord_propagated_for_param(
   param_name: String,
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-    TypeDeclNotDeclared => false
-    TypeDeclKernelSpellingUndecided { leaf: _ } => false
-    TypeDeclLeafAmbiguous { leaf: _ } => false
-    TypeDeclResolved { identity: identity, decl: decl } =>
+  match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+    v1.compiler.infer_emit_info.TypeDeclNotDeclared => false
+    v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } => false
+    v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } => false
+    v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: decl } =>
       v1_ord_propagated_zip_loop(
         param_name: param_name,
         decl_params: decl.params,
@@ -884,9 +798,9 @@ fn v1_field_type_expr_ord_propagated_for_param(
 
 fn v1_item_ord_propagated_param_names(
   generic_param_names: List<String>,
-  field_type_exprs: List<Node>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  field_type_exprs: List<v1.std.core.Node>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   generic_param_names |> filter(p =>
     field_type_exprs |> any(te =>
@@ -901,14 +815,14 @@ fn v1_item_ord_propagated_param_names(
 }
 
 fn v1_set_element_bound_spellings() -> List<String> {
-  unique_strings(items: rust_btree_set_supplemental_generic_bound_rows |> map(row => rust_trait_derive_spelling(row.required)))
+  v1.compiler.emit_core_support.unique_strings(items: extdeps.languages.rust.derive_contracts.rust_btree_set_supplemental_generic_bound_rows |> map(row => extdeps.languages.rust.emit.rust_trait_derive_spelling(row.required)))
 }
 
 fn v1_fn_signature_set_element_param_names(
-  signature_type_exprs: List<Node>,
+  signature_type_exprs: List<v1.std.core.Node>,
   generic_param_names: List<String>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   let direct = v1_set_element_params(generic_param_names: generic_param_names, field_type_exprs: signature_type_exprs, source_indices: source_indices)
   let propagated = v1_item_ord_propagated_param_names(generic_param_names: generic_param_names, field_type_exprs: signature_type_exprs, type_decl_items: type_decl_items, source_indices: source_indices)
@@ -920,14 +834,14 @@ fn v1_set_struct_debug_impl(
   generic_param_names: List<String>,
   header_clone_param_names: List<String>,
   set_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: RustDebug, source_indices: source_indices)
+  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "std::fmt::Debug", derive_trait: extdeps.languages.rust.capabilities.RustDebug, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let field_calls = children |> map(f =>
-    let ident = emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust)
+    let ident = v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust)
     concat(".field(\"", ident, "\", &self.", ident, ")")
   )
   concat(
@@ -944,14 +858,14 @@ fn v1_set_struct_partial_eq_impl(
   generic_param_names: List<String>,
   header_clone_param_names: List<String>,
   set_params: List<String>,
-  children: List<Node>,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  children: List<v1.std.core.Node>,
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: RustPartialEq, source_indices: source_indices)
+  let tp = v1_set_impl_type_params(generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, set_params: set_params, field_type_exprs: field_type_exprs, structural_spelling: "PartialEq", derive_trait: extdeps.languages.rust.capabilities.RustPartialEq, source_indices: source_indices)
   let args = v1_freemonoid_bare_type_args(generic_param_names: generic_param_names)
   let comparisons = children |> map(f =>
-    let ident = emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust)
+    let ident = v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust)
     concat("self.", ident, " == other.", ident)
   )
   let body = if (comparisons |> count) == 0 { "true" } else { comparisons |> join(separator: " && ") }
@@ -964,74 +878,79 @@ fn v1_set_struct_partial_eq_impl(
   )
 }
 
-fn v1_record_derive_traits_heap_for_construction(deserialize_forbidden: Bool) -> List<RustCapability> {
-  rust_traits_for_construction_contract(traits: record_derive_traits_heap(), deserialize_forbidden: deserialize_forbidden)
+fn v1_record_derive_traits_heap_for_construction(deserialize_forbidden: Bool) -> List<extdeps.languages.rust.capabilities.RustCapability> {
+  extdeps.languages.rust.capabilities.rust_traits_for_construction_contract(traits: extdeps.languages.rust.capabilities.record_derive_traits_heap(), deserialize_forbidden: deserialize_forbidden)
 }
 
-fn v1_record_derive_traits_copy_for_construction(deserialize_forbidden: Bool) -> List<RustCapability> {
-  rust_traits_for_construction_contract(traits: record_derive_traits_copy(), deserialize_forbidden: deserialize_forbidden)
+fn v1_record_derive_traits_copy_for_construction(deserialize_forbidden: Bool) -> List<extdeps.languages.rust.capabilities.RustCapability> {
+  extdeps.languages.rust.capabilities.rust_traits_for_construction_contract(traits: extdeps.languages.rust.capabilities.record_derive_traits_copy(), deserialize_forbidden: deserialize_forbidden)
 }
 
 fn v1_emit_struct_derives(
   name: String,
-  children: List<Node>,
+  children: List<v1.std.core.Node>,
   declared_shared: Bool,
   has_fn_fields: Bool,
   map_key_required: Bool,
   key_realization_delegated: Bool,
   deserialize_forbidden: Bool,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   if has_fn_fields {
     if map_key_required {
       v1_trait_derive_refuse(concat("trait_derive_emit: '", name, "' reaches a map-key position and so requires Eq + Hash, but it carries function fields whose only derivable trait is Clone — Rc<dyn Fn> is neither Eq nor Hash, so the key position is the defect, not the roster"))
     } else {
-      rust_trait_derive_attr_from_traits(fn_field_derive_traits())
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(extdeps.languages.rust.capabilities.fn_field_derive_traits())
     }
   } else if rust_symbol_wrapped_ord_carrier_shape_eligible(children: children, source_indices: source_indices) {
     let shape = v1_repr_grounding_derive_elem_shape_for_ord_carrier(children: children, source_indices: source_indices)
-    let traits = v1_with_map_key_requirement(base: symbol_wrapped_ord_carrier_derive_traits(), map_key_required: map_key_required)
-    if repr_grounding_derive_completeness_predicate(rust_capability_shape_table(), traits, shape) {
-      rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: traits, delegated: key_realization_delegated))
+    let traits = v1_with_map_key_requirement(base: extdeps.languages.rust.capabilities.symbol_wrapped_ord_carrier_derive_traits(), map_key_required: map_key_required)
+    if std.trait_derive_shape.repr_grounding_derive_completeness_predicate(extdeps.languages.rust.capabilities.rust_capability_shape_table(), traits, shape) {
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: traits, delegated: key_realization_delegated))
     } else {
       v1_trait_derive_refuse("trait_derive_emit: symbol-wrapped ord carrier refused")
     }
   } else {
     if declared_shared {
-      rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
     } else {
-      rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
     }
   }
 }
 
-
-fn key_realization_hand_written_traits() -> List<RustCapability> {
-  Cons { head: RustPartialEq, tail: Cons { head: RustEq, tail: Cons { head: RustHash, tail: Empty } } }
-}
-
-fn v1_key_realization_filter(traits: List<RustCapability>, delegated: Bool) -> List<RustCapability> {
+fn v1_key_realization_filter(traits: List<extdeps.languages.rust.capabilities.RustCapability>, delegated: Bool) -> List<extdeps.languages.rust.capabilities.RustCapability> {
   if !delegated {
     traits
   } else {
     traits |> filter(t => !(key_realization_hand_written_traits() |> any(h => h == t)))
   }
 }
+    }
+  } else {
+    if declared_shared {
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
+    } else {
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
+    }
+  }
+}
+
 fn v1_emit_enum_derives(
-  children: List<Node>,
+  children: List<v1.std.core.Node>,
   has_fn_fields: Bool,
   map_key_required: Bool,
   deserialize_forbidden: Bool,
   generic_param_names: List<String>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   if has_fn_fields {
     if map_key_required {
       return v1_trait_derive_refuse("trait_derive_emit: coproduct reaches a map-key position and so requires Eq + Hash, but a variant payload carries a function value whose only derivable trait is Clone — the key position is the defect, not the roster")
     }
-    return rust_trait_derive_attr_from_traits(fn_field_derive_traits())
+    return extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(extdeps.languages.rust.capabilities.fn_field_derive_traits())
   }
   let fm_params = if map_key_required { [] } else {
     v1_freemonoid_element_params(
@@ -1052,7 +971,7 @@ fn v1_emit_enum_derives(
   if (fm_params |> count) > 0 {
     return concat(
       v1_freemonoid_unroutable_row_refusal(),
-      rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(traits: rust_traits_for_construction_contract(traits: payload_coproduct_derive_traits(), deserialize_forbidden: deserialize_forbidden))),
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(traits: extdeps.languages.rust.capabilities.rust_traits_for_construction_contract(traits: extdeps.languages.rust.capabilities.payload_coproduct_derive_traits(), deserialize_forbidden: deserialize_forbidden))),
       "\n",
       v1_freemonoid_serde_bound_attr(generic_param_names: generic_param_names, fm_params: fm_params, ord_params: ord_params)
     )
@@ -1065,27 +984,27 @@ fn v1_emit_enum_derives(
     )
   }
   let shape = v1_repr_grounding_derive_elem_shape_from_coproduct_children(children: children, source_indices: source_indices)
-  let nullary_traits = rust_traits_for_construction_contract(traits: v1_with_map_key_requirement(base: nullary_coproduct_derive_traits(), map_key_required: map_key_required), deserialize_forbidden: deserialize_forbidden)
-  let payload_traits = rust_traits_for_construction_contract(traits: v1_with_map_key_requirement(base: payload_coproduct_derive_traits(), map_key_required: map_key_required), deserialize_forbidden: deserialize_forbidden)
+  let nullary_traits = extdeps.languages.rust.capabilities.rust_traits_for_construction_contract(traits: v1_with_map_key_requirement(base: extdeps.languages.rust.capabilities.nullary_coproduct_derive_traits(), map_key_required: map_key_required), deserialize_forbidden: deserialize_forbidden)
+  let payload_traits = extdeps.languages.rust.capabilities.rust_traits_for_construction_contract(traits: v1_with_map_key_requirement(base: extdeps.languages.rust.capabilities.payload_coproduct_derive_traits(), map_key_required: map_key_required), deserialize_forbidden: deserialize_forbidden)
   let set_row_refusal = if (set_params |> count) > 0 { v1_set_unroutable_row_refusal() } else { "" }
   match shape {
-    ReprDeriveElemNullaryEnumCopy =>
-      if repr_grounding_derive_completeness_predicate(rust_capability_shape_table(), nullary_traits, shape) {
+    std.trait_derive_shape.ReprDeriveElemNullaryEnumCopy =>
+      if std.trait_derive_shape.repr_grounding_derive_completeness_predicate(extdeps.languages.rust.capabilities.rust_capability_shape_table(), nullary_traits, shape) {
         let derived_traits = if (set_params |> count) > 0 { v1_set_filter_hand_written(traits: nullary_traits) } else { nullary_traits }
         concat(
           set_row_refusal,
-          rust_trait_derive_attr_from_traits(derived_traits),
+          extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(derived_traits),
           v1_set_serde_bound_attr_for_traits(traits: nullary_traits, generic_param_names: generic_param_names, set_params: set_params)
         )
       } else {
         v1_trait_derive_refuse("trait_derive_emit: nullary coproduct derive completeness refused")
       }
-    ReprDeriveElemPayloadCoproduct =>
-      if repr_grounding_derive_completeness_predicate(rust_capability_shape_table(), payload_traits, shape) {
+    std.trait_derive_shape.ReprDeriveElemPayloadCoproduct =>
+      if std.trait_derive_shape.repr_grounding_derive_completeness_predicate(extdeps.languages.rust.capabilities.rust_capability_shape_table(), payload_traits, shape) {
         let derived_traits = if (set_params |> count) > 0 { v1_set_filter_hand_written(traits: payload_traits) } else { payload_traits }
         concat(
           set_row_refusal,
-          rust_trait_derive_attr_from_traits(derived_traits),
+          extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(derived_traits),
           v1_set_serde_bound_attr_for_traits(traits: payload_traits, generic_param_names: generic_param_names, set_params: set_params)
         )
       } else {
@@ -1098,10 +1017,10 @@ fn v1_emit_enum_derives(
 
 fn v1_type_expr_contains_param_name(
   param_name: String,
-  type_expr: Node,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  if authored_name_at(source_indices: source_indices, node: type_expr) == param_name {
+  if v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr) == param_name {
     true
   } else {
     type_expr.children |> any(c =>
@@ -1116,14 +1035,14 @@ fn v1_type_expr_contains_param_name(
 
 fn v1_generic_param_used_as_collection_element(
   param_name: String,
-  value_params: List<Node>,
+  value_params: List<v1.std.core.Node>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   value_params |> any(vp =>
-    let te = param_node_type_expr(n: vp)
-    is_container_type(name: authored_name_at(source_indices: source_indices, node: te))
+    let te = v1.std.core.param_node_type_expr(n: vp)
+    std.types.is_container_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: te))
       && te.children |> any(c =>
         v1_type_expr_mentions_param_non_phantom(
           param_name: param_name,
@@ -1138,28 +1057,28 @@ fn v1_generic_param_used_as_collection_element(
 
 fn v1_generic_param_used_as_bare_value_param_type(
   param_name: String,
-  value_params: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  value_params: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   value_params |> any(vp =>
-    let te = param_node_type_expr(n: vp)
-    authored_name_at(source_indices: source_indices, node: te) == param_name
-      && te.connective == NoConnective
+    let te = v1.std.core.param_node_type_expr(n: vp)
+    v1.std.core.authored_name_at(source_indices: source_indices, node: te) == param_name
+      && te.connective == v1.std.core.NoConnective
       && (te.children |> count) == 0
   )
 }
 
 fn v1_generic_param_used_in_value_param_type_surface(
   param_name: String,
-  value_params: List<Node>,
+  value_params: List<v1.std.core.Node>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   value_params |> any(vp =>
     v1_type_expr_mentions_param_non_phantom(
       param_name: param_name,
-      type_expr: param_node_type_expr(n: vp),
+      type_expr: v1.std.core.param_node_type_expr(n: vp),
       bounds: bounds,
       type_decl_items: type_decl_items,
       source_indices: source_indices
@@ -1169,11 +1088,11 @@ fn v1_generic_param_used_in_value_param_type_surface(
 
 fn v1_item_phantom_only_param_names(
   item_identity: String,
-  item: Node,
+  item: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
-  item.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices)) |> filter(p =>
+  item.params |> map(p => v1.std.core.generic_param_name_at(n: p, source_indices: source_indices)) |> filter(p =>
     match map_get(bounds, item_identity) {
       Present { value: s } => !set_contains(s, p)
       Absent => true
@@ -1187,12 +1106,12 @@ fn v1_phantom_only_param_names_contains(names: List<String>, param_name: String)
 
 fn v1_declared_type_app_mentions_param_non_phantom_loop(
   param_name: String,
-  decl_params: List<Node>,
-  type_args: List<Node>,
+  decl_params: List<v1.std.core.Node>,
+  type_args: List<v1.std.core.Node>,
   phantom_slot_names: List<String>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   match decl_params |> first {
     Absent => false
@@ -1200,7 +1119,7 @@ fn v1_declared_type_app_mentions_param_non_phantom_loop(
       match type_args |> first {
         Absent => false
         Present { value: type_arg } =>
-          let slot_name = generic_param_name_at(n: decl_param, source_indices: source_indices)
+          let slot_name = v1.std.core.generic_param_name_at(n: decl_param, source_indices: source_indices)
           let arg_expr = v1_wf_child_type_node(ch: type_arg, source_indices: source_indices)
           let slot_is_phantom = v1_phantom_only_param_names_contains(
             names: phantom_slot_names,
@@ -1234,11 +1153,11 @@ fn v1_declared_type_app_mentions_param_non_phantom_loop(
 fn v1_declared_type_app_mentions_param_non_phantom(
   param_name: String,
   decl_name: String,
-  decl: Node,
-  type_args: List<Node>,
+  decl: v1.std.core.Node,
+  type_args: List<v1.std.core.Node>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   v1_declared_type_app_mentions_param_non_phantom_loop(
     param_name: param_name,
@@ -1258,16 +1177,16 @@ fn v1_declared_type_app_mentions_param_non_phantom(
 
 fn v1_type_expr_mentions_param_non_phantom(
   param_name: String,
-  type_expr: Node,
+  type_expr: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   if v1_type_expr_is_bare_param(param_name: param_name, type_expr: type_expr, source_indices: source_indices) {
     true
   } else {
-    let name = authored_name_at(source_indices: source_indices, node: type_expr)
-    if is_container_type(name: name)
+    let name = v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr)
+    if std.types.is_container_type(name: name)
       && type_expr.children |> any(c =>
         v1_type_expr_mentions_param_non_phantom(
           param_name: param_name,
@@ -1279,8 +1198,8 @@ fn v1_type_expr_mentions_param_non_phantom(
       ) {
       true
     } else {
-      match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-        TypeDeclResolved { identity: identity, decl: decl } =>
+      match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+        v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: decl } =>
           v1_declared_type_app_mentions_param_non_phantom(
             param_name: param_name,
             decl_name: identity,
@@ -1290,7 +1209,7 @@ fn v1_type_expr_mentions_param_non_phantom(
             type_decl_items: type_decl_items,
             source_indices: source_indices
           )
-        TypeDeclLeafAmbiguous { leaf: _ } =>
+        v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } =>
           type_expr.children |> any(c =>
             v1_type_expr_mentions_param_non_phantom(
               param_name: param_name,
@@ -1300,7 +1219,7 @@ fn v1_type_expr_mentions_param_non_phantom(
               source_indices: source_indices
             )
           )
-        TypeDeclKernelSpellingUndecided { leaf: _ } =>
+        v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } =>
           type_expr.children |> any(c =>
             v1_type_expr_mentions_param_non_phantom(
               param_name: param_name,
@@ -1310,7 +1229,7 @@ fn v1_type_expr_mentions_param_non_phantom(
               source_indices: source_indices
             )
           )
-        TypeDeclNotDeclared =>
+        v1.compiler.infer_emit_info.TypeDeclNotDeclared =>
           type_expr.children |> any(c =>
             v1_type_expr_mentions_param_non_phantom(
               param_name: param_name,
@@ -1327,17 +1246,17 @@ fn v1_type_expr_mentions_param_non_phantom(
 
 fn v1_fn_phantom_only_generic_param_names(
   generic_param_names: List<String>,
-  value_params: List<Node>,
-  ret: Node,
+  value_params: List<v1.std.core.Node>,
+  ret: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   generic_param_names |> filter(p =>
     !(value_params |> any(vp =>
       v1_type_expr_mentions_param_non_phantom(
         param_name: p,
-        type_expr: param_node_type_expr(n: vp),
+        type_expr: v1.std.core.param_node_type_expr(n: vp),
         bounds: bounds,
         type_decl_items: type_decl_items,
         source_indices: source_indices
@@ -1355,9 +1274,9 @@ fn v1_fn_phantom_only_generic_param_names(
 
 fn v1_type_expr_mentions_type_head(
   type_identity: String,
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   if v1_type_expr_declared_identity(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices) == type_identity {
     true
@@ -1375,15 +1294,15 @@ fn v1_type_expr_mentions_type_head(
 
 fn v1_fn_generic_clone_bound_via_referenced_decl(
   param_name: String,
-  value_params: List<Node>,
-  type_decl_items: TypeDeclIndex,
+  value_params: List<v1.std.core.Node>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
   clone_bounds: Map<String, Set<String>>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   map_keys(type_decl_items.by_identity) |> any(decl_name =>
     match map_get(type_decl_items.by_identity, decl_name) {
       Present { value: decl } =>
-        let decl_generics = decl.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+        let decl_generics = decl.params |> map(p => v1.std.core.generic_param_name_at(n: p, source_indices: source_indices))
         if !(decl_generics |> any(dg => dg == param_name)) {
           false
         } else {
@@ -1395,7 +1314,7 @@ fn v1_fn_generic_clone_bound_via_referenced_decl(
                 value_params |> any(vp =>
                   v1_type_expr_mentions_type_head(
                     type_identity: decl_name,
-                    type_expr: param_node_type_expr(n: vp),
+                    type_expr: v1.std.core.param_node_type_expr(n: vp),
                     type_decl_items: type_decl_items,
                     source_indices: source_indices
                   )
@@ -1411,14 +1330,14 @@ fn v1_fn_generic_clone_bound_via_referenced_decl(
 
 fn v1_fn_generic_clone_bound_via_bounded_container_element(
   param_name: String,
-  value_params: List<Node>,
+  value_params: List<v1.std.core.Node>,
   clone_bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   value_params |> any(vp =>
-    let te = param_node_type_expr(n: vp)
-    is_container_type(name: authored_name_at(source_indices: source_indices, node: te))
+    let te = v1.std.core.param_node_type_expr(n: vp)
+    std.types.is_container_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: te))
       && te.children |> any(c =>
         let head = v1_type_expr_declared_identity(type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices), type_decl_items: type_decl_items, source_indices: source_indices)
         match map_get(clone_bounds, head) {
@@ -1434,10 +1353,10 @@ fn v1_type_param_needs_clone_bound(
   return_is_bare_generic: Bool,
   ret_name: String,
   body_is_param_ref: Bool,
-  value_params: List<Node>,
+  value_params: List<v1.std.core.Node>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   let structural = (return_is_bare_generic && !body_is_param_ref && param_name == ret_name)
     || v1_generic_param_used_as_collection_element(param_name: param_name, value_params: value_params, bounds: bounds, type_decl_items: type_decl_items, source_indices: source_indices)
@@ -1448,13 +1367,13 @@ fn v1_type_param_needs_clone_bound(
 
 fn v1_fn_param_type_needs_clone_bound(
   param_name: String,
-  value_params: List<Node>,
+  value_params: List<v1.std.core.Node>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   value_params |> any(vp =>
-    let te = param_node_type_expr(n: vp)
+    let te = v1.std.core.param_node_type_expr(n: vp)
     v1_type_expr_is_bare_param(param_name: param_name, type_expr: te, source_indices: source_indices)
       || v1_type_expr_clone_impl_needs_param(
         param_name: param_name,
@@ -1489,14 +1408,14 @@ fn v1_fn_param_type_needs_clone_bound(
 
 fn v1_generic_params_needing_clone_bound(
   generic_param_names: List<String>,
-  value_params: List<Node>,
+  value_params: List<v1.std.core.Node>,
   return_is_bare_generic: Bool,
   ret_name: String,
   body_is_param_ref: Bool,
-  ret: Node,
+  ret: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   let phantom_only = v1_fn_phantom_only_generic_param_names(
     generic_param_names: generic_param_names,
@@ -1541,24 +1460,24 @@ fn v1_generic_params_needing_clone_bound(
   )
 }
 
-fn v1_generic_param_cloned_by_returned_closure(param_name: String, value_params: List<Node>, ret: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn v1_generic_param_cloned_by_returned_closure(param_name: String, value_params: List<v1.std.core.Node>, ret: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   (ret.params |> count) > 0
     && (
-      value_params |> any(vp => v1_arrow_type_expr_mentions_param(param_name: param_name, type_expr: param_node_type_expr(n: vp), source_indices: source_indices))
+      value_params |> any(vp => v1_arrow_type_expr_mentions_param(param_name: param_name, type_expr: v1.std.core.param_node_type_expr(n: vp), source_indices: source_indices))
       || v1_arrow_type_expr_mentions_param(param_name: param_name, type_expr: ret, source_indices: source_indices)
     )
 }
 
-fn v1_arrow_type_expr_mentions_param(param_name: String, type_expr: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn v1_arrow_type_expr_mentions_param(param_name: String, type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   if (type_expr.params |> count) == 0 { false }
   else {
     let in_domain = type_expr.params |> any(p =>
-      let pt = param_node_type_expr(n: p)
+      let pt = v1.std.core.param_node_type_expr(n: p)
       v1_type_expr_is_bare_param(param_name: param_name, type_expr: pt, source_indices: source_indices)
         || pt.children |> any(c => v1_type_expr_is_bare_param(param_name: param_name, type_expr: c, source_indices: source_indices))
     )
     let in_codomain = match type_expr.inferred {
-      Present { value: Resolved { node: r } } =>
+      Present { value: v1.std.core.Resolved { node: r } } =>
         v1_type_expr_is_bare_param(param_name: param_name, type_expr: r, source_indices: source_indices)
           || r.children |> any(c => v1_type_expr_is_bare_param(param_name: param_name, type_expr: c, source_indices: source_indices))
       _ => false
@@ -1569,14 +1488,14 @@ fn v1_arrow_type_expr_mentions_param(param_name: String, type_expr: Node, source
 
 fn v1_field_type_expr_needs_clone_bound_for_param_narrow(
   param_name: String,
-  type_expr: Node,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  let name = authored_name_at(source_indices: source_indices, node: type_expr)
-  if name == param_name && type_expr.connective == NoConnective && (type_expr.children |> count) == 0 {
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr)
+  if name == param_name && type_expr.connective == v1.std.core.NoConnective && (type_expr.children |> count) == 0 {
     true
-  } else if (is_container_type(name: name) || node_is_element_collection(n: type_expr, source_indices: source_indices))
-    && type_expr.children |> any(c => authored_name_at(source_indices: source_indices, node: c) == param_name) {
+  } else if (std.types.is_container_type(name: name) || v1.compiler.infer_types.node_is_keyed_collection(n: type_expr, source_indices: source_indices) || v1.compiler.infer_types.node_is_element_collection(n: type_expr, source_indices: source_indices))
+    && type_expr.children |> any(c => v1.std.core.authored_name_at(source_indices: source_indices, node: c) == param_name) {
     true
   } else {
     false
@@ -1585,8 +1504,8 @@ fn v1_field_type_expr_needs_clone_bound_for_param_narrow(
 
 fn v1_item_type_param_needs_clone_bound_struct(
   param_name: String,
-  field_type_exprs: List<Node>,
-  source_indices: Map<String, NewlineIndex>
+  field_type_exprs: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   field_type_exprs |> any(te =>
     v1_field_type_expr_needs_clone_bound_for_param_narrow(
@@ -1597,51 +1516,51 @@ fn v1_item_type_param_needs_clone_bound_struct(
   )
 }
 
-fn v1_wf_child_type_node(ch: Node, source_indices: Map<String, NewlineIndex>) -> Node {
-  let resolved = child_type_node(ch: ch)
-  if authored_name_at(source_indices: source_indices, node: resolved) != "" {
+fn v1_wf_child_type_node(ch: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  let resolved = v1.compiler.infer_types.child_type_node(ch: ch)
+  if v1.std.core.authored_name_at(source_indices: source_indices, node: resolved) != "" {
     resolved
   } else {
     ch
   }
 }
 
-fn v1_type_expr_is_bare_param(param_name: String, type_expr: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  authored_name_at(source_indices: source_indices, node: type_expr) == param_name
-    && type_expr.connective == NoConnective
+fn v1_type_expr_is_bare_param(param_name: String, type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr) == param_name
+    && type_expr.connective == v1.std.core.NoConnective
     && (type_expr.children |> count) == 0
 }
 
 fn v1_type_expr_head_is_known(
   name: String,
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  is_container_type(name: name) || match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-    TypeDeclResolved { identity: _, decl: _ } => true
-    TypeDeclLeafAmbiguous { leaf: _ } => false
-    TypeDeclKernelSpellingUndecided { leaf: _ } => false
-    TypeDeclNotDeclared => false
+  std.types.is_container_type(name: name) || match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+    v1.compiler.infer_emit_info.TypeDeclResolved { identity: _, decl: _ } => true
+    v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } => false
+    v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } => false
+    v1.compiler.infer_emit_info.TypeDeclNotDeclared => false
   }
 }
 
 fn v1_item_generic_param_name_set(
-  item: Node,
-  source_indices: Map<String, NewlineIndex>
+  item: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Set<String> {
   item.params |> fold(init: empty_set(), f: (acc, p) =>
-    set_insert(acc, generic_param_name_at(n: p, source_indices: source_indices))
+    set_insert(acc, v1.std.core.generic_param_name_at(n: p, source_indices: source_indices))
   )
 }
 
 fn v1_type_expr_clone_undecided_head(
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>,
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   item_generic_params: Set<String>
 ) -> String {
-  let name = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: type_expr))
+  let name = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr))
   if (type_expr.children |> count) == 0 {
     ""
   } else if v1_type_expr_head_is_known(name: name, type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices)
@@ -1651,7 +1570,7 @@ fn v1_type_expr_clone_undecided_head(
         acc
       } else {
         v1_type_expr_clone_undecided_head(
-          type_expr: child_type_node(ch: c),
+          type_expr: v1.compiler.infer_types.child_type_node(ch: c),
           type_decl_items: type_decl_items,
           source_indices: source_indices,
           item_generic_params: item_generic_params
@@ -1665,18 +1584,18 @@ fn v1_type_expr_clone_undecided_head(
 
 fn v1_type_expr_clone_impl_needs_param(
   param_name: String,
-  type_expr: Node,
+  type_expr: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   if v1_type_expr_is_bare_param(param_name: param_name, type_expr: type_expr, source_indices: source_indices) {
     true
   } else if (type_expr.children |> count) == 0 {
     false
   } else {
-    match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-      TypeDeclResolved { identity: identity, decl: decl } =>
+    match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+      v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: decl } =>
         v1_declared_type_app_clone_impl_needs_param(
           param_name: param_name,
           decl_name: identity,
@@ -1686,7 +1605,7 @@ fn v1_type_expr_clone_impl_needs_param(
           type_decl_items: type_decl_items,
           source_indices: source_indices
         )
-      TypeDeclLeafAmbiguous { leaf: _ } =>
+      v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } =>
         type_expr.children |> any(c =>
           v1_type_expr_clone_impl_needs_param(
             param_name: param_name,
@@ -1696,7 +1615,7 @@ fn v1_type_expr_clone_impl_needs_param(
             source_indices: source_indices
           )
         )
-      TypeDeclKernelSpellingUndecided { leaf: _ } =>
+      v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } =>
         type_expr.children |> any(c =>
           v1_type_expr_clone_impl_needs_param(
             param_name: param_name,
@@ -1706,7 +1625,7 @@ fn v1_type_expr_clone_impl_needs_param(
             source_indices: source_indices
           )
         )
-      TypeDeclNotDeclared =>
+      v1.compiler.infer_emit_info.TypeDeclNotDeclared =>
         type_expr.children |> any(c =>
           v1_type_expr_clone_impl_needs_param(
             param_name: param_name,
@@ -1722,12 +1641,12 @@ fn v1_type_expr_clone_impl_needs_param(
 
 fn v1_declared_type_app_clone_impl_needs_param_loop(
   param_name: String,
-  decl_params: List<Node>,
-  type_args: List<Node>,
+  decl_params: List<v1.std.core.Node>,
+  type_args: List<v1.std.core.Node>,
   phantom_slot_names: List<String>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   match decl_params |> first {
     Absent => false
@@ -1735,7 +1654,7 @@ fn v1_declared_type_app_clone_impl_needs_param_loop(
       match type_args |> first {
         Absent => false
         Present { value: type_arg } =>
-          let slot_name = generic_param_name_at(n: decl_param, source_indices: source_indices)
+          let slot_name = v1.std.core.generic_param_name_at(n: decl_param, source_indices: source_indices)
           let arg_expr = v1_wf_child_type_node(ch: type_arg, source_indices: source_indices)
           let slot_is_phantom = v1_phantom_only_param_names_contains(
             names: phantom_slot_names,
@@ -1769,11 +1688,11 @@ fn v1_declared_type_app_clone_impl_needs_param_loop(
 fn v1_declared_type_app_clone_impl_needs_param(
   param_name: String,
   decl_name: String,
-  decl: Node,
-  type_args: List<Node>,
+  decl: v1.std.core.Node,
+  type_args: List<v1.std.core.Node>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   v1_declared_type_app_clone_impl_needs_param_loop(
     param_name: param_name,
@@ -1793,12 +1712,12 @@ fn v1_declared_type_app_clone_impl_needs_param(
 
 fn v1_declared_arg_positions_need_clone_param(
   param_name: String,
-  decl_params: List<Node>,
-  type_args: List<Node>,
+  decl_params: List<v1.std.core.Node>,
+  type_args: List<v1.std.core.Node>,
   bound_params: Set<String>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   match decl_params |> first {
     Absent => false
@@ -1806,7 +1725,7 @@ fn v1_declared_arg_positions_need_clone_param(
       match type_args |> first {
         Absent => false
         Present { value: type_arg } =>
-          let here = set_contains(bound_params, generic_param_name_at(n: decl_param, source_indices: source_indices))
+          let here = set_contains(bound_params, v1.std.core.generic_param_name_at(n: decl_param, source_indices: source_indices))
             && v1_type_expr_clone_impl_needs_param(
               param_name: param_name,
               type_expr: v1_wf_child_type_node(ch: type_arg, source_indices: source_indices),
@@ -1827,26 +1746,26 @@ fn v1_declared_arg_positions_need_clone_param(
   }
 }
 
-fn v1_callable_argument_and_return_type_exprs(type_expr: Node) -> List<Node> {
+fn v1_callable_argument_and_return_type_exprs(type_expr: v1.std.core.Node) -> List<v1.std.core.Node> {
   concat(
-    [resolved_type(n: type_expr)],
-    type_expr.params |> map(p => param_node_type_expr(n: p))
+    [v1.compiler.infer_types.resolved_type(n: type_expr)],
+    type_expr.params |> map(p => v1.std.core.param_node_type_expr(n: p))
   )
 }
 
-fn v1_callable_type_expr_component_type_exprs(type_expr: Node) -> List<Node> {
+fn v1_callable_type_expr_component_type_exprs(type_expr: v1.std.core.Node) -> List<v1.std.core.Node> {
   match type_expr.connective {
-    Arrow => v1_callable_argument_and_return_type_exprs(type_expr: type_expr)
+    v1.std.core.Arrow => v1_callable_argument_and_return_type_exprs(type_expr: type_expr)
     _ => []
   }
 }
 
 fn v1_type_expr_wf_needs_clone_param(
   param_name: String,
-  type_expr: Node,
+  type_expr: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   if (type_expr.children |> count) == 0 {
     false
@@ -1860,8 +1779,8 @@ fn v1_type_expr_wf_needs_clone_param(
         source_indices: source_indices
       )
     )
-    match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-      TypeDeclResolved { identity: identity, decl: decl } =>
+    match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+      v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: decl } =>
         let bound_params = match map_get(bounds, identity) {
           Present { value: s } => s
           Absent => empty_set()
@@ -1875,30 +1794,30 @@ fn v1_type_expr_wf_needs_clone_param(
           type_decl_items: type_decl_items,
           source_indices: source_indices
         )
-      TypeDeclLeafAmbiguous { leaf: _ } => nested
-      TypeDeclKernelSpellingUndecided { leaf: _ } => nested
-      TypeDeclNotDeclared => nested
+      v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } => nested
+      v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } => nested
+      v1.compiler.infer_emit_info.TypeDeclNotDeclared => nested
     }
   }
 }
 
-fn v1_item_alias_hop_type_exprs(item: Node, source_indices: Map<String, NewlineIndex>, declaring_module: String) -> List<Node> {
-  if is_type_alias_item(item: item, source_indices: source_indices) {
-    let dag_name = authored_name_at(source_indices: source_indices, node: item)
-    match realized_checkpoint(decision: declaration_realization(item: item, dag_name: dag_name, target: Rust, declaring_module: declaring_module)) {
+fn v1_item_alias_hop_type_exprs(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, declaring_module: String) -> List<v1.std.core.Node> {
+  if v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: source_indices) {
+    let dag_name = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+    match v1.compiler.coercion.realized_checkpoint(decision: v1.compiler.coercion.declaration_realization(item: item, dag_name: dag_name, target: v1.compiler.artifact.Rust, declaring_module: declaring_module)) {
       Present { value: _ } => []
-      Absent => [resolved_type(n: item)]
+      Absent => [v1.compiler.infer_types.resolved_type(n: item)]
     }
   } else {
     []
   }
 }
 
-fn v1_item_field_type_exprs(item: Node, source_indices: Map<String, NewlineIndex>, declaring_module: String) -> List<Node> {
-  if is_coproduct_type(n: item) {
-    item.children |> flat_map(variant => variant.children |> map(f => child_type_node(ch: f)))
+fn v1_item_field_type_exprs(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, declaring_module: String) -> List<v1.std.core.Node> {
+  if v1.compiler.infer_types.is_coproduct_type(n: item) {
+    item.children |> flat_map(variant => variant.children |> map(f => v1.compiler.infer_types.child_type_node(ch: f)))
   } else if item.children |> count > 0 {
-    item.children |> map(f => child_type_node(ch: f))
+    item.children |> map(f => v1.compiler.infer_types.child_type_node(ch: f))
   } else {
     v1_item_alias_hop_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
   }
@@ -1906,10 +1825,10 @@ fn v1_item_field_type_exprs(item: Node, source_indices: Map<String, NewlineIndex
 
 fn v1_item_field_type_expr_wf_needs_clone_param(
   param_name: String,
-  type_expr: Node,
+  type_expr: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   let callable_components = v1_callable_type_expr_component_type_exprs(type_expr: type_expr)
   if (callable_components |> count) > 0 {
@@ -1935,10 +1854,10 @@ fn v1_item_field_type_expr_wf_needs_clone_param(
 
 fn v1_item_param_wf_needs_clone(
   param_name: String,
-  item: Node,
+  item: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   declaring_module: String
 ) -> Bool {
   v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module) |> any(te =>
@@ -1954,16 +1873,16 @@ fn v1_item_param_wf_needs_clone(
 
 fn v1_fn_param_wf_needs_clone(
   param_name: String,
-  value_params: List<Node>,
-  ret: Node,
+  value_params: List<v1.std.core.Node>,
+  ret: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   value_params |> any(vp =>
     v1_type_expr_wf_needs_clone_param(
       param_name: param_name,
-      type_expr: param_node_type_expr(n: vp),
+      type_expr: v1.std.core.param_node_type_expr(n: vp),
       bounds: bounds,
       type_decl_items: type_decl_items,
       source_indices: source_indices
@@ -1978,22 +1897,22 @@ fn v1_fn_param_wf_needs_clone(
 }
 
 fn v1_type_expr_ambiguous_declared_head(
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  match resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-    TypeDeclLeafAmbiguous { leaf: leaf } => leaf
-    TypeDeclResolved { identity: _, decl: _ } => v1_type_expr_components_ambiguous_declared_head(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices)
-    TypeDeclKernelSpellingUndecided { leaf: _ } => v1_type_expr_components_ambiguous_declared_head(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices)
-    TypeDeclNotDeclared => v1_type_expr_components_ambiguous_declared_head(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices)
+  match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
+    v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: leaf } => leaf
+    v1.compiler.infer_emit_info.TypeDeclResolved { identity: _, decl: _ } => v1_type_expr_components_ambiguous_declared_head(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices)
+    v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } => v1_type_expr_components_ambiguous_declared_head(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices)
+    v1.compiler.infer_emit_info.TypeDeclNotDeclared => v1_type_expr_components_ambiguous_declared_head(type_expr: type_expr, type_decl_items: type_decl_items, source_indices: source_indices)
   }
 }
 
 fn v1_type_expr_components_ambiguous_declared_head(
-  type_expr: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_expr: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   concat(
     type_expr.children |> map(c => v1_wf_child_type_node(ch: c, source_indices: source_indices)),
@@ -2005,9 +1924,9 @@ fn v1_type_expr_components_ambiguous_declared_head(
 }
 
 fn v1_type_exprs_ambiguous_declared_head(
-  type_exprs: List<Node>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_exprs: List<v1.std.core.Node>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   type_exprs |> fold(init: "", f: (acc, te) =>
     if acc != "" { acc }
@@ -2020,9 +1939,9 @@ fn v1_ambiguous_declared_head_refusal(subject: String, leaf: String) -> String {
 }
 
 fn v1_item_clone_undecided_head(
-  item: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>,
+  item: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   declaring_module: String
 ) -> String {
   let item_generic_params = v1_item_generic_param_name_set(item: item, source_indices: source_indices)
@@ -2067,12 +1986,12 @@ fn v1_clone_bound_round_add(
 fn v1_clone_bound_round_for_item(
   round: CloneBoundRound,
   type_name: String,
-  item: Node,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  item: v1.std.core.Node,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> CloneBoundRound {
   item.params |> fold(init: round, f: (acc, p) =>
-    let param_name = generic_param_name_at(n: p, source_indices: source_indices)
+    let param_name = v1.std.core.generic_param_name_at(n: p, source_indices: source_indices)
     if v1_item_param_wf_needs_clone(
       param_name: param_name,
       item: item,
@@ -2091,16 +2010,16 @@ fn v1_clone_bound_round_for_item(
 fn v1_clone_bound_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
-  item: Node,
-  source_indices: Map<String, NewlineIndex>,
+  item: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   declaring_module: String
 ) -> CloneBoundRound {
-  if is_coproduct_type(n: item) {
+  if v1.compiler.infer_types.is_coproduct_type(n: item) {
     round
   } else {
     let field_type_exprs = v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
     item.params |> fold(init: round, f: (acc, p) =>
-      let param_name = generic_param_name_at(n: p, source_indices: source_indices)
+      let param_name = v1.std.core.generic_param_name_at(n: p, source_indices: source_indices)
       if v1_item_type_param_needs_clone_bound_struct(
         param_name: param_name,
         field_type_exprs: field_type_exprs,
@@ -2116,10 +2035,10 @@ fn v1_clone_bound_seed_for_item(
 
 fn v1_clone_bound_fixpoint_loop(
   generic_type_names: List<String>,
-  type_decl_items: TypeDeclIndex,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
   bounds: Map<String, Set<String>>,
   remaining: Int,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Map<String, Set<String>> {
   if remaining <= 0 {
     bounds
@@ -2151,7 +2070,7 @@ fn v1_clone_bound_fixpoint_loop(
   }
 }
 
-fn v1_generic_declared_type_names(type_decl_items: TypeDeclIndex) -> List<String> {
+fn v1_generic_declared_type_names(type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex) -> List<String> {
   map_keys(type_decl_items.by_identity) |> filter(n =>
     match map_get(type_decl_items.by_identity, n) {
       Present { value: item } => (item.params |> count) > 0
@@ -2161,9 +2080,9 @@ fn v1_generic_declared_type_names(type_decl_items: TypeDeclIndex) -> List<String
 }
 
 fn v1_generic_param_bounds(
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>,
-  seed: fn(CloneBoundRound, String, Node, Map<String, NewlineIndex>, String) -> CloneBoundRound
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  seed: fn(CloneBoundRound, String, v1.std.core.Node, Map<String, v1.std.core.NewlineIndex>, String) -> CloneBoundRound
 ) -> Map<String, Set<String>> {
   let generic_type_names = v1_generic_declared_type_names(type_decl_items: type_decl_items)
   let seeded = generic_type_names |> fold(init: CloneBoundRound { bounds: empty_map(), added: 0 }, f: (acc, type_name) =>
@@ -2184,8 +2103,8 @@ fn v1_generic_param_bounds(
 }
 
 fn v1_clone_bounded_type_params(
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Map<String, Set<String>> {
   v1_generic_param_bounds(type_decl_items: type_decl_items, source_indices: source_indices, seed: v1_clone_bound_seed_for_item)
 }
@@ -2193,13 +2112,13 @@ fn v1_clone_bounded_type_params(
 fn v1_clone_impl_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
-  item: Node,
-  source_indices: Map<String, NewlineIndex>,
+  item: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   declaring_module: String
 ) -> CloneBoundRound {
   let field_type_exprs = v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
   item.params |> fold(init: round, f: (acc, p) =>
-    let param_name = generic_param_name_at(n: p, source_indices: source_indices)
+    let param_name = v1.std.core.generic_param_name_at(n: p, source_indices: source_indices)
     if v1_item_type_param_needs_clone_bound_struct(
       param_name: param_name,
       field_type_exprs: field_type_exprs,
@@ -2213,8 +2132,8 @@ fn v1_clone_impl_seed_for_item(
 }
 
 fn v1_clone_impl_required_type_params(
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Map<String, Set<String>> {
   v1_generic_param_bounds(type_decl_items: type_decl_items, source_indices: source_indices, seed: v1_clone_impl_seed_for_item)
 }
@@ -2231,15 +2150,15 @@ fn v1_item_clone_bounded_param_names(
 }
 
 fn v1_emit_type_params_with_bounds(
-  params: List<Node>,
+  params: List<v1.std.core.Node>,
   bounds_by_param: Map<String, List<String>>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   if params |> count == 0 { "" }
   else {
     let names = params |> map(p =>
-      let pname = generic_param_name_at(n: p, source_indices: source_indices)
-      let pascal = to_pascal(name: pname)
+      let pname = v1.std.core.generic_param_name_at(n: p, source_indices: source_indices)
+      let pascal = v1.compiler.emit_core_support.to_pascal(name: pname)
       match map_get(bounds_by_param, pname) {
         Present { value: traits } =>
           if (traits |> count) == 0 {
@@ -2256,11 +2175,11 @@ fn v1_emit_type_params_with_bounds(
 
 fn v1_item_wf_propagated_clone_bounded_param_names(
   item_identity: String,
-  item: Node,
+  item: v1.std.core.Node,
   generic_param_names: List<String>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   v1_item_clone_bounded_param_names(
     item_identity: item_identity,
@@ -2278,15 +2197,15 @@ fn v1_item_wf_propagated_clone_bounded_param_names(
   )
 }
 
-fn v1_type_expr_all_names(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn v1_type_expr_all_names(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let node = v1_wf_child_type_node(ch: type_expr, source_indices: source_indices)
   concat(
-    [authored_name_at(source_indices: source_indices, node: node)],
+    [v1.std.core.authored_name_at(source_indices: source_indices, node: node)],
     node.children |> flat_map(c => v1_type_expr_all_names(type_expr: c, source_indices: source_indices))
   )
 }
 
-fn v1_map_key_nested_names_in_type_expr(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn v1_map_key_nested_names_in_type_expr(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let own = match v1_type_expr_keyed_map_verdict(type_expr: type_expr, source_indices: source_indices) {
     KeyedMap =>
       match type_expr.children |> first {
@@ -2299,7 +2218,7 @@ fn v1_map_key_nested_names_in_type_expr(type_expr: Node, source_indices: Map<Str
   concat(
     own,
     type_expr.children |> flat_map(ch =>
-      v1_map_key_nested_names_in_type_expr(type_expr: child_type_node(ch: ch), source_indices: source_indices)
+      v1_map_key_nested_names_in_type_expr(type_expr: v1.compiler.infer_types.child_type_node(ch: ch), source_indices: source_indices)
     )
   )
 }
@@ -2308,14 +2227,14 @@ fn v1_map_key_nested_names_in_type_expr(type_expr: Node, source_indices: Map<Str
 fn v1_map_key_bound_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
-  item: Node,
-  source_indices: Map<String, NewlineIndex>,
+  item: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   declaring_module: String
 ) -> CloneBoundRound {
   let names = v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
     |> flat_map(te => v1_map_key_nested_names_in_type_expr(type_expr: te, source_indices: source_indices))
   item.params |> fold(init: round, f: (acc, p) =>
-    let param_name = generic_param_name_at(n: p, source_indices: source_indices)
+    let param_name = v1.std.core.generic_param_name_at(n: p, source_indices: source_indices)
     if names |> any(n => n == param_name) {
       v1_clone_bound_round_add(round: acc, type_name: type_name, param_name: param_name)
     } else {
@@ -2325,8 +2244,8 @@ fn v1_map_key_bound_seed_for_item(
 }
 
 fn v1_map_key_bounded_type_params(
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Map<String, Set<String>> {
   v1_generic_param_bounds(type_decl_items: type_decl_items, source_indices: source_indices, seed: v1_map_key_bound_seed_for_item)
 }
@@ -2340,15 +2259,15 @@ fn v1_item_map_key_bounded_param_names(
 }
 
 fn v1_emit_type_params_with_map_key_bounds(
-  params: List<Node>,
+  params: List<v1.std.core.Node>,
   clone_param_names: List<String>,
   key_param_names: List<String>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   v1_emit_type_params_with_bounds(
     params: params,
     bounds_by_param: params |> fold(init: empty_map(), f: (m, p) =>
-      let n = generic_param_name_at(n: p, source_indices: source_indices)
+      let n = v1.std.core.generic_param_name_at(n: p, source_indices: source_indices)
       let c = if clone_param_names |> any(x => x == n) { ["Clone"] } else { [] }
       let k = if key_param_names |> any(x => x == n) { ["std::cmp::Eq", "std::hash::Hash"] } else { [] }
       map_insert(m, n, concat(c, k))
@@ -2358,9 +2277,9 @@ fn v1_emit_type_params_with_map_key_bounds(
 }
 
 fn v1_emit_type_params_with_clone_bounds(
-  params: List<Node>,
+  params: List<v1.std.core.Node>,
   clone_param_names: List<String>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   v1_emit_type_params_with_bounds(
     params: params,
@@ -2372,32 +2291,31 @@ fn v1_emit_type_params_with_clone_bounds(
 fn v1_emit_struct_from_capability_table(
   module_path: String,
   name: String,
-  children: List<Node>,
+  children: List<v1.std.core.Node>,
   declared_shared: Bool,
   has_fn_fields: Bool,
   map_key_required: Bool,
-  key_realization_delegated: Bool,
   generic_param_names: List<String>,
   bounds: Map<String, Set<String>>,
-  source_indices: Map<String, NewlineIndex>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   header_clone_param_names: List<String>,
   deserialize_forbidden: Bool,
-  type_decl_items: TypeDeclIndex
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex
 ) -> StructCapabilityEmit {
-  let field_type_exprs = children |> map(f => child_type_node(ch: f))
+  let field_type_exprs = children |> map(f => v1.compiler.infer_types.child_type_node(ch: f))
   let fm_params = if has_fn_fields || map_key_required
     || rust_symbol_wrapped_ord_carrier_shape_eligible(children: children, source_indices: source_indices)
-    || repr_grounding_group_completion_carrier(module_path: module_path, name: name) {
+    || std.trait_derive_shape.repr_grounding_group_completion_carrier(module_path: module_path, name: name) {
     []
   } else {
     v1_freemonoid_element_params(generic_param_names: generic_param_names, field_type_exprs: field_type_exprs, bounds: bounds, type_decl_items: type_decl_items, source_indices: source_indices)
   }
   let ord_params = if has_fn_fields || map_key_required
     || rust_symbol_wrapped_ord_carrier_shape_eligible(children: children, source_indices: source_indices)
-    || repr_grounding_group_completion_carrier(module_path: module_path, name: name) {
+    || std.trait_derive_shape.repr_grounding_group_completion_carrier(module_path: module_path, name: name) {
     []
   } else {
-    unique_strings(items: concat(
+    v1.compiler.emit_core_support.unique_strings(items: concat(
       v1_set_element_params(generic_param_names: generic_param_names, field_type_exprs: field_type_exprs, source_indices: source_indices),
       v1_item_ord_propagated_param_names(generic_param_names: generic_param_names, field_type_exprs: field_type_exprs, type_decl_items: type_decl_items, source_indices: source_indices)
     ))
@@ -2406,7 +2324,7 @@ fn v1_emit_struct_from_capability_table(
     let base = if declared_shared { v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden) } else { v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden) }
     let derive_attr = concat(
       v1_freemonoid_unroutable_row_refusal(),
-      rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(traits: base)),
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(traits: base)),
       "\n",
       v1_freemonoid_serde_bound_attr(generic_param_names: generic_param_names, fm_params: fm_params, ord_params: ord_params)
     )
@@ -2424,7 +2342,7 @@ fn v1_emit_struct_from_capability_table(
       let derived_traits = v1_set_filter_hand_written(traits: base)
       let derive_attr = concat(
         set_row_refusal,
-        rust_trait_derive_attr_from_traits(derived_traits),
+        extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(derived_traits),
         v1_set_serde_bound_attr_for_traits(traits: base, generic_param_names: generic_param_names, set_params: ord_params)
       )
       let impl_bodies = concat(
@@ -2441,17 +2359,17 @@ fn v1_emit_struct_from_capability_table(
         declared_shared: declared_shared,
         has_fn_fields: has_fn_fields,
         map_key_required: map_key_required,
-        key_realization_delegated: key_realization_delegated,
         deserialize_forbidden: deserialize_forbidden,
+        key_realization_delegated: key_realization_delegated,
         source_indices: source_indices
       )
-      let impl_bodies = if repr_grounding_group_completion_carrier(module_path: module_path, name: name)
-        && repr_grounding_derive_completeness_predicate(
-          rust_capability_shape_table(),
-          kernel_int_arithmetic_traits(),
-          ReprDeriveElemKernelInt
+      let impl_bodies = if std.trait_derive_shape.repr_grounding_group_completion_carrier(module_path: module_path, name: name)
+        && std.trait_derive_shape.repr_grounding_derive_completeness_predicate(
+          extdeps.languages.rust.capabilities.rust_capability_shape_table(),
+          extdeps.languages.rust.capabilities.kernel_int_arithmetic_traits(),
+          std.trait_derive_shape.ReprDeriveElemKernelInt
         ) {
-        rust_supplemental_impls_group_completion(carrier_param_needs_clone: (header_clone_param_names |> count) > 0)
+        extdeps.languages.rust.emit.rust_supplemental_impls_group_completion(carrier_param_needs_clone: (header_clone_param_names |> count) > 0)
       } else {
         ""
       }
@@ -2460,19 +2378,19 @@ fn v1_emit_struct_from_capability_table(
   }
 }
 
-fn v1_enum_variant_field_type_exprs(children: List<Node>) -> List<Node> {
-  children |> flat_map(variant => variant.children |> map(f => child_type_node(ch: f)))
+fn v1_enum_variant_field_type_exprs(children: List<v1.std.core.Node>) -> List<v1.std.core.Node> {
+  children |> flat_map(variant => variant.children |> map(f => v1.compiler.infer_types.child_type_node(ch: f)))
 }
 
 fn v1_emit_enum_supplemental_impls(
   module_path: String,
   name: String,
-  children: List<Node>,
+  children: List<v1.std.core.Node>,
   generic_param_names: List<String>,
   header_clone_param_names: List<String>,
   bounds: Map<String, Set<String>>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   let field_type_exprs = v1_enum_variant_field_type_exprs(children: children)
   let fm_params = v1_freemonoid_element_params(generic_param_names: generic_param_names, field_type_exprs: field_type_exprs, bounds: bounds, type_decl_items: type_decl_items, source_indices: source_indices)
@@ -2498,29 +2416,29 @@ fn v1_emit_enum_supplemental_impls(
 }
 
 
-data trait_derive_emit_fn_clone_bound_keyed_carrier_module_scaffold_dissolve_on: DissolutionCondition = unbound_dissolution(description: "DISSOLVE-ON: v1 param_node_type_expr preserves container element applied-type children (or an equivalent typed surface) so v1_fn_generic_clone_bound_via_bounded_container_element / v1_fn_generic_clone_bound_via_referenced_decl derive keyed-row carrier bounds without the module_path arm; then delete trait_derive_emit_fn_clone_bound_keyed_carrier_module_allowlist, its emit_fn_def consumer, and the g")
+data trait_derive_emit_fn_clone_bound_keyed_carrier_module_scaffold_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DISSOLVE-ON: v1 param_node_type_expr preserves container element applied-type children (or an equivalent typed surface) so v1_fn_generic_clone_bound_via_bounded_container_element / v1_fn_generic_clone_bound_via_referenced_decl derive keyed-row carrier bounds without the module_path arm; then delete trait_derive_emit_fn_clone_bound_keyed_carrier_module_allowlist, its emit_fn_def consumer, and the g")
 
-data trait_derive_emit_item_clone_bound_contract_fork_dissolve_on: DissolutionCondition = unbound_dissolution(description: "DISSOLVE-ON: v2 Rust emitter consumes target_derive_supplemental_generic_bound_contract for item-level generic bounds; then delete this structural implementation — do not accumulate beside the contract.")
+data trait_derive_emit_item_clone_bound_contract_fork_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DISSOLVE-ON: v2 Rust emitter consumes target_derive_supplemental_generic_bound_contract for item-level generic bounds; then delete this structural implementation — do not accumulate beside the contract.")
 
-data trait_derive_emit_symbol_ord_carrier_dissolve_on: DissolutionCondition = unbound_dissolution(description: "rust_nominal_identity_carrier_shape_eligible gates on authored_name_at == \\\"Symbol\\\"; dissolves when Symbol kernel grounds on target_model.symbol_kernel_type_node (or equivalent typed atom) instead of string match. Single authority: trait_derive_emit (emit_rust imports; duplicate removed review 42525).")
+data trait_derive_emit_symbol_ord_carrier_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "rust_nominal_identity_carrier_shape_eligible gates on authored_name_at == \\\"Symbol\\\"; dissolves when Symbol kernel grounds on target_model.symbol_kernel_type_node (or equivalent typed atom) instead of string match. Single authority: trait_derive_emit (emit_rust imports; duplicate removed review 42525).")
 
-data trait_derive_emit_v1_coproduct_shape_dissolve_on: DissolutionCondition = unbound_dissolution(description: "v1_coproduct_all_variants_nullary duplicates v2.std.compilers.coproduct_variant_shape.coproduct_all_variants_nullary (nullary = zero Conj children on v1 Node); dissolves when v1 trait_derive_emit imports the v2 shape authority instead of minting a parallel walk.")
+data trait_derive_emit_v1_coproduct_shape_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "v1_coproduct_all_variants_nullary duplicates v2.std.compilers.coproduct_variant_shape.coproduct_all_variants_nullary (nullary = zero Conj children on v1 Node); dissolves when v1 trait_derive_emit imports the v2 shape authority instead of minting a parallel walk.")
 
-data v1_shared_codec_derive_root: DeclarationRef = decl_ref(
+data v1_shared_codec_derive_root: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "v1.compiler.infer_items",
   decl_name: "ResolvedGraph"
 )
 
-fn v1_shared_codec_derive_roots() -> List<DeclarationRef> {
+fn v1_shared_codec_derive_roots() -> List<std.decl_ref.DeclarationRef> {
   [v1_shared_codec_derive_root]
 }
 
 fn v1_shared_codec_family_in_graph(
-  roots: List<DeclarationRef>,
-  type_decl_items: TypeDeclIndex
+  roots: List<std.decl_ref.DeclarationRef>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex
 ) -> Bool {
   roots |> any(r =>
-    (type_decl_identities_of_leaf(index: type_decl_items, leaf: to_pascal(name: to_string(value: r.decl_name))) |> count) > 0
+    (v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: v1.compiler.emit_core_support.to_pascal(name: to_string(value: r.decl_name))) |> count) > 0
   )
 }
 
@@ -2545,55 +2463,55 @@ type SharedCodecLeafState
   | CodecNeedsMember { leaf: String }
   | CodecUncovered { leaf: String }
 
-fn v1_shared_codec_is_alias_item(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  item.module_item_kind == ModuleItemTypeDeclaration
-    && item.connective == NoConnective
+fn v1_shared_codec_is_alias_item(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
+    && item.connective == v1.std.core.NoConnective
     && item.body == none
     && (item.children |> count) == 0
-    && is_type_alias_return_node(n: resolved_type(n: item), source_indices: source_indices)
+    && v1.compiler.emit_core_support.is_type_alias_return_node(n: v1.compiler.infer_types.resolved_type(n: item), source_indices: source_indices)
 }
 
 fn v1_shared_codec_is_host_carrier_declaration(module_path: String, leaf: String) -> Bool {
-  container_spelling_is_algebra(name: leaf, algebra: "FreeMonoid")
-    || declaration_ref_in_list(
-         target: decl_ref(module_path: module_path, decl_name: leaf),
-         refs: rust_host_option_carrier_declarations
+  std.types.container_spelling_is_algebra(name: leaf, algebra: "FreeMonoid")
+    || std.decl_ref.declaration_ref_in_list(
+         target: std.decl_ref.decl_ref(module_path: module_path, decl_name: leaf),
+         refs: gunbc.rust_source_type_bindings.rust_host_option_carrier_declarations
        )
-    || match kernel_mint_ownership(
-         rows: kernel_mint_declaration_rows,
-         minted_name: kernel_optional_mint_name,
-         declaration: decl_ref(module_path: module_path, decl_name: leaf)
+    || match std.literal_elaboration.kernel_mint_ownership(
+         rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows,
+         minted_name: gunbc.structural_realization_bindings.kernel_optional_mint_name,
+         declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: leaf)
        ) {
-         DeclarationOwnsTheMint => true
-         DeclarationDoesNotOwnTheMint => false
-         KernelMintOwnershipAmbiguous { row_count: _ } => false
+         std.literal_elaboration.DeclarationOwnsTheMint => true
+         std.literal_elaboration.DeclarationDoesNotOwnTheMint => false
+         std.literal_elaboration.KernelMintOwnershipAmbiguous { row_count: _ } => false
        }
 }
 
 fn v1_shared_codec_alias_state(
   leaf: String,
   members: Set<String>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> SharedCodecLeafState {
-  match type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> first {
+  match v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> first {
     Present { value: id } =>
       match map_get(type_decl_items.by_identity, id) {
         Present { value: item } =>
           if v1_shared_codec_is_alias_item(item: item, source_indices: source_indices) {
-            let target = resolved_type(n: item)
-            let target_head = authored_name_at(source_indices: source_indices, node: target)
-            let target_leaf = qualified_last_segment(name: target_head)
+            let target = v1.compiler.infer_types.resolved_type(n: item)
+            let target_head = v1.std.core.authored_name_at(source_indices: source_indices, node: target)
+            let target_leaf = v1.std.core.qualified_last_segment(name: target_head)
             if target_leaf == "" {
               CodecCovered
-            } else if match container_expected_arity(name: target_head) { Present { value: _ } => true Absent => false }
-              || match container_expected_arity(name: target_leaf) { Present { value: _ } => true Absent => false } {
+            } else if match std.types.container_expected_arity(name: target_head) { Present { value: _ } => true Absent => false }
+              || match std.types.container_expected_arity(name: target_leaf) { Present { value: _ } => true Absent => false } {
               CodecCovered
-            } else if is_kernel_type(name: target_head) || is_kernel_type(name: target_leaf) {
+            } else if std.types.is_kernel_type(name: target_head) || std.types.is_kernel_type(name: target_leaf) {
               CodecCovered
             } else if set_contains(members, target_leaf) {
               CodecCovered
-            } else if (type_decl_identities_of_leaf(index: type_decl_items, leaf: target_leaf) |> count) > 0 {
+            } else if (v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: target_leaf) |> count) > 0 {
               CodecNeedsMember { leaf: target_leaf }
             } else {
               CodecUncovered { leaf: target_leaf }
@@ -2608,14 +2526,14 @@ fn v1_shared_codec_alias_state(
 }
 
 fn v1_shared_codec_node_state(
-  node: Node,
+  node: v1.std.core.Node,
   generic_param_names: List<String>,
   members: Set<String>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> SharedCodecLeafState {
-  let head = authored_name_at(source_indices: source_indices, node: node)
-  let leaf = qualified_last_segment(name: head)
+  let head = v1.std.core.authored_name_at(source_indices: source_indices, node: node)
+  let leaf = v1.std.core.qualified_last_segment(name: head)
   if generic_param_names |> any(p => p == leaf) {
     CodecCovered
   } else if leaf == "" {
@@ -2628,21 +2546,21 @@ fn v1_shared_codec_node_state(
       CodecUncovered { leaf: _ } => false
     } {
     CodecCovered
-  } else if match container_expected_arity(name: head) { Present { value: _ } => true Absent => false }
-    || match container_expected_arity(name: leaf) { Present { value: _ } => true Absent => false } {
+  } else if match std.types.container_expected_arity(name: head) { Present { value: _ } => true Absent => false }
+    || match std.types.container_expected_arity(name: leaf) { Present { value: _ } => true Absent => false } {
     CodecCovered
-  } else if is_kernel_type(name: head) || is_kernel_type(name: leaf) {
+  } else if std.types.is_kernel_type(name: head) || std.types.is_kernel_type(name: leaf) {
     CodecCovered
   } else if set_contains(members, leaf) {
     CodecCovered
-  } else if (type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> count) > 0 {
+  } else if (v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> count) > 0 {
     CodecNeedsMember { leaf: leaf }
   } else {
     CodecUncovered { leaf: leaf }
   }
 }
 
-fn v1_shared_codec_type_expr_nodes(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+fn v1_shared_codec_type_expr_nodes(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
   let nested = type_expr.children |> flat_map(c =>
     v1_shared_codec_type_expr_nodes(type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices), source_indices: source_indices)
   )
@@ -2660,19 +2578,19 @@ type SharedCodecRound {
 fn v1_shared_codec_absorb_round(
   pending: List<String>,
   round: SharedCodecRound,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> SharedCodecRound {
-  let fresh = unique_strings(pending) |> filter(l => !set_contains(round.members, l))
+  let fresh = v1.compiler.emit_core_support.unique_strings(pending) |> filter(l => !set_contains(round.members, l))
   if (fresh |> count) == 0 {
     SharedCodecRound { members: round.members, names: round.names, uncovered: round.uncovered, next: [], grew: false }
   } else {
     let grown_members = fresh |> fold(init: round.members, f: (acc, l) => set_insert(acc, l))
     let states = fresh |> flat_map(l =>
-      type_decl_identities_of_leaf(index: type_decl_items, leaf: l) |> flat_map(id =>
+      v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: l) |> flat_map(id =>
         match map_get(type_decl_items.by_identity, id) {
           Present { value: item } =>
-            let param_names = item.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+            let param_names = item.params |> map(p => v1.std.core.generic_param_name_at(n: p, source_indices: source_indices))
             let declaring_module = v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
             v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
               |> flat_map(te => v1_shared_codec_type_expr_nodes(type_expr: te, source_indices: source_indices))
@@ -2697,8 +2615,8 @@ fn v1_shared_codec_absorb_round(
     )
     SharedCodecRound {
       members: grown_members,
-      names: unique_strings(concat(round.names, fresh)),
-      uncovered: unique_strings(concat(round.uncovered, new_uncovered)),
+      names: v1.compiler.emit_core_support.unique_strings(concat(round.names, fresh)),
+      uncovered: v1.compiler.emit_core_support.unique_strings(concat(round.uncovered, new_uncovered)),
       next: next_pending,
       grew: true
     }
@@ -2708,8 +2626,8 @@ fn v1_shared_codec_absorb_round(
 fn v1_shared_codec_member_fixpoint(
   pending: List<String>,
   round: SharedCodecRound,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
   remaining: Int
 ) -> SharedCodecRound {
   let next_round = v1_shared_codec_absorb_round(pending: pending, round: round, type_decl_items: type_decl_items, source_indices: source_indices)
@@ -2735,11 +2653,11 @@ type SharedCodecDerivation {
 }
 
 fn v1_shared_codec_derive(
-  roots: List<DeclarationRef>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  roots: List<std.decl_ref.DeclarationRef>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> SharedCodecDerivation {
-  let seed_leaves = roots |> map(r => to_pascal(name: to_string(value: r.decl_name)))
+  let seed_leaves = roots |> map(r => v1.compiler.emit_core_support.to_pascal(name: to_string(value: r.decl_name)))
   let root_set = seed_leaves |> fold(init: empty_set(), f: (acc, l) => set_insert(acc, l))
   let fuel = (map_keys(type_decl_items.by_identity) |> count) + 2
   let round = v1_shared_codec_member_fixpoint(
@@ -2750,21 +2668,21 @@ fn v1_shared_codec_derive(
     remaining: fuel
   )
   let refused = roots |> flat_map(r =>
-    if set_contains(round.members, to_pascal(name: to_string(value: r.decl_name))) && (round.uncovered |> count) == 0 { [] } else { [concat(to_string(value: r.module_path), ".", to_string(value: r.decl_name))] }
+    if set_contains(round.members, v1.compiler.emit_core_support.to_pascal(name: to_string(value: r.decl_name))) && (round.uncovered |> count) == 0 { [] } else { [concat(to_string(value: r.module_path), ".", to_string(value: r.decl_name))] }
   )
   SharedCodecDerivation {
     members: if (round.uncovered |> count) > 0 { empty_set() } else { round.members },
     member_names: round.names |> sort_by(key => key),
     roots: root_set,
     uncovered: round.uncovered,
-    refused_roots: unique_strings(refused)
+    refused_roots: v1.compiler.emit_core_support.unique_strings(refused)
   }
 }
 
 fn v1_shared_codec_derived_type_names(
-  roots: List<DeclarationRef>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  roots: List<std.decl_ref.DeclarationRef>,
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Set<String> {
   v1_shared_codec_derive(roots: roots, type_decl_items: type_decl_items, source_indices: source_indices).members
 }
@@ -2781,17 +2699,17 @@ fn v1_shared_codec_refusal_text(derivation: SharedCodecDerivation) -> String {
 
 fn v1_shared_codec_struct_impl(
   name: String,
-  children: List<Node>,
+  children: List<v1.std.core.Node>,
   generic_param_names: List<String>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   let tp = v1_shared_codec_bounded_generics(generic_param_names: generic_param_names)
   let args = v1_shared_codec_bare_generics(generic_param_names: generic_param_names)
-  let field_names = children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
-  let data_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat(emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
-  let marker_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) == "PhantomData") |> map(f => concat(emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ": std::default::Default::default()")) |> join(separator: ", ")
-  let has_data = children |> any(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData")
-  let encode_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat("        self.", emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ".encode(enc);\n")) |> join(separator: "")
+  let field_names = children |> map(f => v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
+  let data_fields = children |> filter(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat(v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust), ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
+  let marker_fields = children |> filter(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) == "PhantomData") |> map(f => concat(v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust), ": std::default::Default::default()")) |> join(separator: ", ")
+  let has_data = children |> any(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) != "PhantomData")
+  let encode_fields = children |> filter(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat("        self.", v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust), ".encode(enc);\n")) |> join(separator: "")
   let enc_stmts = if !has_data {
     concat("        enc.byte(0);\n", encode_fields)
   } else {
@@ -2821,31 +2739,31 @@ fn v1_shared_codec_struct_impl(
 
 fn v1_shared_codec_enum_impl(
   name: String,
-  children: List<Node>,
+  children: List<v1.std.core.Node>,
   generic_param_names: List<String>,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   let tp = v1_shared_codec_bounded_generics(generic_param_names: generic_param_names)
   let args = v1_shared_codec_bare_generics(generic_param_names: generic_param_names)
   let enc_arms = children |> enumerate |> map(pair =>
-    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: pair.second))
+    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: pair.second))
     let tag = to_string(value: pair.first)
     if (pair.second.children |> count) == 0 {
       concat("            Self::", vname, " => { enc.byte(", tag, "); }")
     } else {
-      let fields = pair.second.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let fields = pair.second.children |> map(f => v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
       let bindings = fields |> join(separator: ", ")
       let encodes = fields |> map(fi => concat(" ", fi, ".encode(enc);")) |> join(separator: "")
       concat("            Self::", vname, " { ", bindings, " } => { enc.byte(", tag, ");", encodes, " }")
     }
   )
   let dec_arms = children |> enumerate |> map(pair =>
-    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: pair.second))
+    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: pair.second))
     let tag = to_string(value: pair.first)
     if (pair.second.children |> count) == 0 {
       concat("            ", tag, " => Ok(Self::", vname, "),")
     } else {
-      let fields = pair.second.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let fields = pair.second.children |> map(f => v1.compiler.emit.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
       let inits = fields |> map(fi => concat(fi, ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
       concat("            ", tag, " => Ok(Self::", vname, " { ", inits, " }),")
     }
@@ -2867,8 +2785,8 @@ fn v1_shared_codec_enum_impl(
   )
 }
 
-fn v1_shared_codec_node_mentions(n: Node, target: String, source_indices: Map<String, NewlineIndex>) -> Bool {
-  if authored_name_at(source_indices: source_indices, node: n) == target {
+fn v1_shared_codec_node_mentions(n: v1.std.core.Node, target: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  if v1.std.core.authored_name_at(source_indices: source_indices, node: n) == target {
     true
   } else {
     n.children |> any(c => v1_shared_codec_node_mentions(n: c, target: target, source_indices: source_indices))
@@ -2876,8 +2794,8 @@ fn v1_shared_codec_node_mentions(n: Node, target: String, source_indices: Map<St
 }
 
 fn v1_shared_codec_impls_source(
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   let roots = v1_shared_codec_derive_roots()
   let family_in_graph = v1_shared_codec_family_in_graph(roots: roots, type_decl_items: type_decl_items)
@@ -2895,10 +2813,10 @@ fn v1_shared_codec_impls_source(
     ""
   }
   let bodies = member_names |> flat_map(name =>
-    if (type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> count) == 0 {
+    if (v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> count) == 0 {
       [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: member ", name, " names no type declaration in the graph."))]
     } else {
-      type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> flat_map(id =>
+      v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> flat_map(id =>
         match map_get(type_decl_items.by_identity, id) {
           Present { value: item } =>
             if v1_shared_codec_is_alias_item(item: item, source_indices: source_indices) {
@@ -2910,21 +2828,21 @@ fn v1_shared_codec_impls_source(
             } else if v1_shared_codec_is_host_carrier_declaration(module_path: owner_module, leaf: name) {
               []
             } else {
-            let qualified = concat("crate::", replace(s: owner_module, from: ".", to: "_"), "::", name)
-            let param_names = item.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
-            let is_coproduct = is_coproduct_type(n: item)
+            let qualified = concat("crate::", std.host_text.replace(s: owner_module, from: ".", to: "_"), "::", name)
+            let param_names = item.params |> map(p => v1.std.core.generic_param_name_at(n: p, source_indices: source_indices))
+            let is_coproduct = v1.compiler.infer_types.is_coproduct_type(n: item)
             let unused = param_names |> filter(p =>
               !(item.children |> any(child =>
                 child.children |> any(f =>
-                  (qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData")
-                    && v1_shared_codec_node_mentions(n: field_node_type_expr(n: f), target: p, source_indices: source_indices)
+                  (v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) != "PhantomData")
+                    && v1_shared_codec_node_mentions(n: v1.std.core.field_node_type_expr(n: f), target: p, source_indices: source_indices)
                 )
               ))
             )
             let positional = is_coproduct && (item.children |> any(v =>
               (v.children |> count) == 1
                 && (match v.children |> first {
-                     Present { value: f } => field_node_name_at(n: f, source_indices: source_indices) == "0"
+                     Present { value: f } => v1.std.core.field_node_name_at(n: f, source_indices: source_indices) == "0"
                      Absent => false
                    })
             ))
@@ -2960,4 +2878,8 @@ fn v1_shared_codec_impls_source(
     refusal,
     bodies |> join(separator: "")
   )
+}
+
+fn key_realization_hand_written_traits() -> List<extdeps.languages.rust.capabilities.RustCapability> {
+  Cons { head: extdeps.languages.rust.capabilities.RustPartialEq, tail: Cons { head: extdeps.languages.rust.capabilities.RustEq, tail: Cons { head: extdeps.languages.rust.capabilities.RustHash, tail: Empty } } }
 }

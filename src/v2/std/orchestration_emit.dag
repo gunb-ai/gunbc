@@ -1,58 +1,52 @@
 module v2.std.orchestration_emit
 
-import v2.std.compilers.target_model { TargetModel }
-import std.types { Map }
-import v2.std.diagnostic { Outcome }
-import v2.std.node { Node, Symbol }
-import v2.std.orchestration { OrchStmtShape, RedirectSpec, Run }
-import v2.std.text { String }
 
-data orch_construct_run_rawline: Symbol = ^orch_construct_run_rawline
-data orch_construct_run_env_prefixed: Symbol = ^orch_construct_run_env_prefixed
-data orch_construct_run_env_unset: Symbol = ^orch_construct_run_env_unset
-data orch_construct_seq2: Symbol = ^orch_construct_seq2
-data orch_construct_retry: Symbol = ^orch_construct_retry
-data orch_construct_retry_1level: Symbol = ^orch_construct_retry_1level
-data orch_construct_retry_escalation_final: Symbol = ^orch_construct_retry_escalation_final
-data orch_construct_retry_escalation_step: Symbol = ^orch_construct_retry_escalation_step
-data orch_construct_if: Symbol = ^orch_construct_if
-data orch_construct_if_else: Symbol = ^orch_construct_if_else
-data orch_construct_if_block: Symbol = ^orch_construct_if_block
-data orch_construct_if_else_block: Symbol = ^orch_construct_if_else_block
-data orch_construct_while: Symbol = ^orch_construct_while
-data orch_construct_cmdsubst_assign: Symbol = ^orch_construct_cmdsubst_assign
-data orch_construct_let_assign: Symbol = ^orch_construct_let_assign
+data orch_construct_run_rawline: v2.std.node.Symbol = ^orch_construct_run_rawline
+data orch_construct_run_env_prefixed: v2.std.node.Symbol = ^orch_construct_run_env_prefixed
+data orch_construct_run_env_unset: v2.std.node.Symbol = ^orch_construct_run_env_unset
+data orch_construct_seq2: v2.std.node.Symbol = ^orch_construct_seq2
+data orch_construct_retry: v2.std.node.Symbol = ^orch_construct_retry
+data orch_construct_retry_1level: v2.std.node.Symbol = ^orch_construct_retry_1level
+data orch_construct_retry_escalation_final: v2.std.node.Symbol = ^orch_construct_retry_escalation_final
+data orch_construct_retry_escalation_step: v2.std.node.Symbol = ^orch_construct_retry_escalation_step
+data orch_construct_if: v2.std.node.Symbol = ^orch_construct_if
+data orch_construct_if_else: v2.std.node.Symbol = ^orch_construct_if_else
+data orch_construct_if_block: v2.std.node.Symbol = ^orch_construct_if_block
+data orch_construct_if_else_block: v2.std.node.Symbol = ^orch_construct_if_else_block
+data orch_construct_while: v2.std.node.Symbol = ^orch_construct_while
+data orch_construct_cmdsubst_assign: v2.std.node.Symbol = ^orch_construct_cmdsubst_assign
+data orch_construct_let_assign: v2.std.node.Symbol = ^orch_construct_let_assign
 
-data orch_construct_redir_stdout_and_stderr_null: Symbol = ^orch_construct_redir_stdout_and_stderr_null
-data orch_construct_redir_stderr_null: Symbol = ^orch_construct_redir_stderr_null
-data orch_construct_redir_stdout_null: Symbol = ^orch_construct_redir_stdout_null
-data orch_construct_redir_stdout_to_stderr: Symbol = ^orch_construct_redir_stdout_to_stderr
-data orch_construct_redir_to_file: Symbol = ^orch_construct_redir_to_file
-data orch_construct_redir_append_both: Symbol = ^orch_construct_redir_append_both
-data orch_construct_stmt_with_redir: Symbol = ^orch_construct_stmt_with_redir
-data orch_construct_stmt_negation: Symbol = ^orch_construct_stmt_negation
-data orch_construct_stmt_andor: Symbol = ^orch_construct_stmt_andor
-data orch_construct_stmt_exit: Symbol = ^orch_construct_stmt_exit
-data orch_construct_stmt_or_ignore_fail: Symbol = ^orch_construct_stmt_or_ignore_fail
-data orch_construct_test_str_eq: Symbol = ^orch_construct_test_str_eq
-data orch_construct_test_str_empty: Symbol = ^orch_construct_test_str_empty
-data orch_construct_test_str_nonempty: Symbol = ^orch_construct_test_str_nonempty
-data orch_construct_test_int_ne: Symbol = ^orch_construct_test_int_ne
-data orch_construct_log_matches_grep: Symbol = ^orch_construct_log_matches_grep
+data orch_construct_redir_stdout_and_stderr_null: v2.std.node.Symbol = ^orch_construct_redir_stdout_and_stderr_null
+data orch_construct_redir_stderr_null: v2.std.node.Symbol = ^orch_construct_redir_stderr_null
+data orch_construct_redir_stdout_null: v2.std.node.Symbol = ^orch_construct_redir_stdout_null
+data orch_construct_redir_stdout_to_stderr: v2.std.node.Symbol = ^orch_construct_redir_stdout_to_stderr
+data orch_construct_redir_to_file: v2.std.node.Symbol = ^orch_construct_redir_to_file
+data orch_construct_redir_append_both: v2.std.node.Symbol = ^orch_construct_redir_append_both
+data orch_construct_stmt_with_redir: v2.std.node.Symbol = ^orch_construct_stmt_with_redir
+data orch_construct_stmt_negation: v2.std.node.Symbol = ^orch_construct_stmt_negation
+data orch_construct_stmt_andor: v2.std.node.Symbol = ^orch_construct_stmt_andor
+data orch_construct_stmt_exit: v2.std.node.Symbol = ^orch_construct_stmt_exit
+data orch_construct_stmt_or_ignore_fail: v2.std.node.Symbol = ^orch_construct_stmt_or_ignore_fail
+data orch_construct_test_str_eq: v2.std.node.Symbol = ^orch_construct_test_str_eq
+data orch_construct_test_str_empty: v2.std.node.Symbol = ^orch_construct_test_str_empty
+data orch_construct_test_str_nonempty: v2.std.node.Symbol = ^orch_construct_test_str_nonempty
+data orch_construct_test_int_ne: v2.std.node.Symbol = ^orch_construct_test_int_ne
+data orch_construct_log_matches_grep: v2.std.node.Symbol = ^orch_construct_log_matches_grep
 
 type OrchRunEmitPlan {
-  construct_tag: Symbol
-  target: TargetModel
+  construct_tag: v2.std.node.Symbol
+  target: v2.std.compilers.target_model.TargetModel
 }
 
 type OrchEmitPreparedRow {
-  translated: Node
-  selected_row: Node
+  translated: v2.std.node.Node
+  selected_row: v2.std.node.Node
   rules_budget: Int
 }
 
 type OrchEmitPrepared {
-  rows: Map<Symbol, OrchEmitPreparedRow>
+  rows: std.types.Map<v2.std.node.Symbol, OrchEmitPreparedRow>
 }
 
 type OrchEmitCarried {
@@ -61,10 +55,10 @@ type OrchEmitCarried {
 }
 
 type OrchestrationEmitMedium {
-  authority: TargetModel
-  realize_run_rawline: fn(String) -> TargetModel
-  run_env_plan: fn(Run) -> OrchRunEmitPlan
-  realize_seq2: fn(String, String) -> TargetModel
+  authority: v2.std.compilers.target_model.TargetModel
+  realize_run_rawline: fn(String) -> v2.std.compilers.target_model.TargetModel
+  run_env_plan: fn(v2.std.orchestration.Run) -> OrchRunEmitPlan
+  realize_seq2: fn(String, String) -> v2.std.compilers.target_model.TargetModel
   realize_retry: fn(
     String,
     String,
@@ -74,17 +68,17 @@ type OrchestrationEmitMedium {
     String,
     String,
     String
-  ) -> TargetModel
-  realize_retry_1level: fn(String, String, String, String, String) -> TargetModel
-  realize_retry_escalation_final: fn(String, String) -> TargetModel
-  realize_retry_escalation_step: fn(String, String, String, String, String) -> TargetModel
-  realize_if: fn(String, String) -> Outcome<TargetModel>
-  realize_if_else: fn(String, String, String) -> Outcome<TargetModel>
-  realize_if_block: fn(String, String) -> Outcome<TargetModel>
-  realize_if_else_block: fn(String, String, String) -> Outcome<TargetModel>
-  realize_while: fn(String, String) -> Outcome<TargetModel>
-  realize_cmdsubst_assign: fn(String, String) -> TargetModel
-  realize_let_assign: fn(String, String) -> TargetModel
-  redir_plan: fn(RedirectSpec) -> OrchRunEmitPlan
-  stmt_plan: fn(OrchStmtShape) -> OrchRunEmitPlan
+  ) -> v2.std.compilers.target_model.TargetModel
+  realize_retry_1level: fn(String, String, String, String, String) -> v2.std.compilers.target_model.TargetModel
+  realize_retry_escalation_final: fn(String, String) -> v2.std.compilers.target_model.TargetModel
+  realize_retry_escalation_step: fn(String, String, String, String, String) -> v2.std.compilers.target_model.TargetModel
+  realize_if: fn(String, String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel>
+  realize_if_else: fn(String, String, String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel>
+  realize_if_block: fn(String, String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel>
+  realize_if_else_block: fn(String, String, String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel>
+  realize_while: fn(String, String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel>
+  realize_cmdsubst_assign: fn(String, String) -> v2.std.compilers.target_model.TargetModel
+  realize_let_assign: fn(String, String) -> v2.std.compilers.target_model.TargetModel
+  redir_plan: fn(v2.std.orchestration.RedirectSpec) -> OrchRunEmitPlan
+  stmt_plan: fn(v2.std.orchestration.OrchStmtShape) -> OrchRunEmitPlan
 }
