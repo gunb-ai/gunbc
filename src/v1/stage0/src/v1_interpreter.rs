@@ -3356,6 +3356,7 @@ struct CrossClaimPureMemo {
     bytes: usize,
     /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
     below_cost_floor: u64,
+    serves: u64,
 }
 
 /// One retained call: its argument row in portable form, each composite argument's content digest
@@ -3667,8 +3668,8 @@ pub fn clear_cross_claim_pure_memos() {
 #[cfg(test)]
 /// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
 /// qualified spelling in a frame over the prepared subject). Replaces any previous roster and
-/// keeps the nodes alive for the tier's lifetime; the built-in `prepare_grammar` arm stays
-/// admitted, so roster-less surfaces (`gunbc run`) are unchanged.
+/// keeps the nodes alive for the tier's lifetime; the grammar-preparation declaration of the
+/// caller's index stays admitted, so roster-less surfaces (`gunbc run`) are unchanged.
 pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(nodes: I) {
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
     CROSS_CLAIM_PURE_ROSTER.with(|r| {
@@ -3697,10 +3698,6 @@ pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
 #[cfg(test)]
 /// As `install_cross_claim_derived_share`, with the subset of `sites` that are net-only (see
 /// `CROSS_CLAIM_NET_ONLY_SITES`). A net-only site must also be in `sites`.
-/// `prepared_grammar` is the ONE resolved grammar-preparation node of the caller's index (the
-/// same node `PreparedScopeIndexes::prepare_grammar_declaration` holds); a node that IS it keeps
-/// every call site, because gating it would withdraw an admission the derivation never granted.
-/// Identity, not spelling: a same-named node in another module is not it and gets gated.
 pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
@@ -3837,6 +3834,11 @@ pub fn cross_claim_below_cost_floor_count() -> u64 {
 }
 
 #[cfg(test)]
+pub fn cross_claim_pure_memo_serves() -> u64 {
+    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().serves)
+}
+
+#[cfg(test)]
 /// (stores, overflow) for the cross-claim tier on this thread — receipt fodder only.
 pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
     CROSS_CLAIM_PURE_MEMO.with(|m| {
@@ -3856,19 +3858,9 @@ fn cross_claim_portable_args_match(
             .all(|((sn, sv), (an, av))| sn == an && portable_value_eq(sv, av))
 }
 
-/// The declaration identity of the shared grammar preparation, as ONE qualified pair. #18431
-/// qualified every call to it, so the call head is now `v2.compiler.parse.prepare_grammar` at
-/// the ~40 sites and the bare spelling survives only where a caller still writes it. These two
-/// strings are read by exactly one executing reader — `build_scope_indexes_with_module_order`,
-/// which resolves the pair to its fn node ONCE per index (field
-/// `PreparedScopeIndexes::prepare_grammar_declaration`) — and by the test helper
-/// `ctx_with_declarations`, which populates the same field from the same key. Admission itself
-/// never reads them: it compares nodes.
 const CROSS_CLAIM_PREPARED_GRAMMAR_MODULE: &str = "v2.compiler.parse";
 const CROSS_CLAIM_PREPARED_GRAMMAR_DECL: &str = "prepare_grammar";
 
-/// The qualified key under which the scope-index build finds the shared grammar preparation in
-/// `fn_nodes` — the same `{module}.{decl}` shape the builder writes at every module item.
 fn cross_claim_prepared_grammar_key() -> String {
     format!(
         "{CROSS_CLAIM_PREPARED_GRAMMAR_MODULE}.{}",
@@ -3876,11 +3868,6 @@ fn cross_claim_prepared_grammar_key() -> String {
     )
 }
 
-/// Whether THIS call's resolved declaration may use the cross-claim tier: the grammar
-/// preparation of THIS index (compared by node identity, resolved once per index so the answer
-/// holds in any graph or process that produced `fn_node`), or a producer on the installed
-/// roster. Admission is by RESOLVED DECLARATION, never by how the call head was spelled: a
-/// same-named fn in another module resolves to a different node and is not admitted.
 fn cross_claim_pure_admitted(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
     ctx.indexes
         .prepare_grammar_declaration
@@ -4026,8 +4013,8 @@ fn cross_claim_args_hash(ctx: &InterpContext, args: &[(Option<String>, Value)]) 
 
 // This tier is the generic cross-claim pure memo, keyed on fn-node identity +
 // content-hashed args, admission held to a DECLARED
-// roster (`v2.workflow.floor_pure_producer_share`) plus the built-in `prepare_grammar` arm,
-// not every pure call: cross-claim retention is byte-unbounded by construction (the
+// roster (`v2.workflow.floor_pure_producer_share`) plus the caller's index grammar-preparation
+// declaration, not every pure call: cross-claim retention is byte-unbounded by construction (the
 // 2026-07-10 20GiB ctx-lifetime regression), so admission stays a bounded row.
 fn try_cross_claim_pure_memo(
     ctx: &InterpContext,
@@ -4048,20 +4035,30 @@ fn try_cross_claim_pure_memo(
     // machinery it obsoletes.
     let mut fallback: Vec<Option<PortableValue>> = vec![None; args.len()];
     let mut reifies = 0u64;
+    let mut hit = false;
     let value = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let m = m.borrow();
         let bucket = m.map.get(&memo_key)?;
         for entry in bucket {
             match cross_claim_entry_matches(ctx, entry, args, &probes, &mut fallback, &mut reifies)
             {
-                Some(true) => return Some(Some(entry.served.clone())),
+                Some(true) => {
+                    hit = true;
+                    return Some(Some(entry.served.clone()));
+                }
                 Some(false) => {}
                 None => return None,
             }
         }
         Some(None)
     });
-    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().lookup_arg_reifies += reifies);
+    CROSS_CLAIM_PURE_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        m.lookup_arg_reifies += reifies;
+        if hit {
+            m.serves += 1;
+        }
+    });
     value.flatten()
 }
 
@@ -4681,9 +4678,6 @@ mod cross_claim_memo_tests {
         try_cross_claim_pure_memo, ExecutionMode, InterpContext, InterpError, Value,
     };
 
-    /// A context whose scope indexes hold `declaration` under the ONE qualified key the tier
-    /// resolves — the same field `build_scope_indexes_with_module_order` populates in production.
-    /// Admission is node identity from this index; no test admits anything by spelling.
     fn ctx_admitting(declaration: &Rc<crate::v1_std_core::Node>) -> InterpContext {
         let graph = crate::v1_compiler_infer_items::ResolvedGraph {
             modules: Rc::new(im_vec![]),
@@ -5232,8 +5226,6 @@ mod cross_claim_memo_tests {
         let fn_a = mk();
         let fn_b = mk();
         let args = [(None, list_value(vec![Value::Int(7)]))];
-        // fn_a is the grammar preparation of ITS index; fn_b is admitted in its own index the
-        // same way. The (fn-node, args) key, not the args alone, must separate the two.
         let ctx = ctx_admitting(&fn_a);
         store_cross_claim_pure_memo(&ctx, &fn_a, &args, &Value::Int(1), None);
         assert!(
@@ -5348,7 +5340,7 @@ mod cross_claim_memo_tests {
             &derived,
             &derived,
             &[],
-            &[] & Value::Int(1),
+            &Value::Int(1),
             Some(&guard),
             true,
         );
@@ -5368,7 +5360,7 @@ mod cross_claim_memo_tests {
             &derived,
             &derived,
             &[],
-            &[] & Value::Int(1),
+            &Value::Int(1),
             Some(&guard),
             false,
         );
@@ -5401,15 +5393,13 @@ mod cross_claim_memo_tests {
         install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
         install_cross_claim_cost_floor_steps(u64::MAX);
         let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let below =
-            store_cross_claim_pure_memo(&ctx, &derived, &[], &[] & Value::Int(1), Some(&guard));
+        let below = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
         drop(guard);
         assert_eq!(below, CrossClaimStoreOutcome::RefusedBelowCostFloor);
         assert_eq!(super::cross_claim_below_cost_floor_count(), 1);
         install_cross_claim_cost_floor_steps(0);
         let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let stored =
-            store_cross_claim_pure_memo(&ctx, &derived, &[], &[] & Value::Int(1), Some(&guard));
+        let stored = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
         drop(guard);
         assert_eq!(stored, CrossClaimStoreOutcome::Stored);
         super::clear_cross_claim_pure_memos();
@@ -5652,7 +5642,7 @@ mod cross_claim_memo_tests {
             let guard = CrossClaimFillGuard::enter("tm_native");
             burn_two_milliseconds_of_cpu();
             let outcome =
-                store_cross_claim_pure_memo(&ctx, &derived, &[], &[] & Value::Int(1), Some(&guard));
+                store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
             drop(guard);
             assert_eq!(outcome, expected, "cpu floor {cpu_floor_ms} ms");
         }
@@ -5810,12 +5800,12 @@ mod cross_claim_memo_tests {
         let homonym = mk(); // same bare name, different declaration — a different module's fn
         install_cross_claim_pure_share_roster([rostered.clone()]);
         let args = [(None, list_value(vec![Value::Int(3)]))];
-        store_cross_claim_pure_memo(&ctx, &homonym, &args, &args & Value::Int(9), None);
+        store_cross_claim_pure_memo(&ctx, &homonym, &args, &Value::Int(9), None);
         assert!(
             try_cross_claim_pure_memo(&ctx, &homonym, &args).is_none(),
             "a homonym outside the rostered identity must never be cached"
         );
-        store_cross_claim_pure_memo(&ctx, &rostered, &args, &args & Value::Int(9), None);
+        store_cross_claim_pure_memo(&ctx, &rostered, &args, &Value::Int(9), None);
         assert!(
             try_cross_claim_pure_memo(&ctx, &rostered, &args).is_some(),
             "control: the resolved roster identity stores and serves"
@@ -6009,15 +5999,14 @@ mod cross_claim_memo_tests {
 
         let ctx = ctx_admitting(&fn_node);
         let first_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let first =
-            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &args & value, Some(&first_guard));
+        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&first_guard));
         assert_eq!(first, CrossClaimStoreOutcome::Stored);
         assert!(first_guard.stored.get(), "the fresh store bills its fill");
         drop(first_guard);
 
         let second_guard = CrossClaimFillGuard::enter("prepare_grammar");
         let second =
-            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &args & value, Some(&second_guard));
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&second_guard));
         assert_eq!(second, CrossClaimStoreOutcome::AlreadyPresent);
         assert!(
             !second_guard.stored.get(),
@@ -6562,6 +6551,220 @@ impl Default for EvalCallMemo {
             misses: 0,
             overflow: 0,
         }
+    }
+
+    fn share_fixture_sources() -> Rc<Vec<Rc<crate::v1_compiler_compile::SourceFile>>> {
+        use crate::v1_compiler_compile::SourceFile;
+        Rc::new(im_vec![
+            Rc::new(SourceFile {
+                path: "fixture/parse_share.dag".to_string(),
+                content: "module v2.compiler.parse\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn bare_share(depth: Int) -> Int { prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_caller.dag".to_string(),
+                content: "module fixture.caller\nfn call_share(depth: Int) -> Int { v2.compiler.parse.prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_homonym.dag".to_string(),
+                content: "module other.mod\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn call_homonym(depth: Int) -> Int { other.mod.prepare_grammar(depth: depth) }\n"
+                    .to_string(),
+            }),
+            Rc::new(SourceFile {
+                path: "fixture/share_claims.dag".to_string(),
+                content: "module fixture.claims\nfn claim_first() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\nfn claim_second() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\n"
+                    .to_string(),
+            }),
+        ])
+    }
+
+    fn share_fixture_ctx() -> (
+        Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
+        InterpContext,
+    ) {
+        let result = crate::v1_compiler_compile::compile_to_resolved(share_fixture_sources());
+        let graph = result.graph.as_ref().expect("share fixture graph").clone();
+        let ctx = InterpContext::new(
+            &graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        (graph, ctx)
+    }
+
+    #[test]
+    fn the_qualified_call_serves_from_the_tier_the_bare_call_of_the_same_declaration_is_admitted_and_a_homonym_is_not(
+    ) {
+        use super::evaluate_entry;
+        super::clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let depth = [(None, Value::Int(7))];
+        let (stores0, _) = super::cross_claim_pure_memo_counts();
+        let serves0 = super::cross_claim_pure_memo_serves();
+        let v = evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified call");
+        assert!(matches!(v, Value::Int(8)), "qualified call answered {v:?}");
+        let (stores1, _) = super::cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores1,
+            stores0 + 1,
+            "the qualified call's fill is retained"
+        );
+        let v =
+            evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified repeat");
+        assert!(matches!(v, Value::Int(8)));
+        let (stores2, _) = super::cross_claim_pure_memo_counts();
+        let serves1 = super::cross_claim_pure_memo_serves();
+        assert_eq!(stores2, stores1, "the repeat stored nothing");
+        assert_eq!(serves1, serves0 + 1, "the repeat was served by the tier");
+        let bare = [(None, Value::Int(9))];
+        let v = evaluate_entry(&ctx, "v2.compiler.parse.bare_share", &bare).expect("bare call");
+        assert!(matches!(v, Value::Int(10)), "bare call answered {v:?}");
+        let (stores3, _) = super::cross_claim_pure_memo_counts();
+        let serves2 = super::cross_claim_pure_memo_serves();
+        assert_eq!(
+            stores3,
+            stores2 + 1,
+            "the bare call filled: same declaration, admitted"
+        );
+        assert_eq!(serves2, serves1);
+        let hom = [(None, Value::Int(5))];
+        let v = evaluate_entry(&ctx, "other.mod.call_homonym", &hom).expect("homonym call");
+        assert!(matches!(v, Value::Int(6)), "homonym call answered {v:?}");
+        let (stores4, _) = super::cross_claim_pure_memo_counts();
+        let serves3 = super::cross_claim_pure_memo_serves();
+        assert_eq!(
+            stores4, stores3,
+            "a same-named fn in another module is never retained"
+        );
+        assert_eq!(serves3, serves2);
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn two_claims_on_one_loaded_context_share_the_fill_and_neither_receipt_carries_it() {
+        use super::{
+            cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
+            shared_artifact_fill_eval_steps,
+        };
+        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        super::clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let (stores0, _) = cross_claim_pure_memo_counts();
+        let serves0 = cross_claim_pure_memo_serves();
+        let steps0 = evaluator_steps();
+        let fill0 = shared_artifact_fill_eval_steps();
+        let (outcome_first, receipt_first) = run_claim_measured(&ctx, "fixture.claims.claim_first");
+        let steps1 = evaluator_steps();
+        let fill1 = shared_artifact_fill_eval_steps();
+        let (stores1, _) = cross_claim_pure_memo_counts();
+        let serves1 = cross_claim_pure_memo_serves();
+        assert!(
+            matches!(outcome_first, ClaimOutcome::Pass),
+            "{outcome_first:?}"
+        );
+        assert_eq!(stores1, stores0 + 1, "the first claim filled the tier");
+        assert_eq!(serves1, serves0);
+        assert!(fill1 > fill0, "the fill performed steps");
+        assert!(
+            receipt_first.eval_steps < (steps1 - steps0),
+            "the filling claim's receipt is net of the fill: receipt {} measured {}",
+            receipt_first.eval_steps,
+            steps1 - steps0
+        );
+        let (outcome_second, receipt_second) =
+            run_claim_measured(&ctx, "fixture.claims.claim_second");
+        let steps2 = evaluator_steps();
+        let fill2 = shared_artifact_fill_eval_steps();
+        let (stores2, _) = cross_claim_pure_memo_counts();
+        let serves2 = cross_claim_pure_memo_serves();
+        assert!(
+            matches!(outcome_second, ClaimOutcome::Pass),
+            "{outcome_second:?}"
+        );
+        assert_eq!(stores2, stores1, "the second claim stored nothing");
+        assert_eq!(serves2, serves1 + 1, "the tier served the second claim");
+        assert_eq!(
+            fill2, fill1,
+            "the second claim's steps carry no preparation"
+        );
+        assert_eq!(
+            receipt_second.eval_steps,
+            steps2 - steps1,
+            "with no fill the receipt equals the claim's own steps"
+        );
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn a_second_graph_admits_its_own_grammar_declaration_and_nets_its_fill_there() {
+        use super::{
+            cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
+            shared_artifact_fill_eval_steps,
+        };
+        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        super::clear_cross_claim_pure_memos();
+        let (_graph_a, ctx_a) = share_fixture_ctx();
+        let (_graph_b, ctx_b) = share_fixture_ctx();
+        let (stores_a, _) = cross_claim_pure_memo_counts();
+        let (outcome_a, _) = run_claim_measured(&ctx_a, "fixture.claims.claim_first");
+        assert!(matches!(outcome_a, ClaimOutcome::Pass), "{outcome_a:?}");
+        let (stores_b, _) = cross_claim_pure_memo_counts();
+        assert_eq!(stores_b, stores_a + 1);
+        let steps0 = evaluator_steps();
+        let fill0 = shared_artifact_fill_eval_steps();
+        let serves0 = cross_claim_pure_memo_serves();
+        let (outcome_b, receipt_b) = run_claim_measured(&ctx_b, "fixture.claims.claim_first");
+        let steps1 = evaluator_steps();
+        let fill1 = shared_artifact_fill_eval_steps();
+        let (stores_c, _) = cross_claim_pure_memo_counts();
+        let serves1 = cross_claim_pure_memo_serves();
+        assert!(matches!(outcome_b, ClaimOutcome::Pass), "{outcome_b:?}");
+        assert_eq!(
+            stores_c,
+            stores_b + 1,
+            "the second index's own declaration filled its own entry"
+        );
+        assert_eq!(
+            serves1, serves0,
+            "and nothing crossed over from the first graph"
+        );
+        assert!(fill1 > fill0, "its fill was paid");
+        assert!(
+            receipt_b.eval_steps < (steps1 - steps0),
+            "and netted from its paying claim: receipt {} measured {}",
+            receipt_b.eval_steps,
+            steps1 - steps0
+        );
+        super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn the_scope_index_resolves_the_grammar_preparation_of_the_real_parse_module() {
+        use crate::v1_compiler_compile::SourceFile;
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../src/v2/compiler/parse.dag"
+        );
+        let content = std::fs::read_to_string(path).expect("real parse module readable");
+        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![Rc::new(
+            SourceFile {
+                path: "src/v2/compiler/parse.dag".to_string(),
+                content,
+            },
+        )]));
+        let graph = result.graph.expect("the real parse module resolves");
+        let indexes = InterpContext::build_scope_indexes(&graph, result.source_indices.clone());
+        let declaration = indexes
+            .prepare_grammar_declaration
+            .as_ref()
+            .expect("the production builder resolves (v2.compiler.parse, prepare_grammar)");
+        assert_eq!(declaration.name, "prepare_grammar");
+        assert!(
+            declaration.span.file.ends_with("src/v2/compiler/parse.dag"),
+            "resolved to {}",
+            declaration.span.file
+        );
     }
 }
 
@@ -7137,12 +7340,6 @@ pub struct PreparedScopeIndexes {
     pub declaration_item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fn_nodes: HashMap<String, Rc<Node>>,
-    /// The ONE resolved declaration the cross-claim tier admits as the shared grammar
-    /// preparation: the fn node the scope-index build found under the qualified key
-    /// `v2.compiler.parse.prepare_grammar`, i.e. the declaration THIS index's graph holds. The
-    /// tier's admission predicate and the derived-share installer compare nodes to this node by
-    /// `Rc::ptr_eq` inside this same index; no admission anywhere compares spellings. `None`
-    /// (no such declaration in the subject) admits only roster producers.
     pub prepare_grammar_declaration: Option<Rc<Node>>,
     // Target selection belongs to scope preparation, once per declaration, not to each call.
     // Alias slots share the node and therefore share this decision; no per-call roster rebuild.
