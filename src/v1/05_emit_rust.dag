@@ -3875,7 +3875,7 @@ fn collect_item_reference_surface_nodes(item: v1.std.core.Node, source_indices: 
 }
 
 fn type_node_identity_provider(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, variant_to_enum: Map<String, String>) -> String {
-  let carried = carried_declaration_ref(n: n, source_indices: env.source_indices, env: env)
+  let carried = v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: env.source_indices, env: env)
   let d = match carried {
     Present { value: c } => Present { value: c }
     Absent => v1.compiler.infer_env.type_reference_declaration_ref(n: n, source_indices: env.source_indices, env: env)
@@ -4180,7 +4180,7 @@ fn local_coproduct_variant_names(items: List<v1.std.core.Node>, source_indices: 
     ))
 }
 
-fn reference_derived_candidate_disposition(name: String, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, type_summaries: TypeSummaryIndex, variant_to_enum: Map<String, String>, in_type_position: Bool, resolved_leaf_providers: Map<String, String>) -> ReferenceDerivedCandidateDisposition {
+fn reference_derived_candidate_disposition(name: String, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>, in_type_position: Bool, resolved_leaf_providers: Map<String, String>) -> gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateDisposition {
   let identity_provider = match map_get(resolved_leaf_providers, name) {
     Present { value: p } => p
     Absent => ""
@@ -4194,11 +4194,11 @@ fn reference_derived_candidate_disposition(name: String, this_module_name: Strin
     }
   } else if identity_provider != "" {
     if identity_provider == this_module_name {
-      CandidateOwnModule
+      gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule
     } else if provider_proven_exports_symbol(name: name, provider_module: identity_provider, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
-      CandidateSurvived { provider_module: identity_provider }
+      gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: identity_provider }
     } else {
-      CandidateExportProofFailed { provider_module: identity_provider }
+      gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: identity_provider }
     }
   } else {
   match lookup_item_by_leaf(leaf: name, registry: registry, refs: emit_info.value_refs) {
@@ -4415,7 +4415,7 @@ fn resolved_reference_type_nodes(item: v1.std.core.Node, source_indices: Map<Str
   if item.module_item_kind == v1.std.core.ModuleItemFunction {
     concat(
       function_value_params(params: item.params) |> flat_map(p => signature_type_reference_nodes(n: v1.std.core.param_node_type_expr(n: p), source_indices: source_indices)),
-      signature_type_reference_nodes(n: resolved_type(n: item), source_indices: source_indices)
+      signature_type_reference_nodes(n: v1.compiler.infer_types.resolved_type(n: item), source_indices: source_indices)
     )
   } else if item.module_item_kind == v1.std.core.ModuleItemDataValue {
     item.children |> flat_map(child => signature_type_reference_nodes(n: v1.std.core.field_node_type_expr(n: child), source_indices: source_indices))
@@ -4657,6 +4657,11 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
       }
       Absent => []
     }
+    let generic_param_names = v1.compiler.emit_core_support.unique_strings(items: items |> flat_map(item => v1.std.core.item_generic_param_names(item: item, source_indices: source_indices)))
+    let applied_or_generic_set = concat(applied_type_argument_names, generic_param_names)
+      |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+    let candidate_name_set = candidates |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+    let unresolved_node_seed: Map<String, v1.std.core.Node> = empty_map()
     let unresolved_node_by_key = type_nodes |> fold(init: unresolved_node_seed, f: (acc, nd) =>
       let leaf = v1.std.core.authored_name_at(source_indices: source_indices, node: nd)
       if leaf == "" {
