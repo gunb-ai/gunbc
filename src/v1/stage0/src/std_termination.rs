@@ -6,10 +6,6 @@ use self::DescentSource::*;
 use self::PositiveDescentAmount::*;
 use self::ProportionalDivisor::*;
 use self::RankingDimension::*;
-use crate::std_algebra::Ordering::*;
-pub use crate::std_algebra::{map_lookup, BoundedLattice, Ordering};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{List, Map};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -75,19 +71,20 @@ pub fn descent_evidence_lattice_join(a: DescentEvidence, b: DescentEvidence) -> 
     }
 }
 
-pub fn descent_evidence_bounded_lattice() -> Rc<BoundedLattice<DescentEvidence>> {
+pub fn descent_evidence_bounded_lattice() -> Rc<crate::std_algebra::BoundedLattice<DescentEvidence>>
+{
     thread_local! {
-        static CACHED: Rc<BoundedLattice<DescentEvidence>> = {
-            Rc::new(BoundedLattice {
-                meet: Rc::new(descent_evidence_lattice_meet),
-                join: Rc::new(descent_evidence_lattice_join),
-                top: DescentEvidence::Strict,
-                bottom: DescentEvidence::DescentUnknown,
-                _phantom: std::marker::PhantomData,
-            })
-        };
-    }
-    CACHED.with(|c: &Rc<BoundedLattice<DescentEvidence>>| c.clone())
+            static CACHED: Rc<crate::std_algebra::BoundedLattice<DescentEvidence>> = {
+                Rc::new(crate::std_algebra::BoundedLattice {
+        meet: Rc::new(descent_evidence_lattice_meet),
+        join: Rc::new(descent_evidence_lattice_join),
+        top: DescentEvidence::Strict,
+        bottom: DescentEvidence::DescentUnknown,
+        _phantom: std::marker::PhantomData,
+    })
+            };
+        }
+    CACHED.with(|c: &Rc<crate::std_algebra::BoundedLattice<DescentEvidence>>| c.clone())
 }
 
 pub fn promote_to_strict(evidence: DescentEvidence) -> DescentEvidence {
