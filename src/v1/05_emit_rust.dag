@@ -14931,8 +14931,14 @@ fn rust_operand_alias_or_refinement_continue(rt: v1.std.core.Node, scope: v1.com
       Present { value: v1.std.core.Resolved { node: r } } => r
       _ => rt
     }
+    let reference_resolves_to_declaration = match rt.inferred {
+      Present { value: v1.std.core.Resolved { node: _ } } => true
+      _ => false
+    }
     if v1.compiler.emit_core_support.is_type_alias_item(item: decl, source_indices: scope.type_env.source_indices) {
       Present { value: v1.compiler.infer_types.resolved_type(n: decl) }
+    } else if reference_resolves_to_declaration && v1.compiler.infer.is_where_refinement_type(ty: decl) {
+      Present { value: decl }
     } else {
       none
     }

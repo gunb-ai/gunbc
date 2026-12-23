@@ -41653,13 +41653,24 @@ pub fn rust_operand_alias_or_refinement_continue(
                     Some(crate::v1_std_core::InferredNode::Resolved { node: r, .. }) => r.clone(),
                     _ => rt.clone(),
                 };
+                let reference_resolves_to_declaration =
+                    match rt.inferred.clone().as_deref().cloned() {
+                        Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => true,
+                        _ => false,
+                    };
                 if crate::v1_compiler_emit_core_support::is_type_alias_item(
                     decl.clone(),
                     scope.type_env.source_indices.clone(),
                 ) {
                     Some(crate::v1_compiler_infer_types::resolved_type(decl.clone()))
                 } else {
-                    std::option::Option::None
+                    if (reference_resolves_to_declaration.clone()
+                        && crate::v1_compiler_infer::is_where_refinement_type(decl.clone()))
+                    {
+                        Some(decl.clone())
+                    } else {
+                        std::option::Option::None
+                    }
                 }
             }
         }

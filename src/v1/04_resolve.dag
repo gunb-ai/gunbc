@@ -798,7 +798,10 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
           let is_optional = n.return_cardinality == v1.std.core.CardOptional
           let qualified_arm = contains(type_name, ".") && resolved.connective == v1.std.core.Disj && (resolved.children |> any(arm => v1.compiler.infer_env.is_unit_variant_node(variant: arm) && v1.compiler.infer_env.authored_name(env: env, node: arm) == v1.std.core.qualified_last_segment(name: type_name)))
           let shape = if qualified_arm { n } else { structurally_resolved }
-          let final_resolved = qualified_reference_with_declaration(n: if is_optional { v1.std.core.with_optional_cardinality(n: shape) } else { shape }, type_name: type_name, env: env)
+          let shape_is_alias_expansion = !qualified_arm && resolved.connective == v1.std.core.NoConnective && resolved.children |> count == 0 && resolved.inferred != none
+            && v1.std.core.qualified_last_segment(name: v1.compiler.infer_env.authored_name(env: env, node: shape)) != v1.std.core.qualified_last_segment(name: type_name)
+          let cardinal_shape = if is_optional { v1.std.core.with_optional_cardinality(n: shape) } else { shape }
+          let final_resolved = if shape_is_alias_expansion { cardinal_shape } else { qualified_reference_with_declaration(n: cardinal_shape, type_name: type_name, env: env) }
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && std.types.is_kernel_type(name: type_name) == false
