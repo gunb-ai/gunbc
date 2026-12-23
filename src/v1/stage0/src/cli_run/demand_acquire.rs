@@ -4293,9 +4293,9 @@ mod tests {
     fn the_census_admits_a_candidate_against_the_root_being_walked_before_either_duplicate_policy_runs(
     ) {
         let pid = std::process::id();
-        for (index, (policy, order, expectation)) in
-            census_walk_admission_rows().into_iter().enumerate()
-        {
+        let mut mismatches: Vec<String> = Vec::new();
+        let rows = census_walk_admission_rows();
+        for (index, (policy, order, expectation)) in rows.into_iter().enumerate() {
             let module = format!("test.pfw_{pid}_{index}");
             let a = fixture_dir();
             let b = fixture_dir();
@@ -4312,76 +4312,75 @@ mod tests {
                 format!("module {module}\n\nfn near() -> Int {{ 2 }}\n"),
             )
             .expect("a distinct file in the second root for the same module");
-            let pick = |label: &str| -> String {
-                let dir = match label {
+            let dir_of = |label: &str| -> &PathBuf {
+                match label {
                     "A" => &a,
                     "B" => &b,
                     "outside" => &outside,
                     other => panic!("unknown root label {other}"),
-                };
-                dir.to_string_lossy().into_owned()
+                }
             };
-            let roots: Vec<String> = order.iter().map(|label| pick(label)).collect();
+            let roots: Vec<String> = order
+                .iter()
+                .map(|label| dir_of(label).to_string_lossy().into_owned())
+                .collect();
             let tail = |label: &str, name: &str| -> String {
-                let dir = match label {
-                    "A" => &a,
-                    "B" => &b,
-                    "outside" => &outside,
-                    other => panic!("unknown root label {other}"),
+                let file = if name == "MODULE" {
+                    format!("{module}.dag")
+                } else {
+                    name.to_string()
                 };
                 format!(
                     "{}/{}",
-                    dir.file_name()
+                    dir_of(label)
+                        .file_name()
                         .expect("a fixture directory name")
                         .to_string_lossy(),
-                    name
+                    file
                 )
             };
-            let outcome = super::custom_root_module_census_under(&roots, policy);
-            match expectation {
-                CensusAdmission::AdmittedUnder(winner, name) => {
-                    let census = outcome.unwrap_or_else(|refusal| {
-                        panic!(
-                            "row {index} ({policy:?} {order:?}): the census must answer, it refused \
-                             with {refusal}"
-                        )
-                    });
-                    let source = census.get(&module).unwrap_or_else(|| {
-                        panic!(
-                            "row {index} ({policy:?} {order:?}): the census holds no answer for \
-                             {module}, it holds {:?}",
-                            census.keys().collect::<Vec<_>>()
-                        )
-                    });
-                    assert!(
-                        source.path.ends_with(&tail(&winner, &name)),
-                        "row {index} ({policy:?} {order:?}): the module must be censused under the \
-                         root that holds it, expected a path ending {} and got {}",
-                        tail(&winner, &name),
-                        source.path
-                    );
+            let actual = match super::custom_root_module_census_under(&roots, policy) {
+                Ok(census) => match census.get(&module) {
+                    Some(source) => format!("admitted {}", source.path),
+                    None => "absent".to_string(),
+                },
+                Err(refusal) => format!("refused {refusal}"),
+            };
+            let (held, expected) = match &expectation {
+                CensusAdmission::AdmittedUnder(label, name) => {
+                    let want = tail(label, name);
+                    (
+                        actual.starts_with("admitted ") && actual.ends_with(&want),
+                        format!("admitted the spelling ending {want}"),
+                    )
                 }
                 CensusAdmission::RefusalNaming(first, first_name, second, second_name) => {
-                    let refusal = match outcome {
-                        Ok(census) => panic!(
-                            "row {index} ({policy:?} {order:?}): the two files are distinct, so the                              census must refuse; it answered {:?}",
-                            census.keys().collect::<Vec<_>>()
-                        ),
-                        Err(refusal) => refusal,
-                    };
-                    for (label, name) in [(first, first_name), (second, second_name)] {
-                        assert!(
-                            refusal.contains(&tail(&label, &name)),
-                            "row {index} ({policy:?} {order:?}): the refusal must name {} , got {refusal}",
-                            tail(&label, &name)
-                        );
-                    }
+                    let one = tail(first, first_name);
+                    let two = tail(second, second_name);
+                    (
+                        actual.starts_with("refused ")
+                            && actual.contains(&one)
+                            && actual.contains(&two),
+                        format!("refused naming {one} and {two}"),
+                    )
                 }
+            };
+            if !held {
+                mismatches.push(format!(
+                    "row {index} ({policy:?} roots {order:?}): expected {expected}, got {actual}"
+                ));
             }
             let _ = fs::remove_dir_all(&a);
             let _ = fs::remove_dir_all(&b);
             let _ = fs::remove_dir_all(&outside);
         }
+        assert!(
+            mismatches.is_empty(),
+            "the census must answer every root order as the admission dictates; {} of 12 rows \
+             differ:\n{}",
+            mismatches.len(),
+            mismatches.join("\n")
+        );
     }
 
     enum CensusAdmission {
@@ -4393,47 +4392,27 @@ mod tests {
     {
         use CensusAdmission::{AdmittedUnder, RefusalNaming};
         use CustomRootDuplicate::{FirstRootWins, Refuse};
-        vec![
-            (Refuse, ["A", "B", "B"], AdmittedUnder("B", "p.dag")),
-            (Refuse, ["B", "A", "B"], AdmittedUnder("B", "p.dag")),
-            (
-                Refuse,
-                ["A", "B", "outside"],
-                RefusalNaming("B", "p.dag", "outside", "MODULE"),
-            ),
-            (
-                Refuse,
-                ["B", "A", "outside"],
-                RefusalNaming("B", "p.dag", "outside", "MODULE"),
-            ),
-            (
-                Refuse,
-                ["outside", "A", "B"],
-                RefusalNaming("outside", "MODULE", "B", "p.dag"),
-            ),
-            (
-                Refuse,
-                ["outside", "B", "A"],
-                RefusalNaming("outside", "MODULE", "B", "p.dag"),
-            ),
-            (FirstRootWins, ["A", "B", "B"], AdmittedUnder("B", "p.dag")),
-            (FirstRootWins, ["B", "A", "B"], AdmittedUnder("B", "p.dag")),
-            (
-                FirstRootWins,
-                ["A", "B", "outside"],
-                AdmittedUnder("B", "p.dag"),
-            ),
-            (
-                FirstRootWins,
-                ["outside", "A", "B"],
-                AdmittedUnder("outside", "MODULE"),
-            ),
-            (
-                FirstRootWins,
-                ["outside", "B", "A"],
-                AdmittedUnder("outside", "MODULE"),
-            ),
-        ]
+        let orders: [&[&str; 3]; 6] = [
+            &["A", "B", "B"],
+            &["B", "A", "B"],
+            &["A", "B", "outside"],
+            &["B", "A", "outside"],
+            &["outside", "A", "B"],
+            &["outside", "B", "A"],
+        ];
+        let mut rows = Vec::new();
+        for policy in [Refuse, FirstRootWins] {
+            for order in orders {
+                let expectation = match (policy, order[0], order[1], order[2]) {
+                    (_, _, _, "B") => AdmittedUnder("B", "p.dag"),
+                    (Refuse, _, _, _) => RefusalNaming("B", "p.dag", "outside", "MODULE"),
+                    (FirstRootWins, "outside", _, _) => AdmittedUnder("outside", "MODULE"),
+                    (FirstRootWins, _, _, _) => AdmittedUnder("B", "p.dag"),
+                };
+                rows.push((policy, *order, expectation));
+            }
+        }
+        rows
     }
 
     #[test]
@@ -4447,24 +4426,21 @@ mod tests {
             .expect("A/through links into the second root");
         std::os::unix::fs::symlink(&escaped, root_a.join("out"))
             .expect("A/out links out of every root");
-        let write = |dir: &Path, stem: &str| -> (String, String) {
+        let write = |dir: &Path, stem: &str| -> String {
             let module = format!("test.pfentry_{pid}_{stem}");
             fs::write(
                 dir.join(format!("{stem}.dag")),
                 format!("module {module}\n\nfn hold() -> Int {{ 1 }}\n"),
             )
             .expect("an entry the caller can name");
-            (
-                module,
-                dir.join(format!("{stem}.dag"))
-                    .to_string_lossy()
-                    .into_owned(),
-            )
+            dir.join(format!("{stem}.dag"))
+                .to_string_lossy()
+                .into_owned()
         };
-        let (_, plain) = write(&root_a, "plain");
-        let (_, unrooted) = write(&no_root, "unrooted");
-        let (_, through_b) = write(&root_b, "through_b");
-        let (_, escaping) = write(&escaped, "escaping");
+        let plain = write(&root_a, "plain");
+        let unrooted = write(&no_root, "unrooted");
+        let through_b = write(&root_b, "through_b");
+        let escaping = write(&escaped, "escaping");
         let roots = vec![
             root_a.to_string_lossy().into_owned(),
             root_b.to_string_lossy().into_owned(),
@@ -4477,37 +4453,61 @@ mod tests {
                 .map(|_| ())
                 .map_err(|refusal| refusal)
         };
-        for (what, path) in [
-            ("an entry plainly under a root", &plain),
-            ("an entry inside the workspace under no root", &unrooted),
+        let escaped_name = escaped
+            .file_name()
+            .expect("a fixture directory name")
+            .to_string_lossy()
+            .into_owned();
+        let mut mismatches: Vec<String> = Vec::new();
+        for (what, path, accepted_by_the_rule) in [
+            ("an entry plainly under a root", &plain, true),
+            (
+                "an entry inside the workspace under no root",
+                &unrooted,
+                true,
+            ),
             (
                 "an entry spelled under one root whose real directory is another root",
                 &through_b,
+                true,
+            ),
+            (
+                "an entry spelled under a root whose real directory is under no root",
+                &escaping,
+                false,
             ),
         ] {
-            settle(path).unwrap_or_else(|refusal| {
-                panic!("{what}: the caller named this file, so the entry route must accept it; it refused with {refusal}")
-            });
+            match (settle(path), accepted_by_the_rule) {
+                (Ok(()), true) => {}
+                (Err(refusal), true) => mismatches.push(format!(
+                    "{what}: the caller named this file, so the entry route must accept it; it \
+                     refused with {refusal}"
+                )),
+                (Ok(()), false) => mismatches.push(format!(
+                    "{what}: accepted, though a keyed read of the same module refuses it (its \
+                     directory lies under no root)"
+                )),
+                (Err(refusal), false) => {
+                    if !refusal.contains("escaping.dag") {
+                        mismatches.push(format!(
+                            "{what}: the refusal must name the file it refused, got {refusal}"
+                        ));
+                    }
+                    if !refusal.contains(&escaped_name) {
+                        mismatches.push(format!(
+                            "{what}: the refusal must say where the file's directory really is \
+                             ({escaped_name}), got {refusal}"
+                        ));
+                    }
+                }
+            }
         }
-        let refusal = match settle(&escaping) {
-            Ok(()) => panic!(
-                "the entry route accepted a file whose directory escapes every root: {escaping}"
-            ),
-            Err(refusal) => refusal,
-        };
         assert!(
-            refusal.contains("escaping.dag"),
-            "the refusal must name the file it refused, got {refusal}"
-        );
-        assert!(
-            refusal.contains(
-                escaped
-                    .file_name()
-                    .expect("a fixture directory name")
-                    .to_string_lossy()
-                    .as_ref()
-            ),
-            "the refusal must say where the file's directory really is, got {refusal}"
+            mismatches.is_empty(),
+            "the entry route accepts the caller's own file and refuses only the escape; {} of 4 \
+             cases differ:\n{}",
+            mismatches.len(),
+            mismatches.join("\n")
         );
         for dir in [&root_a, &root_b, &no_root, &escaped] {
             let _ = fs::remove_dir_all(dir);

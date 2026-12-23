@@ -616,13 +616,8 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_refuses_w
     assert!(!stored(&cold), "the first load resolves");
 
     let second = EntrySession::per_entry(&all);
-    let warm = load_with(
-        &second,
-        entry(),
-        &functions(),
-        Some(package.store.as_path()),
-    )
-    .expect("the store serves the same unchanged tree");
+    let warm = load_with(&second, entry(), &functions, Some(package.store.as_path()))
+        .expect("the store serves the same unchanged tree");
     assert!(
         stored(&warm),
         "containment is one decision about the located spelling, so an unchanged tree publishes and \
@@ -644,13 +639,8 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_refuses_w
     }
     std::fs::write(&referent, &body).expect("the referent's bytes return");
     let fourth = EntrySession::per_entry(&all);
-    let again = load_with(
-        &fourth,
-        entry(),
-        &functions(),
-        Some(package.store.as_path()),
-    )
-    .expect("the same unchanged tree replays warm once more");
+    let again = load_with(&fourth, entry(), &functions, Some(package.store.as_path()))
+        .expect("the same unchanged tree replays warm once more");
     assert!(stored(&again), "the replay is served by the store");
 
     let moved = tree.path().join("B-moved");
