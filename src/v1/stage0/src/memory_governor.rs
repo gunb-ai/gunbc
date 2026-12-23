@@ -35,6 +35,8 @@ use crate::extdeps_linux_cgroup_v2_memory::{
     CgroupCountResult::{CgroupCountRead, CgroupCountRefused},
 };
 use crate::gunbc_host_memory_policy as policy;
+use crate::gunbc_host_memory_stall_refusal::MemoryStallObservation;
+use crate::std_measure::millisecond;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -291,124 +293,29 @@ fn stall_count(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-/// Seed mirror of `gunbc.host.memory_stall_refusal` `MemoryStallObservation`: one windowed
-/// sample of the process's own eviction/readmission behaviour — its major-fault counter
-/// (the kernel's record of this process re-reading its own evicted pages) and its own CPU
-/// time for the same wall, beside the typed cache's own eviction and readmission counts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MemoryStallObservation {
-    pub window_wall_ms: u64,
-    pub major_faults_in_window: u64,
-    pub self_user_cpu_ms_in_window: u64,
-    pub cache_evictions_in_window: u64,
-    pub cache_readmissions_in_window: u64,
-}
-
-/// Seed mirror of `gunbc.host.memory_stall_refusal` `MemoryStallVerdict`. Three states, none
-/// conflated: an open window is not evidence in either direction, a computable window with
-/// the fault counter flat is progress however slow the arithmetic (time enters only as the
-/// rate's denominator — never a refusal condition), and a computable window over the line
-/// is the refusal, carrying the whole observation so the diagnostic names what was seen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MemoryStallVerdict {
-    StallWindowOpen {
-        window_wall_ms: u64,
-        minimum_wall_ms: u64,
-    },
-    ProgressUnderMemoryAdmissible {
-        major_faults_per_minute: u64,
-        self_cpu_share_basis_points: u64,
-    },
-    StallRefusedPageThrash {
-        major_faults_per_minute: u64,
-        threshold_per_minute: u64,
-        self_cpu_share_basis_points: u64,
-        cpu_share_floor_basis_points: u64,
-        observation: MemoryStallObservation,
-    },
-}
-
-/// Mirror of `memory_stall_major_faults_per_minute`. Callers reach it through
-/// `memory_stall_verdict`, which guards the zero-wall window behind `StallWindowOpen`.
-pub fn memory_stall_major_faults_per_minute(o: &MemoryStallObservation) -> u64 {
-    o.major_faults_in_window.saturating_mul(60000) / o.window_wall_ms.max(1)
-}
-
-/// Mirror of `memory_stall_self_cpu_share` — the progress half of the conjunction, in
-/// basis points of the window's wall (the `BasisPoint` grain of the authority row).
-pub fn memory_stall_self_cpu_share_basis_points(o: &MemoryStallObservation) -> u64 {
-    o.self_user_cpu_ms_in_window.saturating_mul(10_000) / o.window_wall_ms.max(1)
-}
-
-/// Mirror of `gunbc.host.memory_stall_refusal` `memory_stall_verdict`: the refusal is a
-/// CONJUNCTION — fault rate above its line AND the process's own CPU share of the window
-/// below its floor. Rate alone over-refuses (the CI floor runner sustains 12431 majflt/min
-/// through a CPU-bound typecheck under a memory.high reclaim throttle and completes —
-/// `memory_stall_admitted_under_pressure_receipt_note`); CPU share is what the "not
-/// computing" claim in the refusal actually measures.
-pub fn memory_stall_verdict(o: MemoryStallObservation) -> MemoryStallVerdict {
-    if policy::stall_window_open(stall_count(o.window_wall_ms)) {
-        return MemoryStallVerdict::StallWindowOpen {
-            window_wall_ms: o.window_wall_ms,
-            minimum_wall_ms: policy::stall_minimum_wall_ms() as u64,
-        };
-    }
-    let rate = memory_stall_major_faults_per_minute(&o);
-    let cpu_share_bp = memory_stall_self_cpu_share_basis_points(&o);
-    if policy::stall_is_page_thrash(stall_count(rate), stall_count(cpu_share_bp)) {
-        MemoryStallVerdict::StallRefusedPageThrash {
-            major_faults_per_minute: rate,
-            threshold_per_minute: policy::stall_faults_per_minute() as u64,
-            self_cpu_share_basis_points: cpu_share_bp,
-            cpu_share_floor_basis_points: policy::stall_cpu_floor_basis_points() as u64,
-            observation: o,
-        }
-    } else {
-        MemoryStallVerdict::ProgressUnderMemoryAdmissible {
-            major_faults_per_minute: rate,
-            self_cpu_share_basis_points: cpu_share_bp,
-        }
+/// The host seam of the stall observation. The counters are read here because this module is
+/// where the process observes itself (`self_major_faults`, `self_user_cpu_ms`, and the typed
+/// cache's own books at the call site), and they are typed into the authority's observation
+/// (`gunbc.host.memory_stall_refusal` `MemoryStallObservation`) in the same place: the
+/// u64-to-measure step happens once, where the physical grain of each counter is known
+/// (wall and CPU in whole milliseconds from proc.5 field 14 at 100 ticks/s, counters as
+/// plain counts). The rates, the verdict and the refusal prose are NOT here: they are the
+/// emitted `.dag` decision, reached through `crate::gunbc_host_memory_stall_refusal`.
+pub fn memory_stall_observation(
+    window_wall_ms: u64,
+    major_faults_in_window: u64,
+    self_user_cpu_ms_in_window: u64,
+    cache_evictions_in_window: u64,
+    cache_readmissions_in_window: u64,
+) -> MemoryStallObservation {
+    MemoryStallObservation {
+        window_wall: millisecond(stall_count(window_wall_ms)),
+        major_faults_in_window: stall_count(major_faults_in_window),
+        self_user_cpu_in_window: millisecond(stall_count(self_user_cpu_ms_in_window)),
+        cache_evictions_in_window: stall_count(cache_evictions_in_window),
+        cache_readmissions_in_window: stall_count(cache_readmissions_in_window),
     }
 }
-
-/// Mirror of `memory_stall_refusal_pressure_text`: the pressure clause of the refusal —
-/// what was observed, against what line, from which counter, and the remedy. The LOCATION
-/// half (which module, which budget and source) is composed by the consumer that holds
-/// those facts. Non-refusing verdicts render nothing: a consumer logging the clause
-/// unconditionally must not fabricate pressure prose for a window that admitted.
-pub fn memory_stall_refusal_pressure_text(v: &MemoryStallVerdict) -> String {
-    match v {
-        MemoryStallVerdict::StallWindowOpen { .. }
-        | MemoryStallVerdict::ProgressUnderMemoryAdmissible { .. } => String::new(),
-        MemoryStallVerdict::StallRefusedPageThrash {
-            major_faults_per_minute,
-            threshold_per_minute,
-            self_cpu_share_basis_points,
-            cpu_share_floor_basis_points,
-            observation,
-        } => format!(
-            "MemoryStallRefusedPageThrash: this process refaulted its own evicted pages at \
-             {major_faults_per_minute} major faults/minute while computing for only \
-             {}% of the wall, over the last {} ms ({} major faults; \
-             rate line {threshold_per_minute}/minute, CPU-share floor \
-             {}%; source /proc/self/stat majflt and utime; \
-             typed-cache evictions in window {}, readmissions {}). The wall clock is being \
-             spent re-reading resident pages the kernel evicted, not computing: the machine \
-             underneath cannot deliver the admitted budget beside its own page cache, and \
-             with swap disabled this treadmill holds indefinitely instead of failing. \
-             Refusing rather than holding. Remedy: run where the admitted budget is \
-             genuinely available (a larger runner), or scope the compile with --entry to a \
-             smaller closure.",
-            self_cpu_share_basis_points / 100,
-            observation.window_wall_ms,
-            observation.major_faults_in_window,
-            cpu_share_floor_basis_points / 100,
-            observation.cache_evictions_in_window,
-            observation.cache_readmissions_in_window,
-        ),
-    }
-}
-
 /// This process's cumulative major-fault count — `/proc/self/stat` majflt, proc.5 field 12
 /// (index 9 after the comm field, whose parentheses force the split on the LAST `)` —
 /// the same parse discipline as `v1_rt::trace_process_tree_cpu_ms`). `None` where the file
@@ -913,6 +820,10 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gunbc_host_memory_stall_refusal::{
+        memory_stall_refusal_pressure_text, memory_stall_verdict, MemoryStallVerdict,
+    };
+    use crate::std_measure::{basis_point, events_per_minute};
 
     /// THE DISCRIMINATING RED for the 2026-08-30 BuildBuddy SIGKILL: every observation absent
     /// — what that runner presents, `/proc/self/cgroup` reading `0::/` with no `memory.max` or
@@ -1532,22 +1443,18 @@ mod tests {
     #[test]
     #[allow(non_snake_case)]
     fn RED_a_treadmill_window_refuses_and_names_the_pressure() {
-        let verdict = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: 120_000,
-            major_faults_in_window: 120_000,
-            self_user_cpu_ms_in_window: 4_800,
-            cache_evictions_in_window: 4_213,
-            cache_readmissions_in_window: 388,
-        });
+        let verdict = memory_stall_verdict(memory_stall_observation(
+            120_000, 120_000, 4_800, 4_213, 388,
+        ));
         assert!(matches!(
             verdict,
             MemoryStallVerdict::StallRefusedPageThrash {
-                major_faults_per_minute: 60_000,
-                self_cpu_share_basis_points: 400,
+                major_fault_rate: rate,
+                self_cpu_share: share,
                 ..
-            }
+            } if rate == events_per_minute(60_000) && share == basis_point(400)
         ));
-        let text = memory_stall_refusal_pressure_text(&verdict);
+        let text = memory_stall_refusal_pressure_text(verdict.clone());
         assert!(text.contains("MemoryStallRefusedPageThrash"), "{text}");
         assert!(text.contains("/proc/self/stat"), "{text}");
         assert!(text.contains("--entry"), "{text}");
@@ -1562,18 +1469,13 @@ mod tests {
     /// crowded runner.
     #[test]
     fn the_ci_runner_progressing_under_pressure_specimen_is_admitted() {
-        let verdict = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: 788_140,
-            major_faults_in_window: 163_296,
-            self_user_cpu_ms_in_window: 552_000,
-            cache_evictions_in_window: 0,
-            cache_readmissions_in_window: 0,
-        });
+        let verdict =
+            memory_stall_verdict(memory_stall_observation(788_140, 163_296, 552_000, 0, 0));
         assert_eq!(
             verdict,
             MemoryStallVerdict::ProgressUnderMemoryAdmissible {
-                major_faults_per_minute: 12_431,
-                self_cpu_share_basis_points: 7003,
+                major_fault_rate: events_per_minute(12_431),
+                self_cpu_share: basis_point(7003),
             }
         );
     }
@@ -1587,31 +1489,25 @@ mod tests {
     /// prose.
     #[test]
     fn a_slow_but_progressing_resolve_is_admitted_however_long_it_runs() {
-        let slow = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: 3_600_000,
-            major_faults_in_window: 60,
-            self_user_cpu_ms_in_window: 3_200_000,
-            cache_evictions_in_window: 0,
-            cache_readmissions_in_window: 0,
-        });
+        let slow = memory_stall_verdict(memory_stall_observation(3_600_000, 60, 3_200_000, 0, 0));
         assert_eq!(
             slow,
             MemoryStallVerdict::ProgressUnderMemoryAdmissible {
-                major_faults_per_minute: 1,
-                self_cpu_share_basis_points: 8888,
+                major_fault_rate: events_per_minute(1),
+                self_cpu_share: basis_point(8888),
             }
         );
-        assert_eq!(memory_stall_refusal_pressure_text(&slow), "");
+        assert_eq!(memory_stall_refusal_pressure_text(slow.clone()), "");
 
-        let burst = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: policy::stall_minimum_wall_ms() as u64 - 1,
-            major_faults_in_window: 1_000_000,
-            self_user_cpu_ms_in_window: 0,
-            cache_evictions_in_window: 0,
-            cache_readmissions_in_window: 0,
-        });
+        let burst = memory_stall_verdict(memory_stall_observation(
+            policy::stall_minimum_wall_ms() as u64 - 1,
+            1_000_000,
+            0,
+            0,
+            0,
+        ));
         assert!(matches!(burst, MemoryStallVerdict::StallWindowOpen { .. }));
-        assert_eq!(memory_stall_refusal_pressure_text(&burst), "");
+        assert_eq!(memory_stall_refusal_pressure_text(burst.clone()), "");
     }
 
     /// Tight at BOTH declared lines: with CPU share pinned to zero, a fault count at the
@@ -1619,46 +1515,46 @@ mod tests {
     /// CPU share at the floor admits and one point under refuses.
     #[test]
     fn the_refusal_is_tight_at_both_declared_lines() {
-        let at_rate_line = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: 60_000,
-            major_faults_in_window: policy::stall_faults_per_minute() as u64,
-            self_user_cpu_ms_in_window: 0,
-            cache_evictions_in_window: 0,
-            cache_readmissions_in_window: 0,
-        });
+        let at_rate_line = memory_stall_verdict(memory_stall_observation(
+            60_000,
+            policy::stall_faults_per_minute() as u64,
+            0,
+            0,
+            0,
+        ));
         assert!(matches!(
             at_rate_line,
             MemoryStallVerdict::ProgressUnderMemoryAdmissible { .. }
         ));
-        let over_rate_line = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: 60_000,
-            major_faults_in_window: policy::stall_faults_per_minute() as u64 + 1,
-            self_user_cpu_ms_in_window: 0,
-            cache_evictions_in_window: 0,
-            cache_readmissions_in_window: 0,
-        });
+        let over_rate_line = memory_stall_verdict(memory_stall_observation(
+            60_000,
+            policy::stall_faults_per_minute() as u64 + 1,
+            0,
+            0,
+            0,
+        ));
         assert!(matches!(
             over_rate_line,
             MemoryStallVerdict::StallRefusedPageThrash { .. }
         ));
-        let at_cpu_floor = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: 100_000,
-            major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10,
-            cache_evictions_in_window: 0,
-            cache_readmissions_in_window: 0,
-        });
+        let at_cpu_floor = memory_stall_verdict(memory_stall_observation(
+            100_000,
+            100_000,
+            policy::stall_cpu_floor_basis_points() as u64 * 10,
+            0,
+            0,
+        ));
         assert!(matches!(
             at_cpu_floor,
             MemoryStallVerdict::ProgressUnderMemoryAdmissible { .. }
         ));
-        let under_cpu_floor = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: 100_000,
-            major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10 - 10,
-            cache_evictions_in_window: 0,
-            cache_readmissions_in_window: 0,
-        });
+        let under_cpu_floor = memory_stall_verdict(memory_stall_observation(
+            100_000,
+            100_000,
+            policy::stall_cpu_floor_basis_points() as u64 * 10 - 10,
+            0,
+            0,
+        ));
         assert!(matches!(
             under_cpu_floor,
             MemoryStallVerdict::StallRefusedPageThrash { .. }

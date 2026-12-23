@@ -8867,16 +8867,16 @@ fn memory_stall_check(index: &MultiEntryIndex, mod_name: &str) -> Result<(), Str
         });
         return Ok(());
     };
-    let observation = crate::memory_governor::MemoryStallObservation {
-        window_wall_ms: start.started.elapsed().as_millis() as u64,
-        major_faults_in_window: now_faults.saturating_sub(start.major_faults),
-        self_user_cpu_ms_in_window: now_cpu_ms.saturating_sub(start.self_user_cpu_ms),
-        cache_evictions_in_window: evictions.saturating_sub(start.cache_evictions),
-        cache_readmissions_in_window: readmissions.saturating_sub(start.cache_readmissions),
-    };
-    match crate::memory_governor::memory_stall_verdict(observation) {
-        crate::memory_governor::MemoryStallVerdict::StallWindowOpen { .. } => Ok(()),
-        crate::memory_governor::MemoryStallVerdict::ProgressUnderMemoryAdmissible { .. } => {
+    let observation = crate::memory_governor::memory_stall_observation(
+        start.started.elapsed().as_millis() as u64,
+        now_faults.saturating_sub(start.major_faults),
+        now_cpu_ms.saturating_sub(start.self_user_cpu_ms),
+        evictions.saturating_sub(start.cache_evictions),
+        readmissions.saturating_sub(start.cache_readmissions),
+    );
+    match crate::gunbc_host_memory_stall_refusal::memory_stall_verdict(observation) {
+        crate::gunbc_host_memory_stall_refusal::MemoryStallVerdict::StallWindowOpen { .. } => Ok(()),
+        crate::gunbc_host_memory_stall_refusal::MemoryStallVerdict::ProgressUnderMemoryAdmissible { .. } => {
             *window = Some(MemoryStallWindowStart {
                 started: std::time::Instant::now(),
                 major_faults: now_faults,
@@ -8886,12 +8886,12 @@ fn memory_stall_check(index: &MultiEntryIndex, mod_name: &str) -> Result<(), Str
             });
             Ok(())
         }
-        refusal @ crate::memory_governor::MemoryStallVerdict::StallRefusedPageThrash { .. } => {
+        refusal @ crate::gunbc_host_memory_stall_refusal::MemoryStallVerdict::StallRefusedPageThrash { .. } => {
             let (budget, source) = crate::memory_governor::read_host_budget_bytes();
             Err(format!(
                 "{} (while typechecking module '{mod_name}'; admitted budget={} bytes, \
                  source={source})",
-                crate::memory_governor::memory_stall_refusal_pressure_text(&refusal),
+                crate::gunbc_host_memory_stall_refusal::memory_stall_refusal_pressure_text(refusal.clone()),
                 budget
                     .map(|b| b.to_string())
                     .unwrap_or_else(|| "unreadable".into()),
