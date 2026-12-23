@@ -455,7 +455,7 @@ fn emit_format_expression(target: v1.compiler.artifact.RenderTarget, parts: List
           if has_interp_parts { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
         FormatArg { arg_expr: _ } => ph
       }) |> join(separator: "")
-      let args = parts |> map(p => match p { FormatArg { arg_expr: a } => a  FormatText { text: _ } => "" })
+      let args = parts |> flat_map(p => match p { FormatArg { arg_expr: a } => [a]  FormatText { text: _ } => [] })
       if has_interp_parts {
         let args_str = args |> join(separator: ", ")
         v1.compiler.emit_core_support.apply_type_template2(template: interp.format_template, arg0: fmt_str, arg1: args_str)
