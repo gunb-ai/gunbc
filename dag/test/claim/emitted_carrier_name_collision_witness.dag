@@ -3,9 +3,9 @@ module test.claim.emitted_carrier_name_collision_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data self_named_coproduct_source: std.types.String = "module esc.probe\n\ntype Running\n  = Running\n  | Finished\n\nfn is_running(state: Running) -> Bool {\n  match state {\n    Running {} => true\n    Finished {} => false\n  }\n}\n"
+data self_named_coproduct_source: String = "module esc.probe\n\ntype Running\n  = Running\n  | Finished\n\nfn is_running(state: Running) -> Bool {\n  match state {\n    Running {} => true\n    Finished {} => false\n  }\n}\n"
 
-data arm_names_service_source: std.types.String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\nservice Ready {\n  operation Go {\n    input { path: String }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
+data arm_names_service_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\nservice Ready {\n  operation Go {\n    input { path: String }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
 
 fn self_named_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", self_named_coproduct_source)], "esc/probe.dag")
@@ -29,7 +29,7 @@ test fn an_arm_naming_a_service_of_the_same_module_is_refused_by_the_emitted_sym
   ])
 }
 
-data carrier_alone_source: std.types.String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n"
+data carrier_alone_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n"
 
 fn carrier_alone_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", carrier_alone_source)], "esc/probe.dag")
@@ -43,7 +43,7 @@ test fn the_carrier_a_foreign_named_arm_owes_is_claimed_by_the_fold() -> gunbc.i
   ])
 }
 
-data twin_arm_source: std.types.String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\ntype Gate\n  = Ready\n  | Locked\n"
+data twin_arm_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\ntype Gate\n  = Ready\n  | Locked\n"
 
 fn twin_arm_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", twin_arm_source)], "esc/probe.dag")
