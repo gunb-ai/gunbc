@@ -18,12 +18,12 @@ data w_x86_unmeasured_row: gunbc.compute.restricted_compile_time_rule.Restricted
 
 data w_x86_unmeasured_table: std.types.List<gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow> = [w_aarch64_row, w_x86_unmeasured_row]
 
-data w_aarch64_cutover: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_srv3]
+data w_aarch64_cutover: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a]
 
 data w_unclassified_host: product.host_identity.HostIdentity = "witness-host-the-executor-class-does-not-classify"
 
 test fn each_host_stands_on_its_own_architectures_work() -> Bool {
-  let aarch64 = all([gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_srv3], h => match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: h) {
+  let aarch64 = all([gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a], h => match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: h) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasured { host: _, architecture, build, setup } => architecture == extdeps.toolchain.types.Aarch64 && build.cycles == gunbc.compute.restricted_compile_time_rule.restricted_compile_build_work.cycles && setup.cycles == gunbc.compute.restricted_compile_time_rule.restricted_compile_setup_work.cycles
     _ => false
   })
@@ -46,11 +46,11 @@ test fn an_architecture_without_exactly_one_row_is_not_timed() -> Bool {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostWorkUndeclared { host: _, reason } => std.algebra.string_contains(s: reason, pattern: "no work row is declared for X86_64")
     _ => false
   }
-  let twice = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work_in(table: [w_aarch64_row, w_aarch64_row], host: gunbc.fleet.fleet_host_identity.operator_host_srv4, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)) {
+  let twice = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work_in(table: [w_aarch64_row, w_aarch64_row], host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostWorkUndeclared { host: _, reason } => std.algebra.string_contains(s: reason, pattern: "two work rows are declared for")
     _ => false
   }
-  let once = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work_in(table: [w_aarch64_row], host: gunbc.fleet.fleet_host_identity.operator_host_srv4, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)) {
+  let once = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work_in(table: [w_aarch64_row], host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => true
     _ => false
   }
@@ -58,15 +58,15 @@ test fn an_architecture_without_exactly_one_row_is_not_timed() -> Bool {
 }
 
 test fn an_unmeasured_host_on_the_cutover_row_refuses_the_client_ceiling() -> Bool {
-  let last = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7]) {
+  let last = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7]) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsUnmeasured { host, architecture, read_obligation: _ } => host as String == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String && architecture == extdeps.toolchain.types.X86_64
     _ => false
   }
-  let first = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_srv4]) {
+  let first = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_ab7230]) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsUnmeasured { host: _, architecture: _, read_obligation: _ } => true
     _ => false
   }
-  let said = match gunbc.compute.restricted_compile_time_rule.restricted_compile_seconds_refusal(name: "the client request ceiling", derived: gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7])) {
+  let said = match gunbc.compute.restricted_compile_time_rule.restricted_compile_seconds_refusal(name: "the client request ceiling", derived: gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: w_x86_unmeasured_table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7])) {
     std.optional.Present { value: r } => std.algebra.string_contains(s: r, pattern: "is X86_64, whose build work is unmeasured")
     std.optional.Absent => false
   }
@@ -103,11 +103,11 @@ test fn a_measured_x86_64_is_timed_on_its_own_work_and_clock() -> Bool {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 400
     _ => false
   }
-  let srv4 = match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for(table: table, intended: intended, host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  let srv4 = match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for(table: table, intended: intended, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932
     _ => false
   }
-  let request = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_srv4]) {
+  let request = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds_over(table: table, cutover: [gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_ab7230]) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135
     _ => false
   }
@@ -124,11 +124,11 @@ fn w_windowed(windows: std.types.List<gunbc.compute.restricted_compile_time_rule
 
 test fn a_time_window_above_the_lease_maximum_refuses_and_one_at_it_is_granted() -> Bool {
   let max = gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()
-  let over = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, command_seconds: max + 1)], host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  let over = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, command_seconds: max + 1)], host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesRefused { reason } => std.algebra.string_contains(s: reason, pattern: "outside the lease-derived per-command maximum")
     _ => false
   }
-  let at = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, command_seconds: max)], host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  let at = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, command_seconds: max)], host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => (times.command_seconds as Int) == max
     _ => false
   }
@@ -136,11 +136,11 @@ test fn a_time_window_above_the_lease_maximum_refuses_and_one_at_it_is_granted()
 }
 
 test fn a_window_hosts_client_ceiling_covers_three_window_commands_after_setup() -> Bool {
-  let supplied = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, command_seconds: 2000)], host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  let supplied = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, command_seconds: 2000)], host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => times.command_seconds == 2000 && std.measure.second_count(s: times.leg_ceiling) == 1203 + 3 * 2000
     _ => false
   }
-  let real = all([gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_c7692b], h => match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: h) {
+  let real = all([gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_c7692b], h => match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: h) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } =>
       (times.command_seconds as Int) == gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_window_command_seconds
         && (std.measure.second_count(s: times.leg_ceiling) as Int) >= 3 * gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_window_command_seconds
@@ -150,11 +150,11 @@ test fn a_window_hosts_client_ceiling_covers_three_window_commands_after_setup()
 }
 
 test fn a_host_without_a_time_window_keeps_its_clock_derived_times() -> Bool {
-  let elsewhere = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, command_seconds: 2320)], host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  let elsewhere = match w_windowed(windows: [w_window(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, command_seconds: 2320)], host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => times.command_seconds == 932 && std.measure.second_count(s: times.leg_ceiling) == 2135
     _ => false
   }
-  let none_at_all = match w_windowed(windows: [], host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  let none_at_all = match w_windowed(windows: [], host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => times.command_seconds == 932 && std.measure.second_count(s: times.leg_ceiling) == 2135
     _ => false
   }

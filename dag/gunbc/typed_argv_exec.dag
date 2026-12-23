@@ -2,7 +2,7 @@ module gunbc.typed_argv_exec
 
 type TypedArgvExecOutcome =
   | TypedArgvExecConverged { result: extdeps.ssh.session.SshSessionExecResult }
-  | TypedArgvExecOverran { deadline: Second }
+  | TypedArgvExecOverran { deadline: std.measure.Second }
   | TypedArgvExecRefused { reason: String }
 
 fn typed_argv_shell_safe_refusal_token(token: String) -> String? {
@@ -207,7 +207,7 @@ fn typed_argv_exec_over_fleet_ssh_posix(
   }
 }
 
-fn typed_argv_exec_overran_reason(leg_hint: String, deadline: Second) -> String {
+fn typed_argv_exec_overran_reason(leg_hint: String, deadline: std.measure.Second) -> String {
   concat(
     concat(
       concat(leg_hint, concat(" leg overran its ", std.integer.int_to_decimal_string(value: std.measure.second_count(s: deadline)))),

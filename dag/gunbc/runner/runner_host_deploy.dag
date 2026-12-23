@@ -69,10 +69,10 @@ fn legacy_runner_install_spec(host: product.host_identity.HostIdentity, address:
   runner_install_spec(host: host, endpoint: address, login: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name, principal: legacy_root_listener_principal)
 }
 
-data srv1_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, address: gunbc.fleet.fleet_intent_network.srv1_host_lan_endpoint.address)
-data srv2_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, address: gunbc.fleet.fleet_intent_network.srv2_host_lan_endpoint.address)
-data srv3_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, address: gunbc.fleet.fleet_intent_network.srv3_host_lan_endpoint.address)
-data srv4_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, address: "192.168.1.196")
+data srv1_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, address: gunbc.fleet.fleet_intent_network.srv1_host_lan_endpoint.address)
+data srv2_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, address: gunbc.fleet.fleet_intent_network.srv2_host_lan_endpoint.address)
+data srv3_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, address: gunbc.fleet.fleet_intent_network.srv3_host_lan_endpoint.address)
+data srv4_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, address: "192.168.1.196")
 
 type RunnerHostDeployAdmission
   = RunnerHostDeployAdmitted { deploy: RunnerHostDeploy }
@@ -195,7 +195,7 @@ fn runner_host_spec_rows() -> std.types.List<RunnerHostSpec> {
   )
 }
 
-data runner_job_user_session_hosts: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_srv4]
+data runner_job_user_session_hosts: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_ab7230]
 
 fn runner_job_user_session_on(host: product.host_identity.HostIdentity) -> Bool {
   any(runner_job_user_session_hosts, h => (h as String) == (host as String))
@@ -250,7 +250,7 @@ type RunnerHostGpuContainerToolchainRow {
 
 data runner_host_gpu_container_toolchain_rows: std.types.List<RunnerHostGpuContainerToolchainRow> = [
   RunnerHostGpuContainerToolchainRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     toolchain: GpuContainerToolchainDesired {
       repo: extdeps.container.nvidia_container_toolkit.nvidia_container_toolkit_apt_repo_stable,
       docker_repo: extdeps.container.docker_ce.docker_ce_apt_repo_noble_arm64,
@@ -258,7 +258,7 @@ data runner_host_gpu_container_toolchain_rows: std.types.List<RunnerHostGpuConta
     },
   },
   RunnerHostGpuContainerToolchainRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     toolchain: GpuContainerToolchainDesired {
       repo: extdeps.container.nvidia_container_toolkit.nvidia_container_toolkit_apt_repo_stable,
       docker_repo: extdeps.container.docker_ce.docker_ce_apt_repo_noble_arm64,
@@ -266,11 +266,11 @@ data runner_host_gpu_container_toolchain_rows: std.types.List<RunnerHostGpuConta
     },
   },
   RunnerHostGpuContainerToolchainRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     toolchain: GpuContainerToolchainUnmeasured { },
   },
   RunnerHostGpuContainerToolchainRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     toolchain: GpuContainerToolchainUnmeasured { },
   },
 ]
@@ -448,21 +448,21 @@ type RunnerHostSubordinateIdsResolution
 
 data runner_host_subordinate_id_rows: std.types.List<RunnerHostSubordinateIdRow> = [
   RunnerHostSubordinateIdRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     ids: SubordinateIdsRowDeclared { ids: RunnerHostSubordinateIds {
       job_user_first: 100000, job_user_count: 65536,
       displaceable: "briansrls" as std.types.NonEmptyStr, displacee_regrant_first: 362144,
     } },
   },
   RunnerHostSubordinateIdRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     ids: SubordinateIdsRowDeclared { ids: RunnerHostSubordinateIds {
       job_user_first: 100000, job_user_count: 65536,
       displaceable: "ubuntu" as std.types.NonEmptyStr, displacee_regrant_first: 231072,
     } },
   },
-  RunnerHostSubordinateIdRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, ids: SubordinateIdsRowUnmeasured {} },
-  RunnerHostSubordinateIdRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, ids: SubordinateIdsRowUnmeasured {} },
+  RunnerHostSubordinateIdRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, ids: SubordinateIdsRowUnmeasured {} },
+  RunnerHostSubordinateIdRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, ids: SubordinateIdsRowUnmeasured {} },
 ]
 
 data runner_host_subordinate_id_row_count_bound: Int = 8

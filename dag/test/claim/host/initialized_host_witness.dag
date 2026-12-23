@@ -11,7 +11,7 @@ fn mtcollins1_fleet_transport() -> gunbc.host.host_effect.HostEffectTransport? {
   match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
     std.optional.Absent => none
     std.optional.Present { value: ctx } =>
-      match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => none
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => std.optional.Present { value: gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: t, context: ctx } }
       }
@@ -67,17 +67,17 @@ fn boot_read(stdout: String) -> gunbc.host.host_operation_exec.HostOperationOutc
 test fn mtcollins1_s_route_yields_an_initialized_host_with_its_own_facts() -> Bool {
   match gunbc.host.initialized_host.initialized_host_over(binding: mtcollins1_binding(presented_matches: true), running: mtcollins1_running_os(), read: boot_read(stdout: concat(captured_boot, "\n"))) {
     gunbc.host.initialized_host.HostInitialized { host: h } =>
-      product.host_identity.host_identity_eq(a: gunbc.host.initialized_host.initialized_host_identity(host: h), b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+      product.host_identity.host_identity_eq(a: gunbc.host.initialized_host.initialized_host_identity(host: h), b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
         && gunbc.host.initialized_host.initialized_host_reach(host: h) == gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address
         && (match gunbc.host.initialized_host.initialized_host_os(host: h).running { gunbc.host.running_os.RunningDeliveredArtifact { digest: d } => (d as String) == (gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_medium.digest as String) })
         && (gunbc.host.initialized_host.initialized_host_os(host: h).boot.boot_id as String) == captured_boot
-        && (match mtcollins1_running_os() { gunbc.host.running_os.RunningOsObserved { running: _, observed_host: o, observed_on: _ } => product.host_identity.host_identity_eq(a: o, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)  _ => false })
+        && (match mtcollins1_running_os() { gunbc.host.running_os.RunningOsObserved { running: _, observed_host: o, observed_on: _ } => product.host_identity.host_identity_eq(a: o, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)  _ => false })
     gunbc.host.initialized_host.HostNotInitialized { refusal: _ } => false
   }
 }
 
 test fn a_host_with_no_pinned_key_is_refused_before_any_effect() -> Bool {
-  match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, attempt_raw: "witness", running: mtcollins1_running_os(), host_key: none) {
+  match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, attempt_raw: "witness", running: mtcollins1_running_os(), host_key: none) {
     gunbc.host.initialized_host.HostNotInitialized { refusal: gunbc.host.initialized_host.InitializedHostUntrusted { cause: c } } =>
       std.algebra.string_contains(s: c, pattern: "no per-boot host-key pin for mtcollins1") && std.algebra.string_contains(s: c, pattern: "nothing contacted")
     _ => false
@@ -87,7 +87,7 @@ test fn a_host_with_no_pinned_key_is_refused_before_any_effect() -> Bool {
 test fn initialization_refuses_a_pin_from_another_boot_before_any_effect() -> Bool {
   match mtcollins1_host_key_on_later_boot() {
     std.optional.Absent => false
-    std.optional.Present { value: k } => match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, attempt_raw: "witness", running: mtcollins1_running_os(), host_key: (std.optional.Present { value: k })) {
+    std.optional.Present { value: k } => match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, attempt_raw: "witness", running: mtcollins1_running_os(), host_key: (std.optional.Present { value: k })) {
       gunbc.host.initialized_host.HostNotInitialized { refusal: gunbc.host.initialized_host.InitializedHostUntrusted { cause: c } } =>
         std.algebra.string_contains(s: c, pattern: concat("the pin was printed at boot ", later_boot)) && std.algebra.string_contains(s: c, pattern: concat("not boot ", captured_boot))
       _ => false
@@ -98,7 +98,7 @@ test fn initialization_refuses_a_pin_from_another_boot_before_any_effect() -> Bo
 test fn a_pin_of_the_observed_boot_reaches_the_operators_go_and_contacts_nothing() -> Bool {
   match mtcollins1_host_key() {
     std.optional.Absent => false
-    std.optional.Present { value: k } => (k.boot_id as String) == captured_boot && match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, attempt_raw: "witness", running: mtcollins1_running_os(), host_key: (std.optional.Present { value: k })) {
+    std.optional.Present { value: k } => (k.boot_id as String) == captured_boot && match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, attempt_raw: "witness", running: mtcollins1_running_os(), host_key: (std.optional.Present { value: k })) {
       gunbc.host.initialized_host.HostNotInitialized { refusal: gunbc.host.initialized_host.InitializedHostUntrusted { cause: c } } =>
         std.algebra.string_contains(s: c, pattern: "GATED") && std.algebra.string_contains(s: c, pattern: "nothing contacted")
       _ => false
@@ -107,7 +107,7 @@ test fn a_pin_of_the_observed_boot_reaches_the_operators_go_and_contacts_nothing
 }
 
 test fn an_unobserved_running_os_is_refused_before_any_effect() -> Bool {
-  match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, attempt_raw: "witness", running: (gunbc.host.running_os.RunningOsUnobserved { cause: "supplied" }), host_key: mtcollins1_host_key()) {
+  match gunbc.host.initialized_host.initialized_host_live(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, attempt_raw: "witness", running: (gunbc.host.running_os.RunningOsUnobserved { cause: "supplied" }), host_key: mtcollins1_host_key()) {
     gunbc.host.initialized_host.HostNotInitialized { refusal: gunbc.host.initialized_host.InitializedHostRunningOsUnobserved { cause: c } } => c == "supplied"
     _ => false
   }
@@ -137,7 +137,7 @@ test fn a_host_that_rebooted_after_its_readback_is_not_initialized() -> Bool {
 
 fn running_os_of_another_host() -> gunbc.host.running_os.RunningOsReading {
   match mtcollins1_running_os() {
-    gunbc.host.running_os.RunningOsObserved { running: r, observed_host: _, observed_on: seen } => gunbc.host.running_os.RunningOsObserved { running: r, observed_host: gunbc.fleet.fleet_host_identity.operator_host_mtjade1, observed_on: seen }
+    gunbc.host.running_os.RunningOsObserved { running: r, observed_host: _, observed_on: seen } => gunbc.host.running_os.RunningOsObserved { running: r, observed_host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, observed_on: seen }
     other => other
   }
 }
@@ -145,7 +145,7 @@ fn running_os_of_another_host() -> gunbc.host.running_os.RunningOsReading {
 test fn a_reading_of_another_host_with_the_same_boot_id_is_not_initialized() -> Bool {
   match gunbc.host.initialized_host.initialized_host_over(binding: mtcollins1_binding(presented_matches: true), running: running_os_of_another_host(), read: boot_read(stdout: captured_boot)) {
     gunbc.host.initialized_host.HostNotInitialized { refusal: gunbc.host.initialized_host.InitializedHostReadingOfAnotherHost { observed_host: o, bound_host: h } } =>
-      product.host_identity.host_identity_eq(a: o, b: gunbc.fleet.fleet_host_identity.operator_host_mtjade1) && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+      product.host_identity.host_identity_eq(a: o, b: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
     _ => false
   }
 }
