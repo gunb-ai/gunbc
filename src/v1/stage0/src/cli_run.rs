@@ -5723,6 +5723,12 @@ impl CompileSubject {
     }
 }
 
+/// The target `gunbc compile` emits when the request names none and compiles on this host
+/// (`gunbc.cli_dispatch_surface` `--target`: "Unnamed: rust here"). A remote check emits dag
+/// instead, the served unit's own target; this is the one place the local default is spelled, read
+/// by the seed's compile kernel and by the candidate compile host the seed emits.
+pub const COMPILE_TARGET_WHEN_UNNAMED: &str = "rust";
+
 /// One compile, fully described by its inputs. Held as a struct rather than passed as four
 /// positional arguments because the required phase and the CLI must be able to be shown to
 /// hand the transaction the SAME request, and a comparison of four call sites' arguments is
@@ -11083,6 +11089,11 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                     }
                     stack.push(path);
                 } else if path.extension().map(|ext| ext == "dag").unwrap_or(false) {
+                    if path.strip_prefix(workspace).ok()
+                        == Some(Path::new(namespace_baseline::DUPLICATE_ARM_FIXTURE))
+                    {
+                        continue;
+                    }
                     here.push(path);
                 }
             }

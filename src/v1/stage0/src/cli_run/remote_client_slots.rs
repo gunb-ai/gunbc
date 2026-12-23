@@ -659,7 +659,7 @@ pub(crate) fn remote_identity_file_from_env(
     }
 }
 
-/// Run `operation` (`"test"`) for `target` on a remote-build serving host in-process, through the
+/// Run `operation` (`"test"` or `"compile"`) for `target` on a remote-build serving host in-process, through the
 /// remote client's own entry, with `host` as its pin (empty: the client walks the roster). The pin
 /// is read by the client (`gunbc.compute.remote_build` `remote_build_host_pin`), never here.
 /// The program the remote client runs: one entry function, read from the running binary's own
@@ -750,7 +750,7 @@ pub fn try_remote_dag_operation(
     let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
         return refused(RemoteClientUnavailable::SeedIdentityUnbound);
     };
-    let _remote_client_slots = match admit_remote_client("gunbc test (remote)") {
+    let _remote_client_slots = match admit_remote_client(&format!("gunbc {operation} (remote)")) {
         Ok(slots) => slots,
         Err(detail) => return refused(RemoteClientUnavailable::ClientSlotRefused { detail }),
     };

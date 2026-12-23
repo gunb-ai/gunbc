@@ -163,7 +163,7 @@ fn known_host(host: product.host_identity.HostIdentity, psu_rated: std.nat.Nat, 
     host: host,
     psu: gunbc.fleet.host_power_constraints.PsuCatalogued {
       component: join(["fixture-psu-", host as String], "") as product.placement_supply.PhysicalAssetIdentity,
-      catalog: extdeps.power.types.PowerSupplyCatalogRow { model: "FIXTURE" as std.types.NonEmptyStr, manufacturer: extdeps.vendor.asrock.asrock, rated_output: std.measure.watt(count: psu_rated), efficiency: extdeps.power.eighty_plus.Gold },
+      catalog: extdeps.power.types.PowerSupplyCatalogRow { model: "FIXTURE" as std.types.NonEmptyStr, manufacturer: extdeps.vendor.asrock.asrock, rated_output: std.measure.watt(count: psu_rated), efficiency_certifications: [extdeps.power.types.EightyPlusCertified { level: extdeps.power.eighty_plus.Gold }] },
       catalog_source: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_psu"),
       efficiency_floor: gunbc.fleet.host_power_constraints.EfficiencyFloorStated { floor: std.measure.percent(count: 90), standing: extdeps.external_authority.CitedToAuthority { authority: fixture_authority } },
     },
@@ -314,7 +314,7 @@ fn supplied_row(host: product.host_identity.HostIdentity, psu_rated: std.nat.Nat
     host: host,
     psu: gunbc.fleet.host_power_constraints.PsuCatalogued {
       component: join(["fixture-psu-", host as String], "") as product.placement_supply.PhysicalAssetIdentity,
-      catalog: extdeps.power.types.PowerSupplyCatalogRow { model: "FIXTURE" as std.types.NonEmptyStr, manufacturer: extdeps.vendor.asrock.asrock, rated_output: std.measure.watt(count: psu_rated), efficiency: extdeps.power.eighty_plus.Gold },
+      catalog: extdeps.power.types.PowerSupplyCatalogRow { model: "FIXTURE" as std.types.NonEmptyStr, manufacturer: extdeps.vendor.asrock.asrock, rated_output: std.measure.watt(count: psu_rated), efficiency_certifications: [extdeps.power.types.EightyPlusCertified { level: extdeps.power.eighty_plus.Gold }] },
       catalog_source: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_psu"),
       efficiency_floor: gunbc.fleet.host_power_constraints.EfficiencyFloorStated { floor: std.measure.percent(count: 88), standing: extdeps.external_authority.CitedToAuthority { authority: fixture_authority } },
     },
@@ -392,8 +392,46 @@ test fn an_operator_stated_supply_citing_no_ruling_is_withheld_not_summed() -> B
 
 test fn the_real_report_lists_srv2_and_its_reads() -> Bool {
   let md = gunbc.fleet.gpu_cap_policy_derivation.fleet_gpu_cap_report_md_with(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs())
-  std.algebra.string_contains(s: md, pattern: "| srv2 | psu-srv2 (model/rating unread) |")
-    && std.algebra.string_contains(s: md, pattern: "- srv2 supply: ")
+  std.algebra.string_contains(s: md, pattern: "| srv2 | psu-srv2 = RM750e (ATX v3.1) 750 W DC; efficiency floor unread |")
+    && std.algebra.string_contains(s: md, pattern: "- srv2 supply efficiency floor: ")
+    && !std.algebra.string_contains(s: md, pattern: "psu-srv2 (model/rating unread)")
+    && !std.algebra.string_contains(s: md, pattern: "- srv2 supply: ")
     && std.algebra.string_contains(s: md, pattern: "- srv2 non-GPU draw ceiling unread")
     && std.algebra.string_contains(s: md, pattern: "| host-ba61f9 | operator-stated 1000 W DC (breaker_circuit_members_and_john_power_facts_2026_11_28), model unread; efficiency floor unread |")
+}
+
+fn certification_key(c: extdeps.power.types.PsuEfficiencyCertification) -> String {
+  match c {
+    extdeps.power.types.EightyPlusCertified { level: _ } => "80plus"
+    extdeps.power.types.CybeneticsEtaCertified { level: l, input: i, standing: s } => join([
+      match l {
+        extdeps.cybenetics.psu_efficiency.EtaDiamond => "diamond"
+        extdeps.cybenetics.psu_efficiency.EtaTitanium => "titanium"
+        extdeps.cybenetics.psu_efficiency.EtaPlatinum => "platinum"
+        extdeps.cybenetics.psu_efficiency.EtaGold => "gold"
+        extdeps.cybenetics.psu_efficiency.EtaSilver => "silver"
+        extdeps.cybenetics.psu_efficiency.EtaBronze => "bronze"
+      },
+      match i {
+        extdeps.cybenetics.psu_efficiency.EtaAt115V => "115V"
+        extdeps.cybenetics.psu_efficiency.EtaAt230V => "230V"
+        extdeps.cybenetics.psu_efficiency.EtaInputUnstated => "unstated"
+      },
+      match s {
+        extdeps.external_authority.CitedToAuthority { authority: a } => a.uri.locator as String
+        extdeps.external_authority.TranscribedUncited { read_obligation: _ } => "uncited"
+        extdeps.external_authority.ObservedByReceipt { observed: _ } => "receipt"
+      },
+    ], "|")
+  }
+}
+
+test fn the_srv2_supply_carries_its_four_cited_cybenetics_certifications() -> Bool {
+  let keys = map(extdeps.power.corsair_rm_e.corsair_rm750e_atx31_catalog.efficiency_certifications, c => certification_key(c: c))
+  keys == [
+    "gold|unstated|www.corsair.com/us/en/p/psu/cp-9020262-na/rme-series-rm750e-fully-modular-low-noise-atx-power-supply-cp-9020262-na",
+    "gold|unstated|www.corsair.com/us/en/p/psu/cp-9020295-na/rme-series-rm750e-fully-modular-low-noise-atx-power-supply-cp-9020295-na",
+    "platinum|115V|www.cybenetics.com/evaluations/psus/2625/",
+    "platinum|230V|www.cybenetics.com/evaluations/psus/2625/",
+  ]
 }
