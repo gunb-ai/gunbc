@@ -2619,12 +2619,6 @@ fn run_interpreted_serve_parity_witness(
         .unwrap_or("")
         .trim()
         .to_string();
-    // WHAT THE CANNED ARMS SAY ABOUT THE SUBJECT CASES. A canned arm starts no door, so it reads no subject
-    // from a served document: every row is the reader's own `canned_binding_rows` over this entry's subject
-    // templates, so the path each row carries is that module's `canned_binding_marker` and nothing here
-    // spells it, and the reader's disposition row written from such a row says so in its own words. A canned
-    // green therefore shows the subject cases reported as belonging to the real arm -- never as bound, and
-    // never as a fact about the served state.
     let canned_binding_rows: Vec<crate::v1_interpreter::Value> = match ask_surface(
         CANNED_BINDING_ROWS,
         vec![("entry", crate::v1_interpreter::str_value(entry))],
