@@ -1220,10 +1220,11 @@ fn eval_bind_arrow_params(
                     )
                   ),
                   f: fn(value) {
-                    bind.bind_value(
-                      eval_formal_binding_key(callee_path: callee_path, label: slot.label),
-                      value,
-                      env
+                    v2.std.runtime.bind_interpreter_apply(
+                      interpreter: bind,
+                      key: eval_formal_binding_key(callee_path: callee_path, label: slot.label),
+                      value: value,
+                      environment: env
                     )
                   }
                 )
@@ -3637,7 +3638,8 @@ fn eval_first_ill_formed_node(n: v2.std.node.Node) -> std.optional.Optional<v2.s
       init: fn(n0) {
         if v2.std.node.locally_well_formed(n: n0) { std.optional.optional_absent() } else { std.optional.optional_present(value: n0) }
       },
-      step: fn(acc, _, child) {
+      step: fn(prior, _, child) {
+        let acc: std.optional.Optional<v2.std.node.Node> = prior
         match acc {
           std.optional.Present { value: _ } => acc
           std.optional.Absent => child
