@@ -193,24 +193,94 @@ fn heal_slice_token(line: String, index: Int) -> std.optional.Optional<String> {
   }
 }
 
-fn heal_slice_line_into(acc: HealSlicePair, line: String) -> HealSlicePair {
+data heal_slice_duplicate_line_cause: String = "the build-slice identity verb printed more than one checkout line or more than one carried line"
+
+data heal_slice_identity_unreadable_cause: String = "the build-slice identity verb printed a line whose identity is not a sha256 content hash: "
+
+fn heal_slice_line_label(line: String) -> std.optional.Optional<String> {
   match heal_slice_token(line: line, index: 0) {
-    std.optional.Absent => acc
+    std.optional.Absent => std.optional.Absent
     std.optional.Present { value: key } =>
       if key == heal_build_slice_checkout_label {
-        match heal_slice_token(line: line, index: 1) {
-          std.optional.Absent => acc
-          std.optional.Present { value: v } => HealSlicePairRecord { checkout: std.optional.Present { value: v }, carried: acc.carried }
-        }
+        std.optional.Present { value: heal_build_slice_checkout_label }
       } else if key == heal_build_slice_carried_label {
-        match heal_slice_token(line: line, index: 1) {
-          std.optional.Absent => acc
-          std.optional.Present { value: v } => HealSlicePairRecord { checkout: acc.checkout, carried: std.optional.Present { value: v } }
-        }
+        std.optional.Present { value: heal_build_slice_carried_label }
       } else {
-        acc
+        std.optional.Absent
       }
   }
+}
+
+fn heal_slice_identity_is_sha256(token: String) -> Bool {
+  match std.content_hash.parse_content_hash(wire: token) {
+    std.optional.Absent => false
+    std.optional.Present { value: parsed } =>
+      match std.content_hash.content_hash_family(hash: parsed) {
+        std.content_hash.Sha256Family => true
+        std.content_hash.Sha512Family => false
+        std.content_hash.Sha1Family => false
+        std.content_hash.Fnv1a64StructuralFamily => false
+      }
+  }
+}
+
+fn heal_slice_identity_token(line: String) -> std.optional.Optional<String> {
+  match heal_slice_token(line: line, index: 1) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: token } =>
+      if heal_slice_identity_is_sha256(token: token) {
+        std.optional.Present { value: token }
+      } else {
+        std.optional.Absent
+      }
+  }
+}
+
+fn heal_slice_label_line_count(lines: std.types.List<String>, label: String) -> Int {
+  fold(lines, init: 0, f: (acc, line) =>
+    match heal_slice_line_label(line: line) {
+      std.optional.Absent => acc
+      std.optional.Present { value: found } => if found == label { acc + 1 } else { acc }
+    })
+}
+
+fn heal_slice_first_unreadable_identity_line(lines: std.types.List<String>) -> std.optional.Optional<String> {
+  fold(lines, init: std.optional.Absent, f: (acc, line) =>
+    match acc {
+      std.optional.Present { value: kept } => std.optional.Present { value: kept }
+      std.optional.Absent =>
+        match heal_slice_line_label(line: line) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: _ } =>
+            match heal_slice_identity_token(line: line) {
+              std.optional.Present { value: _ } => std.optional.Absent
+              std.optional.Absent => std.optional.Present { value: line }
+            }
+        }
+    })
+}
+
+fn heal_slice_pair_of(lines: std.types.List<String>) -> HealSlicePair {
+  fold(lines, init: HealSlicePairRecord { checkout: std.optional.Absent, carried: std.optional.Absent }, f: (acc, line) =>
+    match heal_slice_line_label(line: line) {
+      std.optional.Absent => acc
+      std.optional.Present { value: label } =>
+        match heal_slice_identity_token(line: line) {
+          std.optional.Absent => acc
+          std.optional.Present { value: token } =>
+            if label == heal_build_slice_checkout_label {
+              match acc.checkout {
+                std.optional.Present { value: _ } => acc
+                std.optional.Absent => HealSlicePairRecord { checkout: std.optional.Present { value: token }, carried: acc.carried }
+              }
+            } else {
+              match acc.carried {
+                std.optional.Present { value: _ } => acc
+                std.optional.Absent => HealSlicePairRecord { checkout: acc.checkout, carried: std.optional.Present { value: token } }
+              }
+            }
+        }
+    })
 }
 
 fn heal_binary_admit_of(binary: String, run: HealRun) -> HealBinaryAdmit {
@@ -221,19 +291,31 @@ fn heal_binary_admit_of(binary: String, run: HealRun) -> HealBinaryAdmit {
       if code != 0 {
         HealBinaryRefused { cause: concat("the build-slice identity verb did not run cleanly: ", err), carried: "", checkout: "" }
       } else {
-        let pair = fold(heal_lines(text: out), init: HealSlicePairRecord { checkout: std.optional.Absent, carried: std.optional.Absent }, f: fn(acc, line) { heal_slice_line_into(acc: acc, line: line) })
+        let lines = heal_lines(text: out)
+        let checkout_lines = heal_slice_label_line_count(lines: lines, label: heal_build_slice_checkout_label)
+        let carried_lines = heal_slice_label_line_count(lines: lines, label: heal_build_slice_carried_label)
+        let unreadable_line = heal_slice_first_unreadable_identity_line(lines: lines)
+        let pair = heal_slice_pair_of(lines: lines)
         let observed = match pair {
           HealSlicePairRecord { checkout: std.optional.Present { value: k }, carried: std.optional.Present { value: c } } =>
             gunbc.test_admission.ProvenanceObserved { binary: binary, carried: c, checkout: k }
           HealSlicePairRecord { checkout: _, carried: _ } =>
             gunbc.test_admission.CheckoutSliceUnreadable { binary: binary, reason: "the build-slice identity verb printed no checkout and carried line" }
         }
-        match gunbc.test_admission.assess_binary_freshness(observed: observed) {
-          gunbc.test_admission.BinaryFresh { binary: _, identity: i } => HealBinaryProceed { identity: i }
-          gunbc.test_admission.BinaryStale { binary: b, carried: c, checkout: k } =>
-            HealBinaryRefused { cause: concat(concat(concat(concat("binary ", b), " carries "), c), concat(" but the checkout build slice is ", k)), carried: c, checkout: k }
-          gunbc.test_admission.BinaryFreshnessUndecided { binary: b, reason: r } =>
-            HealBinaryRefused { cause: concat(concat("build-slice freshness undecided for ", b), concat(": ", r)), carried: "", checkout: "" }
+        if checkout_lines > 1 || carried_lines > 1 {
+          HealBinaryRefused { cause: heal_slice_duplicate_line_cause, carried: "", checkout: "" }
+        } else {
+          match unreadable_line {
+            std.optional.Present { value: bad } =>
+              HealBinaryRefused { cause: concat(heal_slice_identity_unreadable_cause, bad), carried: "", checkout: "" }
+            std.optional.Absent => match gunbc.test_admission.assess_binary_freshness(observed: observed) {
+              gunbc.test_admission.BinaryFresh { binary: _, identity: i } => HealBinaryProceed { identity: i }
+              gunbc.test_admission.BinaryStale { binary: b, carried: c, checkout: k } =>
+                HealBinaryRefused { cause: concat(concat(concat(concat("binary ", b), " carries "), c), concat(" but the checkout build slice is ", k)), carried: c, checkout: k }
+              gunbc.test_admission.BinaryFreshnessUndecided { binary: b, reason: r } =>
+                HealBinaryRefused { cause: concat(concat("build-slice freshness undecided for ", b), concat(": ", r)), carried: "", checkout: "" }
+            }
+          }
         }
       }
   }
