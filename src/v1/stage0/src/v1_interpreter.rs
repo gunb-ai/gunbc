@@ -3356,6 +3356,7 @@ struct CrossClaimPureMemo {
     bytes: usize,
     /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
     below_cost_floor: u64,
+    #[cfg(test)]
     serves: u64,
 }
 
@@ -4035,6 +4036,7 @@ fn try_cross_claim_pure_memo(
     // machinery it obsoletes.
     let mut fallback: Vec<Option<PortableValue>> = vec![None; args.len()];
     let mut reifies = 0u64;
+    #[cfg(test)]
     let mut hit = false;
     let value = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let m = m.borrow();
@@ -4043,7 +4045,10 @@ fn try_cross_claim_pure_memo(
             match cross_claim_entry_matches(ctx, entry, args, &probes, &mut fallback, &mut reifies)
             {
                 Some(true) => {
-                    hit = true;
+                    #[cfg(test)]
+                    {
+                        hit = true;
+                    }
                     return Some(Some(entry.served.clone()));
                 }
                 Some(false) => {}
@@ -4055,6 +4060,7 @@ fn try_cross_claim_pure_memo(
     CROSS_CLAIM_PURE_MEMO.with(|m| {
         let mut m = m.borrow_mut();
         m.lookup_arg_reifies += reifies;
+        #[cfg(test)]
         if hit {
             m.serves += 1;
         }
@@ -6362,196 +6368,6 @@ mod cross_claim_memo_tests {
             assert_eq!(items, vec![Value::Int(7)]);
         });
     }
-}
-
-// Recompute-trace ledger (diagnostic READ mode: reports, never gates — gunbc.design_argument::fail_closed stopped-line
-// audit). Counts evaluations of pure named fns (empty `uses` row) per (fn identity, argument
-// identity). Keying is SOUND-ONLY: an argument without a cheap sound identity (composite
-// values) goes to the unkeyed bucket — the ledger never merges distinct work. Durations
-// include callees. Enabled via GUNBC_RECOMPUTE_TRACE=1.
-#[derive(Default)]
-struct EvalRecomputeTrace {
-    map: std::collections::HashMap<EvalRecomputeKey, EvalRecomputeEntry>,
-    // (calls, inclusive nanos, name, declaration site) per PARTIAL KEY. The nanos half is here
-    // for the CROSS-CLAIM census below: a producer whose arguments have no cheap sound identity is
-    // exactly as capable of costing a claim 300ms once as a nullary one, and a bucket that counted
-    // calls without duration could name it and never rank it.
-    //
-    // KEYED BY THE PARTIAL KEY, NOT BY `func_name`, AND THAT IS TWO REPAIRS IN ONE MAP.
-    //
-    // FIRST, THE ARGUMENTS. This bucket used to be keyed by function name alone, so every call of a
-    // declaration merged however different its arguments were. For a generic combinator that is the
-    // whole population: `v2.std.diagnostic` `bind_outcome<T,U>(o, f)` takes a FUNCTION argument, so
-    // every one of its calls has an unkeyable position and every one landed here -- 67,674 calls
-    // across 162 modules reported as ONE producer row. The partial key splits them by the arguments
-    // that DO have identity.
-    //
-    // SECOND, THE HOMONYM. The site used to live in the VALUE, filled by `or_insert_with`, so the
-    // first writer won and every later declaration of the same bare name inherited a site that is
-    // not its own. The keyed census deliberately keys on the declaration site because "two modules
-    // may declare the same bare name, and merging them would report one producer that does not
-    // exist" -- this bucket did not get that protection. `fn_ptr` is in the partial key and the site
-    // travels beside the name, so two declarations sharing a spelling are now two rows.
-    unkeyed_by_fn: std::collections::HashMap<EvalRecomputePartialKey, (u64, u128, Rc<str>, String)>,
-    // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (this ledger keeps its own keys by pinning; the allocation-keyed call memo validates
-    // its keys by liveness witnesses instead -- see AllocationKeyedMemoEntry).
-    keepalive_fns: Vec<Rc<Node>>,
-    // fn_ptr -> interned display name, so millions of ledger entries share
-    // one allocation per function instead of a String clone per key.
-    fn_names: std::collections::HashMap<usize, Rc<str>>,
-    keyed_calls: u64,
-    unkeyed_calls: u64,
-    // Calls refused a NEW ledger key once map hits EVAL_RECOMPUTE_KEY_CAP —
-    // disclosed, never silently dropped (existing keys keep counting).
-    overflow_calls: u64,
-}
-
-// Ceiling on distinct ledger keys so a diagnostic run cannot OOM the host;
-// overflow is counted and disclosed in the report.
-const EVAL_RECOMPUTE_KEY_CAP: usize = 4_000_000;
-
-#[derive(PartialEq, Eq, Hash, Clone)]
-struct EvalRecomputeKey {
-    fn_ptr: usize,
-    args: Vec<EvalRecomputeArgKey>,
-}
-
-#[derive(PartialEq, Eq, Hash, Clone)]
-enum EvalRecomputeArgKey {
-    Null,
-    Bool(bool),
-    Int(i64),
-    FloatBits(u64),
-    StrHash(u64),
-    // Content hashes of resolved symbol TEXT, not interner ordinals (see eval_recompute_str_hash
-    // callers): ordinals are stable only within one SymbolInterner and this key must compare
-    // equal across InterpContexts (gunbc#8505 follow-up: the cross-claim prepare_grammar memo).
-    UnitVariant(u64, u64),
-    EmptyList,
-    // Recursive content hash of a composite value (Record/Variant/List/Map/Set/Fn/Unit),
-    // memoized per allocation with Weak-liveness validation so a reused address never serves a
-    // stale hash. Closures remain unkeyed (captured-env identity is not computed).
-    ContentHash(u64),
-    /// ONE ARGUMENT POSITION THAT HAS NO SOUND IDENTITY, carried so the OTHER positions can still
-    /// key. It is deliberately NOT a hash and deliberately NOT distinguishing: two calls whose
-    /// keyable arguments agree and whose unkeyable arguments differ produce the SAME partial key.
-    ///
-    /// THAT IS WHY A ROW CONTAINING THIS MARKER IS AN UPPER BOUND AND NEVER A CARRY. The ledger's
-    /// standing discipline is sound-only -- it never merges distinct work -- and a marker that
-    /// merges is a violation of it unless the merge is declared at the point of reading. So the
-    /// census labels such a row `partial` rather than `keyed`, its cross-claim time is reported as
-    /// an upper bound on recoverable duplication, and `v2.workflow.floor_pure_producer_share` may
-    /// not carry a producer on it. What the marker buys is the SPLIT: before it, every call with
-    /// any unkeyable argument collapsed into one row per declaration.
-    Unkeyable,
-}
-
-#[derive(Clone)]
-enum CompositeWeak {
-    List(std::rc::Weak<RrbVector<Value>>),
-    Fields(std::rc::Weak<Vec<(Symbol, Value)>>),
-    Map(std::rc::Weak<HamtMap<CanonKey, Value>>),
-    Set(std::rc::Weak<OrdSet<String>>),
-}
-
-impl CompositeWeak {
-    fn alive(&self) -> bool {
-        match self {
-            CompositeWeak::List(w) => w.strong_count() > 0,
-            CompositeWeak::Fields(w) => w.strong_count() > 0,
-            CompositeWeak::Map(w) => w.strong_count() > 0,
-            CompositeWeak::Set(w) => w.strong_count() > 0,
-        }
-    }
-}
-
-type EvalRecomputeHashMemo =
-    std::collections::HashMap<usize, (CompositeWeak, EvalCompositeEvidence)>;
-
-struct EvalRecomputeEntry {
-    fn_name: Rc<str>,
-    count: u64,
-    total_ns: u128,
-    // Distinct call-site node ptrs (capped) with "file:offset" labels. One site recomputing =
-    // the same call expression re-evaluated (loop-invariant hoist or value coincidence —
-    // Share/memoize territory, invisible to static analysis when value-coincident). Multiple
-    // sites = cross-site duplicate demand (static rewire candidate).
-    sites: Vec<(usize, String)>,
-}
-
-const EVAL_RECOMPUTE_SITE_CAP: usize = 4;
-
-static EVAL_RECOMPUTE_TRACE_CACHED: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(2);
-
-fn eval_recompute_trace_read_env() -> bool {
-    std::env::var("GUNBC_RECOMPUTE_TRACE").is_ok_and(|v| v != "0")
-}
-
-fn eval_recompute_trace_refresh_cache() {
-    EVAL_RECOMPUTE_TRACE_CACHED.store(
-        u8::from(eval_recompute_trace_read_env()),
-        std::sync::atomic::Ordering::SeqCst,
-    );
-}
-
-pub fn eval_recompute_trace_enabled() -> bool {
-    match EVAL_RECOMPUTE_TRACE_CACHED.load(std::sync::atomic::Ordering::SeqCst) {
-        1 => true,
-        0 => false,
-        _ => {
-            eval_recompute_trace_refresh_cache();
-            eval_recompute_trace_enabled()
-        }
-    }
-}
-
-#[cfg(test)]
-/// Test harness only: re-read `GUNBC_RECOMPUTE_TRACE` into the process-wide cache, which
-/// production initializes once per process; claim_executor's parallel tests set the env var
-/// after siblings may have latched tracing off (review 45756).
-#[doc(hidden)]
-pub fn refresh_eval_recompute_trace_enabled_cache_for_tests() {
-    eval_recompute_trace_refresh_cache();
-}
-
-// The eval-frame memo: the ladder's single-site discharge provider, realized in the seed.
-// Buckets by the ledger key (fn identity x argument identity), serves only after the stored
-// call's argument names AND values verify equal — a collision degrades to recompute, never a
-// wrong value. Eviction is ScopeExit at the WITNESS frame: batch surfaces share one ctx across
-// an entry's witnesses and call eval_call_memo_frame_exit after each claim fn (ctx-lifetime
-// retention of argument+result values is byte-unbounded — the 2026-07-10 20GiB-class
-// regression). Admission stops at the entry cap with the refusal COUNTED (overflow). Default
-// ON everywhere; GUNBC_EVAL_MEMO=0 is a diagnostic realization switch (recompute instead of
-// serve, semantics identical), and the receipt discloses hits/misses so a disabled memo shows
-// as memo_hits=0, never assumed working.
-struct EvalCallMemo {
-    // Per-ctx realization switch (GUNBC_EVAL_MEMO read at ctx construction, not a
-    // process-wide latch): provider-attribution tests pin the outer eval-frame provider off on
-    // their own ctx so an inner provider's hit counters stay discriminating; semantics are
-    // identical either way.
-    enabled: bool,
-    map: std::collections::HashMap<EvalRecomputeKey, Vec<(Vec<(Option<String>, Value)>, Value)>>,
-    // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (same discipline as EvalRecomputeTrace.keepalive_fns).
-    keepalive_fns: Vec<Rc<Node>>,
-    hits: u64,
-    misses: u64,
-    overflow: u64,
-}
-
-impl Default for EvalCallMemo {
-    fn default() -> Self {
-        EvalCallMemo {
-            enabled: eval_call_memo_env_default(),
-            map: std::collections::HashMap::new(),
-            keepalive_fns: Vec::new(),
-            hits: 0,
-            misses: 0,
-            overflow: 0,
-        }
-    }
 
     fn share_fixture_sources() -> Rc<Vec<Rc<crate::v1_compiler_compile::SourceFile>>> {
         use crate::v1_compiler_compile::SourceFile;
@@ -6765,6 +6581,196 @@ impl Default for EvalCallMemo {
             "resolved to {}",
             declaration.span.file
         );
+    }
+}
+
+// Recompute-trace ledger (diagnostic READ mode: reports, never gates — gunbc.design_argument::fail_closed stopped-line
+// audit). Counts evaluations of pure named fns (empty `uses` row) per (fn identity, argument
+// identity). Keying is SOUND-ONLY: an argument without a cheap sound identity (composite
+// values) goes to the unkeyed bucket — the ledger never merges distinct work. Durations
+// include callees. Enabled via GUNBC_RECOMPUTE_TRACE=1.
+#[derive(Default)]
+struct EvalRecomputeTrace {
+    map: std::collections::HashMap<EvalRecomputeKey, EvalRecomputeEntry>,
+    // (calls, inclusive nanos, name, declaration site) per PARTIAL KEY. The nanos half is here
+    // for the CROSS-CLAIM census below: a producer whose arguments have no cheap sound identity is
+    // exactly as capable of costing a claim 300ms once as a nullary one, and a bucket that counted
+    // calls without duration could name it and never rank it.
+    //
+    // KEYED BY THE PARTIAL KEY, NOT BY `func_name`, AND THAT IS TWO REPAIRS IN ONE MAP.
+    //
+    // FIRST, THE ARGUMENTS. This bucket used to be keyed by function name alone, so every call of a
+    // declaration merged however different its arguments were. For a generic combinator that is the
+    // whole population: `v2.std.diagnostic` `bind_outcome<T,U>(o, f)` takes a FUNCTION argument, so
+    // every one of its calls has an unkeyable position and every one landed here -- 67,674 calls
+    // across 162 modules reported as ONE producer row. The partial key splits them by the arguments
+    // that DO have identity.
+    //
+    // SECOND, THE HOMONYM. The site used to live in the VALUE, filled by `or_insert_with`, so the
+    // first writer won and every later declaration of the same bare name inherited a site that is
+    // not its own. The keyed census deliberately keys on the declaration site because "two modules
+    // may declare the same bare name, and merging them would report one producer that does not
+    // exist" -- this bucket did not get that protection. `fn_ptr` is in the partial key and the site
+    // travels beside the name, so two declarations sharing a spelling are now two rows.
+    unkeyed_by_fn: std::collections::HashMap<EvalRecomputePartialKey, (u64, u128, Rc<str>, String)>,
+    // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
+    // (this ledger keeps its own keys by pinning; the allocation-keyed call memo validates
+    // its keys by liveness witnesses instead -- see AllocationKeyedMemoEntry).
+    keepalive_fns: Vec<Rc<Node>>,
+    // fn_ptr -> interned display name, so millions of ledger entries share
+    // one allocation per function instead of a String clone per key.
+    fn_names: std::collections::HashMap<usize, Rc<str>>,
+    keyed_calls: u64,
+    unkeyed_calls: u64,
+    // Calls refused a NEW ledger key once map hits EVAL_RECOMPUTE_KEY_CAP —
+    // disclosed, never silently dropped (existing keys keep counting).
+    overflow_calls: u64,
+}
+
+// Ceiling on distinct ledger keys so a diagnostic run cannot OOM the host;
+// overflow is counted and disclosed in the report.
+const EVAL_RECOMPUTE_KEY_CAP: usize = 4_000_000;
+
+#[derive(PartialEq, Eq, Hash, Clone)]
+struct EvalRecomputeKey {
+    fn_ptr: usize,
+    args: Vec<EvalRecomputeArgKey>,
+}
+
+#[derive(PartialEq, Eq, Hash, Clone)]
+enum EvalRecomputeArgKey {
+    Null,
+    Bool(bool),
+    Int(i64),
+    FloatBits(u64),
+    StrHash(u64),
+    // Content hashes of resolved symbol TEXT, not interner ordinals (see eval_recompute_str_hash
+    // callers): ordinals are stable only within one SymbolInterner and this key must compare
+    // equal across InterpContexts (gunbc#8505 follow-up: the cross-claim prepare_grammar memo).
+    UnitVariant(u64, u64),
+    EmptyList,
+    // Recursive content hash of a composite value (Record/Variant/List/Map/Set/Fn/Unit),
+    // memoized per allocation with Weak-liveness validation so a reused address never serves a
+    // stale hash. Closures remain unkeyed (captured-env identity is not computed).
+    ContentHash(u64),
+    /// ONE ARGUMENT POSITION THAT HAS NO SOUND IDENTITY, carried so the OTHER positions can still
+    /// key. It is deliberately NOT a hash and deliberately NOT distinguishing: two calls whose
+    /// keyable arguments agree and whose unkeyable arguments differ produce the SAME partial key.
+    ///
+    /// THAT IS WHY A ROW CONTAINING THIS MARKER IS AN UPPER BOUND AND NEVER A CARRY. The ledger's
+    /// standing discipline is sound-only -- it never merges distinct work -- and a marker that
+    /// merges is a violation of it unless the merge is declared at the point of reading. So the
+    /// census labels such a row `partial` rather than `keyed`, its cross-claim time is reported as
+    /// an upper bound on recoverable duplication, and `v2.workflow.floor_pure_producer_share` may
+    /// not carry a producer on it. What the marker buys is the SPLIT: before it, every call with
+    /// any unkeyable argument collapsed into one row per declaration.
+    Unkeyable,
+}
+
+#[derive(Clone)]
+enum CompositeWeak {
+    List(std::rc::Weak<RrbVector<Value>>),
+    Fields(std::rc::Weak<Vec<(Symbol, Value)>>),
+    Map(std::rc::Weak<HamtMap<CanonKey, Value>>),
+    Set(std::rc::Weak<OrdSet<String>>),
+}
+
+impl CompositeWeak {
+    fn alive(&self) -> bool {
+        match self {
+            CompositeWeak::List(w) => w.strong_count() > 0,
+            CompositeWeak::Fields(w) => w.strong_count() > 0,
+            CompositeWeak::Map(w) => w.strong_count() > 0,
+            CompositeWeak::Set(w) => w.strong_count() > 0,
+        }
+    }
+}
+
+type EvalRecomputeHashMemo =
+    std::collections::HashMap<usize, (CompositeWeak, EvalCompositeEvidence)>;
+
+struct EvalRecomputeEntry {
+    fn_name: Rc<str>,
+    count: u64,
+    total_ns: u128,
+    // Distinct call-site node ptrs (capped) with "file:offset" labels. One site recomputing =
+    // the same call expression re-evaluated (loop-invariant hoist or value coincidence —
+    // Share/memoize territory, invisible to static analysis when value-coincident). Multiple
+    // sites = cross-site duplicate demand (static rewire candidate).
+    sites: Vec<(usize, String)>,
+}
+
+const EVAL_RECOMPUTE_SITE_CAP: usize = 4;
+
+static EVAL_RECOMPUTE_TRACE_CACHED: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(2);
+
+fn eval_recompute_trace_read_env() -> bool {
+    std::env::var("GUNBC_RECOMPUTE_TRACE").is_ok_and(|v| v != "0")
+}
+
+fn eval_recompute_trace_refresh_cache() {
+    EVAL_RECOMPUTE_TRACE_CACHED.store(
+        u8::from(eval_recompute_trace_read_env()),
+        std::sync::atomic::Ordering::SeqCst,
+    );
+}
+
+pub fn eval_recompute_trace_enabled() -> bool {
+    match EVAL_RECOMPUTE_TRACE_CACHED.load(std::sync::atomic::Ordering::SeqCst) {
+        1 => true,
+        0 => false,
+        _ => {
+            eval_recompute_trace_refresh_cache();
+            eval_recompute_trace_enabled()
+        }
+    }
+}
+
+#[cfg(test)]
+/// Test harness only: re-read `GUNBC_RECOMPUTE_TRACE` into the process-wide cache, which
+/// production initializes once per process; claim_executor's parallel tests set the env var
+/// after siblings may have latched tracing off (review 45756).
+#[doc(hidden)]
+pub fn refresh_eval_recompute_trace_enabled_cache_for_tests() {
+    eval_recompute_trace_refresh_cache();
+}
+
+// The eval-frame memo: the ladder's single-site discharge provider, realized in the seed.
+// Buckets by the ledger key (fn identity x argument identity), serves only after the stored
+// call's argument names AND values verify equal — a collision degrades to recompute, never a
+// wrong value. Eviction is ScopeExit at the WITNESS frame: batch surfaces share one ctx across
+// an entry's witnesses and call eval_call_memo_frame_exit after each claim fn (ctx-lifetime
+// retention of argument+result values is byte-unbounded — the 2026-07-10 20GiB-class
+// regression). Admission stops at the entry cap with the refusal COUNTED (overflow). Default
+// ON everywhere; GUNBC_EVAL_MEMO=0 is a diagnostic realization switch (recompute instead of
+// serve, semantics identical), and the receipt discloses hits/misses so a disabled memo shows
+// as memo_hits=0, never assumed working.
+struct EvalCallMemo {
+    // Per-ctx realization switch (GUNBC_EVAL_MEMO read at ctx construction, not a
+    // process-wide latch): provider-attribution tests pin the outer eval-frame provider off on
+    // their own ctx so an inner provider's hit counters stay discriminating; semantics are
+    // identical either way.
+    enabled: bool,
+    map: std::collections::HashMap<EvalRecomputeKey, Vec<(Vec<(Option<String>, Value)>, Value)>>,
+    // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
+    // (same discipline as EvalRecomputeTrace.keepalive_fns).
+    keepalive_fns: Vec<Rc<Node>>,
+    hits: u64,
+    misses: u64,
+    overflow: u64,
+}
+
+impl Default for EvalCallMemo {
+    fn default() -> Self {
+        EvalCallMemo {
+            enabled: eval_call_memo_env_default(),
+            map: std::collections::HashMap::new(),
+            keepalive_fns: Vec::new(),
+            hits: 0,
+            misses: 0,
+            overflow: 0,
+        }
     }
 }
 
