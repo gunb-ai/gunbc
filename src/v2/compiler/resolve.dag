@@ -2098,15 +2098,6 @@ fn resolve_atom_grammar_or_unbound(ctx: ResolveContext, n: v2.std.node.Node, ide
   }
 }
 
-fn resolve_primitive_authority_path_optional(index: v2.std.symbol_index.SymbolIndex, head: v2.std.node.Symbol) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
-  let path = v2.compiler.primitive_authority.primitive_authority_path(head: head)
-  match v2.std.symbol_index.symbol_index_primitive_contract_row_at(index: index, qualified_path: path) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: row } =>
-      if v2.compiler.primitive_authority.primitive_authority_row_names_head(row: row, head: head) { std.optional.optional_present(value: path) } else { std.optional.optional_absent() }
-  }
-}
-
 fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: v2.std.node.Node, identity: v2.std.node.Symbol, pending: v2.std.diagnostic.Diagnostics) -> v2.std.diagnostic.Outcome<ResolvedAtom> {
   match resolve_kernel_type_atom_optional(identity: identity) {
     std.optional.Present { value: kernel } =>
@@ -2124,16 +2115,9 @@ fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: v2.std.node.Node, ident
           if collection_roster_template_visible(ctx: ctx, row: r.row) {
             resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
           } else {
-            match resolve_primitive_authority_path_optional(index: ctx.namespace.symbol_index, head: identity) {
-              std.optional.Present { value: authority } => resolve_atom_bound(ctx: ctx, n: n, path: authority, pending: pending)
-              std.optional.Absent => resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
-            }
+            resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
           }
-        std.optional.Absent =>
-          match resolve_primitive_authority_path_optional(index: ctx.namespace.symbol_index, head: identity) {
-            std.optional.Present { value: authority } => resolve_atom_bound(ctx: ctx, n: n, path: authority, pending: pending)
-            std.optional.Absent => resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
-          }
+        std.optional.Absent => resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
       }
   }
 }
