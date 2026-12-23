@@ -1397,3 +1397,10 @@ fn identity_is_workspace_execution_member(identity: gunbc.build_cache.build_cach
 fn workspace_execution_slot_identities() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   filter(fabric_execution_slot_identities(), slot => identity_is_workspace_execution_member(identity: slot))
 }
+
+fn fleet_cell_sanction(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.fabric.fabric_executor_class.ExecutorSanction {
+  gunbc.fabric.fabric_executor_class.ExecutorSanctioned {
+    executor: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as std.types.NonEmptyStr,
+    sanctioned: if identity_is_workspace_execution_member(identity: slot) { product.fabric.work.CustomerExecutableCapacity } else { product.fabric.work.ControlPlaneCapacity },
+  }
+}

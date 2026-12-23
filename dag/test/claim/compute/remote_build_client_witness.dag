@@ -989,7 +989,7 @@ test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> 
 }
 
 fn w_full_host_answer(retry_after: std.measure.Second) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
-  match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeHostFull, text: gunbc.compute.remote_build_wire.remote_build_capacity_body(retry_after: retry_after, detail: "remote-build: the seat pool is full")) {
+  match gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeHostFull, text: gunbc.compute.remote_build_wire.remote_build_capacity_body(retry_after: retry_after, detail: "remote-build: the seat pool is full")) {
     gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeHostFull), stdout: bytes, stderr: "")
     gunbc.cli_wire.CliWireUnprintable { cause } => gunbc.compute.remote_build.HostCannotServe { detail: cause as String }
   }
@@ -1179,7 +1179,7 @@ test fn a_measuring_pin_places_only_the_restricted_request_on_its_host() -> Bool
 
 test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own() -> Bool {
   let pin = std.optional.Present { value: gunbc.compute.remote_build.PinMeasuring { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 } }
-  let outer = gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum()
+  let outer = gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()
   outer > 2135
     && (std.measure.second_count(s: gunbc.compute.remote_build_client.remote_build_pre_seat_budget(pin: pin)) as Int) == outer
     && (std.measure.second_count(s: gunbc.compute.remote_build_client.remote_build_reattach_window(pin: pin)) as Int) == (gunbc.compute.compute_seat_term.compute_reservation_term_seconds as Int) + outer
@@ -1194,7 +1194,7 @@ test fn the_reattach_reads_back_the_attempt_under_the_key_the_door_takes_its_sea
     std.optional.Present { value: r } => {
       let sent = gunbc.compute.remote_build.remote_build_request_words(r: gunbc.compute.remote_build.remote_build_request_work(r: r, commit: r.snapshot.parentless))
       let door_key = match gunbc.compute.remote_build_serve_front_door.remote_build_door_attempt_key(raw: join(gunbc.compute.remote_build_wire.remote_build_raw_payload_words(byte_count: 4096, request_words: sent), " ")) { std.optional.Present { value: k } => k as String  std.optional.Absent => "" }
-      let worktree_key = match gunbc.compute.restricted_request_attempt.restricted_request_attempt_key(request_words: gunbc.compute.remote_build.remote_build_request_words(r: gunbc.compute.remote_build.remote_build_request_work(r: r, commit: r.snapshot.worktree_commit))) { std.optional.Present { value: k } => k as String  std.optional.Absent => "" }
+      let worktree_key = match gunbc.compute.remote_build_wire.restricted_request_attempt_key(request_words: gunbc.compute.remote_build.remote_build_request_words(r: gunbc.compute.remote_build.remote_build_request_work(r: r, commit: r.snapshot.worktree_commit))) { std.optional.Present { value: k } => k as String  std.optional.Absent => "" }
       match gunbc.compute.remote_build_client.remote_build_reattach_probe_words(request: r) {
         std.optional.Absent => false
         std.optional.Present { value: words } =>
@@ -1341,7 +1341,7 @@ test fn the_request_leg_stops_waiting_at_the_hosts_leg_deadline_plus_a_declared_
   let near = std.optional.Present { value: gunbc.compute.remote_build_client.RemoteBuildWaitDeadline { at: sent + 1200, bound_by: gunbc.compute.remote_build_client.WaitBoundByCaller } }
   let answer_by = gunbc.compute.remote_build_client.remote_build_leg_answer_by(ceiling: std.measure.second(count: 2135), sent_at: sent)
   let margin = std.measure.second_count(s: gunbc.compute.remote_build_client.remote_build_leg_answer_margin())
-  margin == gunbc.compute.unit_bounds.compute_unit_lease_margin() + std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.serving_probe_cold_answer_read)
+  margin == gunbc.compute.unit_timeouts.compute_unit_lease_margin() + std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.serving_probe_cold_answer_read)
     && answer_by == sent + 2135 + (margin as Int)
     && std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.compute.remote_build_client.remote_build_request_leg_kind(deadline: far, now: std.optional.Present { value: sent }, answer_by: std.optional.Present { value: answer_by }))) == 2135 + margin
     && std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.compute.remote_build_client.remote_build_request_leg_kind(deadline: far, now: std.optional.Present { value: sent }))) == 9000
@@ -1394,7 +1394,7 @@ test fn a_reattach_after_an_accepted_leg_ends_at_that_legs_deadline_with_a_typed
 }
 
 test fn a_door_that_stopped_its_child_at_the_leg_deadline_is_a_settled_typed_answer() -> Bool {
-  let bytes = match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeLegDeadlineReached, text: "remote-build: the serving child reached the request's leg deadline") {
+  let bytes = match gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeLegDeadlineReached, text: "remote-build: the serving child reached the request's leg deadline") {
     gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => bytes
     gunbc.cli_wire.CliWireUnprintable { cause: _ } => ""
   }

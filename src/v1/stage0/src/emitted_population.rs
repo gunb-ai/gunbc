@@ -21,8 +21,10 @@
 // src/extdeps_languages_rust_derive_contracts.rs
 // src/extdeps_languages_rust_emit.rs
 // src/extdeps_languages_rust_representation.rs
+// src/extdeps_languages_rust_string_literal.rs
 // src/extdeps_languages_rust_syntax.rs
 // src/extdeps_languages_rust_types.rs
+// src/extdeps_languages_string_literal.rs
 // src/extdeps_linux_cgroup_v2_memory.rs
 // src/extdeps_posix_clock_gettime.rs
 // src/extdeps_rust_cargo.rs

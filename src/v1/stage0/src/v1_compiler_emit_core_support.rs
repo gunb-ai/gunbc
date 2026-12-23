@@ -92,7 +92,7 @@ pub fn json_control_escapes() -> Rc<Vec<Rc<JsonControlEscape>>> {
             replacement: "\\f".to_string(),
         }),
         Rc::new(JsonControlEscape {
-            delimiter: "\x0d".to_string(),
+            delimiter: "\r".to_string(),
             replacement: "\\r".to_string(),
         }),
         Rc::new(JsonControlEscape {
@@ -672,55 +672,7 @@ pub fn language_spec(target: RenderTarget) -> Rc<LanguageSpec> {
 }
 
 pub fn escape_string_literal_body(s: String) -> String {
-    {
-        let escaped_backslash = Rc::new(
-            s.clone()
-                .split(&"\\".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\\\".to_string());
-        let escaped_quote = Rc::new(
-            escaped_backslash
-                .clone()
-                .split(&"\"".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\\"".to_string());
-        let escaped_newline = Rc::new(
-            escaped_quote
-                .clone()
-                .split(&"\n".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\n".to_string());
-        let escaped_return = Rc::new(
-            escaped_newline
-                .clone()
-                .split(&"\x0d".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\x0d".to_string());
-        let escaped_nul = Rc::new(
-            escaped_return
-                .clone()
-                .split(&"\x00".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\x00".to_string());
-        Rc::new(
-            escaped_nul
-                .clone()
-                .split(&"\t".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\t".to_string())
-    }
+    crate::extdeps_languages_string_literal::escape_cooked_string_literal_body(s)
 }
 
 pub fn has_mock_prefix(name: String) -> bool {
