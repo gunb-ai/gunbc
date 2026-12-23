@@ -165,8 +165,6 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     read_set_record_chain_from(kind, path, consumed, None);
 }
 
-/// As `read_set_record_chain`, but a containment fact whose observation was already settled by the
-/// admission that asked for it is recorded with THAT observation, never re-derived.
 fn read_set_record_chain_from(
     kind: &str,
     path: &str,
@@ -1625,14 +1623,6 @@ pub(super) fn read_derived_roster_module_under(
     })))
 }
 
-/// WHERE A SOURCE LIVES, ANSWERED ONCE: the located directory is resolved, the containment fact is
-/// recorded from that same resolution, and the answer is whether a selected root holds it. Keyed
-/// lookup (`read_layout_module`, `read_governed_layout_module`), subtree discovery
-/// (`layout_modules_beneath`), selection (`DemandAcquisition::select`) and the custom census's
-/// choice among candidates (`custom_root_census_walk`, through `spelling_admissible`) all reach the
-/// rule through this one body, so the decision, the record and the walk cannot answer with three
-/// different locations -- and a warm answer cannot carry a containment fact the cold admission did
-/// not compare.
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
     let located = workspace_anchored(&ws, abs);
@@ -4239,8 +4229,6 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
 
-    /// The keyed lookup and the discovery walk answer the same question about the same module: a
-    /// directory link out of a custom root carries its sources out of the root for both of them.
     #[test]
     fn a_module_carried_out_of_a_custom_root_by_a_directory_link_is_neither_keyed_nor_selected() {
         let corpus = fixture_dir();
@@ -4287,8 +4275,6 @@ mod tests {
         );
     }
 
-    /// A root that only reaches a module through a link out of it does not own it: the admissible
-    /// candidate is chosen before the duplicate policy discards a declaration.
     #[test]
     fn the_census_admits_a_module_from_the_root_that_holds_it_before_the_duplicate_policy_runs() {
         let first = fixture_dir();
@@ -4329,8 +4315,6 @@ mod tests {
         );
     }
 
-    /// The admission's containment observation is one fact: a directory that moves after the decision
-    /// is still replayed with the observation the decision made, never with a fresh resolve.
     #[test]
     fn a_retargeted_directory_cannot_be_admitted_under_one_identity_and_recorded_under_another() {
         let ws = fixture_dir();
@@ -4399,8 +4383,6 @@ mod tests {
         }
     }
 
-    /// The recorder writes what the admission compared: the containment observation of a read is the
-    /// located directory identity that decision used, so no second resolve can drift into the record.
     #[test]
     fn the_recorded_containment_observation_is_the_one_the_admission_compared() {
         let corpus = fixture_dir();

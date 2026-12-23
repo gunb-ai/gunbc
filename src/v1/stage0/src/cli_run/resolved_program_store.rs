@@ -1884,8 +1884,6 @@ mod key_algebra_tests {
         );
     }
 
-    /// A warm answer is replayed from what the cold answer recorded: every fact it validated, the
-    /// containment observation included, comes back through the same validation.
     #[test]
     fn warm_replay_preserves_containment_observations() {
         let ws = Scratch::new("containment-survives-the-replay");
