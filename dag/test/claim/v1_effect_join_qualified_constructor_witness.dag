@@ -1,0 +1,188 @@
+module test.claim.v1_effect_join_qualified_constructor_witness
+
+data vepc_specimen: String = join([
+  "module zz.specimen",
+  "",
+  "type ZzBox { n: Int }",
+  "",
+  "type ZzSum = ZzPos(ZzBox) | ZzNamed { b: ZzBox }",
+  "",
+  "fn bare_positional(b: ZzBox) -> ZzSum {",
+  "  ZzPos(b)",
+  "}",
+  ""
+], "\n")
+
+data vepc_consumer_clean: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn named_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzNamed { b: b }",
+  "}",
+  "",
+  "fn positional_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzPos(b)",
+  "}",
+  "",
+  "fn uses_positional(b: zz.specimen.ZzBox) -> Int {",
+  "  let s: zz.specimen.ZzSum = zz.specimen.ZzPos(b)",
+  "  1",
+  "}"
+], "\n")
+
+data vepc_consumer_undeclared: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn undeclared_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzNope(b)",
+  "}"
+], "\n")
+
+data vepc_pair_a: String = join([
+  "module zz.specimen.a",
+  "",
+  "type ZzBoxA { n: Int }",
+  "",
+  "type ZzSumA = ZzPos(ZzBoxA) | OnlyA { k: ZzBoxA }",
+  ""
+], "\n")
+
+data vepc_pair_b: String = join([
+  "module zz.specimen.b",
+  "",
+  "type ZzBoxB { m: Int }",
+  "",
+  "type ZzSumB = ZzPos(ZzBoxB) | OnlyB { k: ZzBoxB }",
+  ""
+], "\n")
+
+data vepc_consumer_shadow: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "type LocalSum = ZzPos(Int) | Other(Int)",
+  "",
+  "fn both_qualified(a: zz.specimen.a.ZzBoxA, b: zz.specimen.b.ZzBoxB) -> Int {",
+  "  let x: zz.specimen.a.ZzSumA = zz.specimen.a.ZzPos(a)",
+  "  let y: zz.specimen.b.ZzSumB = zz.specimen.b.ZzPos(b)",
+  "  let z: LocalSum = ZzPos(7)",
+  "  1",
+  "}"
+], "\n")
+
+data vepc_consumer_cross_payload: String = join([
+  "module zz.specimen.crosser",
+  "",
+  "fn cross_payload_is_refused(b: zz.specimen.b.ZzBoxB) -> zz.specimen.a.ZzSumA {",
+  "  zz.specimen.a.ZzPos(b)",
+  "}"
+], "\n")
+
+data vepc_sealed: String = join([
+  "module zz.specimen.sealed",
+  "",
+  "type Sealed sole_constructor =",
+  "    Open(Int)",
+  "  | Named { k: Int }",
+  "",
+  "fn make_open(v: Int) -> Sealed {",
+  "  Open(v)",
+  "}"
+], "\n")
+
+data vepc_consumer_sealed: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn sealed_positional(v: Int) -> zz.specimen.sealed.Sealed {",
+  "  zz.specimen.sealed.Open(v)",
+  "}"
+], "\n")
+
+data vepc_consumer_named_argument: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn named_argument_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzPos(b: b)",
+  "}"
+], "\n")
+
+data vepc_consumer_wrong_arity: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn wrong_arity_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzPos(b, b)",
+  "}"
+], "\n")
+
+data vepc_fns: String = join([
+  "module zz.specimen.fns",
+  "",
+  "fn twice(x: Int) -> Int {",
+  "  x * 2",
+  "}"
+], "\n")
+
+data vepc_consumer_fns: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn stays_a_call(x: Int) -> Int {",
+  "  zz.specimen.fns.twice(x)",
+  "}"
+], "\n")
+
+
+fn vepc_manifest_one(peer_source: String, consumer_path: String, consumer_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("zz/specimen.dag", peer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(consumer_path, consumer_source)
+    ],
+    consumer_path
+  )
+}
+
+fn vepc_manifest_two(a_source: String, b_source: String, consumer_path: String, consumer_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("zz/specimen/a.dag", a_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("zz/specimen/b.dag", b_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(consumer_path, consumer_source)
+    ],
+    consumer_path
+  )
+}
+
+test fn self_calibration_names_the_unresolved_callee_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_one(vepc_specimen, "zz/specimen/consumer.dag", vepc_consumer_undeclared), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("InternalError"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "zz.specimen.ZzNope"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_positional_constructor_joins_without_an_unresolved_callee() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_one(vepc_specimen, "zz/specimen/consumer.dag", vepc_consumer_clean), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_positional_constructor_under_shadowing_resolves_per_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_two(vepc_pair_a, vepc_pair_b, "zz/specimen/consumer.dag", vepc_consumer_shadow), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_positional_constructor_with_cross_module_payload_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_two(vepc_pair_a, vepc_pair_b, "zz/specimen/crosser.dag", vepc_consumer_cross_payload), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("TypeMismatch"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "ZzBoxB"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn bare_positional_constructor_shape_is_unchanged() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: vepc_specimen)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn sole_constructor_qualified_positional_is_refused_outside_its_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_one(vepc_sealed, "zz/specimen/consumer.dag", vepc_consumer_sealed), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("SoleConstructorViolation"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "zz.specimen.sealed.Open"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_positional_named_argument_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_one(vepc_specimen, "zz/specimen/consumer.dag", vepc_consumer_named_argument), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("InternalError"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "does not accept named"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_positional_wrong_arity_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_one(vepc_specimen, "zz/specimen/consumer.dag", vepc_consumer_wrong_arity), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("InternalError"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "expects exactly one argument"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_function_call_stays_a_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_one(vepc_fns, "zz/specimen/consumer.dag", vepc_consumer_fns), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
