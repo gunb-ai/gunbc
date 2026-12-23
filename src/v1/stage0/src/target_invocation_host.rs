@@ -2938,9 +2938,9 @@ fn run_interpreted_serve_parity_witness(
         // The `P` line is the separator itself, not a line of either pass: pass 2 begins AFTER it.
         // A fixture that states no second pass (no `P`) keeps the replay default below.
         let (pass1, pass2) = if split == lines.len() {
-            (lines.as_slice(), [].as_slice())
+            (lines.as_slice(), &[] as &[String])
         } else {
-            (lines[..split].as_slice(), lines[split + 1..].as_slice())
+            (&lines[..split], &lines[split + 1..])
         };
         let ask_pass = |pass: &[String],
                         second: bool|
