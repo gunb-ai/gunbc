@@ -44,7 +44,7 @@ data release_pair_ancestry_not_at_head_reason: std.types.NonEmptyStr = "the ance
 data release_pair_run_discovery_refused_reason: std.types.NonEmptyStr = "the release-bins run discovery (gh api artifacts) could not be executed on the host (auth, network, rate limit, or workflow name); this is a delivery refusal, not a CI wait"
 data release_pair_run_list_malformed_reason: std.types.NonEmptyStr = "the release-bins run discovery returned unparseable output (expected <run-id>TAB<head-sha>); refusing to guess a run"
 
-fn release_pair_decode_head(outcome: ProcessOutcome) -> std.types.NonEmptyStr? {
+fn release_pair_decode_head(outcome: extdeps.shell.exec.ProcessOutcome) -> std.types.NonEmptyStr? {
   match outcome {
     ProcessOutputPresent { text: t } =>
       if (std.algebra.trim(s: t) as String) == "" {
@@ -90,7 +90,7 @@ type ReleasePairAncestry
   = AncestryObserved { shas: std.types.List<String> }
   | AncestryRefused { reason: std.types.NonEmptyStr }
 
-fn release_pair_decode_ancestry(outcome: ProcessOutcome) -> ReleasePairAncestry {
+fn release_pair_decode_ancestry(outcome: extdeps.shell.exec.ProcessOutcome) -> ReleasePairAncestry {
   match outcome {
     ProcessOutputPresent { text: t } =>
       let shas = filter(map(split(s: std.algebra.trim(s: t), delimiter: "\n"), l => std.algebra.trim(s: l) as String), l => l != "")
@@ -108,7 +108,7 @@ type ReleasePairBuiltRuns
   = BuiltRunsObserved { runs: std.types.List<ReleasePairRunObservation> }
   | BuiltRunsRefused { reason: std.types.NonEmptyStr }
 
-fn release_pair_decode_built_runs(outcome: ProcessOutcome) -> ReleasePairBuiltRuns {
+fn release_pair_decode_built_runs(outcome: extdeps.shell.exec.ProcessOutcome) -> ReleasePairBuiltRuns {
   match outcome {
     ProcessOutputPresent { text: t } =>
       let lines = filter(split(s: std.algebra.trim(s: t), delimiter: "\n"), l => (std.algebra.trim(s: l) as String) != "")
@@ -155,7 +155,7 @@ type ReleasePairBuildJob
   | BuildJobNotSucceeded
   | BuildJobUnobservable
 
-fn release_pair_decode_build_job(outcome: ProcessOutcome) -> ReleasePairBuildJob {
+fn release_pair_decode_build_job(outcome: extdeps.shell.exec.ProcessOutcome) -> ReleasePairBuildJob {
   match outcome {
     ProcessOutputPresent { text: t } =>
       let c = std.algebra.trim(s: t) as String
@@ -207,7 +207,7 @@ fn release_pair_pack_digest_bound(manifest_read: extdeps.filesystem.filesystem_i
 }
 
 fn release_pair_pack_fetch(
-  fetch_outcome: ProcessOutcome,
+  fetch_outcome: extdeps.shell.exec.ProcessOutcome,
   manifest_read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
   pack_dir: String,
   member_src: String,
@@ -995,7 +995,7 @@ fn release_pair_launch_admit_run(base_root: String, serve_binary: String) -> std
   }
 }
 
-fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> std.process.ProcessExit {
+fn write_framed_plan(record: gunbc.live_deploy.release_pair_activation.PairLaunchPlanRecord, base_root: String) -> std.process.ProcessExit {
   match gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_record_text(record: record) {
     std.optional.Absent => std.process.exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
     std.optional.Present { value: body } => {
