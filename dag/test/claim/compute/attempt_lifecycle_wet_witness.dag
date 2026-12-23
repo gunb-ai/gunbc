@@ -987,7 +987,7 @@ test fn a_compiler_the_door_stores_reads_back_verified_and_a_damaged_one_plans_n
   let served = match first {
     gunbc.compute.restricted_compile_serve.RestrictedCompilerStored { compiler } =>
       (gunbc.compute.restricted_compile_serve.restricted_compiler_digest(compiler: compiler).hex as String) == own && own != ""
-        && gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: first)) == gunbc.compute.restricted_compile_serve.CompilerPlanOperationOnly { supplies_gunbc: true }
+        && (match gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: first)) { gunbc.compute.restricted_compile_serve.CompilerPlanOperationOnly { supplies_gunbc } => supplies_gunbc  _ => false })
     _ => false
   }
   let part = match first { gunbc.compute.restricted_compile_serve.RestrictedCompilerStored { compiler } => std.fabric_blob.fabric_blob_reading_path(reading: compiler.gunbc) as String  _ => "" }
@@ -998,5 +998,5 @@ test fn a_compiler_the_door_stores_reads_back_verified_and_a_damaged_one_plans_n
     && (match stored { gunbc.compute.restricted_compile_serve.RestrictedCompileStored => true  _ => false })
     && served && damaged
     && (match second { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "not rebuilt")  _ => false })
-    && gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: second))) == []
+    && count(gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: second)))) == 0
 }

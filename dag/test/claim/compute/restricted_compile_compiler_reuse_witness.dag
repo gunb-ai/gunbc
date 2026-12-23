@@ -28,11 +28,7 @@ fn w_subject(manifest: std.content_hash.Sha256Digest, tree: String) -> gunbc.com
 }
 
 fn w_toolchain() -> gunbc.compute.work_request.AdmittedToolchain {
-  let observed = gunbc.compute.work_request.work_toolchain_observed(
-    rustc_verbose: "rustc fixture" as std.types.NonEmptyStr, target_triple: "fixture-triple" as std.types.NonEmptyStr, cargo_version: "cargo fixture" as std.types.NonEmptyStr,
-    cache_release: "sccache fixture" as std.types.NonEmptyStr, provider_revision: w_tree(hex: "3333333333333333333333333333333333333333"),
-  )
-  gunbc.compute.work_request.work_toolchain_admitted(requirement: gunbc.compute.work_request.WorkToolchainRequirement { target_triple: "fixture-triple" as std.types.NonEmptyStr, rustc_release_prefix: "rust" as std.types.NonEmptyStr }, observed: observed)
+  test.claim.compute.work_request_witness.tc_default(rustc: "rustc 1.90.0 (fixture)")
 }
 
 type WPair {
@@ -120,7 +116,7 @@ test fn a_corrupt_or_unreadable_stored_compiler_refuses_typed_and_starts_no_buil
   let unreadable = gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: "the store could not be opened" }, identity: identity, build_manifest: w_build_manifest_of(m: m))
   (match corrupt { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "tampered") && string_contains(s: detail, pattern: identity) && string_contains(s: detail, pattern: "not rebuilt")  _ => false })
     && (match unreadable { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "could not be opened")  _ => false })
-    && gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: corrupt))) == []
+    && count(gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: corrupt)))) == 0
     && w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: unreadable), m: m) == 0
 }
 
