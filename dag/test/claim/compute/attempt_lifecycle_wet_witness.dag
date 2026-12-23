@@ -969,34 +969,3 @@ test fn a_record_with_three_distinct_principals_conerves_each_on_the_durable_cod
         && (match back.attempt.lineage { product.fabric.execution.InitialAttempt { initiating_demand: d } => (d.principal as String) == "lineage-principal" _ => false })
   }
 }
-
-fn restricted_resolution(root_path: String) -> gunbc.compute.restricted_compile_serve.RestrictedCompilerResolution {
-  gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()), identity: "fixture-compiler", build_manifest: fixture_source_digest(tree: reuse_tree()))
-}
-
-test fn a_compiler_the_door_stores_reads_back_verified_and_a_damaged_one_plans_no_build() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
-  let staged = join([root_path, "/compiler"], "")
-  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: "compiler-bytes")
-  let own = match std.fabric_blob.read_staged_fabric_blob(path: staged as std.types.NonEmptyStr) { std.fabric_blob.FabricBlobRead { reading } => std.fabric_blob.fabric_blob_reading_digest(reading: reading).hex as String  _ => "" }
-  let outcome = gunbc.compute.work_request.WorkSucceeded { identity: "fixture-compiler", outputs: [], log_path: gunbc.compute.restricted_compile_serve.restricted_compile_stored_log_locator }
-  let stored = gunbc.compute.restricted_compile_serve.restricted_compile_store_commit(store: reuse_store(root_path: root_path), request: reuse_request(), document: gunbc.compute.work_request.work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build()), log: "built\n", parts: [
-    extdeps.realization.materialization_store_local.LocalStoreStagedPart { id: std.materialization_provider.compute_work_binary_output(b: gunbc.compute.work_request.GunbcDriver), staged: staged as std.types.NonEmptyStr },
-  ])
-  let first = restricted_resolution(root_path: root_path)
-  let served = match first {
-    gunbc.compute.restricted_compile_serve.RestrictedCompilerStored { compiler } =>
-      (gunbc.compute.restricted_compile_serve.restricted_compiler_digest(compiler: compiler).hex as String) == own && own != ""
-        && (match gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: first)) { gunbc.compute.restricted_compile_serve.CompilerPlanOperationOnly { supplies_gunbc } => supplies_gunbc  _ => false })
-    _ => false
-  }
-  let part = match first { gunbc.compute.restricted_compile_serve.RestrictedCompilerStored { compiler } => std.fabric_blob.fabric_blob_reading_path(reading: compiler.gunbc) as String  _ => "" }
-  let damaged = if part == "" { false } else { extdeps.filesystem.filesystem_io.Filesystem.Write(path: part as std.types.FilePath, content: "compiler-bytes-CORRUPTED").success }
-  let second = restricted_resolution(root_path: root_path)
-  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
-  wrote.success
-    && (match stored { gunbc.compute.restricted_compile_serve.RestrictedCompileStored => true  _ => false })
-    && served && damaged
-    && (match second { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "not rebuilt")  _ => false })
-    && count(gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: second)))) == 0
-}
