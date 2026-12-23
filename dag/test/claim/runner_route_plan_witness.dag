@@ -1,0 +1,237 @@
+module test.claim.runner.route_plan_witness
+
+
+fn hermetic_evidence() -> gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+  gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+    single_module_path: "",
+    body: BodyEvidenceAbsent,
+    first_tree_file_read_from: Absent
+  }
+}
+
+fn hermetic_evidence_with_tree_file(read_from: String) -> gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+  gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+    single_module_path: "",
+    body: BodyEvidenceAbsent,
+    first_tree_file_read_from: Present { value: read_from }
+  }
+}
+
+fn measure_evidence(module_path: String, content: String) -> gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+  gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+    single_module_path: module_path,
+    body: InlineBody { content: content },
+    first_tree_file_read_from: Absent
+  }
+}
+
+fn measure_evidence_unreadable(module_path: String, read_from: String, cause: String) -> gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+  gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+    single_module_path: module_path,
+    body: TreeFileBodyUnreadable { read_from: read_from, cause: cause },
+    first_tree_file_read_from: Absent
+  }
+}
+
+fn plan_name(plan: gunbc.instruments.multi_module_compile_fixture.FixtureRoutePlan) -> String {
+  match plan {
+    RouteCensus => "census"
+    RouteCompletedEmission => "completed_emission"
+    RouteModuleCount => "module_count"
+    RouteCensusPair { source_b: _ } => "census_pair"
+    RouteReadout { source: _ } => "readout"
+    RouteReadoutHermetic => "readout_hermetic"
+    RouteProjection => "projection"
+    RouteRefused { refusal: _ } => "refused"
+  }
+}
+
+fn refusal_name(plan: gunbc.instruments.multi_module_compile_fixture.FixtureRoutePlan) -> String {
+  match plan {
+    RouteRefused { refusal: refusal } => match refusal {
+      ManifestNotSingleModule { module_count: _ } => "manifest_not_single_module"
+      MultiModuleTreeFileUnsupported { read_from: _ } => "multi_module_tree_file_unsupported"
+      EntryPathNotTheFixturePath { entry: _, module_path: _, fixture_path: _ } =>
+        "entry_path_not_the_fixture_path"
+      FixtureFileUnreadable { read_from: _, cause: _ } => "fixture_file_unreadable"
+      RouteEvidenceMissing => "body_evidence_absent"
+      ManifestArmUnsupported { module_count: _, arm: arm } => concat("manifest_arm_unsupported:", arm)
+      PositiveControlNotHermetic => "positive_control_not_hermetic"
+    }
+    _ => "not_refused"
+  }
+}
+
+fn manifest_of(count: Int, expectation: gunbc.instruments.multi_module_compile_fixture.CompileExpectation) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureCheck {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: modules_upto(count),
+      entry: "test.dag"
+    ),
+    expectation: expectation
+  )
+}
+
+fn modules_upto(count: Int) -> List<gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule> {
+  if count == 0 {
+    []
+  } else if count == 1 {
+    [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module a\n")]
+  } else {
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module a\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module b\n"),
+    ]
+  }
+}
+
+fn census_expectation() -> gunbc.instruments.multi_module_compile_fixture.CompileExpectation {
+  CensusExpected {
+    predicate: Count {
+      selector: AllBlocking,
+      cmp: CountEq,
+      k: 1,
+      measure: MeasureRows
+    }
+  }
+}
+
+test fn an_empty_manifest_refuses_before_any_module_is_read() -> Bool {
+  refusal_name(
+    gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 0, expectation: census_expectation()), evidence: hermetic_evidence())
+  ) == "manifest_not_single_module"
+    && refusal_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+        check: gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+          fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+            modules: [],
+            entry: gunbc.instruments.multi_module_compile_fixture.emit_check_fixture_entry_path,
+            acquisition: MeasureArmedSingleSource
+          },
+          expectation: census_expectation()
+        ),
+        evidence: measure_evidence(module_path: "test.dag", content: "module a\n")
+      )
+    ) == "manifest_not_single_module"
+}
+
+test fn routing_follows_the_declared_contract_not_the_module_count() -> Bool {
+  plan_name(
+    gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 1, expectation: census_expectation()), evidence: hermetic_evidence())
+  ) == "census"
+    && plan_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 2, expectation: census_expectation()), evidence: hermetic_evidence())
+    ) == "census"
+    && plan_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 1, expectation: CompletedEmissionExpected), evidence: hermetic_evidence())
+    ) == "completed_emission"
+    && plan_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 2, expectation: CompletedEmissionExpected), evidence: hermetic_evidence())
+    ) == "completed_emission"
+    && plan_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+        check: gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module a\n")),
+          expectation: census_expectation()
+        ),
+        evidence: measure_evidence(module_path: "test.dag", content: "module a\n")
+      )
+    ) == "census"
+}
+
+test fn every_refused_arm_names_itself() -> Bool {
+  refusal_name(
+    gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 2, expectation: CensusPairExpected { source_b: "module b\n", relation: HistogramsEqual }), evidence: hermetic_evidence())
+  ) == "manifest_arm_unsupported:census_pair"
+    && refusal_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 1, expectation: EmittedPathsPresentExpected { paths: ["test.dag"] }), evidence: hermetic_evidence())
+    ) == "manifest_arm_unsupported:paths"
+    && refusal_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+        check: manifest_of(count: 1, expectation: census_expectation()),
+        evidence: hermetic_evidence_with_tree_file(read_from: "modules/off_tree.dag")
+      )
+    ) == "multi_module_tree_file_unsupported"
+    && refusal_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+        check: gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module a\n")),
+          expectation: CompletedEmissionExpected
+        ),
+        evidence: measure_evidence(module_path: "test.dag", content: "module a\n")
+      )
+    ) == "positive_control_not_hermetic"
+    && refusal_name(
+      gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+        check: gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "elsewhere.dag" as std.types.NonEmptyStr, content: "module a\n")),
+          expectation: census_expectation()
+        ),
+        evidence: measure_evidence(module_path: "elsewhere.dag" as std.types.NonEmptyStr, content: "module a\n")
+      )
+    ) == "entry_path_not_the_fixture_path"
+}
+
+test fn a_mis_entry_pathed_unreadable_tree_file_reports_the_entry_path_refusal() -> Bool {
+  refusal_name(
+    gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+      check: gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+        fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+          modules: [
+            gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+              path: "elsewhere.dag" as std.types.NonEmptyStr,
+              body: TreeFileFixtureContent { read_from: "missing/off_tree.dag" }
+            }
+          ],
+          entry: gunbc.instruments.multi_module_compile_fixture.emit_check_fixture_entry_path,
+          acquisition: MeasureArmedSingleSource
+        },
+        expectation: census_expectation()
+      ),
+      evidence: measure_evidence_unreadable(
+        module_path: "elsewhere.dag" as std.types.NonEmptyStr,
+        read_from: "missing/off_tree.dag",
+        cause: "No such file or directory (os error 2)"
+      )
+    )
+  ) == "entry_path_not_the_fixture_path"
+}
+
+test fn every_expectation_gets_a_plan() -> Bool {
+  let expectations: List<gunbc.instruments.multi_module_compile_fixture.CompileExpectation> = [
+    census_expectation(),
+    CompletedEmissionExpected,
+    ModuleCountExpected { cmp: CountEq, k: 1 },
+    CensusPairExpected { source_b: "module b\n", relation: HistogramsEqual },
+    EmittedTextExpected { emitted_file: "test.dag" as std.types.NonEmptyStr, includes: ["x"], excludes: [] },
+    EmittedPathsPresentExpected { paths: ["test.dag"] },
+    RefusalExpected { rendered_path: "test.dag" as std.types.NonEmptyStr, diagnostics: [] },
+    UnnamedRefusalExpected { rendered_path: "test.dag" as std.types.NonEmptyStr },
+    ResolvedRustFnsExpected {
+      owner_module: "a" as std.types.NonEmptyStr,
+      declaration_name: "f" as std.types.NonEmptyStr,
+      ordered_parameter_names: ["x"]
+    },
+    ResolvedRustFnContainsExpected {
+      owner_module: "a" as std.types.NonEmptyStr,
+      declaration_name: "f" as std.types.NonEmptyStr,
+      parameter_name: "x" as std.types.NonEmptyStr
+    },
+    ResolvedRustFnLacksExpected { owner_module: "a" as std.types.NonEmptyStr, declaration_name: "f" as std.types.NonEmptyStr, parameter_name: "x" as std.types.NonEmptyStr },
+  ]
+  fold(expectations, init: true, f: fn(holds, expectation) {
+    holds
+      && plan_name(
+        gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(check: manifest_of(count: 1, expectation: expectation), evidence: hermetic_evidence())
+      ) != "unknown"
+      && plan_name(
+        gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+          check: gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+            fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module a\n")),
+            expectation: expectation
+          ),
+          evidence: measure_evidence(module_path: "test.dag", content: "module a\n")
+        )
+      ) != "unknown"
+  })
+}

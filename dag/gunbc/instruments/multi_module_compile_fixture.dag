@@ -765,3 +765,223 @@ fn row_callable_route_resolves(source: String, baseline: String, callable: Strin
     ),
   ])
 }
+
+type FixtureRouteBodyEvidence
+  = BodyEvidenceAbsent
+  | InlineBody { content: String }
+  | TreeFileBodyRead { read_from: String, content: String }
+  | TreeFileBodyUnreadable { read_from: String, cause: String }
+
+type FixtureRouteEvidence {
+  single_module_path: String
+  body: FixtureRouteBodyEvidence
+  first_tree_file_read_from: Optional<String>
+}
+
+type FixtureRouteRefusal
+  = ManifestNotSingleModule { module_count: Int }
+  | MultiModuleTreeFileUnsupported { read_from: String }
+  | EntryPathNotTheFixturePath {
+      entry: NonEmptyStr
+      module_path: String
+      fixture_path: NonEmptyStr
+    }
+  | FixtureFileUnreadable { read_from: String, cause: String }
+  | RouteEvidenceMissing
+  | ManifestArmUnsupported { module_count: Int, arm: String }
+  | PositiveControlNotHermetic
+
+type FixtureRoutePlan
+  = RouteCensus { predicate: CensusPredicate }
+  | RouteCompletedEmission
+  | RouteReadoutHermetic {
+      emitted_file: NonEmptyStr
+      includes: List<String>
+      excludes: List<String>
+    }
+  | RouteProjection { subject: CompileExpectation }
+  | RouteModuleCount { cmp: CensusCmp, k: Int }
+  | RouteCensusPair { source_b: String, relation: CensusPairRelation }
+  | RouteReadout { source: String, read_from: Optional<NonEmptyStr> }
+  | RouteRefused { refusal: FixtureRouteRefusal }
+
+fn fixture_route_manifest_arm_unsupported(module_count: Int, arm: String) -> FixtureRoutePlan {
+  RouteRefused { refusal: ManifestArmUnsupported { module_count: module_count, arm: arm } }
+}
+
+fn fixture_route_hermetic_plan(check: CompileFixtureCheck, module_count: Int) -> FixtureRoutePlan {
+  match check.expectation {
+    CensusExpected { predicate: predicate } => RouteCensus { predicate: predicate }
+    CompletedEmissionExpected { } => RouteCompletedEmission
+    ModuleCountExpected { cmp: cmp, k: k } => RouteModuleCount { cmp: cmp, k: k }
+    EmittedTextExpected {
+      emitted_file: emitted_file
+      includes: includes
+      excludes: excludes
+    } => RouteReadoutHermetic {
+      emitted_file: emitted_file
+      includes: includes
+      excludes: excludes
+    }
+    ResolvedRustFnsExpected {
+      owner_module: _,
+      declaration_name: _,
+      ordered_parameter_names: _
+    } => RouteProjection { subject: check.expectation }
+    ResolvedRustFnContainsExpected {
+      owner_module: _,
+      declaration_name: _,
+      parameter_name: _
+    } => RouteProjection { subject: check.expectation }
+    ResolvedRustFnLacksExpected { owner_module: _, declaration_name: _, parameter_name: _ } =>
+      RouteProjection { subject: check.expectation }
+    RefusalExpected { rendered_path: _, diagnostics: _ } =>
+      fixture_route_manifest_arm_unsupported(module_count: module_count, arm: "refusal")
+    UnnamedRefusalExpected { rendered_path: _ } =>
+      fixture_route_manifest_arm_unsupported(module_count: module_count, arm: "unnamed_refusal")
+    CensusPairExpected { source_b: _, relation: _ } =>
+      fixture_route_manifest_arm_unsupported(module_count: module_count, arm: "census_pair")
+    EmittedPathsPresentExpected { paths: _ } =>
+      fixture_route_manifest_arm_unsupported(module_count: module_count, arm: "paths")
+  }
+}
+
+fn fixture_route_measure_armed_plan(
+  check: CompileFixtureCheck,
+  module_count: Int,
+  evidence: FixtureRouteEvidence
+) -> FixtureRoutePlan {
+  let fixture_path = emit_check_fixture_entry_path
+  if module_count != 1 {
+    RouteRefused { refusal: ManifestNotSingleModule { module_count: module_count } }
+  } else if (evidence.single_module_path != (fixture_path as String))
+    || (check.fixture.entry != fixture_path) {
+    RouteRefused {
+      refusal: EntryPathNotTheFixturePath {
+        entry: check.fixture.entry,
+        module_path: evidence.single_module_path,
+        fixture_path: fixture_path
+      }
+    }
+  } else {
+    match evidence.body {
+      BodyEvidenceAbsent => RouteRefused { refusal: RouteEvidenceMissing }
+      TreeFileBodyUnreadable { read_from: read_from, cause: cause } =>
+        RouteRefused { refusal: FixtureFileUnreadable { read_from: read_from, cause: cause } }
+      InlineBody { content: content } => fixture_route_measure_armed_arm(
+        check: check,
+        source: content
+      )
+      TreeFileBodyRead { read_from: _, content: content } => fixture_route_measure_armed_arm(
+        check: check,
+        source: content
+      )
+    }
+  }
+}
+
+fn fixture_route_measure_armed_arm(
+  check: CompileFixtureCheck,
+  source: String
+) -> FixtureRoutePlan {
+  match check.expectation {
+    CensusExpected { predicate: predicate } => RouteCensus { predicate: predicate }
+    CensusPairExpected { source_b: source_b, relation: relation } => RouteCensusPair {
+      source_b: source_b
+      relation: relation
+    }
+    CompletedEmissionExpected { } => RouteRefused { refusal: PositiveControlNotHermetic }
+    ModuleCountExpected { cmp: _, k: _ } => RouteRefused { refusal: PositiveControlNotHermetic }
+    ResolvedRustFnsExpected {
+      owner_module: _,
+      declaration_name: _,
+      ordered_parameter_names: _
+    } => RouteRefused { refusal: PositiveControlNotHermetic }
+    ResolvedRustFnContainsExpected {
+      owner_module: _,
+      declaration_name: _,
+      parameter_name: _
+    } => RouteRefused { refusal: PositiveControlNotHermetic }
+    ResolvedRustFnLacksExpected { owner_module: _, declaration_name: _, parameter_name: _ } =>
+      RouteRefused { refusal: PositiveControlNotHermetic }
+    EmittedTextExpected { emitted_file: emitted_file, includes: _, excludes: _ } =>
+      RouteReadout { source: source, read_from: Present { value: emitted_file } }
+    EmittedPathsPresentExpected { paths: _ } =>
+      RouteReadout { source: source, read_from: Absent }
+    RefusalExpected { rendered_path: rendered_path, diagnostics: _ } =>
+      RouteReadout { source: source, read_from: Present { value: rendered_path } }
+    UnnamedRefusalExpected { rendered_path: rendered_path } =>
+      RouteReadout { source: source, read_from: Present { value: rendered_path } }
+  }
+}
+
+fn fixture_route_plan_for(
+  check: CompileFixtureCheck,
+  evidence: FixtureRouteEvidence
+) -> FixtureRoutePlan {
+  let module_count = std.algebra.length(xs: check.fixture.modules)
+  if module_count == 0 {
+    RouteRefused { refusal: ManifestNotSingleModule { module_count: 0 } }
+  } else {
+    match check.fixture.acquisition {
+      HermeticRenderedManifest => match evidence.first_tree_file_read_from {
+        Present { value: read_from } =>
+          RouteRefused { refusal: MultiModuleTreeFileUnsupported { read_from: read_from } }
+        Absent => fixture_route_hermetic_plan(check: check, module_count: module_count)
+      }
+      MeasureArmedSingleSource => fixture_route_measure_armed_plan(
+        check: check,
+        module_count: module_count,
+        evidence: evidence
+      )
+    }
+  }
+}
+
+fn fixture_route_evidence_hermetic() -> FixtureRouteEvidence {
+  FixtureRouteEvidence {
+    single_module_path: "",
+    body: BodyEvidenceAbsent,
+    first_tree_file_read_from: Absent
+  }
+}
+
+fn fixture_route_evidence_hermetic_with_tree_file(read_from: String) -> FixtureRouteEvidence {
+  FixtureRouteEvidence {
+    single_module_path: "",
+    body: BodyEvidenceAbsent,
+    first_tree_file_read_from: Present { value: read_from }
+  }
+}
+
+fn fixture_route_evidence_inline(module_path: String, content: String) -> FixtureRouteEvidence {
+  FixtureRouteEvidence {
+    single_module_path: module_path,
+    body: InlineBody { content: content },
+    first_tree_file_read_from: Absent
+  }
+}
+
+fn fixture_route_evidence_tree_file_read(
+  module_path: String,
+  read_from: String,
+  content: String
+) -> FixtureRouteEvidence {
+  FixtureRouteEvidence {
+    single_module_path: module_path,
+    body: TreeFileBodyRead { read_from: read_from, content: content },
+    first_tree_file_read_from: Absent
+  }
+}
+
+fn fixture_route_evidence_tree_file_unreadable(
+  module_path: String,
+  read_from: String,
+  cause: String
+) -> FixtureRouteEvidence {
+  FixtureRouteEvidence {
+    single_module_path: module_path,
+    body: TreeFileBodyUnreadable { read_from: read_from, cause: cause },
+    first_tree_file_read_from: Absent
+  }
+}
