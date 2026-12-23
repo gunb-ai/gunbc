@@ -9266,6 +9266,12 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                   span: span,
                   module_name: scope.module_name
                 )]
+              v1.compiler.infer_patterns.ConstructorsUndecided { type_name: _ } =>
+                [inference_error(
+                  message: "match expression has no arms",
+                  span: span,
+                  module_name: scope.module_name
+                )]
             }
           PatternDynamic { span: _ } =>
             [inference_error(
@@ -17498,8 +17504,8 @@ fn signed_arm_reading(p: v1.std.core.MatchPattern, view: GroundedView, carrier_t
             let negative = leaf == ng
             let payload_name = if negative { ngp } else { nnp }
             match v1.compiler.infer_patterns.constructor_fields(type_node: carrier_type, ctor: leaf, env: ctx.env, module_name: ctx.module_name) {
-              Absent => GroundedArmUnreadable
-              Present { value: carrier_fields } => match carrier_fields |> filter(f => f.name == payload_name) |> first {
+              v1.compiler.infer_patterns.ConstructorFieldLookupFailed { diagnostics: _ } => GroundedArmUnreadable
+              v1.compiler.infer_patterns.ConstructorFields { fields: carrier_fields } => match carrier_fields |> filter(f => f.name == payload_name) |> first {
                 Absent => GroundedArmUnreadable
                 Present { value: field } =>
                   let reading = match fbs |> filter(fb => v1.std.core.field_binding_name_at(n: fb, source_indices: si) == payload_name) |> first {
@@ -17575,8 +17581,8 @@ fn ground_nested_pattern(p: v1.std.core.MatchPattern, subject_type: v1.std.core.
           Present { value: g } => g
           Absent =>
             let fields = match v1.compiler.infer_patterns.constructor_fields(type_node: subject_type, ctor: n, env: ctx.env, module_name: ctx.module_name) {
-              Present { value: read_fields } => read_fields
-              Absent => []
+              v1.compiler.infer_patterns.ConstructorFields { fields: read_fields } => read_fields
+              v1.compiler.infer_patterns.ConstructorFieldLookupFailed { diagnostics: _ } => []
             }
             let grounded = fbs |> map(fb =>
               let fname = v1.std.core.field_binding_name_at(n: fb, source_indices: si)
