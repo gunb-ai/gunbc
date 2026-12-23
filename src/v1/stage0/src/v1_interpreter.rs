@@ -22730,41 +22730,90 @@ fn attach_transport_outcome(
     }
 }
 
-/// THE TRANSPORT'S OWN INLINED-BODY CONVENTION, HELD AT THE TRANSPORT, AT ONE DEPTH.
-///
-/// An authored REST `body:` property may spell its payload as an inlined JSON document in text,
-/// and the served route expects to send that document rather than a quoted string. That is a
-/// convention of THIS reader, so it is applied HERE, after the shared encoder has already produced
-/// a string for the text. `value_to_wire_json` used to test every `Value::Str` for a leading `[`
-/// or `{` and hand back the parsed document, which made text stop being text for every consumer of
-/// that route — including the typed decoders that call it to feed `serde_json::from_value` into a
-/// generated record, where a declared `String` field then failed with `invalid type: map`.
-///
-/// The convention is applied to the body's OWN text and nowhere else: a body that encodes as an
-/// object or an array keeps its string leaves as strings. The old fork reached every nested string
-/// on its way through, which is the same defect one level down; no authored body in the corpus
-/// needs it (`body:` is declared `String` at every interpreted transport — e.g.
-/// `host_request_rest` at dag/gunbc/durable_handoff_rest.dag:144 — and every authored body value is
-/// a string literal, `"{}"`, `"[]"`, `"{\"Id\": \"1\"}"`, a completion document, source text or
-/// prose — never a record with nested fields). The nesting guard is the one the fork used, so a
-/// body too deep for serde_json to read back still refuses with the same message.
-fn interpreted_transport_body_json(
-    body_val: &Value,
+fn json_document_body_env(
+    param_env: &Rc<Env>,
+    op_node: &Rc<Node>,
+    op_label: &str,
     ctx: &InterpContext,
-) -> Result<serde_json::Value, String> {
-    let encoded = crate::cli_run::value_to_wire_json(body_val, ctx)?;
-    match &encoded {
-        serde_json::Value::String(text) => {
-            if text.starts_with('[') || text.starts_with('{') {
-                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) {
-                    let _inlined = claim_json_nesting(json_container_depth(&parsed), "")?;
-                    return Ok(parsed);
-                }
-            }
-            Ok(encoded)
+) -> InterpResult<Rc<Env>> {
+    let si = ctx.si();
+    let input_block =
+        match find_property(op_node.properties.clone(), "input".to_string(), si.clone()) {
+            Some(block) => block,
+            None => return Ok(param_env.clone()),
+        };
+    let present = ctx.sym("Present");
+    let absent = ctx.sym("Absent");
+    let mut env = param_env.clone();
+    for declaration in input_block.children.iter() {
+        let name = field_init_node_name_at(declaration.clone(), si.clone());
+        let declared = field_init_node_value(declaration.clone());
+        let outer = {
+            let authored = authored_name_at(si.clone(), declared.clone());
+            authored.rsplit('.').next().unwrap_or("").to_string()
+        };
+        let document = match outer.as_str() {
+            "Json" => Some(declared.clone()),
+            "Optional" | "?" => declared.children.first().cloned(),
+            _ => None,
+        };
+        let Some(document) = document else { continue };
+        if !crate::v1_compiler_emit_rust::is_json_wire_declaration_type(
+            crate::v1_compiler_infer_types::resolved_type(document),
+            si.clone(),
+        ) {
+            continue;
         }
-        _ => Ok(encoded),
+        let name_sym = ctx.sym(&name);
+        let bound = match param_env.lookup(name_sym.clone()) {
+            Some(value) => value.clone(),
+            None => continue,
+        };
+        let (payload, optional) = match &bound {
+            Value::Variant {
+                variant_name,
+                fields,
+                ..
+            } if *variant_name == present => match fields.first() {
+                Some((_, value)) => (value.clone(), true),
+                None => continue,
+            },
+            Value::Variant { variant_name, .. } if *variant_name == absent => continue,
+            other => (other.clone(), false),
+        };
+        let text = match &payload {
+            Value::Str(text) => text.to_string(),
+            _ => continue,
+        };
+        let parsed: serde_json::Value = match serde_json::from_str(&text) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                return Err(InterpError::TypeError {
+                    msg: format!("{op_label}: input `{name}` is declared Json, so its value must be written as a JSON document; a string value has to carry its own quotes"),
+                })
+            }
+        };
+        let _depth = claim_json_nesting(json_container_depth(&parsed), "")
+            .map_err(|msg| InterpError::TypeError { msg })?;
+        let converted = json_to_value(&parsed, ctx);
+        let given_back = crate::cli_run::value_to_wire_json(&converted, ctx)
+            .map_err(|msg| InterpError::TypeError { msg })?;
+        if given_back != parsed {
+            return Err(InterpError::TypeError {
+                msg: format!("{op_label}: input `{name}` is declared Json, but this document has no faithful form on the interpreter's wire encoder: a JSON null becomes a tagged Optional, and an integer outside i64 loses exactness; refusing rather than sending something else"),
+            });
+        }
+        env = Env::with_binding(
+            &env,
+            name_sym,
+            if optional {
+                optional_present(converted, ctx)
+            } else {
+                converted
+            },
+        );
     }
+    Ok(env)
 }
 
 fn dispatch_rest(
@@ -22887,17 +22936,27 @@ fn dispatch_rest(
         }
     }
 
-    let body_json =
-        match find_property(transport.properties.clone(), "body".to_string(), si.clone()) {
-            Some(body_node) => {
-                let body_val = eval_expr(&body_node, param_env, ctx)?;
-                Some(
-                    interpreted_transport_body_json(&body_val, ctx)
-                        .map_err(|msg| InterpError::TypeError { msg })?,
-                )
+    let op_label = authored_name_at(si.clone(), op_node.clone());
+    let body_env = json_document_body_env(param_env, op_node, &op_label, ctx)?;
+    let body_json = match find_property(
+        transport.properties.clone(),
+        "body".to_string(),
+        si.clone(),
+    ) {
+        Some(body_node) => {
+            let body_val = eval_expr(&body_node, &body_env, ctx)?;
+            if matches!(body_val, Value::Str(_)) {
+                return Err(InterpError::TypeError {
+                    msg: format!("{op_label}: a REST `body:` must be a record expression ({{ field: value, ... }}); text is not sent as a document, so pass the document through an input declared Json"),
+                });
             }
-            None => None,
-        };
+            Some(
+                crate::cli_run::value_to_wire_json(&body_val, ctx)
+                    .map_err(|msg| InterpError::TypeError { msg })?,
+            )
+        }
+        None => None,
+    };
 
     // THE RESPONSE FORMAT IS THE AUTHORED std.serialization WireFormat VARIANT, READ THE WAY THE
     // EMITTER READS IT (v1.compiler.emit_rust emit_plain_response_body: transport_response_format,
