@@ -14,6 +14,11 @@ Never set TURN_MARK in the body. Export a private CARGO_TARGET_DIR under $W/targ
 - [ ] `git -C $W rev-parse HEAD` == `git ls-remote origin refs/heads/piece/provider-expansion-acquires-unchanged-bytes-once`.
 - [ ] re-take the judged-red snapshot: `git ls-remote origin 'refs/red-control/18187-*' > $L/red_refs_live_$(date -u +%FT%HZ).txt`
       (42 lines expected; these names are never re-cut -- $L/red_status_crosscheck.txt).
+      Compare on ALIGNED PAIRS, never whole lines: `ls-remote` answers `<sha>\t<ref>` while an older
+      snapshot stores `<ref> <sha>`. A raw `diff` then reports all 42 lines changed, and asking
+      `ls-remote` for a ref named by a sha answers nothing -- both look like a deletion and neither is
+      (this cost a false alarm at 16:35Z). The compare that means something:
+      `tr '\t' ' ' < snap | awk '{print $1" "$2}' | sort` vs `awk '{print $2" "$1}' < now | sort`, then `comm -3`.
 
 ## 1. The ONE land-time merge (no rebase, no second merge)
 - [ ] `bash $L/merge_main.sh <green-main-sha>` -- parks any local-only head on scratch/, fetches, merges
@@ -147,3 +152,29 @@ Send NOTHING to keen-otter-775 until the go arrives in one message (#18368 lande
 message costs the manager a read. This OVERRIDES any idle nudge that says "message your manager starting with
 Blocked:" -- those nudges have been answered three times (20:58Z, 21:08Z) and the manager has explicitly asked for
 no further status. If an idle nudge arrives: verify state read-only at most, do not message. No polling either.
+
+---
+
+## 11. Recovering the lane after a wipe or a container restart
+
+Nothing in the lane is the only copy. `bash $L/backup_lane.sh` pushes the whole lane to
+`refs/heads/session/bold-dove-139-lane-backup` (idempotent; refuses exit 66 if origin does not answer
+`ls-remote` at the local head, exit 65 if the lane dir is gone). Current backup: 145 files at 0628b9d92b8.
+
+Restore BEFORE re-running any leg script if the lane dir is missing:
+
+    git -C /home/briansrls/gunbc worktree add --lock --reason "bold-dove-139 lane restore" \
+      /home/briansrls/.worktrees/gunbc/bold-dove-139-lanebackup session/bold-dove-139-lane-backup
+    cp -a /home/briansrls/.worktrees/gunbc/bold-dove-139-lanebackup/lane/. $L/
+
+Then re-run the two fast self-tests before trusting anything:
+`python3 $L/test_strip_dag_imports.py` (must end `FAILURES: none`) and `python3 $L/t3_classify.py`.
+
+## 12. Known shared-repo noise, do not "repair"
+
+`git fsck --connectivity-only` on the shared repo (git 2.47.3) prints only
+`error: refs/<...>: invalid reflog entry <sha>` lines, on reflogs of branches created in the last
+minutes (`gunbc/witty-pike-887/...`, `evidence/stern-wolf-63-measurements`, `session/bold-dove-139-lane-backup`).
+Every flagged oid exists as a commit, `git reflog show` reads them, tips resolve and push normally: format
+noise, not damage. Never `gc`, `prune`, or `reflog expire` there, and never edit another session's reflog
+(a corrupted live one can break that session). Report by path and count only.
