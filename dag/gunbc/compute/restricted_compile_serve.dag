@@ -2382,19 +2382,37 @@ fn restricted_compile_compiler_build(instance: gunbc.roadmap.roadmap_dashboard_i
   match restricted_compile_producer(instance: instance, identity: identity, holder: scratch, term: gunbc.compute.restricted_compile_units.restricted_compile_connection_transfer_seconds(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, limits: limits, command_seconds: command_seconds)) {
     RestrictedCompileProducerRefused { response } =>
       RestrictedCompilerNotBuilt { built: RestrictedCompileBuilt { transfer: TransferNeverLaunched, unit: none, ending: RestrictedCompileAnsweredBy { response: response }, consumption: join(["no result: no producer lease was taken for compiler build ", identity], "") } }
-    RestrictedCompileProducerHeld { leases, hold } => {
-      let connected = restricted_compile_compiler_connection(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity)
-      if !restricted_compile_build_end_releases(end: connected.end) {
-        RestrictedCompilerNotBuilt { built: restricted_compile_compiler_unconfirmed(run: run, connected: connected) }
-      } else {
-        match restricted_compile_producer_release(leases: leases, hold: hold) {
-          std.optional.Absent => connected.build
-          std.optional.Present { value: why } =>
-            RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: concat("the compiler build ended and then ", why) }, detail: concat("the compiler build ended and then ", why)) }
+    RestrictedCompileProducerHeld { leases, hold } =>
+      match restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: store, build: request), identity: identity, build_manifest: build_manifest) {
+        RestrictedCompilerStored { compiler } => restricted_compile_compiler_stored_under_lease(run: run, leases: leases, hold: hold, compiler: compiler)
+        RestrictedCompilerRefused { detail } => restricted_compile_compiler_refused_under_lease(run: run, leases: leases, hold: hold, detail: detail)
+        RestrictedCompilerAbsent => {
+          let connected = restricted_compile_compiler_connection(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity)
+          if !restricted_compile_build_end_releases(end: connected.end) {
+            RestrictedCompilerNotBuilt { built: restricted_compile_compiler_unconfirmed(run: run, connected: connected) }
+          } else {
+            match restricted_compile_producer_release(leases: leases, hold: hold) {
+              std.optional.Absent => connected.build
+              std.optional.Present { value: why } =>
+                RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: concat("the compiler build ended and then ", why) }, detail: concat("the compiler build ended and then ", why)) }
+            }
+          }
         }
       }
-    }
   }
+}
+
+fn restricted_compile_compiler_stored_under_lease(run: RestrictedCompileRun, leases: gunbc.compute.compute_producer_lease.ComputeProducerLeases, hold: gunbc.compute.compute_producer_lease.ComputeProducerHold, compiler: RestrictedCompiler) -> RestrictedCompilerBuild {
+  match restricted_compile_producer_release(leases: leases, hold: hold) {
+    std.optional.Absent => RestrictedCompilerReady { compiler: compiler, consumption: concat(restricted_compile_compiler_consumption(compiler: restricted_compiler_naming(compiler: compiler)), "stored by another request while this one waited for its producer lease, so served from the store and not rebuilt; ") }
+    std.optional.Present { value: why } =>
+      RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: concat("the stored compiler was found under the producer lease and then ", why) }, detail: concat("the stored compiler was found under the producer lease and then ", why)) }
+  }
+}
+
+fn restricted_compile_compiler_refused_under_lease(run: RestrictedCompileRun, leases: gunbc.compute.compute_producer_lease.ComputeProducerLeases, hold: gunbc.compute.compute_producer_lease.ComputeProducerHold, detail: String) -> RestrictedCompilerBuild {
+  let released = match restricted_compile_producer_release(leases: leases, hold: hold) { std.optional.Absent => ""  std.optional.Present { value: why } => concat("; and then ", why) }
+  RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: concat(detail, released) }, detail: concat(detail, released)) }
 }
 
 type RestrictedCompilerConnected {

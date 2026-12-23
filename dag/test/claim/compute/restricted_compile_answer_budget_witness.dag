@@ -92,9 +92,12 @@ fn w_over_bound(a: gunbc.compute.restricted_compile_serve.RestrictedCompileAnswe
 test fn a_claims_answer_shaped_like_the_capacity_plan_fits_its_derived_bound() -> Bool {
   let labels = w_labels()
   let module = w_module_output(labels: labels, located: w_capacity_plan_lines)
-  let answer = w_framed(body: [w_cargo_output(), module], ending: ["success", "exited", "0", ""])
+  let answer = w_framed(body: [module], ending: ["success", "exited", "0", ""])
   let bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.ClaimsAnswerShape { modules: [labels] })
+  let build_answer = w_framed(body: [w_cargo_output()], ending: ["success", "exited", "0", ""])
+  let build_bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompilerBuildAnswerShape)
   count(labels) == 34
+    && string_length(s: build_answer) + gunbc.compute.restricted_compile_units.restricted_compile_answer_built_binary_allowance.bytes + gunbc.compute.restricted_compile_units.restricted_compile_answer_refusal_allowance_bytes <= build_bound
     && all(labels, l => std.algebra.string_contains(s: l, pattern: "runner_capacity_plan_witness:"))
     && string_length(s: module) <= gunbc.compute.restricted_compile_units.restricted_compile_answer_claims_module_bytes(labels: labels)
     && all(labels, l => string_length(s: concat(l, w_widest_located_tail)) <= string_length(s: l) + gunbc.compute.restricted_compile_units.restricted_compile_located_line_tail_bytes())
@@ -106,7 +109,7 @@ test fn an_advisory_flood_is_suppressed_rather_than_cut() -> Bool {
   let read = gunbc.compute.restricted_compile_units.restricted_compile_answer_read_channels
   let bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompileAnswerShape)
   let errors = std.render_repeat_string_bootstrap.repeat_string(s: "err:\n", n: w_error_text_bytes / 5)
-  let answer = w_framed(body: [w_cargo_output(), errors], ending: ["error", "exit-code", "exited", "101", ""])
+  let answer = w_framed(body: [errors], ending: ["error", "exit-code", "exited", "101", ""])
   let size = string_length(s: answer)
   w_advisory_flood_bytes > bound
     && (match gunbc.output_policy.channel_decision_for_reader(channel: gunbc.output_policy.AdvisoryDiagnostic, read: read) { gunbc.output_policy.Suppressed => true  _ => false })
