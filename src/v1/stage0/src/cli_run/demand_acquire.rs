@@ -1321,7 +1321,7 @@ fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
     if existing == candidate {
         return true;
     }
-    if super::same_canonical_file(existing, candidate) {
+    if super::same_canonical_file(existing, candidate) || existing.ends_with(".dag") {
         return true;
     }
     let ws = workspace_root();
