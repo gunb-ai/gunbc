@@ -1,36 +1,18 @@
 module gunbc.roadmap.roadmap_claim_balance
 
-import std.types { String, Int, Bool, List }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, roadmap_node_ids_contain }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEventEnvelope, RoadmapEventId, Claimed,
-  ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
-  ClaimClosedByAcceptance, ClaimNotSettled, ClaimHistoryUnestablished,
-  ReClaimAppendAdmission, ReClaimAdmitted, ReClaimRefusedOverOpen, ReClaimRefusedUnestablished,
-  claim_settlement, claim_reclaim_append_admission, claim_history_admission,
-  roadmap_event_causal_chain, roadmap_event_kind_is_claimed,
-}
-import gunbc.roadmap.roadmap_silent_claim { claim_item_envs }
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused,
-  roadmap_events_read_all_synced, roadmap_events_read_all_private,
-  CarrierClosed, CarrierSnapshotRefused, CarrierSnapshotReady, SnapshotNotOpened,
-  roadmap_event_private_snapshot, roadmap_event_snapshot_close,
-}
 
 type ClaimLedgerRow {
-  claim: RoadmapEventId
-  settlement: ClaimSettlement
+  claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId
+  settlement: gunbc.roadmap.roadmap_event_log.ClaimSettlement
   re_claimed_over_open: Bool
-  superseded_by: RoadmapEventId?
+  superseded_by: gunbc.roadmap.roadmap_event_log.RoadmapEventId?
 }
 
 type ClaimNodeBalance {
-  node: RoadmapNodeId
-  rows: List<ClaimLedgerRow>
-  new_claim: ReClaimAppendAdmission
-  tip: RoadmapEventId?
+  identity: gunbc.planning.piece.MintedIdentity
+  rows: std.types.List<ClaimLedgerRow>
+  new_claim: gunbc.roadmap.roadmap_event_log.ReClaimAppendAdmission
+  tip: gunbc.roadmap.roadmap_event_log.RoadmapEventId?
 }
 
 type ClaimBalanceTotals {
@@ -50,7 +32,7 @@ type ClaimBalanceTotals {
 }
 
 type ClaimBalanceProjection
-  = ClaimBalanceObserved { totals: ClaimBalanceTotals, nodes: List<ClaimNodeBalance> }
+  = ClaimBalanceObserved { totals: ClaimBalanceTotals, nodes: std.types.List<ClaimNodeBalance> }
   | ClaimBalanceUnobserved { reason: String }
 
 fn claim_balance_balances(t: ClaimBalanceTotals) -> Bool {
@@ -59,134 +41,134 @@ fn claim_balance_balances(t: ClaimBalanceTotals) -> Bool {
     && t.open_claims == t.re_claims_over_open + t.open_never_reclaimed
 }
 
-fn claim_settlement_word(s: ClaimSettlement) -> String {
+fn claim_settlement_word(s: gunbc.roadmap.roadmap_event_log.ClaimSettlement) -> String {
   match s {
-    ClaimSettledByResult { by: _ } => "settled_by_result"
-    ClaimClosedByRelease { by: _ } => "closed_by_release"
-    ClaimClosedByRetirement { by: _ } => "closed_by_retirement"
-    ClaimClosedByAcceptance { by: _ } => "closed_by_acceptance"
-    ClaimNotSettled => "open"
-    ClaimHistoryUnestablished { reason: _ } => "unestablished"
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => "settled_by_result"
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => "closed_by_release"
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => "closed_by_retirement"
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => "closed_by_acceptance"
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => "open"
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => "unestablished"
   }
 }
 
 fn claim_balance_row_is_open(row: ClaimLedgerRow) -> Bool {
-  match row.settlement { ClaimNotSettled => true  _ => false }
+  match row.settlement { gunbc.roadmap.roadmap_event_log.ClaimNotSettled => true  _ => false }
 }
 
 fn claim_balance_row_is_unestablished(row: ClaimLedgerRow) -> Bool {
-  match row.settlement { ClaimHistoryUnestablished { reason: _ } => true  _ => false }
+  match row.settlement { gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => true  _ => false }
 }
 
-fn claim_superseding_claim(chain: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> RoadmapEventId? {
+fn claim_superseding_claim(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventId? {
   match chain.first() {
-    Absent => none
-    Present { value: e } =>
+    std.optional.Absent => none
+    std.optional.Present { value: e } =>
       if (e.id as String) == (claim as String) { first_claimed_after(chain: chain.skip(n: 1)) }
       else { claim_superseding_claim(chain: chain.skip(n: 1), claim: claim) }
   }
 }
 
-fn first_claimed_after(chain: List<RoadmapEventEnvelope>) -> RoadmapEventId? {
+fn first_claimed_after(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.RoadmapEventId? {
   match chain.first() {
-    Absent => none
-    Present { value: e } => if roadmap_event_kind_is_claimed(kind: e.event.kind) { Present { value: e.id } }
+    std.optional.Absent => none
+    std.optional.Present { value: e } => if gunbc.roadmap.roadmap_event_log.roadmap_event_kind_is_claimed(kind: e.event.kind) { std.optional.Present { value: e.id } }
       else { first_claimed_after(chain: chain.skip(n: 1)) }
   }
 }
 
-fn first_claimed_index_at_or_after(chain: List<RoadmapEventEnvelope>, from: Int) -> Int? {
+fn first_claimed_index_at_or_after(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, from: Int) -> Int? {
   match chain.skip(n: from).first() {
-    Absent => none
-    Present { value: e } => if roadmap_event_kind_is_claimed(kind: e.event.kind) { Present { value: from } }
+    std.optional.Absent => none
+    std.optional.Present { value: e } => if gunbc.roadmap.roadmap_event_log.roadmap_event_kind_is_claimed(kind: e.event.kind) { std.optional.Present { value: from } }
       else { first_claimed_index_at_or_after(chain: chain, from: from + 1) }
   }
 }
 
-fn claim_answer_position(chain: List<RoadmapEventEnvelope>, answer: RoadmapEventId) -> Int? {
+fn claim_answer_position(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, answer: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Int? {
   claim_chain_index(chain: chain, claim: answer, idx: 0)
 }
 
 fn claim_re_claimed_over_open(
-  chain: List<RoadmapEventEnvelope>,
-  row_claim: RoadmapEventId,
-  settlement: ClaimSettlement
+  chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  row_claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+  settlement: gunbc.roadmap.roadmap_event_log.ClaimSettlement
 ) -> Bool {
   match claim_chain_index(chain: chain, claim: row_claim, idx: 0) {
-    Absent => false
-    Present { value: i } => match first_claimed_index_at_or_after(chain: chain, from: i + 1) {
-      Absent => false
-      Present { value: j } => match settlement {
-        ClaimNotSettled => true
-        ClaimHistoryUnestablished { reason: _ } => false
-        ClaimSettledByResult { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
-        ClaimClosedByRelease { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
-        ClaimClosedByRetirement { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
-        ClaimClosedByAcceptance { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
+    std.optional.Absent => false
+    std.optional.Present { value: i } => match first_claimed_index_at_or_after(chain: chain, from: i + 1) {
+      std.optional.Absent => false
+      std.optional.Present { value: j } => match settlement {
+        gunbc.roadmap.roadmap_event_log.ClaimNotSettled => true
+        gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
+        gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by } => claim_answer_is_after(chain: chain, answer: by, than: j)
       }
     }
   }
 }
 
-fn claim_answer_is_after(chain: List<RoadmapEventEnvelope>, answer: RoadmapEventId, than: Int) -> Bool {
+fn claim_answer_is_after(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, answer: gunbc.roadmap.roadmap_event_log.RoadmapEventId, than: Int) -> Bool {
   match claim_answer_position(chain: chain, answer: answer) {
-    Absent => true
-    Present { value: k } => k > than
+    std.optional.Absent => true
+    std.optional.Present { value: k } => k > than
   }
 }
 
-fn claim_chain_index(chain: List<RoadmapEventEnvelope>, claim: RoadmapEventId, idx: Int) -> Int? {
+fn claim_chain_index(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, idx: Int) -> Int? {
   match chain.first() {
-    Absent => none
-    Present { value: e } => if (e.id as String) == (claim as String) { Present { value: idx } }
+    std.optional.Absent => none
+    std.optional.Present { value: e } => if (e.id as String) == (claim as String) { std.optional.Present { value: idx } }
       else { claim_chain_index(chain: chain.skip(n: 1), claim: claim, idx: idx + 1) }
   }
 }
 
-fn claim_node_balance(node: RoadmapNodeId, envelopes: List<RoadmapEventEnvelope>) -> ClaimNodeBalance {
-  let claimed = filter(envelopes, e => roadmap_event_kind_is_claimed(kind: e.event.kind))
-  let chain = match claim_history_admission(envs: envelopes) {
-    Present { value: _ } => none
-    Absent => roadmap_event_causal_chain(envs: envelopes)
+fn claim_node_balance(identity: gunbc.planning.piece.MintedIdentity, envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> ClaimNodeBalance {
+  let claimed = filter(envelopes, e => gunbc.roadmap.roadmap_event_log.roadmap_event_kind_is_claimed(kind: e.event.kind))
+  let chain = match gunbc.roadmap.roadmap_event_log.claim_history_admission(envs: envelopes) {
+    std.optional.Present { value: _ } => none
+    std.optional.Absent => gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: envelopes)
   }
   match chain {
-    Absent => ClaimNodeBalance {
-      node: node,
+    std.optional.Absent => ClaimNodeBalance {
+      identity: identity,
       rows: map(claimed, c => ClaimLedgerRow {
         claim: c.id,
-        settlement: claim_settlement(envs: envelopes, claim: c.id),
+        settlement: gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envelopes, claim: c.id),
         re_claimed_over_open: false,
         superseded_by: none }),
-      new_claim: claim_reclaim_append_admission(envs: envelopes),
+      new_claim: gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: envelopes),
       tip: none }
-    Present { value: ordered } => ClaimNodeBalance {
-      node: node,
-      rows: map(filter(ordered, e => roadmap_event_kind_is_claimed(kind: e.event.kind)), c => {
-        let s = claim_settlement(envs: envelopes, claim: c.id)
+    std.optional.Present { value: ordered } => ClaimNodeBalance {
+      identity: identity,
+      rows: map(filter(ordered, e => gunbc.roadmap.roadmap_event_log.roadmap_event_kind_is_claimed(kind: e.event.kind)), c => {
+        let s = gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envelopes, claim: c.id)
         ClaimLedgerRow {
           claim: c.id,
           settlement: s,
           re_claimed_over_open: claim_re_claimed_over_open(chain: ordered, row_claim: c.id, settlement: s),
           superseded_by: claim_superseding_claim(chain: ordered, claim: c.id) } }),
-      new_claim: claim_reclaim_append_admission(envs: envelopes),
-      tip: match ordered.last() { Present { value: t } => Present { value: t.id }  Absent => none } }
+      new_claim: gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: envelopes),
+      tip: match ordered.last() { std.optional.Present { value: t } => std.optional.Present { value: t.id }  std.optional.Absent => none } }
   }
 }
 
-fn claim_balance_first_envelopes(envelopes: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
+fn claim_balance_first_envelopes(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   fold(envelopes, init: [], f: (acc, e) =>
-    if roadmap_node_ids_contain(ids: map(acc, x => x.event.node), node: e.event.node) {
+    if gunbc.roadmap.roadmap_model.minted_identities_contain(identities: map(acc, x => x.event.identity), identity: e.event.identity) {
       acc
     } else { concat(acc, [e]) })
 }
 
-fn claim_balance_projection(envelopes: List<RoadmapEventEnvelope>) -> ClaimBalanceProjection {
+fn claim_balance_projection(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> ClaimBalanceProjection {
   let balances = map(claim_balance_first_envelopes(envelopes: envelopes), e => claim_node_balance(
-    node: e.event.node, envelopes: claim_item_envs(envs: envelopes, claim: e.id)))
+    identity: e.event.identity, envelopes: gunbc.roadmap.roadmap_silent_claim.claim_item_envs(envs: envelopes, claim: e.id)))
   ClaimBalanceObserved { nodes: balances, totals: claim_balance_totals_of(balances: balances) }
 }
 
-fn claim_balance_totals_of(balances: List<ClaimNodeBalance>) -> ClaimBalanceTotals {
+fn claim_balance_totals_of(balances: std.types.List<ClaimNodeBalance>) -> ClaimBalanceTotals {
   fold(balances, init: ClaimBalanceTotals {
       nodes: 0, claims: 0, open_claims: 0, re_claims_over_open: 0, open_never_reclaimed: 0,
       unestablished_claims: 0, settled_by_result: 0, closed_by_release: 0, closed_by_retirement: 0,
@@ -202,74 +184,74 @@ fn claim_balance_totals_of(balances: List<ClaimNodeBalance>) -> ClaimBalanceTota
         re_claims_over_open: t.re_claims_over_open + count(re_claimed),
         open_never_reclaimed: t.open_never_reclaimed + (count(open_rows) - count(re_claimed)),
         unestablished_claims: t.unestablished_claims + count(filter(rows, r => claim_balance_row_is_unestablished(row: r))),
-        settled_by_result: t.settled_by_result + count(filter(rows, r => match r.settlement { ClaimSettledByResult { by: _ } => true  _ => false })),
-        closed_by_release: t.closed_by_release + count(filter(rows, r => match r.settlement { ClaimClosedByRelease { by: _ } => true  _ => false })),
-        closed_by_retirement: t.closed_by_retirement + count(filter(rows, r => match r.settlement { ClaimClosedByRetirement { by: _ } => true  _ => false })),
-        closed_by_acceptance: t.closed_by_acceptance + count(filter(rows, r => match r.settlement { ClaimClosedByAcceptance { by: _ } => true  _ => false })),
+        settled_by_result: t.settled_by_result + count(filter(rows, r => match r.settlement { gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => true  _ => false })),
+        closed_by_release: t.closed_by_release + count(filter(rows, r => match r.settlement { gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => true  _ => false })),
+        closed_by_retirement: t.closed_by_retirement + count(filter(rows, r => match r.settlement { gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => true  _ => false })),
+        closed_by_acceptance: t.closed_by_acceptance + count(filter(rows, r => match r.settlement { gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => true  _ => false })),
         nodes_with_open_claims: t.nodes_with_open_claims + if count(open_rows) > 0 { 1 } else { 0 },
         refused_open_latest: t.refused_open_latest + match b.new_claim {
-          ReClaimRefusedOverOpen { latest: _ } => 1
-          ReClaimAdmitted => 0
-          ReClaimRefusedUnestablished { latest: _, reason: _ } => 0 },
+          gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } => 1
+          gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => 0
+          gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason: _ } => 0 },
         refused_unestablished: t.refused_unestablished + match b.new_claim {
-          ReClaimRefusedOverOpen { latest: _ } => 0
-          ReClaimAdmitted => 0
-          ReClaimRefusedUnestablished { latest: _, reason: _ } => 1 },
+          gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } => 0
+          gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => 0
+          gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason: _ } => 1 },
       }
     })
 }
 
-fn claim_balance_open_ids(b: ClaimNodeBalance) -> List<RoadmapEventId> {
+fn claim_balance_open_ids(b: ClaimNodeBalance) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventId> {
   map(filter(b.rows, r => claim_balance_row_is_open(row: r)), r => r.claim)
 }
 
-fn claim_balance_re_claimed_ids(b: ClaimNodeBalance) -> List<RoadmapEventId> {
+fn claim_balance_re_claimed_ids(b: ClaimNodeBalance) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventId> {
   map(filter(b.rows, r => claim_balance_row_is_open(row: r) && r.re_claimed_over_open), r => r.claim)
 }
 
-fn claim_balance_open_never_reclaimed_ids(b: ClaimNodeBalance) -> List<RoadmapEventId> {
+fn claim_balance_open_never_reclaimed_ids(b: ClaimNodeBalance) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventId> {
   map(filter(b.rows, r => claim_balance_row_is_open(row: r) && !r.re_claimed_over_open), r => r.claim)
 }
 
-fn claim_balance_unestablished_ids(b: ClaimNodeBalance) -> List<RoadmapEventId> {
+fn claim_balance_unestablished_ids(b: ClaimNodeBalance) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventId> {
   map(filter(b.rows, r => claim_balance_row_is_unestablished(row: r)), r => r.claim)
 }
 
-fn claim_balance_node_of(projection: ClaimBalanceProjection, node: RoadmapNodeId) -> ClaimNodeBalance? {
+fn claim_balance_node_of(projection: ClaimBalanceProjection, identity: gunbc.planning.piece.MintedIdentity) -> ClaimNodeBalance? {
   match projection {
     ClaimBalanceUnobserved { reason: _ } => none
     ClaimBalanceObserved { nodes, totals: _ } =>
-      match (filter(nodes, b => b.node == node)).first() {
-        Present { value: b } => Present { value: b }
-        Absent => none
+      match (filter(nodes, b => b.identity == identity)).first() {
+        std.optional.Present { value: b } => std.optional.Present { value: b }
+        std.optional.Absent => none
       }
   }
 }
-fn claim_balance_projection_of_read(read: RoadmapAllEventsRead) -> ClaimBalanceProjection {
+fn claim_balance_projection_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> ClaimBalanceProjection {
   match read {
-    AllEventsReadRefused { step, reason } => ClaimBalanceUnobserved { reason: join([step, ": ", reason], "") }
-    AllEventsRead { envelopes } => claim_balance_projection(envelopes: envelopes)
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => ClaimBalanceUnobserved { reason: join([step, ": ", reason], "") }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => claim_balance_projection(envelopes: envelopes)
   }
 }
 
-fn claim_balance_read_synced(layout: RoadmapEventCarrierLayout) -> ClaimBalanceProjection {
-  claim_balance_projection_of_read(read: roadmap_events_read_all_synced(layout: layout))
+fn claim_balance_read_synced(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> ClaimBalanceProjection {
+  claim_balance_projection_of_read(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: layout))
 }
 
-fn claim_balance_read_private(layout: RoadmapEventCarrierLayout) -> ClaimBalanceProjection {
-  claim_balance_projection_of_read(read: roadmap_events_read_all_private(layout: layout))
+fn claim_balance_read_private(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> ClaimBalanceProjection {
+  claim_balance_projection_of_read(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_private(layout: layout))
 }
 
-fn claim_balance_read(layout: RoadmapEventCarrierLayout) -> CarrierClosed<ClaimBalanceProjection> {
-  match roadmap_event_private_snapshot(layout: layout) {
-    CarrierSnapshotRefused { reason } => CarrierClosed {
-      result: ClaimBalanceUnobserved { reason: join(["snapshot: ", reason], "") }, close: SnapshotNotOpened }
-    CarrierSnapshotReady { layout: private } =>
+fn claim_balance_read(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> gunbc.roadmap.roadmap_event_carrier.CarrierClosed<ClaimBalanceProjection> {
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_event_private_snapshot(layout: layout) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotRefused { reason } => gunbc.roadmap.roadmap_event_carrier.CarrierClosed {
+      result: ClaimBalanceUnobserved { reason: join(["snapshot: ", reason], "") }, close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened }
+    gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotReady { layout: private } =>
       match claim_balance_read_private(layout: private) {
-        ClaimBalanceObserved { totals, nodes } => CarrierClosed {
-          result: ClaimBalanceObserved { totals: totals, nodes: nodes }, close: roadmap_event_snapshot_close(layout: private) }
-        ClaimBalanceUnobserved { reason } => CarrierClosed {
-          result: ClaimBalanceUnobserved { reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
+        ClaimBalanceObserved { totals, nodes } => gunbc.roadmap.roadmap_event_carrier.CarrierClosed {
+          result: ClaimBalanceObserved { totals: totals, nodes: nodes }, close: gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_close(layout: private) }
+        ClaimBalanceUnobserved { reason } => gunbc.roadmap.roadmap_event_carrier.CarrierClosed {
+          result: ClaimBalanceUnobserved { reason: reason }, close: gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_close(layout: private) }
       }
   }
 }

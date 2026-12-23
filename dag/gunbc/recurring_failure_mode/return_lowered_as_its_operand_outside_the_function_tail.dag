@@ -1,13 +1,10 @@
 module gunbc.recurring_failure_mode.return_lowered_as_its_operand_outside_the_function_tail
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { CurrentRungUnstatedAfterClimb, RecurringFailureMode, RungUnread }
 
-data return_lowered_as_its_operand_outside_the_function_tail: RecurringFailureMode = RecurringFailureMode {
-  identity: "return_lowered_as_its_operand_outside_the_function_tail" as NonEmptyStr,
+data return_lowered_as_its_operand_outside_the_function_tail: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "return_lowered_as_its_operand_outside_the_function_tail" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: CurrentRungUnstatedAfterClimb },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CurrentRungUnstatedAfterClimb },
 
   receipts: [
     "INVALID STATE: a `return e` lowered to `e`, the value of whatever block held it, wherever that block was. The dag grammar's stmt admits seq(`return`, expr) (`v2.extdeps.languages.dag` `dag_grammar_stmt_expr`), and no reader in `v2.compiler.body_lowering_fold` named `dag_token_kw_return`: a deep first-match search answered the statement with its operand, and the keyword was dropped. In a function's tail that is the right value by luck. Anywhere else it is a different program: the function continues where it should have exited.",
@@ -19,31 +16,31 @@ data return_lowered_as_its_operand_outside_the_function_tail: RecurringFailureMo
   ],
 
   evidence: [
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_inside_a_let_bound_if_refuses_rather_than_binding_its_operand", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_followed_by_a_statement_refuses_as_not_in_tail_position", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_before_another_statement_in_a_fn_value_refuses", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "an_else_less_if_that_falls_through_is_admitted_at_lowering", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "an_else_less_if_as_the_last_statement_is_admitted_at_lowering", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_guard_in_a_non_tail_spine_refuses_from_the_return_position_guarantee", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_of_a_fn_body_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_after_a_let_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_of_a_fn_value_block_body_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_operand_is_read_and_refuses_unbound_at_its_atom", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_in_an_arm_of_a_tail_if_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_guard_followed_by_statements_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_guard_arm_return_operand_is_read_and_refuses_unbound_at_its_atom", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "the_statements_after_a_guard_are_read_and_refuse_unbound_at_their_atom", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_in_an_arm_of_a_tail_match_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_match_arm_return_operand_is_read_and_refuses_unbound_at_its_atom", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_in_an_arm_of_a_match_nested_in_a_tail_match_arm_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "a_let_match_with_one_binding_arm_and_returning_arms_is_accepted", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "the_rest_after_a_let_match_is_read_and_refuses_unbound_at_its_atom", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "two_binding_arms_refuse_as_needing_a_join_point", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "the_rest_does_not_see_the_binding_arms_binders", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "a_bare_constructor_binding_arm_stays_a_constructor_pattern", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "an_arm_binder_hiding_an_outer_parameter_still_refuses", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.binder_admission.arm_scope_exit_marker", decl_name: "a_marked_bind_outside_a_match_arm_refuses_as_a_malformed_tree", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "a_let_match_outside_a_tail_spine_still_refuses_as_not_in_tail_position", field: WholeDeclaration },
-    DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "the_rest_after_a_let_match_appears_exactly_once_in_the_lowered_tree", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_inside_a_let_bound_if_refuses_rather_than_binding_its_operand", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_followed_by_a_statement_refuses_as_not_in_tail_position", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_before_another_statement_in_a_fn_value_refuses", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "an_else_less_if_that_falls_through_is_admitted_at_lowering", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "an_else_less_if_as_the_last_statement_is_admitted_at_lowering", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_guard_in_a_non_tail_spine_refuses_from_the_return_position_guarantee", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_of_a_fn_body_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_after_a_let_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_of_a_fn_value_block_body_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_return_operand_is_read_and_refuses_unbound_at_its_atom", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_in_an_arm_of_a_tail_if_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_guard_followed_by_statements_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_guard_arm_return_operand_is_read_and_refuses_unbound_at_its_atom", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "the_statements_after_a_guard_are_read_and_refuse_unbound_at_their_atom", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_in_an_arm_of_a_tail_match_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_tail_match_arm_return_operand_is_read_and_refuses_unbound_at_its_atom", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.return_tail_position", decl_name: "a_return_in_an_arm_of_a_match_nested_in_a_tail_match_arm_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "a_let_match_with_one_binding_arm_and_returning_arms_is_accepted", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "the_rest_after_a_let_match_is_read_and_refuses_unbound_at_its_atom", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "two_binding_arms_refuse_as_needing_a_join_point", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "the_rest_does_not_see_the_binding_arms_binders", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "a_bare_constructor_binding_arm_stays_a_constructor_pattern", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "an_arm_binder_hiding_an_outer_parameter_still_refuses", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.binder_admission.arm_scope_exit_marker", decl_name: "a_marked_bind_outside_a_match_arm_refuses_as_a_malformed_tree", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "a_let_match_outside_a_tail_spine_still_refuses_as_not_in_tail_position", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.test.claim.namespace_xl0.let_match_early_return", decl_name: "the_rest_after_a_let_match_appears_exactly_once_in_the_lowered_tree", field: std.decl_ref.WholeDeclaration },
   ],
 }

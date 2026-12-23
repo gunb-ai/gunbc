@@ -1,53 +1,38 @@
 module gunbc.roadmap.roadmap_attempt_request_record
 
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptRequestBindingFile, attempt_state_create_new_at, attempt_state_observe_at }
-import std.types { String, Bool, List, NonEmptyStr }
-import extdeps.filesystem.filesystem_io {
-  FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused,
-  FilesystemCreateKindUnrecognized,
-  FilesystemFileObservation, FilesystemFileRead, FilesystemFileAbsent, FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventId }
+
 
 type AttemptRequestBinding
-  = RequestClaimBound { claim: RoadmapEventId }
+  = RequestClaimBound { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
   | RequestAutonomous
 
 data attempt_request_binding_schema: String = "roadmap-attempt-request-binding/v1"
 fn attempt_request_binding_json(binding: AttemptRequestBinding) -> String {
-  serialize_json(v: json_object(members: match binding {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: match binding {
     RequestClaimBound { claim } => [
-      json_kv(key: "schema", value: json_string(s: attempt_request_binding_schema)),
-      json_kv(key: "status", value: json_string(s: "bound")),
-      json_kv(key: "claim", value: json_string(s: claim as String)),
+      extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: attempt_request_binding_schema)),
+      extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "bound")),
+      extdeps.languages.json.emit.json_kv(key: "claim", value: extdeps.languages.json.emit.json_string(s: claim as String)),
     ]
     RequestAutonomous => [
-      json_kv(key: "schema", value: json_string(s: attempt_request_binding_schema)),
-      json_kv(key: "status", value: json_string(s: "autonomous")),
+      extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: attempt_request_binding_schema)),
+      extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "autonomous")),
     ]
   }))
 }
 
-fn binding_member_string(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
-    JsonMemberFound { value: JsonNull } => none
-    JsonMemberFound { value: JsonBool { value: _ } } => none
-    JsonMemberFound { value: JsonNumber { lexeme: _ } } => none
-    JsonMemberFound { value: JsonArray { elements: _ } } => none
-    JsonMemberFound { value: JsonObject { members: _ } } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn binding_member_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => Present { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: _ } } => none
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: _ } } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
@@ -56,9 +41,9 @@ type AttemptRequestBindingDecode
   | RequestBindingUndecodable { reason: String }
 
 fn attempt_request_binding_decode(text: String) -> AttemptRequestBindingDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } => RequestBindingUndecodable { reason: join(["not JSON: ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => RequestBindingUndecodable { reason: join(["not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match binding_member_string(doc: doc, key: "schema") {
         Absent => RequestBindingUndecodable { reason: "the binding has no schema member" }
         Present { value: schema } =>
@@ -73,7 +58,7 @@ fn attempt_request_binding_decode(text: String) -> AttemptRequestBindingDecode {
                     Absent => RequestBindingUndecodable { reason: "a bound binding names no claim" }
                     Present { value: claim } =>
                       if claim == "" { RequestBindingUndecodable { reason: "a bound binding names an empty claim" } }
-                      else { RequestBindingDecoded { binding: RequestClaimBound { claim: claim as NonEmptyStr as RoadmapEventId } } }
+                      else { RequestBindingDecoded { binding: RequestClaimBound { claim: claim as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId } } }
                   }
                 } else if status == "autonomous" {
                   RequestBindingDecoded { binding: RequestAutonomous }
@@ -90,13 +75,13 @@ type AttemptRequestBindingCommit
   = RequestBindingCommitted { binding: AttemptRequestBinding }
   | RequestBindingCommitRefused { step: String, detail: String }
 
-fn attempt_request_binding_create_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, binding: AttemptRequestBinding) -> AttemptRequestBindingCommit {
-  let created = attempt_state_create_new_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptRequestBindingFile, content: attempt_request_binding_json(binding: binding))
+fn attempt_request_binding_create_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, binding: AttemptRequestBinding) -> AttemptRequestBindingCommit {
+  let created = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_create_new_at(instance: instance, node: node_id, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile, content: attempt_request_binding_json(binding: binding))
   match created {
-    FilesystemCreated { path: _ } => RequestBindingCommitted { binding: binding }
-    FilesystemCreateRefused { path: _, kind: _, error } => RequestBindingCommitRefused { step: "attempt-request-binding-persist", detail: error }
-    FilesystemCreateKindUnrecognized { path: _, observed, error } => RequestBindingCommitRefused { step: "attempt-request-binding-persist", detail: join([observed, ": ", error], "") }
-    FilesystemCreateTargetOccupied { path: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => RequestBindingCommitted { binding: binding }
+    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error } => RequestBindingCommitRefused { step: "attempt-request-binding-persist", detail: error }
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed, error } => RequestBindingCommitRefused { step: "attempt-request-binding-persist", detail: join([observed, ": ", error], "") }
+    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } =>
       match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
         RequestBindingRead { binding: recorded } =>
           if recorded == binding { RequestBindingCommitted { binding: recorded } }
@@ -112,22 +97,22 @@ type AttemptRequestBindingRead
   | RequestBindingAbsent
   | RequestBindingUnreadable { reason: String }
 
-fn attempt_request_binding_read_from_observation(observation: FilesystemFileObservation) -> AttemptRequestBindingRead {
+fn attempt_request_binding_read_from_observation(observation: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> AttemptRequestBindingRead {
   match observation {
-    FilesystemFileAbsent(_) => RequestBindingAbsent
-    FilesystemFileRead { path: _, content } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => RequestBindingAbsent
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
       match attempt_request_binding_decode(text: content) {
         RequestBindingDecoded { binding } => RequestBindingRead { binding: binding }
         RequestBindingUndecodable { reason } => RequestBindingUnreadable { reason: reason }
       }
-    FilesystemFileIndeterminate { cause } => RequestBindingUnreadable { reason: cause }
-    FilesystemFileObservationsDisagree { path: _, cause } => RequestBindingUnreadable { reason: cause }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause } => RequestBindingUnreadable { reason: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => RequestBindingUnreadable { reason: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => RequestBindingUnreadable { reason: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => RequestBindingUnreadable { reason: cause }
   }
 }
 
-fn attempt_request_binding_read_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptRequestBindingRead {
+fn attempt_request_binding_read_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> AttemptRequestBindingRead {
   attempt_request_binding_read_from_observation(
-    observation: attempt_state_observe_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptRequestBindingFile),
+    observation: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_observe_at(instance: instance, node: node_id, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile),
   )
 }

@@ -1,182 +1,153 @@
 module test.claim.compute.restricted_compile_serve_binary_build_witness
 
-import std.types { String, Bool, Int, List }
-import std.optional { Present, Absent }
-import std.algebra { string_contains, skip }
-import std.measure { byte_size, second }
-import std.content_hash { Sha256Digest }
-import product.host_identity { HostIdentity }
-import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_e2d4b7 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_account }
-import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
-import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
-import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling }
-import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, RestrictedCompileApproved, RestrictedCompileUnapproved,
-  restricted_compile_bundle_cargo_build, restricted_compile_main_commands, restricted_compile_limit_maximums,
-}
-import gunbc.compute.restricted_compile_serve { restricted_compile_standing_for_host }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused }
-import gunbc.compute.restricted_compile_setup {
-  restricted_compile_serve_binary_producers, restricted_compile_serve_binary_producer_in, RestrictedCompileServeBinaryProducerRow,
-  ServeBinaryProducerSelected, ServeBinaryProducerUndeclared, ServeBinaryProducerAmbiguous, ServeBinaryNamedAtApply, ServeBinaryBuiltWithTheBundle,
-  restricted_compile_serve_binary_build_for, RestrictedCompileServeBinaryBuild, ServeBinaryNotBuiltHere, ServeBinaryBuildPlanned, ServeBinaryBuildRefused,
-  restricted_compile_serve_binary_scratch, restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
-  RestrictedCompileSetupStep, SetupServeBinaryBuild, SetupServeBinary, ServeBinaryFromApplyArgument, ServeBinaryFromTheBuild,
-  restricted_compile_apply_serve_binary_refusal, restricted_compile_setup_step_line,
-  restricted_compile_bootstrap_build_for, restricted_compile_bootstrap_cli, BundleBuildReady, BundleBuildRefused,
-}
-import gunbc.cli_wire { CliWirePrintable }
-import std.process { ExitSuccess, ExitFailure }
 
 fn w_refused(r: String?, part: String) -> Bool {
-  match r { Present { value: reason } => string_contains(s: reason, pattern: part)  Absent => false }
+  match r { std.optional.Present { value: reason } => std.algebra.string_contains(s: reason, pattern: part)  std.optional.Absent => false }
 }
 
 fn w_admitted(r: String?) -> Bool {
-  match r { Present { value: _ } => false  Absent => true }
+  match r { std.optional.Present { value: _ } => false  std.optional.Absent => true }
 }
 
-fn w_has(words: List<String>, word: String) -> Bool {
+fn w_has(words: std.types.List<String>, word: String) -> Bool {
   any(words, w => w == word)
 }
 
-fn w_has_containing(words: List<String>, part: String) -> Bool {
-  any(words, w => string_contains(s: w, pattern: part))
+fn w_has_containing(words: std.types.List<String>, part: String) -> Bool {
+  any(words, w => std.algebra.string_contains(s: w, pattern: part))
 }
 
-fn w_ends_with(xs: List<String>, tail: List<String>) -> Bool {
-  count(xs) >= count(tail) && skip(xs: xs, n: count(xs) - count(tail)) == tail
+fn w_ends_with(xs: std.types.List<String>, tail: std.types.List<String>) -> Bool {
+  count(xs) >= count(tail) && std.algebra.skip(xs: xs, n: count(xs) - count(tail)) == tail
 }
 
-fn w_real_build(host: HostIdentity) -> RestrictedCompileServeBinaryBuild {
-  match restricted_compile_standing_for_host(host: host) {
-    RestrictedCompileUnapproved { reason } => ServeBinaryBuildRefused { reason: concat("unapproved: ", reason) }
-    RestrictedCompileApproved { bundle, limits } =>
-      match restricted_compile_times_for_host(host: host) {
-        RestrictedCompileTimesRefused { reason } => ServeBinaryBuildRefused { reason: concat("untimed: ", reason) }
-        RestrictedCompileTimesDerived { times } => restricted_compile_serve_binary_build_for(account: remote_build_serving_account(host: host).user, instance: remote_build_serving_instance(host: host), bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int)
-        RestrictedCompileTimesMeasuring { times, host: _, architecture: _, read_obligation: _ } => restricted_compile_serve_binary_build_for(account: remote_build_serving_account(host: host).user, instance: remote_build_serving_instance(host: host), bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int)
+fn w_real_build(host: product.host_identity.HostIdentity) -> gunbc.compute.restricted_compile_setup.RestrictedCompileServeBinaryBuild {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: host) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => gunbc.compute.restricted_compile_setup.ServeBinaryBuildRefused { reason: concat("unapproved: ", reason) }
+    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
+      match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: host) {
+        gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesRefused { reason } => gunbc.compute.restricted_compile_setup.ServeBinaryBuildRefused { reason: concat("untimed: ", reason) }
+        gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_build_for(account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host).user, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host), bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int)
+        gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesMeasuring { times, host: _, architecture: _, read_obligation: _ } => gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_build_for(account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host).user, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host), bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int)
       }
   }
 }
 
-data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v1-416a20162f34-x86_64-unknown-linux-gnu"
+data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v2-416a20162f34-x86_64-unknown-linux-gnu"
 
 fn w_ken_command_seconds() -> Int {
-  match restricted_compile_times_for_host(host: operator_host_e2d4b7) {
-    RestrictedCompileTimesDerived { times } => times.command_seconds as Int
+  match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => times.command_seconds as Int
     _ => 0
   }
 }
 
 test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
-  let account = remote_build_serving_account(host: operator_host_e2d4b7)
-  let instance = remote_build_serving_instance(host: operator_host_e2d4b7)
-  match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
-    RestrictedCompileUnapproved { reason: _ } => false
-    RestrictedCompileApproved { bundle, limits } =>
-      match w_real_build(host: operator_host_e2d4b7) {
-        ServeBinaryNotBuiltHere => false
-        ServeBinaryBuildRefused { reason: _ } => false
-        ServeBinaryBuildPlanned { scratch, command, built } =>
-          bundle.version as String == "v1-416a20162f34-x86_64-unknown-linux-gnu"
-            && scratch == restricted_compile_serve_binary_scratch(instance: instance)
+  let account = gunbc.compute.remote_build_hosts.remote_build_serving_account(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+  let instance = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+  match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason: _ } => false
+    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
+      match w_real_build(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+        gunbc.compute.restricted_compile_setup.ServeBinaryNotBuiltHere => false
+        gunbc.compute.restricted_compile_setup.ServeBinaryBuildRefused { reason: _ } => false
+        gunbc.compute.restricted_compile_setup.ServeBinaryBuildPlanned { scratch, command, built } =>
+          bundle.version as String == "v2-416a20162f34-x86_64-unknown-linux-gnu"
+            && scratch == gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_scratch(instance: instance)
             && built == concat(scratch, "/target/release/gunbc")
-            && (match command |> first { Present { value: w } => w == "systemd-run"  Absent => false })
+            && (match command |> first { std.optional.Present { value: w } => w == "systemd-run"  std.optional.Absent => false })
             && w_has_containing(words: command, part: concat("User=", account.user.name as String))
             && w_has_containing(words: command, part: concat("WorkingDirectory=", instance.repo_root as String))
             && w_has_containing(words: command, part: "MemorySwapMax=0")
-            && w_ken_command_seconds() > 0 && w_ken_command_seconds() < 2320
+            && w_ken_command_seconds() == gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_window_command_seconds
             && w_has_containing(words: command, part: concat("RuntimeMaxSec=", to_string(value: w_ken_command_seconds())))
             && w_has_containing(words: command, part: concat(concat("RUSTC=", w_x86_bundle_root), "/rust/bin/rustc"))
             && w_has_containing(words: command, part: "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
             && w_has_containing(words: command, part: concat("CARGO_TARGET_DIR=", concat(scratch, "/target")))
-            && !w_has_containing(words: command, part: "/opt/gunbc-compile/bundle/v1-416a20162f34/")
-            && w_ends_with(xs: command, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
+            && !w_has_containing(words: command, part: "/opt/gunbc-compile/bundle/v2-416a20162f34-aarch64-unknown-linux-gnu/")
+            && w_ends_with(xs: command, tail: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
             && w_has(words: command, word: concat(w_x86_bundle_root, "/rust/bin/cargo"))
             && w_has(words: command, word: "--locked")
             && w_has(words: command, word: "--offline")
-            && any(restricted_compile_main_commands(bundle: bundle, limits: limits), line => w_ends_with(xs: line, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)))
+            && any(gunbc.compute.restricted_compile_units.restricted_compile_main_commands(bundle: bundle, limits: limits), line => w_ends_with(xs: line, tail: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)))
       }
   }
 }
 
 test fn an_aarch64_host_is_not_its_serve_binarys_producer() -> Bool {
-  (match w_real_build(host: operator_host_srv3) { ServeBinaryNotBuiltHere => true  _ => false })
-    && match restricted_compile_standing_for_host(host: operator_host_srv3) {
-      RestrictedCompileUnapproved { reason: _ } => false
-      RestrictedCompileApproved { bundle, limits } =>
-        match restricted_compile_setup_plan(host: operator_host_srv3, bundle: bundle, limits: limits, units: [], times: w_times) {
-          RestrictedCompileSetupUnplannable { reason: _ } => false
-          RestrictedCompileSetupPlanned { steps } =>
-            !any(steps, st => match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => true  _ => false })
+  (match w_real_build(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) { gunbc.compute.restricted_compile_setup.ServeBinaryNotBuiltHere => true  _ => false })
+    && match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+      gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason: _ } => false
+      gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
+        match gunbc.compute.restricted_compile_setup.restricted_compile_setup_plan(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, bundle: bundle, limits: limits, units: [], times: w_times) {
+          gunbc.compute.restricted_compile_setup.RestrictedCompileSetupUnplannable { reason: _ } => false
+          gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps } =>
+            !any(steps, st => match st { gunbc.compute.restricted_compile_setup.SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => true  _ => false })
               && count(w_installs_from(steps: steps, from_build: false)) == 1
               && count(w_installs_from(steps: steps, from_build: true)) == 0
         }
     }
 }
 
-fn w_selected(table: List<RestrictedCompileServeBinaryProducerRow>, x86: Bool) -> String {
-  match restricted_compile_serve_binary_producer_in(table: table, architecture: if x86 { X86_64 } else { Aarch64 }) {
-    ServeBinaryProducerSelected { producer } => match producer { ServeBinaryNamedAtApply => "named"  ServeBinaryBuiltWithTheBundle => "built" }
-    ServeBinaryProducerUndeclared { architecture: _ } => "undeclared"
-    ServeBinaryProducerAmbiguous { architecture: _ } => "ambiguous"
+fn w_selected(table: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileServeBinaryProducerRow>, x86: Bool) -> String {
+  match gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_producer_in(table: table, architecture: if x86 { extdeps.toolchain.types.X86_64 } else { extdeps.toolchain.types.Aarch64 }) {
+    gunbc.compute.restricted_compile_setup.ServeBinaryProducerSelected { producer } => match producer { gunbc.compute.restricted_compile_setup.ServeBinaryNamedAtApply => "named"  gunbc.compute.restricted_compile_setup.ServeBinaryBuiltWithTheBundle => "built" }
+    gunbc.compute.restricted_compile_setup.ServeBinaryProducerUndeclared { architecture: _ } => "undeclared"
+    gunbc.compute.restricted_compile_setup.ServeBinaryProducerAmbiguous { architecture: _ } => "ambiguous"
   }
 }
 
 test fn each_architecture_has_exactly_one_serve_binary_producer() -> Bool {
-  let x86_built = RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryBuiltWithTheBundle }
-  let x86_named = RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryNamedAtApply }
-  w_selected(table: restricted_compile_serve_binary_producers, x86: true) == "built"
-    && w_selected(table: restricted_compile_serve_binary_producers, x86: false) == "named"
+  let x86_built = gunbc.compute.restricted_compile_setup.RestrictedCompileServeBinaryProducerRow { architecture: extdeps.toolchain.types.X86_64, producer: gunbc.compute.restricted_compile_setup.ServeBinaryBuiltWithTheBundle }
+  let x86_named = gunbc.compute.restricted_compile_setup.RestrictedCompileServeBinaryProducerRow { architecture: extdeps.toolchain.types.X86_64, producer: gunbc.compute.restricted_compile_setup.ServeBinaryNamedAtApply }
+  w_selected(table: gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_producers, x86: true) == "built"
+    && w_selected(table: gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_producers, x86: false) == "named"
     && w_selected(table: [], x86: true) == "undeclared"
     && w_selected(table: [x86_built], x86: false) == "undeclared"
     && w_selected(table: [x86_built, x86_named], x86: true) == "ambiguous"
 }
 
-data w_times: RemoteBuildRenderedTimes = RemoteBuildRenderedTimes { leg_ceiling: second(count: 2135), command_seconds: 707 }
+data w_times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes = gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes { leg_ceiling: std.measure.second(count: 2135), command_seconds: 707 }
 
-data w_x86_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+data w_x86_bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle = gunbc.compute.restricted_compile_units.RestrictedCompileBundle {
   version: "fixture-x86",
-  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
-  triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+  lockfile_sha256: std.content_hash.Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
 }
 
-fn w_plan(build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
-  match restricted_compile_setup_plan_of(
-    account: remote_build_serving_account(host: operator_host_e2d4b7),
-    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+fn w_plan(build: gunbc.compute.restricted_compile_setup.RestrictedCompileServeBinaryBuild) -> std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep> {
+  match gunbc.compute.restricted_compile_setup.restricted_compile_setup_plan_of(
+    account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
+    instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
     ledger: [],
-    keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" },
-    slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
-    slice_memory_max: byte_size(count: 8589934592),
+    keys: (std.optional.Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" }),
+    slice: gunbc.live_deploy.emit.user_work_slice_unit_file_for_host_ceiling(memory_max: std.measure.byte_size(count: 8589934592)),
+    slice_memory_max: std.measure.byte_size(count: 8589934592),
     bundle: w_x86_bundle,
     units: [],
     resolved_program_runs: [],
     serve_binary_build: build,
   ) {
-    RestrictedCompileSetupPlanned { steps } => steps
-    RestrictedCompileSetupUnplannable { reason: _ } => []
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps } => steps
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupUnplannable { reason: _ } => []
   }
 }
 
-fn w_x86_build() -> RestrictedCompileServeBinaryBuild {
-  restricted_compile_serve_binary_build_for(
-    account: remote_build_serving_account(host: operator_host_e2d4b7).user,
-    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+fn w_x86_build() -> gunbc.compute.restricted_compile_setup.RestrictedCompileServeBinaryBuild {
+  gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_build_for(
+    account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7).user,
+    instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
     bundle: w_x86_bundle,
-    limits: restricted_compile_limit_maximums(),
+    limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(),
     command_seconds: 707,
   )
 }
 
-fn w_installs_from(steps: List<RestrictedCompileSetupStep>, from_build: Bool) -> List<String> {
+fn w_installs_from(steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>, from_build: Bool) -> std.types.List<String> {
   flat_map(steps, st => match st {
-    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source {
-      ServeBinaryFromApplyArgument => if from_build { [] } else { [""] }
-      ServeBinaryFromTheBuild { path } => if from_build { [path] } else { [] }
+    gunbc.compute.restricted_compile_setup.SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source {
+      gunbc.compute.restricted_compile_setup.ServeBinaryFromApplyArgument => if from_build { [] } else { [""] }
+      gunbc.compute.restricted_compile_setup.ServeBinaryFromTheBuild { path } => if from_build { [path] } else { [] }
     }
     _ => []
   })
@@ -189,30 +160,30 @@ type WScan {
   install: Int
 }
 
-fn w_order(steps: List<RestrictedCompileSetupStep>, scratch: String) -> WScan {
+fn w_order(steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>, scratch: String) -> WScan {
   fold(steps, init: WScan { at: 0, directory: -1, build: -1, install: -1 }, f: (acc, st) => {
-    let line = restricted_compile_setup_step_line(step: st)
+    let line = gunbc.compute.restricted_compile_setup.restricted_compile_setup_step_line(step: st)
     WScan {
       at: acc.at + 1,
       directory: if acc.directory < 0 && starts_with(s: line, prefix: concat(concat("directory ", scratch), " ")) { acc.at } else { acc.directory },
-      build: match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => acc.at  _ => acc.build },
-      install: match st { SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source: _ } => acc.at  _ => acc.install },
+      build: match st { gunbc.compute.restricted_compile_setup.SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => acc.at  _ => acc.build },
+      install: match st { gunbc.compute.restricted_compile_setup.SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source: _ } => acc.at  _ => acc.install },
     }
   })
 }
 
 test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> Bool {
   match w_x86_build() {
-    ServeBinaryBuildPlanned { scratch, command: _, built } => {
+    gunbc.compute.restricted_compile_setup.ServeBinaryBuildPlanned { scratch, command: _, built } => {
       let steps = w_plan(build: w_x86_build())
       let order = w_order(steps: steps, scratch: scratch)
       count(steps) > 0
         && order.directory >= 0 && order.directory < order.build && order.build < order.install
         && w_installs_from(steps: steps, from_build: true) == [built]
         && count(w_installs_from(steps: steps, from_build: false)) == 0
-        && count(w_installs_from(steps: w_plan(build: ServeBinaryNotBuiltHere), from_build: false)) == 1
-        && !any(w_plan(build: ServeBinaryNotBuiltHere), st => match st { SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => true  _ => false })
-        && count(w_plan(build: ServeBinaryBuildRefused { reason: "fixture" })) == 0
+        && count(w_installs_from(steps: w_plan(build: gunbc.compute.restricted_compile_setup.ServeBinaryNotBuiltHere), from_build: false)) == 1
+        && !any(w_plan(build: gunbc.compute.restricted_compile_setup.ServeBinaryNotBuiltHere), st => match st { gunbc.compute.restricted_compile_setup.SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => true  _ => false })
+        && count(w_plan(build: gunbc.compute.restricted_compile_setup.ServeBinaryBuildRefused { reason: "fixture" })) == 0
     }
     _ => false
   }
@@ -220,29 +191,29 @@ test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> B
 
 test fn the_apply_refuses_a_named_binary_where_the_host_builds_its_own() -> Bool {
   let building = w_plan(build: w_x86_build())
-  let naming = w_plan(build: ServeBinaryNotBuiltHere)
+  let naming = w_plan(build: gunbc.compute.restricted_compile_setup.ServeBinaryNotBuiltHere)
   count(building) > 0 && count(naming) > 0
-    && w_admitted(r: restricted_compile_apply_serve_binary_refusal(steps: building, serve_binary_source: ""))
-    && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: building, serve_binary_source: "/srv/gunbc"), part: "second producer")
-    && w_admitted(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "/srv/gunbc"))
-    && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: ""), part: "by absolute path")
-    && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "srv/gunbc"), part: "by absolute path")
+    && w_admitted(r: gunbc.compute.restricted_compile_setup.restricted_compile_apply_serve_binary_refusal(steps: building, serve_binary_source: ""))
+    && w_refused(r: gunbc.compute.restricted_compile_setup.restricted_compile_apply_serve_binary_refusal(steps: building, serve_binary_source: "/srv/gunbc"), part: "second producer")
+    && w_admitted(r: gunbc.compute.restricted_compile_setup.restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "/srv/gunbc"))
+    && w_refused(r: gunbc.compute.restricted_compile_setup.restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: ""), part: "by absolute path")
+    && w_refused(r: gunbc.compute.restricted_compile_setup.restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "srv/gunbc"), part: "by absolute path")
 }
 
 data w_root_checkout: String = "/root/gunbc-checkout"
 data w_root_stage: String = "/root/gunbc-stage"
 
 test fn the_bootstrap_renders_kens_bundle_build_as_root_from_roots_checkout_into_roots_stage() -> Bool {
-  match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
-    RestrictedCompileUnapproved { reason: _ } => false
-    RestrictedCompileApproved { bundle, limits } =>
-      match w_real_build(host: operator_host_e2d4b7) {
-        ServeBinaryBuildPlanned { scratch: _, command: serve, built: _ } =>
-          match restricted_compile_bootstrap_build_for(checkout: w_root_checkout, stage: w_root_stage, bundle: bundle, limits: limits, command_seconds: 2320) {
-            BundleBuildRefused { reason: _ } => false
-            BundleBuildReady { command, built } =>
+  match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason: _ } => false
+    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
+      match w_real_build(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+        gunbc.compute.restricted_compile_setup.ServeBinaryBuildPlanned { scratch: _, command: serve, built: _ } =>
+          match gunbc.compute.restricted_compile_setup.restricted_compile_bootstrap_build_for(checkout: w_root_checkout, stage: w_root_stage, bundle: bundle, limits: limits, command_seconds: 2320) {
+            gunbc.compute.restricted_compile_setup.BundleBuildRefused { reason: _ } => false
+            gunbc.compute.restricted_compile_setup.BundleBuildReady { command, built } =>
               built == concat(w_root_stage, "/target/release/gunbc")
-                && (match command |> first { Present { value: w } => w == "systemd-run"  Absent => false })
+                && (match command |> first { std.optional.Present { value: w } => w == "systemd-run"  std.optional.Absent => false })
                 && !w_has_containing(words: command, part: "User=")
                 && w_has_containing(words: serve, part: "User=")
                 && w_has_containing(words: command, part: concat("WorkingDirectory=", w_root_checkout))
@@ -251,8 +222,8 @@ test fn the_bootstrap_renders_kens_bundle_build_as_root_from_roots_checkout_into
                 && w_has_containing(words: command, part: "MemorySwapMax=0")
                 && w_has_containing(words: command, part: "RuntimeMaxSec=2320")
                 && w_has_containing(words: command, part: "gunbc-compile-bootstrap-build")
-                && w_ends_with(xs: command, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
-                && w_ends_with(xs: serve, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
+                && w_ends_with(xs: command, tail: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
+                && w_ends_with(xs: serve, tail: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
                 && count(command) + 1 == count(serve)
           }
         _ => false
@@ -261,29 +232,29 @@ test fn the_bootstrap_renders_kens_bundle_build_as_root_from_roots_checkout_into
 }
 
 test fn the_bootstrap_cli_prints_kens_build_and_the_gunbc_it_leaves() -> Bool {
-  match restricted_compile_bootstrap_cli(host: operator_host_e2d4b7 as String, checkout: w_root_checkout, stage: w_root_stage) {
-    CliWirePrintable { bytes, exit } =>
-      (match exit { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false })
+  match gunbc.compute.restricted_compile_setup.restricted_compile_bootstrap_cli(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String, checkout: w_root_checkout, stage: w_root_stage) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } =>
+      (match exit { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false })
         && starts_with(s: bytes, prefix: "'systemd-run' ")
-        && !string_contains(s: bytes, pattern: "MEASURING STANDING")
-        && string_contains(s: bytes, pattern: concat(concat("\nbuilt: ", w_root_stage), "/target/release/gunbc\n"))
+        && !std.algebra.string_contains(s: bytes, pattern: "MEASURING STANDING")
+        && std.algebra.string_contains(s: bytes, pattern: concat(concat("\nbuilt: ", w_root_stage), "/target/release/gunbc\n"))
     _ => false
   }
 }
 
 fn w_bootstrap_refused(host: String, checkout: String, stage: String, part: String) -> Bool {
-  match restricted_compile_bootstrap_cli(host: host, checkout: checkout, stage: stage) {
-    CliWirePrintable { bytes: _, exit } => match exit {
-      ExitFailure { code, reason } => code == 2 && string_contains(s: reason, pattern: part)
-      ExitSuccess => false
+  match gunbc.compute.restricted_compile_setup.restricted_compile_bootstrap_cli(host: host, checkout: checkout, stage: stage) {
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit } => match exit {
+      std.process.ExitFailure { code, reason } => code == 2 && std.algebra.string_contains(s: reason, pattern: part)
+      std.process.ExitSuccess => false
     }
     _ => false
   }
 }
 
 test fn the_bootstrap_refuses_a_relative_path_another_producers_architecture_and_an_unintended_host() -> Bool {
-  w_bootstrap_refused(host: operator_host_e2d4b7 as String, checkout: "root/gunbc-checkout", stage: w_root_stage, part: "absolute paths")
-    && w_bootstrap_refused(host: operator_host_e2d4b7 as String, checkout: w_root_checkout, stage: "", part: "absolute paths")
-    && w_bootstrap_refused(host: operator_host_srv3 as String, checkout: w_root_checkout, stage: w_root_stage, part: "built elsewhere and staged")
+  w_bootstrap_refused(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String, checkout: "root/gunbc-checkout", stage: w_root_stage, part: "absolute paths")
+    && w_bootstrap_refused(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String, checkout: w_root_checkout, stage: "", part: "absolute paths")
+    && w_bootstrap_refused(host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as String, checkout: w_root_checkout, stage: w_root_stage, part: "built elsewhere and staged")
     && w_bootstrap_refused(host: "srv2", checkout: w_root_checkout, stage: w_root_stage, part: "not an intended restricted compile host")
 }

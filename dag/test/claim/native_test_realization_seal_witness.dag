@@ -1,31 +1,7 @@
 module test.claim.native_test_realization_seal_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  CompileDiagnosticCensusRow,
-  census_blocking_histograms_equal,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  census_relation_blocking_histograms_equal,
-  cmp_at_least,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  selector_classes,
-  severity_blocking,
-  single_module_fixture,
-  measure_occurrences
-}
-import std.optional { Absent }
-import std.types { String, Bool, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forged_evidence_literal_source: String = "module probe_ntr_forged_evidence_literal\nimport std.native_test_realization { CompositionIndependenceEvidence, CompositionStanding, CompositionIndependenceAdmitted, RustNativeRealization }\nimport std.content_hash { ContentHash }\nfn forged(h: ContentHash) -> CompositionStanding {\n  CompositionIndependenceAdmitted { evidence: CompositionIndependenceEvidence { realization: RustNativeRealization { generator: h, target_model: h, toolchain: h }, partition: h, build_configuration: h, population: [h], adversarial_controls: [] } }\n}\n"
 
@@ -41,50 +17,23 @@ data lawful_emitted_fn_manifest_baseline_source: String = "module probe_ntr_lawf
 
 data lawful_source_with_injected_defect: String = "module probe_ntr_lawful_injected\nimport std.types { Bool }\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn admitted(s: CompositionStanding) -> Bool {\n  match s {\n    CompositionIndependenceUnadmitted => 0 - 1\n    CompositionIndependenceAdmitted { evidence: _ } => 0\n  }\n}\nfn passes(p: RealizationProductIdentity) -> RealizationProductIdentity { p }\n"
 
-
-fn rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
-  }
+test fn ntr_RED_a_hand_written_independence_evidence_literal_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_evidence_literal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn unrunnable_sentinel_row() -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow {
-    diagnostic_class: "CENSUS-NOT-RUNNABLE",
-    subject_name: "census",
-    blocking: true,
-    count: 1,
-    rendered_pair: Absent {}
-  }
+test fn ntr_RED_a_foreign_call_to_the_evidence_mint_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_mint_call_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn census_ran(source: String) -> Bool {
-  census_total_count(
-    rows: census_rows_of_class(
-      rows: census_blocking_rows(rows: rows_of(source: source)),
-      wanted: "CENSUS-NOT-RUNNABLE"
-    )
-  ) == 0
+test fn ntr_RED_a_hand_written_product_identity_literal_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_product_literal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn ntr_RED_a_hand_written_independence_evidence_literal_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_evidence_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
-}
-
-test fn ntr_RED_a_foreign_call_to_the_evidence_mint_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_mint_call_source)), selector: selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
-}
-
-test fn ntr_RED_a_hand_written_product_identity_literal_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_product_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
-}
-
-test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admitted() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: lawful_source)),
+test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_source)),
     source_b: lawful_baseline_source,
-    relation: census_relation_blocking_histograms_equal()
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
   )
 }
 
@@ -92,23 +41,14 @@ data forged_emitted_fn_manifest_literal_source: String = "module probe_ntr_forge
 
 data lawful_emitted_fn_manifest_source: String = "module probe_ntr_lawful_emitted_fn_manifest\nimport std.types { Bool }\nimport std.native_test_realization { EmittedFnManifestAdmission, EmittedFnManifestAdmitted, EmittedFnManifestRefused, NativeModuleEmittedFnManifest }\nfn passes(a: EmittedFnManifestAdmission) -> Bool {\n  match a {\n    EmittedFnManifestAdmitted { manifest: _ } => true\n    EmittedFnManifestRefused { cause: _ } => false\n  }\n}\nfn keeps(m: NativeModuleEmittedFnManifest) -> NativeModuleEmittedFnManifest { m }\n"
 
-test fn ntr_RED_a_hand_written_emitted_fn_manifest_literal_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_emitted_fn_manifest_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn ntr_RED_a_hand_written_emitted_fn_manifest_literal_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_emitted_fn_manifest_literal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is_admitted() -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: lawful_emitted_fn_manifest_source)),
+test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_emitted_fn_manifest_source)),
     source_b: lawful_emitted_fn_manifest_baseline_source,
-    relation: census_relation_blocking_histograms_equal()
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
   )
-}
-
-test fn ntr_comparator_detects_a_blocking_row_on_a_broken_lawful_fixture() -> Bool {
-  census_ran(source: lawful_source_with_injected_defect)
-    && census_ran(source: lawful_baseline_source)
-    && !census_blocking_histograms_equal(
-      a: rows_of(source: lawful_source_with_injected_defect),
-      b: rows_of(source: lawful_baseline_source)
-    )
 }

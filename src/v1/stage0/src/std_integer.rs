@@ -6,24 +6,13 @@ use self::OverflowReturnValueRule::*;
 use self::QualifiedOctetsResult::*;
 use self::Signedness::*;
 use self::UInt8Result::*;
-use crate::std_algebra::Ordering::{Equal, Greater, Less};
-pub use crate::std_algebra::{
-    collection_concat_shape, GroupCompletion, OrderedRing, Ordering, TotalOrder,
-};
-use crate::std_error_primitives::DivError::DivideByZero;
-use crate::std_error_primitives::Result::{Err, Ok};
+pub use crate::std_algebra::Ordering;
+use crate::std_algebra::Ordering::*;
+use crate::std_error_primitives::DivError::*;
+use crate::std_error_primitives::Result::*;
 pub use crate::std_error_primitives::{DivError, Result};
-pub use crate::std_induction::int_pow_bounded;
-pub use crate::std_machine_constraints::{Compose, MachineWidth, PointerWidth};
-pub use crate::std_measure::{bit_width, bit_width_count, bits_per_byte};
-use crate::std_nat::DecimalDigit::{D0, D1, D2, D3, D4, D5, D6, D7, D8, D9};
-use crate::std_nat::DecimalDigitSuccessor::{DecimalDigitCarry, DecimalDigitNext};
-pub use crate::std_nat::{
-    decimal_digit_glyph, decimal_digit_successor, decimal_digit_value, DecimalDigit,
-    DecimalDigitSuccessor, Nat,
-};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{gt_zero, Bool, List};
+pub use crate::std_nat::DecimalDigit;
+use crate::std_nat::DecimalDigit::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -105,7 +94,7 @@ pub type Int = i64;
 
 pub type UInt = i64;
 
-pub fn nat_to_int(n: Nat) -> i64 {
+pub fn nat_to_int(n: i64) -> i64 {
     {
         n
     }
@@ -227,12 +216,12 @@ pub enum IntegerOverflowSemantics<E> {
 
 pub type IntPlatform = crate::std_machine_constraints::Compose<
     i64,
-    crate::std_machine_constraints::MachineWidth<PointerWidth>,
+    crate::std_machine_constraints::MachineWidth<crate::std_machine_constraints::PointerWidth>,
 >;
 
 pub type UIntPlatform = crate::std_machine_constraints::Compose<
     UInt,
-    crate::std_machine_constraints::MachineWidth<PointerWidth>,
+    crate::std_machine_constraints::MachineWidth<crate::std_machine_constraints::PointerWidth>,
 >;
 
 pub type NonNegativeInt = i64;
@@ -325,7 +314,7 @@ pub fn int_mul(a: i64, b: i64) -> i64 {
     v1_rt::int_mul(a.clone(), b.clone())
 }
 
-pub fn int_div_result(a: i64, b: i64) -> Rc<Result<i64, DivError>> {
+pub fn int_div_result(a: i64, b: i64) -> Rc<crate::std_error_primitives::Result<i64, DivError>> {
     if (b.clone() == 0) {
         Rc::new(Result::Err {
             value: DivError::DivideByZero,
@@ -365,10 +354,10 @@ pub fn int_ne(a: i64, b: i64) -> bool {
     }
 }
 
-pub fn int_ordered_ring() -> Rc<OrderedRing<i64>> {
+pub fn int_ordered_ring() -> Rc<crate::std_algebra::OrderedRing<i64>> {
     thread_local! {
-            static CACHED: Rc<OrderedRing<i64>> = {
-                Rc::new(OrderedRing {
+            static CACHED: Rc<crate::std_algebra::OrderedRing<i64>> = {
+                Rc::new(crate::std_algebra::OrderedRing {
         add: Rc::new(int_add),
         sub: Rc::new(int_sub),
         zero: 0,
@@ -376,7 +365,7 @@ pub fn int_ordered_ring() -> Rc<OrderedRing<i64>> {
         mul: Rc::new(int_mul),
         div: Rc::new(int_div_result),
         one: 1,
-        order: Rc::new(TotalOrder {
+        order: Rc::new(crate::std_algebra::TotalOrder {
         compare: Rc::new(int_compare),
         _phantom: std::marker::PhantomData,
     }),
@@ -386,10 +375,10 @@ pub fn int_ordered_ring() -> Rc<OrderedRing<i64>> {
     })
             };
         }
-    CACHED.with(|c: &Rc<OrderedRing<i64>>| c.clone())
+    CACHED.with(|c: &Rc<crate::std_algebra::OrderedRing<i64>>| c.clone())
 }
 
-pub fn int_of_group_completion(g: Rc<GroupCompletion<i64>>) -> i64 {
+pub fn int_of_group_completion(g: Rc<crate::std_algebra::GroupCompletion<i64>>) -> i64 {
     if (g.pos.clone() >= g.neg.clone()) {
         {
             v1_rt::int_sub(g.pos.clone(), g.neg.clone())
@@ -402,11 +391,11 @@ pub fn int_of_group_completion(g: Rc<GroupCompletion<i64>>) -> i64 {
     }
 }
 
-pub fn group_completion_of_int(i: i64) -> Rc<GroupCompletion<i64>> {
+pub fn group_completion_of_int(i: i64) -> Rc<crate::std_algebra::GroupCompletion<i64>> {
     if (i.clone() >= 0) {
         {
             let n = i.clone();
-            Rc::new(GroupCompletion {
+            Rc::new(crate::std_algebra::GroupCompletion {
                 pos: n.clone(),
                 neg: 0,
                 _phantom: std::marker::PhantomData,
@@ -415,7 +404,7 @@ pub fn group_completion_of_int(i: i64) -> Rc<GroupCompletion<i64>> {
     } else {
         {
             let p = v1_rt::int_sub(-1, i.clone());
-            Rc::new(GroupCompletion {
+            Rc::new(crate::std_algebra::GroupCompletion {
                 pos: 0,
                 neg: v1_rt::int_add(p.clone(), 1),
                 _phantom: std::marker::PhantomData,

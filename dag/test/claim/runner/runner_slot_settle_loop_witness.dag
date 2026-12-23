@@ -1,210 +1,184 @@
 module test.claim.runner.runner_slot_settle_loop_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List }
 
-import gunbc.runner.runner_host_file_converge {
-  RunnerHostFileSubject,
-  RunnerSlotTreeTarget,
-  RunnerSlotTreePresence,
-  RunnerSlotInstantiation,
-  SlotInstantiationAnomalous,
-  TreeAbsent,
-  RestartLoopStanding,
-  LoopQuiet,
-  LoopLive,
-  LoopUnread,
-  runner_slot_restart_loop_standing,
-  runner_slot_loop_settlement_is_due,
-  settle_unprovisioned_slot_loop_over,
-  LoopStoppedForInstall,
-  LoopRefusedForInstall,
-}
-import gunbc.runner.runner_slot_job_role { CiJobSlot }
-import extdeps.github.actions_runner { actions_runner_base_dir }
-import extdeps.systemd { ControlGroup, TasksCurrent, systemd_unit_property_wire }
 
-import test.claim.runner.runner_host_cap_bracket_witness { u, registration_of, systemctl_show_fixture }
-import test.claim.runner.runner_host_withdraw_witness {
-  WithdrawWorld, SlotWorld, WithdrawRunReturned, WithdrawRunEnded, withdraw_run, world_with,
-  world_with_stop_not_sticking,
-}
 
 fn loop_cgroup_words(n: String, cg_line: Bool, control_group: Bool, tasks: String, task_line: Bool) -> String {
   let cg = if !cg_line { "" } else if control_group {
-    concat(concat(systemd_unit_property_wire(property: ControlGroup) as String, "=system.slice/"), concat(u(n: n) as String, ".service\n"))
+    concat(concat(extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.ControlGroup) as String, "=system.slice/"), concat(test.claim.runner.runner_host_cap_bracket_witness.u(n: n) as String, ".service\n"))
   } else {
-    concat(concat(systemd_unit_property_wire(property: ControlGroup) as String, "=\n"), "")
+    concat(concat(extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.ControlGroup) as String, "=\n"), "")
   }
-  let tc = if task_line { concat(concat(systemd_unit_property_wire(property: TasksCurrent) as String, "="), concat(tasks, "\n")) } else { "" }
+  let tc = if task_line { concat(concat(extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.TasksCurrent) as String, "="), concat(tasks, "\n")) } else { "" }
   concat(cg, tc)
 }
 
 fn loop_show(n: String, active: String, tasks: String, cg_line: Bool, control_group: Bool, task_line: Bool) -> String {
   concat(
-    systemctl_show_fixture(n: n, load: "loaded", file: "enabled", active: active),
+    test.claim.runner.runner_host_cap_bracket_witness.systemctl_show_fixture(n: n, load: "loaded", file: "enabled", active: active),
     loop_cgroup_words(n: n, cg_line: cg_line, control_group: control_group, tasks: tasks, task_line: task_line),
   )
 }
 
 fn loop_show_unread_pid(n: String, active: String, tasks: String) -> String {
   concat(
-    concat("Id=", u(n: n) as String, "\nLoadState=loaded\nUnitFileState=enabled\nActiveState=", active, "\nResult=success\nMainPID=not-a-pid\n"),
+    concat("Id=", test.claim.runner.runner_host_cap_bracket_witness.u(n: n) as String, "\nLoadState=loaded\nUnitFileState=enabled\nActiveState=", active, "\nResult=success\nMainPID=not-a-pid\n"),
     loop_cgroup_words(n: n, cg_line: true, control_group: true, tasks: tasks, task_line: true),
   )
 }
 
 test fn a_quiet_loop_is_admitted_on_the_three_facts_read_together() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "activating", tasks: "0", cg_line: true, control_group: true, task_line: true),
     registration_held: false,
     tree_absent_proven: true,
   ) {
-    LoopQuiet { evidence: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopQuiet { evidence: _ } => true
     _ => false
   }
 }
 
 test fn a_loop_with_no_task_count_line_refuses_without_stopping() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "activating", tasks: "0", cg_line: true, control_group: true, task_line: false),
     registration_held: false,
     tree_absent_proven: true,
   ) {
-    LoopUnread { why: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopUnread { why: _ } => true
     _ => false
   }
 }
 
 test fn a_loop_with_no_control_group_line_at_all_refuses_without_stopping() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "activating", tasks: "0", cg_line: false, control_group: true, task_line: true),
     registration_held: false,
     tree_absent_proven: true,
   ) {
-    LoopUnread { why: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopUnread { why: _ } => true
     _ => false
   }
 }
 
 test fn an_unparseable_main_pid_refuses_without_stopping() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show_unread_pid(n: "06", active: "activating", tasks: "0"),
     registration_held: false,
     tree_absent_proven: true,
   ) {
-    LoopUnread { why: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopUnread { why: _ } => true
     _ => false
   }
 }
 
 test fn a_loop_with_a_live_process_is_never_stopped() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "active", tasks: "0", cg_line: true, control_group: true, task_line: true),
     registration_held: false,
     tree_absent_proven: true,
   ) {
-    LoopLive { why: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopLive { why: _ } => true
     _ => false
   }
 }
 
 test fn a_loop_whose_cgroup_holds_a_task_is_never_stopped() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "activating", tasks: "1", cg_line: true, control_group: true, task_line: true),
     registration_held: false,
     tree_absent_proven: true,
   ) {
-    LoopLive { why: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopLive { why: _ } => true
     _ => false
   }
 }
 
 test fn a_loop_holding_a_registration_is_never_stopped() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "activating", tasks: "0", cg_line: true, control_group: true, task_line: true),
     registration_held: true,
     tree_absent_proven: true,
   ) {
-    LoopLive { why: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopLive { why: _ } => true
     _ => false
   }
 }
 
 test fn a_loop_whose_cgroup_is_gone_is_quieted_when_the_tree_absence_is_proven() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "activating", tasks: "0", cg_line: true, control_group: false, task_line: false),
     registration_held: false,
     tree_absent_proven: true,
   ) {
-    LoopQuiet { evidence: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopQuiet { evidence: _ } => true
     _ => false
   }
 }
 
 test fn a_loop_whose_cgroup_is_gone_without_a_proven_tree_absence_refuses() -> Bool {
-  match runner_slot_restart_loop_standing(
-    unit: u(n: "06"),
+  match gunbc.runner.runner_host_file_converge.runner_slot_restart_loop_standing(
+    unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"),
     show_stdout: loop_show(n: "06", active: "activating", tasks: "0", cg_line: true, control_group: true, task_line: true),
     registration_held: false,
     tree_absent_proven: false,
   ) {
-    LoopUnread { why: _ } => true
+    gunbc.runner.runner_host_file_converge.LoopUnread { why: _ } => true
     _ => false
   }
 }
 
 test fn a_slot_the_roster_withdraws_is_never_quieted_or_built() -> Bool {
-  let anomalous = SlotInstantiationAnomalous { unit: u(n: "06"), detail: "the tree is absent while the unit is activating" }
-  !runner_slot_loop_settlement_is_due(instantiation: anomalous, presence: TreeAbsent, kept: false)
-    && runner_slot_loop_settlement_is_due(instantiation: anomalous, presence: TreeAbsent, kept: true)
+  let anomalous = gunbc.runner.runner_host_file_converge.SlotInstantiationAnomalous { unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"), detail: "the tree is absent while the unit is activating" }
+  !gunbc.runner.runner_host_file_converge.runner_slot_loop_settlement_is_due(instantiation: anomalous, presence: gunbc.runner.runner_host_file_converge.TreeAbsent, kept: false)
+    && gunbc.runner.runner_host_file_converge.runner_slot_loop_settlement_is_due(instantiation: anomalous, presence: gunbc.runner.runner_host_file_converge.TreeAbsent, kept: true)
 }
 
-fn loop_slot_row() -> SlotWorld {
-  SlotWorld { n: "06", load: "loaded", file: "enabled", active: "activating", worker: false, listener: false, registered: false }
+fn loop_slot_row() -> test.claim.runner.runner_host_withdraw_witness.SlotWorld {
+  test.claim.runner.runner_host_withdraw_witness.SlotWorld { n: "06", load: "loaded", file: "enabled", active: "activating", worker: false, listener: false, registered: false }
 }
 
-fn loop_slots() -> List<SlotWorld> {
-  [loop_slot_row(), SlotWorld { n: "01", load: "loaded", file: "enabled", active: "active", worker: false, listener: true, registered: true }]
+fn loop_slots() -> std.types.List<test.claim.runner.runner_host_withdraw_witness.SlotWorld> {
+  [loop_slot_row(), test.claim.runner.runner_host_withdraw_witness.SlotWorld { n: "01", load: "loaded", file: "enabled", active: "active", worker: false, listener: true, registered: true }]
 }
 
-fn loop_slots_busy() -> List<SlotWorld> {
-  [SlotWorld { n: "06", load: "loaded", file: "enabled", active: "activating", worker: true, listener: false, registered: false }, SlotWorld { n: "01", load: "loaded", file: "enabled", active: "active", worker: false, listener: true, registered: true }]
+fn loop_slots_busy() -> std.types.List<test.claim.runner.runner_host_withdraw_witness.SlotWorld> {
+  [test.claim.runner.runner_host_withdraw_witness.SlotWorld { n: "06", load: "loaded", file: "enabled", active: "activating", worker: true, listener: false, registered: false }, test.claim.runner.runner_host_withdraw_witness.SlotWorld { n: "01", load: "loaded", file: "enabled", active: "active", worker: false, listener: true, registered: true }]
 }
 
-fn loop_presence() -> RunnerSlotTreePresence {
-  TreeAbsent
+fn loop_presence() -> gunbc.runner.runner_host_file_converge.RunnerSlotTreePresence {
+  gunbc.runner.runner_host_file_converge.TreeAbsent
 }
 
-fn settle_subject(sj: RunnerHostFileSubject) -> RunnerHostFileSubject {
-  RunnerHostFileSubject {
+fn settle_subject(sj: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject) -> gunbc.runner.runner_host_file_converge.RunnerHostFileSubject {
+  gunbc.runner.runner_host_file_converge.RunnerHostFileSubject {
     host: sj.host,
     target: sj.target,
-    desired_units: [u(n: "01"), u(n: "06")],
+    desired_units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "06")],
     retired_units: [],
     fabric_units: [],
     slot_trees: [
-      RunnerSlotTreeTarget { unit: u(n: "01"), slot_dir: concat(actions_runner_base_dir, "/", registration_of(n: "01")) as NonEmptyStr, role: CiJobSlot, owner: "ghrunner" as NonEmptyStr },
-      RunnerSlotTreeTarget { unit: u(n: "06"), slot_dir: concat(actions_runner_base_dir, "/", registration_of(n: "06")) as NonEmptyStr, role: CiJobSlot, owner: "ghrunner" as NonEmptyStr },
+      gunbc.runner.runner_host_file_converge.RunnerSlotTreeTarget { unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), slot_dir: concat(extdeps.github.actions_runner.actions_runner_base_dir, "/", test.claim.runner.runner_host_cap_bracket_witness.registration_of(n: "01")) as std.types.NonEmptyStr, role: gunbc.runner.runner_slot_job_role.CiJobSlot, owner: "ghrunner" as std.types.NonEmptyStr },
+      gunbc.runner.runner_host_file_converge.RunnerSlotTreeTarget { unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"), slot_dir: concat(extdeps.github.actions_runner.actions_runner_base_dir, "/", test.claim.runner.runner_host_cap_bracket_witness.registration_of(n: "06")) as std.types.NonEmptyStr, role: gunbc.runner.runner_slot_job_role.CiJobSlot, owner: "ghrunner" as std.types.NonEmptyStr },
     ],
   }
 }
 
 test fn an_admitted_loop_is_stopped_and_read_back_before_anything_else_moves() -> Bool {
-  let w = world_with(slots: loop_slots(), mask_sticks: true, trees_absent: ["06"])
-  match withdraw_run(initial: w, busy_override: false, body: fn(_t, context, sj) {
-    settle_unprovisioned_slot_loop_over(subject: settle_subject(sj: sj), context: context, unit: u(n: "06"), presence: loop_presence())
+  let w = test.claim.runner.runner_host_withdraw_witness.world_with(slots: loop_slots(), mask_sticks: true, trees_absent: ["06"])
+  match test.claim.runner.runner_host_withdraw_witness.withdraw_run(initial: w, busy_override: false, body: fn(_t, context, sj) {
+    gunbc.runner.runner_host_file_converge.settle_unprovisioned_slot_loop_over(subject: settle_subject(sj: sj), context: context, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"), presence: loop_presence())
   }) {
-    WithdrawRunReturned { value: v, world: ww } =>
+    test.claim.runner.runner_host_withdraw_witness.WithdrawRunReturned { value: v, world: ww } =>
       match v {
-        LoopStoppedForInstall { unit: _, read: _, evidence: _ } =>
+        gunbc.runner.runner_host_file_converge.LoopStoppedForInstall { unit: _, read: _, evidence: _ } =>
           any(ww.acts, a => string_contains(s: a, pattern: "systemctl stop"))
             && !any(ww.acts, a => string_contains(s: a, pattern: "systemctl mask"))
             && !any(ww.acts, a => string_contains(s: a, pattern: "systemctl start"))
@@ -212,18 +186,18 @@ test fn an_admitted_loop_is_stopped_and_read_back_before_anything_else_moves() -
             && any(ww.slots, s => s.n == "01" && s.active == "active")
         _ => false
       }
-    WithdrawRunEnded { cause: _ } => false
+    test.claim.runner.runner_host_withdraw_witness.WithdrawRunEnded { cause: _ } => false
   }
 }
 
 test fn an_unadmitted_loop_issues_no_actuation_at_all() -> Bool {
-  let w = world_with(slots: loop_slots_busy(), mask_sticks: true, trees_absent: ["06"])
-  match withdraw_run(initial: w, busy_override: false, body: fn(_t, context, sj) {
-    settle_unprovisioned_slot_loop_over(subject: settle_subject(sj: sj), context: context, unit: u(n: "06"), presence: loop_presence())
+  let w = test.claim.runner.runner_host_withdraw_witness.world_with(slots: loop_slots_busy(), mask_sticks: true, trees_absent: ["06"])
+  match test.claim.runner.runner_host_withdraw_witness.withdraw_run(initial: w, busy_override: false, body: fn(_t, context, sj) {
+    gunbc.runner.runner_host_file_converge.settle_unprovisioned_slot_loop_over(subject: settle_subject(sj: sj), context: context, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"), presence: loop_presence())
   }) {
-    WithdrawRunReturned { value: v, world: ww } =>
+    test.claim.runner.runner_host_withdraw_witness.WithdrawRunReturned { value: v, world: ww } =>
       match v {
-        LoopRefusedForInstall { unit: _, step: st, why: _ } =>
+        gunbc.runner.runner_host_file_converge.LoopRefusedForInstall { unit: _, step: st, why: _ } =>
           (st as String) == "stop-admission"
             && any(ww.acts, a => string_contains(s: a, pattern: "systemctl show"))
             && !any(ww.acts, a => string_contains(s: a, pattern: "systemctl stop"))
@@ -233,18 +207,18 @@ test fn an_unadmitted_loop_issues_no_actuation_at_all() -> Bool {
             && any(ww.slots, s => s.n == "06" && s.active == "activating")
         _ => false
       }
-    WithdrawRunEnded { cause: _ } => false
+    test.claim.runner.runner_host_withdraw_witness.WithdrawRunEnded { cause: _ } => false
   }
 }
 
 test fn an_admitted_stop_that_does_not_stick_refuses_at_the_readback_and_builds_no_tree() -> Bool {
-  let w = world_with_stop_not_sticking(slots: loop_slots(), mask_sticks: true, trees_absent: ["06"])
-  match withdraw_run(initial: w, busy_override: false, body: fn(_t, context, sj) {
-    settle_unprovisioned_slot_loop_over(subject: settle_subject(sj: sj), context: context, unit: u(n: "06"), presence: loop_presence())
+  let w = test.claim.runner.runner_host_withdraw_witness.world_with_stop_not_sticking(slots: loop_slots(), mask_sticks: true, trees_absent: ["06"])
+  match test.claim.runner.runner_host_withdraw_witness.withdraw_run(initial: w, busy_override: false, body: fn(_t, context, sj) {
+    gunbc.runner.runner_host_file_converge.settle_unprovisioned_slot_loop_over(subject: settle_subject(sj: sj), context: context, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "06"), presence: loop_presence())
   }) {
-    WithdrawRunReturned { value: v, world: ww } =>
+    test.claim.runner.runner_host_withdraw_witness.WithdrawRunReturned { value: v, world: ww } =>
       match v {
-        LoopRefusedForInstall { unit: _, step: st, why: _ } =>
+        gunbc.runner.runner_host_file_converge.LoopRefusedForInstall { unit: _, step: st, why: _ } =>
           (st as String) == "stop-readback"
             && any(ww.acts, a => string_contains(s: a, pattern: "systemctl stop"))
             && any(ww.acts, a => string_contains(s: a, pattern: "systemctl show"))
@@ -254,6 +228,6 @@ test fn an_admitted_stop_that_does_not_stick_refuses_at_the_readback_and_builds_
             && any(ww.slots, s => s.n == "06" && s.active == "activating")
         _ => false
       }
-    WithdrawRunEnded { cause: _ } => false
+    test.claim.runner.runner_host_withdraw_witness.WithdrawRunEnded { cause: _ } => false
   }
 }

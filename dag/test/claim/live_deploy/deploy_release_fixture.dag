@@ -1,35 +1,29 @@
 module test.claim.live_deploy.deploy_release_fixture
 
-import std.types { CommitSha, String, NonEmptyStr }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import gunbc.live_deploy.spec { DeploymentSpec, DeploymentHostTarget }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.live_deploy.member_identity { ReleaseEffectPlan, ReleaseTarget, full_install_plan }
-import gunbc.live_deploy.member_observe { deployment_member_roster }
 
-data deploy_witness_release_revision: CommitSha = "0123456789abcdef0123456789abcdef01234567"
+data deploy_witness_release_revision: std.types.CommitSha = "0123456789abcdef0123456789abcdef01234567"
 
-data deploy_witness_executable_digest: Digest = sha256_digest(hex: "5555555555555555555555555555555555555555555555555555555555555555" as NonEmptyStr)
+data deploy_witness_executable_digest: extdeps.crypto.hash.Digest = extdeps.crypto.hash.sha256_digest(hex: "5555555555555555555555555555555555555555555555555555555555555555" as std.types.NonEmptyStr)
 
-fn deploy_witness_release_target(spec: DeploymentSpec) -> ReleaseTarget {
-  ReleaseTarget { revision: deploy_witness_release_revision, executable: deploy_witness_executable_digest, unit: spec.service.unit_name }
+fn deploy_witness_release_target(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ReleaseTarget {
+  gunbc.live_deploy.member_identity.ReleaseTarget { revision: deploy_witness_release_revision, executable: deploy_witness_executable_digest, unit: spec.service.unit_name }
 }
 
-fn deploy_witness_full_install_plan(spec: DeploymentSpec) -> ReleaseEffectPlan {
-  full_install_plan(
-    roster: deployment_member_roster(spec: spec),
+fn deploy_witness_full_install_plan(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ReleaseEffectPlan {
+  gunbc.live_deploy.member_identity.full_install_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
     target: deploy_witness_release_target(spec: spec),
   )
 }
 
-data deploy_witness_other_release_revision: CommitSha = "89abcdef0123456789abcdef0123456789abcdef"
+data deploy_witness_other_release_revision: std.types.CommitSha = "89abcdef0123456789abcdef0123456789abcdef"
 
-data deploy_witness_third_release_revision: CommitSha = "fedcba9876543210fedcba9876543210fedcba98"
+data deploy_witness_third_release_revision: std.types.CommitSha = "fedcba9876543210fedcba9876543210fedcba98"
 
-fn deploy_witness_spec_with_only_directory(spec: DeploymentSpec, path: String) -> DeploymentSpec {
-  DeploymentSpec {
+fn deploy_witness_spec_with_only_directory(spec: gunbc.live_deploy.spec.DeploymentSpec, path: String) -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.spec.DeploymentSpec {
     role_singletons: spec.role_singletons,
-    target: DeploymentHostTarget {
+    target: gunbc.live_deploy.spec.DeploymentHostTarget {
       host: spec.target.host,
       ssh_host: spec.target.ssh_host,
       tailscale_endpoint: spec.target.tailscale_endpoint,
@@ -37,13 +31,13 @@ fn deploy_witness_spec_with_only_directory(spec: DeploymentSpec, path: String) -
       lab_plan: spec.target.lab_plan,
       os_package_manager: spec.target.os_package_manager,
       tailscale_client: spec.target.tailscale_client,
-      host_directories: filter(xs: spec.target.host_directories, predicate: t => (owned_directory_path(t: t) as String) == path),
+      host_directories: filter(xs: spec.target.host_directories, predicate: t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == path),
     },
     steps: spec.steps,
     service: spec.service,
     approval_broker: spec.approval_broker,
     names: spec.names,
     instance_id: spec.instance_id,
-    directories: filter(xs: spec.directories, predicate: t => (owned_directory_path(t: t) as String) == path),
+    directories: filter(xs: spec.directories, predicate: t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == path),
   }
 }

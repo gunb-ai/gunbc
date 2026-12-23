@@ -1,17 +1,8 @@
 module extdeps.linux.ethtool_ioctl
 
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.python { PythonProgramText, python_run_program_argv, python_program }
-import extdeps.exec.command { ArgvCommand, argv_command, LocalExec }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "github.com/torvalds/linux/blob/v6.9/include/uapi/linux/ethtool.h" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/torvalds/linux/blob/v6.9/include/uapi/linux/ethtool.h" }
 }
 
 data linux_siocethtool: Int = 35142
@@ -21,9 +12,9 @@ data linux_eopnotsupp: Int = 95
 type LinuxEthtoolChannels
   = LinuxEthtoolChannelsRead { combined: Int }
   | LinuxEthtoolChannelsUnsupported
-  | LinuxEthtoolChannelsUnreadable { cause: NonEmptyStr }
+  | LinuxEthtoolChannelsUnreadable { cause: std.types.NonEmptyStr }
 
-fn linux_ethtool_channels_program() -> PythonProgramText {
+fn linux_ethtool_channels_program() -> extdeps.python.PythonProgramText {
   join([
     "import array, fcntl, socket, struct, sys",
     "name = sys.argv[1]",
@@ -39,45 +30,45 @@ fn linux_ethtool_channels_program() -> PythonProgramText {
     "        print('errno:' + name + ':' + str(error.errno))",
     "    else:",
     "        print('channels:' + name + ':' + ':'.join(str(x) for x in channels))",
-  ], "\n") as PythonProgramText
+  ], "\n") as extdeps.python.PythonProgramText
 }
 
-fn linux_ethtool_channels_command(device: NonEmptyStr) -> ArgvCommand {
-  let words = python_run_program_argv(program: linux_ethtool_channels_program())
-  argv_command(program: python_program(), arguments: words.skip(n: 1) + [device as String])
+fn linux_ethtool_channels_command(device: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  let words = extdeps.python.python_run_program_argv(program: linux_ethtool_channels_program())
+  extdeps.exec.command.argv_command(program: extdeps.python.python_program(), arguments: words.skip(n: 1) + [device as String])
 }
 
-fn linux_ethtool_channels_decode(device: NonEmptyStr, text: String) -> LinuxEthtoolChannels {
-  let fields = split(s: trim(s: text), delimiter: ":")
+fn linux_ethtool_channels_decode(device: std.types.NonEmptyStr, text: String) -> LinuxEthtoolChannels {
+  let fields = split(s: std.algebra.trim(s: text), delimiter: ":")
   let prefix = concat("channels:", concat(device as String, ":"))
-  if trim(s: text) == concat("errno:", concat(device as String, concat(":", to_string(linux_eopnotsupp)))) {
+  if std.algebra.trim(s: text) == concat("errno:", concat(device as String, concat(":", to_string(linux_eopnotsupp)))) {
     LinuxEthtoolChannelsUnsupported
-  } else if fields.count() == 11 && starts_with(s: trim(s: text), prefix: prefix) {
+  } else if fields.count() == 11 && starts_with(s: std.algebra.trim(s: text), prefix: prefix) {
     let numbers = fields.skip(n: 2)
     let valid = all(numbers, word => string_length(s: word) > 0 && string_length(s: word) <= 10
-      && all(chars(word), cp => cp >= 48 && cp <= 57)
+      && all(std.host_text.chars(word), cp => cp >= 48 && cp <= 57)
       && (match parse_int(s: word) { Present { value: n } => n >= 0 && n <= 4294967295 Absent => false }))
     let command_matches = match numbers.first() {
       Present { value: command } => command == to_string(linux_ethtool_gchannels)
       Absent => false
     }
     if !valid || !command_matches {
-      LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS returned malformed fields or another command" as NonEmptyStr }
+      LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS returned malformed fields or another command" as std.types.NonEmptyStr }
     } else { match numbers.last() {
       Present { value: last } => match parse_int(s: last) {
         Present { value: count } => LinuxEthtoolChannelsRead { combined: count }
-        Absent => LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS combined count is malformed" as NonEmptyStr }
+        Absent => LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS combined count is malformed" as std.types.NonEmptyStr }
       }
-      Absent => LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS combined count is missing" as NonEmptyStr }
+      Absent => LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS combined count is missing" as std.types.NonEmptyStr }
     } }
-  } else { LinuxEthtoolChannelsUnreadable { cause: concat("ETHTOOL_GCHANNELS read refused: ", trim(s: text)) as NonEmptyStr } }
+  } else { LinuxEthtoolChannelsUnreadable { cause: concat("ETHTOOL_GCHANNELS read refused: ", std.algebra.trim(s: text)) as std.types.NonEmptyStr } }
 }
 
-fn linux_ethtool_channels_observe(device: NonEmptyStr) -> LinuxEthtoolChannels {
-  match run_shell_command_observe_outcome(command: linux_ethtool_channels_command(device: device), transport: LocalExec) {
-    ProcessRan { observation } => if observation.exit_code == 0 {
+fn linux_ethtool_channels_observe(device: std.types.NonEmptyStr) -> LinuxEthtoolChannels {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: linux_ethtool_channels_command(device: device), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation } => if observation.exit_code == 0 {
       linux_ethtool_channels_decode(device: device, text: observation.stdout)
-    } else { LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS reader could not execute successfully" as NonEmptyStr } }
-    ProcessNotSpawned { program: _, cause } => LinuxEthtoolChannelsUnreadable { cause: cause }
+    } else { LinuxEthtoolChannelsUnreadable { cause: "ETHTOOL_GCHANNELS reader could not execute successfully" as std.types.NonEmptyStr } }
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => LinuxEthtoolChannelsUnreadable { cause: cause }
   }
 }

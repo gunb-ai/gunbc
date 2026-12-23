@@ -1,0 +1,78 @@
+module test.claim.compute.restricted_compile_answer_bound_witness
+
+
+data w_invocation: String = "0123456789abcdef0123456789abcdef"
+data w_unit_name: String = "gunbc-compile@3-4242-2000.service"
+data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
+
+fn w_good_answer() -> String {
+  let labels = map(gunbc.compute.restricted_compile_units.restricted_compile_start_step_names(), name => concat("start-step ", name))
+  join(concat(concat([w_attribution], labels), [w_invocation, "compiled: 1 files emitted", "success", "exited", "0", ""]), "\n")
+}
+
+fn w_over_bound(a: gunbc.compute.restricted_compile_serve.RestrictedCompileAnswer, bound: Int, reached: Int) -> Bool {
+  match a {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileAnswerOverBound { bound: b, reached: r } => b == bound && r == reached
+    gunbc.compute.restricted_compile_serve.RestrictedCompileAnswered { invocation: _, body: _, ending: _, memory: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileStartRefused { step: _, detail: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileNoResult { reason: _ } => false
+  }
+}
+
+test fn an_answer_at_its_output_bound_ends_typed_naming_the_bound_and_the_size_reached() -> Bool {
+  let bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompileAnswerShape)
+  let good = w_good_answer()
+  let cause = gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: bound }
+  let detail = gunbc.compute.work_request.work_refusal_detail(r: cause)
+  gunbc.compute.restricted_compile_serve.restricted_compile_answer_succeeded(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: good, size_bytes: string_length(s: good), bound: bound))
+    && w_over_bound(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: good, size_bytes: bound, bound: bound), bound: bound, reached: bound)
+    && w_over_bound(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: "", size_bytes: bound + 7, bound: bound), bound: bound, reached: bound + 7)
+    && gunbc.compute.work_request.work_refusal_kind_word(r: cause) == "unit-answer-over-output-bound"
+    && std.algebra.string_contains(s: detail, pattern: "output bound")
+    && std.algebra.string_contains(s: detail, pattern: to_string(value: bound))
+    && !std.algebra.string_contains(s: detail, pattern: "could not be read")
+    && (match gunbc.compute.remote_build.remote_build_ending_of_refusal(cause: cause) { gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully => true  _ => false })
+}
+
+test fn the_build_unit_is_named_from_the_answers_first_line_alone() -> Bool {
+  let cut = concat(concat(w_attribution, "\n"), "start-step fi")
+  let width = gunbc.compute.restricted_compile_units.restricted_compile_attribution_line_bytes()
+  (match gunbc.compute.restricted_compile_serve.restricted_compile_answer_unit_of_head(head: cut) { std.optional.Present { value: u } => (u as String) == w_unit_name  std.optional.Absent => false })
+    && gunbc.compute.restricted_compile_serve.restricted_compile_answer_unit_of_head(head: w_attribution) == none
+    && gunbc.compute.restricted_compile_serve.restricted_compile_answer_unit_of_head(head: take_prefix_text(s: w_attribution, n: 20)) == none
+    && width > string_length(s: w_attribution)
+    && width >= string_length(s: "0::/gunbcbuild.slice/gunbc-compile@18446744073709551615-18446744073709551615-18446744073709551615.service\n")
+}
+
+fn take_prefix_text(s: String, n: Int) -> String {
+  substring(s: s, start: 0, end: n)
+}
+
+fn w_observed(script: std.types.List<gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd>, round: std.nat.Nat) -> gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd {
+  match script |> skip(n: round as Int) |> first {
+    std.optional.Present { value: e } => e
+    std.optional.Absent => gunbc.compute.restricted_compile_serve.RestrictedCompileBuildRunning { reason: "past the script" }
+  }
+}
+
+fn w_waited(script: std.types.List<gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd>, pauses: Bool, rounds: std.nat.Nat) -> gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd {
+  gunbc.compute.restricted_compile_serve.restricted_compile_build_end_wait(observe: r => w_observed(script: script, round: r), pause: _ => pauses, round: 0, remaining: rounds)
+}
+
+fn w_is_over(e: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd) -> Bool {
+  match e { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildOver => true  _ => false }
+}
+
+fn w_is_unconfirmed(e: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd) -> Bool {
+  match e { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false }
+}
+
+test fn the_seat_is_released_once_the_build_units_own_end_is_seen_after_the_transfer_ended() -> Bool {
+  let running = gunbc.compute.restricted_compile_serve.RestrictedCompileBuildRunning { reason: "the build unit is still shown" }
+  let ended = [running, running, gunbc.compute.restricted_compile_serve.RestrictedCompileBuildOver]
+  w_is_over(e: w_waited(script: ended, pauses: true, rounds: 5))
+    && w_is_over(e: w_waited(script: [gunbc.compute.restricted_compile_serve.RestrictedCompileBuildOver], pauses: false, rounds: 0))
+    && w_is_unconfirmed(e: w_waited(script: [running, running, running, running], pauses: true, rounds: 2))
+    && w_is_unconfirmed(e: w_waited(script: ended, pauses: false, rounds: 5))
+    && w_is_unconfirmed(e: w_waited(script: [gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" }, gunbc.compute.restricted_compile_serve.RestrictedCompileBuildOver], pauses: true, rounds: 5))
+}

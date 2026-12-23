@@ -1,50 +1,28 @@
 module test.claim.roadmap.roadmap_sizing_witness
 
-import gunbc.planning.piece { creates, owed_tests, new_module }
-import std.types { String, Bool }
-import gunbc.roadmap.roadmap_status { TicketLine, TicketFields, PlainLine }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity, RoadmapEdge,
-  Dispatchable, NotDispatchable, ManualAcceptance, PrsMerged,
-  node_sizing_subject, node_sizing_derivation,
-}
-import gunbc.roadmap.roadmap_sizing {
-  SizingSubject, SizingSubjectId,
-  NodeSizing, Intricacy, IntricacyHigh, Volume, VolumeLarge,
-  NodeSizingDerivation, SizingDerived, SizingNotDerivable,
-  sizing_deriver_unbuilt_detail,
-  derive_task_sizing, intricacy_label, volume_label,
-}
-import gunbc.dispatch_selection {
-  SizingProfileExpectation, NoDerivedSizingExpectation, DerivedSizingExpectation,
-  sizing_profile_expectation,
-}
-import gunbc.roadmap.roadmap_spawner { node_json }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_ticket() -> TicketFields {
-  TicketFields { headline: "Teach the belt to size its own work", produces: [creates(module_path: new_module(path: "test.claim.sizing_fixture"))], needs: [], checks: [owed_tests(module_path: new_module(path: "test.claim.sizing_fixture"))] }
+fn fixture_ticket() -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: "Teach the belt to size its own work", produces: [gunbc.planning.piece.creates(module_path: gunbc.planning.piece.new_module(path: "test.claim.sizing_fixture"))], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.sizing_fixture"))] }
 }
 
-fn fixture_node() -> RoadmapNode {
-  RoadmapNode {
+fn fixture_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
     parent: Absent,
-    identity: "rnfx_SIZING000000000000000001" as RoadmapNodeIdentity,
-    node: "sizing-fixture" as RoadmapNodeId,
-    line: TicketLine { ticket: fixture_ticket() },
+    identity: "rnfx_SIZING000000000000000001" as gunbc.planning.piece.MintedIdentity,
+    node: "sizing-fixture" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: fixture_ticket() },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "fixture",
   }
 }
 
 test fn witness_sizing_subject_is_the_task_and_not_the_lane() -> Bool {
-  let s = node_sizing_subject(rn: fixture_node())
-  s.subject == ("rnfx_SIZING000000000000000001" as SizingSubjectId)
+  let s = gunbc.roadmap.roadmap_model.node_sizing_subject(rn: fixture_node())
+  s.subject == ("rnfx_SIZING000000000000000001" as gunbc.roadmap.roadmap_sizing.SizingSubjectId)
     && s.title == "Teach the belt to size its own work"
     && s.description == "create test.claim.sizing_fixture"
     && match s.exit_criterion {
@@ -54,75 +32,75 @@ test fn witness_sizing_subject_is_the_task_and_not_the_lane() -> Bool {
 }
 
 test fn witness_subject_without_an_exit_criterion_is_absent_not_empty() -> Bool {
-  let n = RoadmapNode {
+  let n = gunbc.roadmap.roadmap_model.RoadmapNode {
     parent: Absent,
-    identity: "rnfx_SIZING000000000000000002" as RoadmapNodeIdentity,
-    node: "sizing-plain" as RoadmapNodeId,
-    line: PlainLine { content: "a plain row" },
+    identity: "rnfx_SIZING000000000000000002" as gunbc.planning.piece.MintedIdentity,
+    node: "sizing-plain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.PlainLine { content: "a plain row" },
     carriers: [],
-    dispatch: NotDispatchable,
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.NotDispatchable,
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
   }
-  match node_sizing_subject(rn: n).exit_criterion {
+  match gunbc.roadmap.roadmap_model.node_sizing_subject(rn: n).exit_criterion {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn witness_stub_deriver_refuses_rather_than_fabricating_a_cell() -> Bool {
-  match derive_task_sizing(subject: node_sizing_subject(rn: fixture_node())) {
-    SizingDerived { subject: _, sizing: _ } => false
-    SizingNotDerivable { subject, detail } =>
-      subject == ("rnfx_SIZING000000000000000001" as SizingSubjectId)
-        && detail == sizing_deriver_unbuilt_detail
+  match gunbc.roadmap.roadmap_sizing.derive_task_sizing(subject: gunbc.roadmap.roadmap_model.node_sizing_subject(rn: fixture_node())) {
+    gunbc.roadmap.roadmap_sizing.SizingDerived { subject: _, sizing: _ } => false
+    gunbc.roadmap.roadmap_sizing.SizingNotDerivable { subject, detail } =>
+      subject == ("rnfx_SIZING000000000000000001" as gunbc.roadmap.roadmap_sizing.SizingSubjectId)
+        && detail == gunbc.roadmap.roadmap_sizing.sizing_deriver_unbuilt_detail
   }
 }
 
 test fn witness_refused_derivation_yields_no_cell() -> Bool {
-  match node_sizing_derivation(rn: fixture_node()) {
-    SizingNotDerivable { subject: _, detail: _ } => true
-    SizingDerived { subject: _, sizing: _ } => false
+  match gunbc.roadmap.roadmap_model.node_sizing_derivation(rn: fixture_node()) {
+    gunbc.roadmap.roadmap_sizing.SizingNotDerivable { subject: _, detail: _ } => true
+    gunbc.roadmap.roadmap_sizing.SizingDerived { subject: _, sizing: _ } => false
   }
 }
 
-fn fixture_derived() -> NodeSizingDerivation {
-  SizingDerived {
-    subject: "rnfx_SIZING000000000000000001" as SizingSubjectId,
-    sizing: NodeSizing { intricacy: IntricacyHigh, volume: VolumeLarge },
+fn fixture_derived() -> gunbc.roadmap.roadmap_sizing.NodeSizingDerivation {
+  gunbc.roadmap.roadmap_sizing.SizingDerived {
+    subject: "rnfx_SIZING000000000000000001" as gunbc.roadmap.roadmap_sizing.SizingSubjectId,
+    sizing: gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyHigh, volume: gunbc.roadmap.roadmap_sizing.VolumeLarge },
   }
 }
 
 test fn witness_derived_arm_carries_the_cell_through_every_fold() -> Bool {
   match fixture_derived() {
-    SizingDerived { subject: _, sizing: cell } =>
-      cell.intricacy == IntricacyHigh
-        && cell.volume == VolumeLarge
-        && intricacy_label(i: cell.intricacy) == "high"
-        && volume_label(v: cell.volume) == "large"
-    SizingNotDerivable { subject: _, detail: _ } => false
+    gunbc.roadmap.roadmap_sizing.SizingDerived { subject: _, sizing: cell } =>
+      cell.intricacy == gunbc.roadmap.roadmap_sizing.IntricacyHigh
+        && cell.volume == gunbc.roadmap.roadmap_sizing.VolumeLarge
+        && gunbc.roadmap.roadmap_sizing.intricacy_label(i: cell.intricacy) == "high"
+        && gunbc.roadmap.roadmap_sizing.volume_label(v: cell.volume) == "large"
+    gunbc.roadmap.roadmap_sizing.SizingNotDerivable { subject: _, detail: _ } => false
   }
 }
 
 test fn witness_dispatch_selection_sees_absence_as_absence() -> Bool {
-  match sizing_profile_expectation(d: node_sizing_derivation(rn: fixture_node())) {
-    NoDerivedSizingExpectation => true
-    DerivedSizingExpectation { sizing: _ } => false
+  match gunbc.dispatch_selection.sizing_profile_expectation(d: gunbc.roadmap.roadmap_model.node_sizing_derivation(rn: fixture_node())) {
+    gunbc.dispatch_selection.NoDerivedSizingExpectation => true
+    gunbc.dispatch_selection.DerivedSizingExpectation { sizing: _ } => false
   }
 }
 
 test fn witness_dispatch_selection_sees_a_derived_cell_as_derived() -> Bool {
-  match sizing_profile_expectation(d: fixture_derived()) {
-    DerivedSizingExpectation { sizing } => sizing.volume == VolumeLarge
-    NoDerivedSizingExpectation => false
+  match gunbc.dispatch_selection.sizing_profile_expectation(d: fixture_derived()) {
+    gunbc.dispatch_selection.DerivedSizingExpectation { sizing } => sizing.volume == gunbc.roadmap.roadmap_sizing.VolumeLarge
+    gunbc.dispatch_selection.NoDerivedSizingExpectation => false
   }
 }
 
 test fn witness_spawn_request_omits_size_keys_while_no_size_is_derived() -> Bool {
-  let json = node_json(
+  let json = gunbc.roadmap.roadmap_spawner.node_json(
     n: fixture_node(),
     repo: "gunbc",
-    acceptance: PrsMerged,
+    acceptance: gunbc.roadmap.roadmap_model.PrsMerged,
     edges: [],
   )
   !string_contains(s: json, pattern: "\"intricacy\"")

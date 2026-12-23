@@ -1,52 +1,31 @@
 module test.claim.variant_election_by_expected_coproduct_witness
 
-import test.fixture.variant_election_v { v_label }
-import test.fixture.variant_election_w { w_label }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-
-fn blocking_count(source: String, class: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: class)))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
 
 fn expected_decides_source() -> String {
   "module vex.expected\n\nimport std.types { String }\nimport test.fixture.variant_election_v { v_label }\nimport test.fixture.variant_election_w { w_label }\n\nfn probe() -> String {\n  v_label(v: Absent)\n}\n"
 }
 
-test data a_bare_variant_at_a_declared_coproduct_parameter_is_that_coproducts_arm: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(expected_decides_source())), "src/vex_expected.rs", ["VerdictV::Absent"], ["None"])
+test data a_bare_variant_at_a_declared_coproduct_parameter_is_that_coproducts_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(expected_decides_source())), "src/vex_expected.rs", ["VerdictV::Absent"], ["None"])
 
 fn within_tier_source() -> String {
   "module vex.collide\n\nimport std.types { String }\nimport test.fixture.variant_election_v { VerdictV }\nimport test.fixture.variant_election_w { VerdictW }\n\nfn probe(v: VerdictV) -> String {\n  \"x\"\n}\n"
 }
 
-test fn two_owners_of_one_spelling_in_the_declared_scope_refuse() -> Bool {
-  blocking_count(source: within_tier_source(), class: "VariantCollision") >= 1
-}
+test data two_owners_of_one_spelling_in_the_declared_scope_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: within_tier_source())),
+    classes: ["VariantCollision"],
+    k: 1,
+  )
 
 fn kernel_arm_source() -> String {
   "module vex.kernel\n\nimport std.types { Int }\n\nfn probe() -> Int? {\n  Absent\n}\n"
 }
 
-test data the_kernel_arm_applies_where_no_declared_owner_exists: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(kernel_arm_source())), "src/vex_kernel.rs", ["None"], ["VerdictV"])
+test data the_kernel_arm_applies_where_no_declared_owner_exists: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_arm_source())), "src/vex_kernel.rs", ["None"], ["VerdictV"])
 
 test fn each_bare_absent_is_its_parameters_arm_by_execution() -> Bool {
-  v_label(v: Absent) == "v-absent" && w_label(v: Absent) == "w-absent"
+  test.fixture.variant_election_v.v_label(v: Absent) == "v-absent" && test.fixture.variant_election_w.w_label(v: Absent) == "w-absent"
 }

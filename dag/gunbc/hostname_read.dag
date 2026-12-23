@@ -1,18 +1,6 @@
 module gunbc.hostname_read
 
-import std.algebra { trim }
 
-import std.types { String, NonEmptyStr, List, Bool }
-import extdeps.tools.hostname { hostname_short_read_argv }
-import gunbc.host.host_effect { HostEffectTransport }
-import std.operation_argv { ArgvMaterialized, ArgvMaterializationRefused }
-import gunbc.host.host_operation_exec {
-  HostOperationObserved,
-  HostOperationRefused,
-  host_operation_exec,
-  host_operation_materialize_argv,
-  HostnameReadShort,
-}
 
 type HostnameShortCapture =
     HostnameShortCaptured { value: String }
@@ -20,7 +8,7 @@ type HostnameShortCapture =
 
 fn hostname_short_value_from_stdout(success: Bool, stdout: String) -> HostnameShortCapture {
   if success {
-    let trimmed = trim(stdout)
+    let trimmed = std.algebra.trim(stdout)
     if trimmed == "" {
       HostnameShortCaptureRefused { reason: "hostname -s returned empty stdout" }
     } else {
@@ -31,19 +19,19 @@ fn hostname_short_value_from_stdout(success: Bool, stdout: String) -> HostnameSh
   }
 }
 
-fn hostname_short_read(transport: HostEffectTransport) -> HostnameShortCapture {
-  match host_operation_exec(transport: transport, operation: HostnameReadShort) {
-    HostOperationObserved { stdout: out, success: ok, stderr: _ } =>
+fn hostname_short_read(transport: gunbc.host.host_effect.HostEffectTransport) -> HostnameShortCapture {
+  match gunbc.host.host_operation_exec.host_operation_exec(transport: transport, operation: gunbc.host.host_operation_exec.HostnameReadShort) {
+    gunbc.host.host_operation_exec.HostOperationObserved { stdout: out, success: ok, stderr: _ } =>
       hostname_short_value_from_stdout(success: ok, stdout: out)
-    HostOperationRefused { operation: _, reason: why } =>
+    gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: why } =>
       HostnameShortCaptureRefused { reason: why }
   }
 }
 
 fn hostname_short_read_operation_argv_matches_authority() -> Bool {
-  let authority = hostname_short_read_argv()
-  match host_operation_materialize_argv(operation: HostnameReadShort) {
-    ArgvMaterialized { argv: materialized } => join(materialized, " ") == join(authority, " ")
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+  let authority = extdeps.tools.hostname.hostname_short_read_argv()
+  match gunbc.host.host_operation_exec.host_operation_materialize_argv(operation: gunbc.host.host_operation_exec.HostnameReadShort) {
+    std.operation_argv.ArgvMaterialized { argv: materialized } => join(materialized, " ") == join(authority, " ")
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }

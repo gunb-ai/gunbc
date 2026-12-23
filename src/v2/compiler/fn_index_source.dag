@@ -1,22 +1,5 @@
 module v2.compiler.fn_index_source
 
-import std.algebra { Cons, Empty, length, list_snoc_item }
-import std.optional { Absent, Optional, Present }
-import std.types { List, String }
-import v2.compiler.module_file_read { HomeModuleCensusParsed, HomeModuleCensusUnread, HomeModuleParsed, HomeModuleRead, HomeModuleUnread, declaration_authored_kind, home_module_census_text_read, home_module_text_read }
-import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
-import v2.compiler.normalized_tree { MemberDeclarationsNotRead, MemberDeclarationsRead, NormalizedTree }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
-import v2.std.declaration_marker { TestMarkedDeclaration, test_marker_channel_marks }
-import v2.std.decl_index { DataItem, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem }
-import v2.std.diagnostic { Correction, Diagnostic, ExternalContractUnknown, Unavailable, textual_whole_file_diagnostic }
-import v2.std.fn_index { FnArrowDecl, FnArrowParam }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.text { CharAbsent, CharFound, string_contains_char, string_head, string_join }
-import v2.std.member_declaration_kind { DeclaredDataMember, DeclaredFnMember, DeclaredMember }
-import v2.std.node { Atom, Arrow, ArrowBodyEdge, Authored, Bind, ComputationNode, Conj, Edge, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, Transform, TypeNode, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
 
 type FnIndexSourceRefusal
   = FnIndexSourceUnreadRefusal { home: String, file: String, cause: String }
@@ -25,70 +8,70 @@ type FnIndexSourceRefusal
   | FnIndexProvenanceRefusal { home: String, file: String, name: String, cause: String }
 
 type FnIndexDecls
-  = FnIndexDeclsRead { home: String, file: String, decls: List<FnArrowDecl> }
+  = FnIndexDeclsRead { home: String, file: String, decls: std.types.List<v2.std.fn_index.FnArrowDecl> }
   | FnIndexDeclRefused { refusal: FnIndexSourceRefusal }
 
-fn fn_index_source_of_home_read(read: HomeModuleRead) -> FnIndexSourceRead {
+fn fn_index_source_of_home_read(read: v2.compiler.module_file_read.HomeModuleRead) -> FnIndexSourceRead {
   match read {
-    HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } => FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
-    HomeModuleUnread { home: h, file: f, cause: c } => FnIndexSourceUnread { home: h, file: unread_file_text(file: f), cause: c }
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } => FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
+    v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } => FnIndexSourceUnread { home: h, file: unread_file_text(file: f), cause: c }
   }
 }
 
 type FnIndexSourceRead
-  = FnIndexSourceReady { home: String, file: String, bindings: List<ModuleRootBinding>, tree: NormalizedTree }
+  = FnIndexSourceReady { home: String, file: String, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, tree: v2.compiler.normalized_tree.NormalizedTree }
   | FnIndexSourceUnread { home: String, file: String, cause: String }
 
-fn fn_index_source_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> FnIndexSourceRead {
-  match home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
-    HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } => FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
-    HomeModuleUnread { home: h, file: f, cause: c } => FnIndexSourceUnread { home: h, file: unread_file_text(file: f), cause: c }
+fn fn_index_source_read(home: String, file: String, text: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> FnIndexSourceRead {
+  match v2.compiler.module_file_read.home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } => FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
+    v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } => FnIndexSourceUnread { home: h, file: unread_file_text(file: f), cause: c }
   }
 }
 
-fn unread_file_text(file: Optional<String>) -> String {
+fn unread_file_text(file: std.optional.Optional<String>) -> String {
   match file {
-    Present { value: path } => path
-    Absent => "<no derived file>"
+    std.optional.Present { value: path } => path
+    std.optional.Absent => "<no derived file>"
   }
 }
 
 type FnIndexCensusSource
-  = FnIndexCensusReady { home: String, file: String, root: Node }
+  = FnIndexCensusReady { home: String, file: String, root: v2.std.node.Node }
   | FnIndexCensusUnread { home: String, file: String, cause: String }
 
-fn fn_index_census_source_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> FnIndexCensusSource {
-  match home_module_census_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
-    HomeModuleCensusParsed { home: h, file: f, root: r, tree: _ } => FnIndexCensusReady { home: h, file: f, root: r }
-    HomeModuleCensusUnread { home: h, file: f, cause: c } => FnIndexCensusUnread { home: h, file: f, cause: c }
+fn fn_index_census_source_read(home: String, file: String, text: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> FnIndexCensusSource {
+  match v2.compiler.module_file_read.home_module_census_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
+    v2.compiler.module_file_read.HomeModuleCensusParsed { home: h, file: f, root: r, tree: _ } => FnIndexCensusReady { home: h, file: f, root: r }
+    v2.compiler.module_file_read.HomeModuleCensusUnread { home: h, file: f, cause: c } => FnIndexCensusUnread { home: h, file: f, cause: c }
   }
 }
 
-fn fn_arrow_decls_of_census_members(source: FnIndexCensusSource, names: List<String>) -> FnIndexDecls {
+fn fn_arrow_decls_of_census_members(source: FnIndexCensusSource, names: std.types.List<String>) -> FnIndexDecls {
   match source {
     FnIndexCensusUnread { home: home, file: file, cause: cause } =>
       FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: home, file: file, cause: cause } }
     FnIndexCensusReady { home: home, file: file, root: root } =>
-      census_members(home: home, file: file, bindings: module_root_bindings(root: root), names: names, decls: [])
+      census_members(home: home, file: file, bindings: v2.compiler.lexical_scope.module_root_bindings(root: root), names: names, decls: [])
   }
 }
 
-fn census_members(home: String, file: String, bindings: List<ModuleRootBinding>, names: List<String>, decls: List<FnArrowDecl>) -> FnIndexDecls {
+fn census_members(home: String, file: String, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, names: std.types.List<String>, decls: std.types.List<v2.std.fn_index.FnArrowDecl>) -> FnIndexDecls {
   match names {
-    Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
-    Cons { head: name_text, tail: rest } => census_member_step(home: home, file: file, bindings: bindings, name_text: name_text, rest: rest, decls: decls)
+    std.algebra.Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
+    std.algebra.Cons { head: name_text, tail: rest } => census_member_step(home: home, file: file, bindings: bindings, name_text: name_text, rest: rest, decls: decls)
   }
 }
 
-fn census_member_step(home: String, file: String, bindings: List<ModuleRootBinding>, name_text: String, rest: List<String>, decls: List<FnArrowDecl>) -> FnIndexDecls {
-  let name = symbol_intern_lexeme(lexeme: name_text)
+fn census_member_step(home: String, file: String, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, name_text: String, rest: std.types.List<String>, decls: std.types.List<v2.std.fn_index.FnArrowDecl>) -> FnIndexDecls {
+  let name = v2.std.node.symbol_intern_lexeme(lexeme: name_text)
   match binding_lookup(bindings: bindings, name: name) {
-    Absent =>
+    std.optional.Absent =>
       FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: name_text, cause: "a census member name the module root binds no lowered node for" } }
-    Present { value: node } =>
+    std.optional.Present { value: node } =>
       match fn_arrow_decl_of_arrow(home: home, file: file, name: name, name_text: name_text, member: node, test_marked: false) {
         FnIndexMemberDecl { decl: decl } =>
-          census_members(home: home, file: file, bindings: bindings, names: rest, decls: list_snoc_item(xs: decls, item: decl))
+          census_members(home: home, file: file, bindings: bindings, names: rest, decls: std.algebra.list_snoc_item(xs: decls, item: decl))
         FnIndexMemberSkipped { reason: _ } =>
           census_members(home: home, file: file, bindings: bindings, names: rest, decls: decls)
         FnIndexMemberRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
@@ -102,9 +85,9 @@ fn fn_arrow_decls_of_source(source: FnIndexSourceRead) -> FnIndexDecls {
       FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: home, file: file, cause: cause } }
     FnIndexSourceReady { home: home, file: file, bindings: bindings, tree: tree } =>
       match tree.member_declarations {
-        MemberDeclarationsNotRead =>
+        v2.compiler.normalized_tree.MemberDeclarationsNotRead =>
           FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: "<module>", cause: "the tree read no member kinds, so no member's kind is established" } }
-        MemberDeclarationsRead { members: members } =>
+        v2.compiler.normalized_tree.MemberDeclarationsRead { members: members } =>
           match project_capture(home: home, file: file, tree: tree, bindings: bindings, members: members, decls: []) {
             FnIndexDeclRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
             FnIndexDeclsRead { decls: projected } =>
@@ -121,28 +104,28 @@ fn fn_arrow_decls_of_source(source: FnIndexSourceRead) -> FnIndexDecls {
   }
 }
 
-fn project_capture(home: String, file: String, tree: NormalizedTree, bindings: List<ModuleRootBinding>, members: List<DeclaredMember>, decls: List<FnArrowDecl>) -> FnIndexDecls {
+fn project_capture(home: String, file: String, tree: v2.compiler.normalized_tree.NormalizedTree, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, members: std.types.List<v2.std.member_declaration_kind.DeclaredMember>, decls: std.types.List<v2.std.fn_index.FnArrowDecl>) -> FnIndexDecls {
   match members {
-    Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
-    Cons { head: member, tail: rest } =>
+    std.algebra.Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
+    std.algebra.Cons { head: member, tail: rest } =>
       if member_kind_is_data(m: member) {
         project_capture(home: home, file: file, tree: tree, bindings: bindings, members: rest, decls: decls)
       } else {
         let name = member_name(m: member)
         match binding_lookup(bindings: bindings, name: name) {
-          Absent =>
-            FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: symbol_lexeme(sym: name), cause: "a captured fn member the module root binds no lowered node for" } }
-          Present { value: node } =>
+          std.optional.Absent =>
+            FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: v2.std.node.symbol_lexeme(sym: name), cause: "a captured fn member the module root binds no lowered node for" } }
+          std.optional.Present { value: node } =>
             match fn_arrow_decl_of_arrow(
               home: home,
               file: file,
               name: name,
-              name_text: symbol_lexeme(sym: name),
+              name_text: v2.std.node.symbol_lexeme(sym: name),
               member: node,
-              test_marked: test_marker_channel_marks(channel: tree.test_markers, name: name)
+              test_marked: v2.std.declaration_marker.test_marker_channel_marks(channel: tree.test_markers, name: name)
             ) {
               FnIndexMemberDecl { decl: decl } =>
-                project_capture(home: home, file: file, tree: tree, bindings: bindings, members: rest, decls: list_snoc_item(xs: decls, item: decl))
+                project_capture(home: home, file: file, tree: tree, bindings: bindings, members: rest, decls: std.algebra.list_snoc_item(xs: decls, item: decl))
               FnIndexMemberSkipped { reason: _ } =>
                 project_capture(home: home, file: file, tree: tree, bindings: bindings, members: rest, decls: decls)
               FnIndexMemberRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
@@ -152,113 +135,113 @@ fn project_capture(home: String, file: String, tree: NormalizedTree, bindings: L
   }
 }
 
-fn project_markers(home: String, file: String, tree: NormalizedTree, bindings: List<ModuleRootBinding>, marked: List<TestMarkedDeclaration>, decls: List<FnArrowDecl>) -> FnIndexDecls {
+fn project_markers(home: String, file: String, tree: v2.compiler.normalized_tree.NormalizedTree, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, marked: std.types.List<v2.std.declaration_marker.TestMarkedDeclaration>, decls: std.types.List<v2.std.fn_index.FnArrowDecl>) -> FnIndexDecls {
   match marked {
-    Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
-    Cons { head: marked_declaration, tail: rest } =>
+    std.algebra.Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
+    std.algebra.Cons { head: marked_declaration, tail: rest } =>
       let name = marked_declaration_name(m: marked_declaration)
       if decl_has_name(decls: decls, name: name) {
         project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
       } else {
         match binding_lookup(bindings: bindings, name: name) {
-          Absent =>
-            FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: symbol_lexeme(sym: name), cause: "the test-marker channel names a member the module root binds no lowered node for" } }
-          Present { value: node } =>
-            match declaration_authored_kind(declaration: node) {
-              FnItem => match fn_arrow_decl_of_arrow(
+          std.optional.Absent =>
+            FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: v2.std.node.symbol_lexeme(sym: name), cause: "the test-marker channel names a member the module root binds no lowered node for" } }
+          std.optional.Present { value: node } =>
+            match v2.compiler.module_file_read.declaration_authored_kind(declaration: node) {
+              v2.std.decl_index.FnItem => match fn_arrow_decl_of_arrow(
               home: home,
               file: file,
               name: name,
-              name_text: symbol_lexeme(sym: name),
+              name_text: v2.std.node.symbol_lexeme(sym: name),
               member: node,
               test_marked: true
             ) {
               FnIndexMemberDecl { decl: decl } =>
-                project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: list_snoc_item(xs: decls, item: decl))
+                project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: std.algebra.list_snoc_item(xs: decls, item: decl))
               FnIndexMemberSkipped { reason: _ } =>
                 project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
               FnIndexMemberRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
             }
-              DataItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
-              OtherItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
-              TypeItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
-              ServiceItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              v2.std.decl_index.DataItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              v2.std.decl_index.OtherItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              v2.std.decl_index.TypeItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              v2.std.decl_index.ServiceItem => project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
             }
         }
       }
   }
 }
 
-fn binding_lookup(bindings: List<ModuleRootBinding>, name: Symbol) -> Optional<Node> {
+fn binding_lookup(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match bindings {
-    Empty => Absent
-    Cons { head: binding, tail: rest } =>
-      if symbol_eq(a: binding_name(binding: binding), b: name) {
-        Present { value: binding_declaration(binding: binding) }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: binding, tail: rest } =>
+      if v2.std.node.symbol_eq(a: binding_name(binding: binding), b: name) {
+        std.optional.Present { value: binding_declaration(binding: binding) }
       } else {
         binding_lookup(bindings: rest, name: name)
       }
   }
 }
 
-fn binding_name(binding: ModuleRootBinding) -> Symbol { binding.name }
+fn binding_name(binding: v2.compiler.lexical_scope.ModuleRootBinding) -> v2.std.node.Symbol { binding.name }
 
-fn binding_declaration(binding: ModuleRootBinding) -> Node { binding.declaration }
+fn binding_declaration(binding: v2.compiler.lexical_scope.ModuleRootBinding) -> v2.std.node.Node { binding.declaration }
 
-fn member_name(m: DeclaredMember) -> Symbol { m.name }
+fn member_name(m: v2.std.member_declaration_kind.DeclaredMember) -> v2.std.node.Symbol { m.name }
 
-fn member_kind_is_data(m: DeclaredMember) -> Bool {
+fn member_kind_is_data(m: v2.std.member_declaration_kind.DeclaredMember) -> Bool {
   match m.kind {
-    DeclaredDataMember => true
-    DeclaredFnMember => false
+    v2.std.member_declaration_kind.DeclaredDataMember => true
+    v2.std.member_declaration_kind.DeclaredFnMember => false
   }
 }
 
-fn marked_declaration_name(m: TestMarkedDeclaration) -> Symbol { m.name }
+fn marked_declaration_name(m: v2.std.declaration_marker.TestMarkedDeclaration) -> v2.std.node.Symbol { m.name }
 
-fn decl_name(decl: FnArrowDecl) -> String { decl.name }
+fn decl_name(decl: v2.std.fn_index.FnArrowDecl) -> String { decl.name }
 
-fn decl_has_name(decls: List<FnArrowDecl>, name: Symbol) -> Bool {
+fn decl_has_name(decls: std.types.List<v2.std.fn_index.FnArrowDecl>, name: v2.std.node.Symbol) -> Bool {
   match decls {
-    Empty => false
-    Cons { head: decl, tail: rest } =>
-      if decl_name(decl: decl) == symbol_lexeme(sym: name) { true } else { decl_has_name(decls: rest, name: name) }
+    std.algebra.Empty => false
+    std.algebra.Cons { head: decl, tail: rest } =>
+      if decl_name(decl: decl) == v2.std.node.symbol_lexeme(sym: name) { true } else { decl_has_name(decls: rest, name: name) }
   }
 }
 
-fn edge_target(e: Edge) -> Node { e.target }
+fn edge_target(e: v2.std.node.Edge) -> v2.std.node.Node { e.target }
 
-fn edge_rebranded(e: Edge, target: Node) -> Edge {
-  Edge { label: e.label, target: target, declaration: e.declaration }
+fn edge_rebranded(e: v2.std.node.Edge, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: e.label, target: target, declaration: e.declaration }
 }
 
-fn is_body_marker_edge(e: Edge) -> Bool { edge_is_core(e: e, marker: ArrowBodyEdge) }
+fn is_body_marker_edge(e: v2.std.node.Edge) -> Bool { v2.std.node.edge_is_core(e: e, marker: v2.std.node.ArrowBodyEdge) }
 
-fn binder_label(e: Edge) -> Optional<Symbol> {
+fn binder_label(e: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Symbol> {
   match e.label {
-    Authored { name: name } => Present { value: name }
-    _ => Absent
+    v2.std.node.Authored { name: name } => std.optional.Present { value: name }
+    _ => std.optional.Absent
   }
 }
 
 type FnIndexMemberVerdict
-  = FnIndexMemberDecl { decl: FnArrowDecl }
+  = FnIndexMemberDecl { decl: v2.std.fn_index.FnArrowDecl }
   | FnIndexMemberSkipped { reason: String }
   | FnIndexMemberRefused { refusal: FnIndexSourceRefusal }
 
-fn fn_arrow_decl_of_arrow(home: String, file: String, name: Symbol, name_text: String, member: Node, test_marked: Bool) -> FnIndexMemberVerdict {
+fn fn_arrow_decl_of_arrow(home: String, file: String, name: v2.std.node.Symbol, name_text: String, member: v2.std.node.Node, test_marked: Bool) -> FnIndexMemberVerdict {
   match member.kind {
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       match arrow_body_edge(member: member) {
-        Absent =>
+        std.optional.Absent =>
           FnIndexMemberRefused { refusal: FnIndexBodyUnloweredRefusal { home: home, file: file, name: name_text, cause: "the lowered Arrow carries no ArrowBodyEdge" } }
-        Present { value: body } =>
+        std.optional.Present { value: body } =>
           match arrow_parameters(home: home, file: file, name: name_text, arrow: member) {
             FnParamsRefused { refusal: refusal } => FnIndexMemberRefused { refusal: refusal }
             FnParamsRead { params: params } =>
               FnIndexMemberDecl {
-                decl: FnArrowDecl {
-                  qualified_name: string_join(fields: [home, ".", name_text], separator: ""),
+                decl: v2.std.fn_index.FnArrowDecl {
+                  qualified_name: v2.std.text.string_join(fields: [home, ".", name_text], separator: ""),
                   name: name_text,
                   output: skeleton_of(body: body).node,
                   params: params,
@@ -272,125 +255,115 @@ fn fn_arrow_decl_of_arrow(home: String, file: String, name: Symbol, name_text: S
   }
 }
 
-fn arrow_body_edge(member: Node) -> Optional<Node> {
+fn arrow_body_edge(member: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   first_body_edge(edges: member.children)
 }
 
-fn first_body_edge(edges: List<Edge>) -> Optional<Node> {
+fn first_body_edge(edges: std.types.List<v2.std.node.Edge>) -> std.optional.Optional<v2.std.node.Node> {
   match edges {
-    Empty => Absent
-    Cons { head: e, tail: rest } =>
-      if is_body_marker_edge(e: e) { Present { value: edge_target(e: e) } }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: e, tail: rest } =>
+      if is_body_marker_edge(e: e) { std.optional.Present { value: edge_target(e: e) } }
       else { first_body_edge(edges: rest) }
   }
 }
 
 type FnParamsResult
-  = FnParamsRead { params: List<FnArrowParam> }
+  = FnParamsRead { params: std.types.List<v2.std.fn_index.FnArrowParam> }
   | FnParamsRefused { refusal: FnIndexSourceRefusal }
 
-fn arrow_parameters(home: String, file: String, name: String, arrow: Node) -> FnParamsResult {
-  match arrow_first_positional_target(children: arrow.children) {
-    FirstPositionalAbsent =>
-      match arrow_declared_parameter_order(arrow: arrow) {
-        ArrowParameterOrderDeclared { labels: labels } =>
+fn arrow_parameters(home: String, file: String, name: String, arrow: v2.std.node.Node) -> FnParamsResult {
+  match v2.std.node.arrow_first_positional_target(children: arrow.children) {
+    v2.std.node.FirstPositionalAbsent =>
+      match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: arrow) {
+        v2.std.arrow_signature.ArrowParameterOrderDeclared { labels: labels } =>
           FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "parameters are declared but no domain was lowered" } }
         _ => FnParamsRead { params: [] }
       }
-    FirstPositionalFound { target: domain } =>
-      match arrow_declared_parameter_order(arrow: arrow) {
-        ArrowParameterOrderMalformed =>
+    v2.std.node.FirstPositionalFound { target: domain } =>
+      match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: arrow) {
+        v2.std.arrow_signature.ArrowParameterOrderMalformed =>
           FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "the declared parameter order is malformed" } }
-        ArrowParameterOrderAbsent =>
+        v2.std.arrow_signature.ArrowParameterOrderAbsent =>
           if no_binders(node: domain) { FnParamsRead { params: [] } } else {
             FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "a domain the declared parameter order cannot read" } }
           }
-        ArrowParameterOrderDeclared { labels: labels } =>
+        v2.std.arrow_signature.ArrowParameterOrderDeclared { labels: labels } =>
           collect_parameters(home: home, file: file, name: name, domain: domain, labels: labels, params: [])
       }
   }
 }
 
-fn no_binders(node: Node) -> Bool {
+fn no_binders(node: v2.std.node.Node) -> Bool {
   match node.kind {
-    TypeNode { connective: Conj } => match node.children { Empty => true  Cons { head: _, tail: _ } => false }
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => match node.children { std.algebra.Empty => true  std.algebra.Cons { head: _, tail: _ } => false }
     _ => false
   }
 }
 
-fn collect_parameters(home: String, file: String, name: String, domain: Node, labels: List<Symbol>, params: List<FnArrowParam>) -> FnParamsResult {
+fn collect_parameters(home: String, file: String, name: String, domain: v2.std.node.Node, labels: std.types.List<v2.std.node.Symbol>, params: std.types.List<v2.std.fn_index.FnArrowParam>) -> FnParamsResult {
   match labels {
-    Empty => FnParamsRead { params: params }
-    Cons { head: label, tail: rest } =>
-      if is_underscore_prefixed(lexeme: symbol_lexeme(sym: label)) {
-        collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: params)
-      } else if has_parameter(params: params, label: label) {
+    std.algebra.Empty => FnParamsRead { params: params }
+    std.algebra.Cons { head: label, tail: rest } =>
+      if is_underscore_prefixed(lexeme: v2.std.node.symbol_lexeme(sym: label)) || v2.std.anonymous_binder.is_anonymous_param_label(sym: label) {
         collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: params)
       } else {
         match domain_binder(domain: domain, label: label) {
-          Absent =>
+          std.optional.Absent =>
             FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "a declared parameter has no Authored binder edge in the lowered domain" } }
-          Present { value: _ } =>
-            collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: list_snoc_item(xs: params, item: FnArrowParam { name: label, node: atom_identity_leaf(identity: label) }))
+          std.optional.Present { value: _ } =>
+            collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: std.algebra.list_snoc_item(xs: params, item: v2.std.fn_index.FnArrowParam { name: label, node: atom_identity_leaf(identity: label) }))
         }
       }
   }
 }
 
-fn has_parameter(params: List<FnArrowParam>, label: Symbol) -> Bool {
-  match params {
-    Empty => false
-    Cons { head: p, tail: rest } =>
-      if symbol_eq(a: p.name, b: label) { true } else { has_parameter(params: rest, label: label) }
-  }
-}
-
-fn domain_binder(domain: Node, label: Symbol) -> Optional<Node> {
+fn domain_binder(domain: v2.std.node.Node, label: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   find_binder(edges: domain.children, label: label)
 }
 
-fn find_binder(edges: List<Edge>, label: Symbol) -> Optional<Node> {
+fn find_binder(edges: std.types.List<v2.std.node.Edge>, label: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match edges {
-    Empty => Absent
-    Cons { head: e, tail: rest } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: e, tail: rest } =>
       match binder_label(e: e) {
-        Present { value: n } =>
-          if symbol_eq(a: n, b: label) { Present { value: edge_target(e: e) } } else { find_binder(edges: rest, label: label) }
-        Absent => find_binder(edges: rest, label: label)
+        std.optional.Present { value: n } =>
+          if v2.std.node.symbol_eq(a: n, b: label) { std.optional.Present { value: edge_target(e: e) } } else { find_binder(edges: rest, label: label) }
+        std.optional.Absent => find_binder(edges: rest, label: label)
       }
   }
 }
 
-fn atom_identity_leaf(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn atom_identity_leaf(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
 fn is_underscore_prefixed(lexeme: String) -> Bool {
-  match string_head(s: lexeme) {
-    CharFound { value: c } => string_contains_char(s: "_", c: c)
-    CharAbsent => false
+  match v2.std.text.string_head(s: lexeme) {
+    v2.std.text.CharFound { value: c } => v2.std.text.string_contains_char(s: "_", c: c)
+    v2.std.text.CharAbsent => false
   }
 }
 
-type FnSkeleton { node: Node, reaches: List<Symbol> }
+type FnSkeleton { node: v2.std.node.Node, reaches: std.types.List<v2.std.node.Symbol> }
 
-fn skeleton_of(body: Node) -> FnSkeleton { skeleton_walk(node: body) }
+fn skeleton_of(body: v2.std.node.Node) -> FnSkeleton { skeleton_walk(node: body) }
 
-fn skeleton_walk(node: Node) -> FnSkeleton {
+fn skeleton_walk(node: v2.std.node.Node) -> FnSkeleton {
   skeleton_walk_scoped(node: node, locals: [], shadowed: [], head: false)
 }
 
-fn skeleton_walk_scoped(node: Node, locals: List<Symbol>, shadowed: List<Symbol>, head: Bool) -> FnSkeleton {
-  match node_atom_identity_optional(node: node) {
-    Present { value: identity } =>
-      if length(xs: node.children) == 0 {
+fn skeleton_walk_scoped(node: v2.std.node.Node, locals: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>, head: Bool) -> FnSkeleton {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: identity } =>
+      if std.algebra.length(xs: node.children) == 0 {
         if contains_symbol(xs: shadowed, item: identity) {
           FnSkeleton { node: node, reaches: [ identity ] }
         } else if contains_symbol(xs: locals, item: identity) {
           if head {
             FnSkeleton { node: node, reaches: [] }
           } else {
-            FnSkeleton { node: node_synthetic(kind: TypeNode { connective: Conj }, children: []), reaches: [] }
+            FnSkeleton { node: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: []), reaches: [] }
           }
         } else {
           FnSkeleton { node: atom_identity_leaf(identity: identity), reaches: [ identity ] }
@@ -398,17 +371,17 @@ fn skeleton_walk_scoped(node: Node, locals: List<Symbol>, shadowed: List<Symbol>
       } else {
         FnSkeleton { node: node, reaches: [] }
       }
-    Absent =>
+    std.optional.Absent =>
       match node.kind {
-        ComputationNode { behavior: Bind } => skeleton_walk_bind(node: node, locals: locals, shadowed: shadowed)
-        TypeNode { connective: Arrow } => skeleton_walk_lambda(node: node, locals: locals, shadowed: shadowed)
-        ComputationNode { behavior: Transform } => skeleton_walk_application(node: node, locals: locals, shadowed: shadowed)
+        v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => skeleton_walk_bind(node: node, locals: locals, shadowed: shadowed)
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => skeleton_walk_lambda(node: node, locals: locals, shadowed: shadowed)
+        v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => skeleton_walk_application(node: node, locals: locals, shadowed: shadowed)
         _ => skeleton_walk_shape(node: node, locals: locals, shadowed: shadowed)
       }
   }
 }
 
-fn skeleton_walk_lambda(node: Node, locals: List<Symbol>, shadowed: List<Symbol>) -> FnSkeleton {
+fn skeleton_walk_lambda(node: v2.std.node.Node, locals: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>) -> FnSkeleton {
   let binders = lambda_binder_names(node: node)
   skeleton_walk_lambda_children(
     node: node,
@@ -422,14 +395,14 @@ fn skeleton_walk_lambda(node: Node, locals: List<Symbol>, shadowed: List<Symbol>
   )
 }
 
-fn skeleton_walk_lambda_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>, outer: List<Symbol>, scoped: List<Symbol>, binders: List<Symbol>, shadowed: List<Symbol>) -> FnSkeleton {
+fn skeleton_walk_lambda_children(node: v2.std.node.Node, edges: std.types.List<v2.std.node.Edge>, kept: std.types.List<v2.std.node.Edge>, reaches: std.types.List<v2.std.node.Symbol>, outer: std.types.List<v2.std.node.Symbol>, scoped: std.types.List<v2.std.node.Symbol>, binders: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>) -> FnSkeleton {
   match edges {
-    Empty =>
+    std.algebra.Empty =>
       FnSkeleton {
-        node: node_synthetic(kind: node.kind, children: kept),
+        node: v2.std.node.node_synthetic(kind: node.kind, children: kept),
         reaches: without_binder_names(names: binders, reaches: reaches)
       }
-    Cons { head: e, tail: rest } =>
+    std.algebra.Cons { head: e, tail: rest } =>
       let walked =
         if edge_label_is_positional(e: e) {
           skeleton_walk_scoped(node: edge_target(e: e), locals: outer, shadowed: shadowed, head: false)
@@ -439,7 +412,7 @@ fn skeleton_walk_lambda_children(node: Node, edges: List<Edge>, kept: List<Edge>
       skeleton_walk_lambda_children(
         node: node,
         edges: rest,
-        kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: walked.node)),
+        kept: std.algebra.list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: walked.node)),
         reaches: symbol_list_union(xs: reaches, ys: walked.reaches),
         outer: outer,
         scoped: scoped,
@@ -449,27 +422,27 @@ fn skeleton_walk_lambda_children(node: Node, edges: List<Edge>, kept: List<Edge>
   }
 }
 
-fn edge_label_is_positional(e: Edge) -> Bool {
+fn edge_label_is_positional(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    Positional => true
+    v2.std.node.Positional => true
     _ => false
   }
 }
 
-fn skeleton_walk_application(node: Node, locals: List<Symbol>, shadowed: List<Symbol>) -> FnSkeleton {
+fn skeleton_walk_application(node: v2.std.node.Node, locals: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>) -> FnSkeleton {
   skeleton_walk_application_children(node: node, edges: node.children, kept: [], reaches: [], locals: locals, shadowed: shadowed, head_pending: true)
 }
 
-fn skeleton_walk_application_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>, locals: List<Symbol>, shadowed: List<Symbol>, head_pending: Bool) -> FnSkeleton {
+fn skeleton_walk_application_children(node: v2.std.node.Node, edges: std.types.List<v2.std.node.Edge>, kept: std.types.List<v2.std.node.Edge>, reaches: std.types.List<v2.std.node.Symbol>, locals: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>, head_pending: Bool) -> FnSkeleton {
   match edges {
-    Empty => FnSkeleton { node: node_synthetic(kind: node.kind, children: kept), reaches: reaches }
-    Cons { head: e, tail: rest } =>
+    std.algebra.Empty => FnSkeleton { node: v2.std.node.node_synthetic(kind: node.kind, children: kept), reaches: reaches }
+    std.algebra.Cons { head: e, tail: rest } =>
       if head_pending && edge_label_is_positional(e: e) {
         let child = skeleton_walk_scoped(node: edge_target(e: e), locals: locals, shadowed: shadowed, head: true)
         skeleton_walk_application_children(
           node: node,
           edges: rest,
-          kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
+          kept: std.algebra.list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
           reaches: symbol_list_union(xs: reaches, ys: child.reaches),
           locals: locals,
           shadowed: shadowed,
@@ -480,7 +453,7 @@ fn skeleton_walk_application_children(node: Node, edges: List<Edge>, kept: List<
         skeleton_walk_application_children(
           node: node,
           edges: rest,
-          kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
+          kept: std.algebra.list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
           reaches: symbol_list_union(xs: reaches, ys: child.reaches),
           locals: locals,
           shadowed: shadowed,
@@ -489,42 +462,42 @@ fn skeleton_walk_application_children(node: Node, edges: List<Edge>, kept: List<
       }
   }
 }
-fn without_binder_names(names: List<Symbol>, reaches: List<Symbol>) -> List<Symbol> {
+fn without_binder_names(names: std.types.List<v2.std.node.Symbol>, reaches: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
   match names {
-    Empty => reaches
-    Cons { head: n, tail: rest } => without_binder_names(names: rest, reaches: without_symbol(xs: reaches, item: n))
+    std.algebra.Empty => reaches
+    std.algebra.Cons { head: n, tail: rest } => without_binder_names(names: rest, reaches: without_symbol(xs: reaches, item: n))
   }
 }
 
-fn lambda_binder_names(node: Node) -> List<Symbol> {
-  match arrow_first_positional_target(children: node.children) {
-    FirstPositionalFound { target: domain } => collect_binder_labels(edges: domain.children, acc: [])
-    FirstPositionalAbsent => []
+fn lambda_binder_names(node: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  match v2.std.node.arrow_first_positional_target(children: node.children) {
+    v2.std.node.FirstPositionalFound { target: domain } => collect_binder_labels(edges: domain.children, acc: [])
+    v2.std.node.FirstPositionalAbsent => []
   }
 }
 
-fn collect_binder_labels(edges: List<Edge>, acc: List<Symbol>) -> List<Symbol> {
+fn collect_binder_labels(edges: std.types.List<v2.std.node.Edge>, acc: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
   match edges {
-    Empty => acc
-    Cons { head: e, tail: rest } =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: e, tail: rest } =>
       match binder_label(e: e) {
-        Present { value: n } => collect_binder_labels(edges: rest, acc: list_snoc_item(xs: acc, item: n))
-        Absent => collect_binder_labels(edges: rest, acc: acc)
+        std.optional.Present { value: n } => collect_binder_labels(edges: rest, acc: std.algebra.list_snoc_item(xs: acc, item: n))
+        std.optional.Absent => collect_binder_labels(edges: rest, acc: acc)
       }
   }
 }
 
-fn skeleton_walk_bind(node: Node, locals: List<Symbol>, shadowed: List<Symbol>) -> FnSkeleton {
-  match positional_child_target_nodes(node: node) {
-    Cons { head: key, tail: Cons { head: value, tail: Cons { head: body, tail: Empty } } } =>
-      match node_atom_identity_optional(node: key) {
-        Absent => skeleton_walk_shape(node: node, locals: locals, shadowed: shadowed)
-        Present { value: bound } =>
+fn skeleton_walk_bind(node: v2.std.node.Node, locals: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>) -> FnSkeleton {
+  match v2.std.node.positional_child_target_nodes(node: node) {
+    std.algebra.Cons { head: key, tail: std.algebra.Cons { head: value, tail: std.algebra.Cons { head: body, tail: std.algebra.Empty } } } =>
+      match v2.std.grammar.node_atom_identity_optional(node: key) {
+        std.optional.Absent => skeleton_walk_shape(node: node, locals: locals, shadowed: shadowed)
+        std.optional.Present { value: bound } =>
           let continuation = skeleton_walk_scoped(node: body, locals: locals, shadowed: symbol_list_union(xs: shadowed, ys: [ bound ]), head: false)
-          if is_underscore_prefixed(lexeme: symbol_lexeme(sym: bound)) || contains_symbol(xs: continuation.reaches, item: bound) {
+          if is_underscore_prefixed(lexeme: v2.std.node.symbol_lexeme(sym: bound)) || contains_symbol(xs: continuation.reaches, item: bound) {
             let grafted = skeleton_walk_scoped(node: value, locals: locals, shadowed: shadowed, head: false)
             FnSkeleton {
-              node: node_synthetic(kind: TypeNode { connective: Conj }, children: [ positional_to(target: continuation.node), positional_to(target: grafted.node) ]),
+              node: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [ positional_to(target: continuation.node), positional_to(target: grafted.node) ]),
               reaches: symbol_list_union(xs: without_symbol(xs: continuation.reaches, item: bound), ys: grafted.reaches)
             }
           } else {
@@ -535,30 +508,30 @@ fn skeleton_walk_bind(node: Node, locals: List<Symbol>, shadowed: List<Symbol>) 
   }
 }
 
-fn positional_to(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+fn positional_to(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn skeleton_walk_shape(node: Node, locals: List<Symbol>, shadowed: List<Symbol>) -> FnSkeleton {
+fn skeleton_walk_shape(node: v2.std.node.Node, locals: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>) -> FnSkeleton {
   skeleton_children(node: node, edges: node.children, kept: [], reaches: own_reaches(node: node), locals: locals, shadowed: shadowed)
 }
 
-fn own_reaches(node: Node) -> List<Symbol> {
-  match node_atom_identity_optional(node: node) {
-    Present { value: identity } => [ identity ]
-    Absent => []
+fn own_reaches(node: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: identity } => [ identity ]
+    std.optional.Absent => []
   }
 }
 
-fn skeleton_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>, locals: List<Symbol>, shadowed: List<Symbol>) -> FnSkeleton {
+fn skeleton_children(node: v2.std.node.Node, edges: std.types.List<v2.std.node.Edge>, kept: std.types.List<v2.std.node.Edge>, reaches: std.types.List<v2.std.node.Symbol>, locals: std.types.List<v2.std.node.Symbol>, shadowed: std.types.List<v2.std.node.Symbol>) -> FnSkeleton {
   match edges {
-    Empty => FnSkeleton { node: node_synthetic(kind: node.kind, children: kept), reaches: reaches }
-    Cons { head: e, tail: rest } =>
+    std.algebra.Empty => FnSkeleton { node: v2.std.node.node_synthetic(kind: node.kind, children: kept), reaches: reaches }
+    std.algebra.Cons { head: e, tail: rest } =>
       let child = skeleton_walk_scoped(node: edge_target(e: e), locals: locals, shadowed: shadowed, head: false)
       skeleton_children(
         node: node,
         edges: rest,
-        kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
+        kept: std.algebra.list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
         reaches: symbol_list_union(xs: reaches, ys: child.reaches),
         locals: locals,
         shadowed: shadowed
@@ -566,35 +539,35 @@ fn skeleton_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: L
   }
 }
 
-fn without_symbol(xs: List<Symbol>, item: Symbol) -> List<Symbol> {
+fn without_symbol(xs: std.types.List<v2.std.node.Symbol>, item: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
   match xs {
-    Empty => []
-    Cons { head: h, tail: rest } =>
-      if symbol_eq(a: h, b: item) { without_symbol(xs: rest, item: item) } else { Cons { head: h, tail: without_symbol(xs: rest, item: item) } }
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: rest } =>
+      if v2.std.node.symbol_eq(a: h, b: item) { without_symbol(xs: rest, item: item) } else { std.algebra.Cons { head: h, tail: without_symbol(xs: rest, item: item) } }
   }
 }
 
-fn contains_symbol(xs: List<Symbol>, item: Symbol) -> Bool {
+fn contains_symbol(xs: std.types.List<v2.std.node.Symbol>, item: v2.std.node.Symbol) -> Bool {
   match xs {
-    Empty => false
-    Cons { head: h, tail: rest } =>
-      if symbol_eq(a: h, b: item) { true } else { contains_symbol(xs: rest, item: item) }
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: rest } =>
+      if v2.std.node.symbol_eq(a: h, b: item) { true } else { contains_symbol(xs: rest, item: item) }
   }
 }
 
-fn symbol_list_union(xs: List<Symbol>, ys: List<Symbol>) -> List<Symbol> {
+fn symbol_list_union(xs: std.types.List<v2.std.node.Symbol>, ys: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
   union_step(rest: ys, acc: xs)
 }
 
-fn union_step(rest: List<Symbol>, acc: List<Symbol>) -> List<Symbol> {
+fn union_step(rest: std.types.List<v2.std.node.Symbol>, acc: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
   match rest {
-    Empty => acc
-    Cons { head: y, tail: more } =>
-      if contains_symbol(xs: acc, item: y) { union_step(rest: more, acc: acc) } else { union_step(rest: more, acc: list_snoc_item(xs: acc, item: y)) }
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: y, tail: more } =>
+      if contains_symbol(xs: acc, item: y) { union_step(rest: more, acc: acc) } else { union_step(rest: more, acc: std.algebra.list_snoc_item(xs: acc, item: y)) }
   }
 }
 
-fn fn_index_refusal_reason(refusal: FnIndexSourceRefusal) -> Symbol {
+fn fn_index_refusal_reason(refusal: FnIndexSourceRefusal) -> v2.std.node.Symbol {
   match refusal {
     FnIndexSourceUnreadRefusal { home: _, file: _, cause: _ } => ^fn_index_source_unread
     FnIndexBodyUnloweredRefusal { home: _, file: _, name: _, cause: _ } => ^fn_index_body_unlowered
@@ -603,19 +576,19 @@ fn fn_index_refusal_reason(refusal: FnIndexSourceRefusal) -> Symbol {
   }
 }
 
-fn fn_index_refusal_file(refusal: FnIndexSourceRefusal) -> Symbol {
+fn fn_index_refusal_file(refusal: FnIndexSourceRefusal) -> v2.std.node.Symbol {
   match refusal {
-    FnIndexSourceUnreadRefusal { home: _, file: file, cause: _ } => symbol_intern_lexeme(lexeme: file)
-    FnIndexBodyUnloweredRefusal { home: _, file: file, name: _, cause: _ } => symbol_intern_lexeme(lexeme: file)
-    FnIndexSignatureRefusal { home: _, file: file, name: _, cause: _ } => symbol_intern_lexeme(lexeme: file)
-    FnIndexProvenanceRefusal { home: _, file: file, name: _, cause: _ } => symbol_intern_lexeme(lexeme: file)
+    FnIndexSourceUnreadRefusal { home: _, file: file, cause: _ } => v2.std.node.symbol_intern_lexeme(lexeme: file)
+    FnIndexBodyUnloweredRefusal { home: _, file: file, name: _, cause: _ } => v2.std.node.symbol_intern_lexeme(lexeme: file)
+    FnIndexSignatureRefusal { home: _, file: file, name: _, cause: _ } => v2.std.node.symbol_intern_lexeme(lexeme: file)
+    FnIndexProvenanceRefusal { home: _, file: file, name: _, cause: _ } => v2.std.node.symbol_intern_lexeme(lexeme: file)
   }
 }
 
-fn fn_index_refusal_diagnostic(refusal: FnIndexSourceRefusal) -> Diagnostic {
-  textual_whole_file_diagnostic(
+fn fn_index_refusal_diagnostic(refusal: FnIndexSourceRefusal) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.textual_whole_file_diagnostic(
     reason: fn_index_refusal_reason(refusal: refusal),
     module_file: fn_index_refusal_file(refusal: refusal),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   )
 }

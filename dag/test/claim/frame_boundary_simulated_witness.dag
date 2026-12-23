@@ -1,60 +1,50 @@
 module test.claim.frame_boundary_simulated_witness
 
-import std.types { Bool, String, List }
-import std.effect_grant {
-  NamespaceTree, FilesystemPathTree, UriTree,
-  LifecycleByConstruction, LifecycleByConvention,
-}
-import std.frame_boundary {
-  BoundaryAdmission, BoundaryMaterialized, BoundaryUnmaterialized,
-  boundary_admits,
-}
-import extdeps.realization.frame_boundary_simulated { simulated_boundary }
 
-data require_network: List<NamespaceTree> = [UriTree]
+data require_network: std.types.List<std.effect_grant.NamespaceTree> = [std.effect_grant.UriTree]
 
-fn is_materialized_convention(a: BoundaryAdmission) -> Bool {
+fn is_materialized_convention(a: std.frame_boundary.BoundaryAdmission) -> Bool {
   match a {
-    BoundaryMaterialized { grade: g } =>
+    std.frame_boundary.BoundaryMaterialized { grade: g } =>
       match g {
-        LifecycleByConvention => true
-        LifecycleByConstruction => false
+        std.effect_grant.LifecycleByConvention => true
+        std.effect_grant.LifecycleByConstruction => false
       }
-    BoundaryUnmaterialized { tree: t } => false
+    std.frame_boundary.BoundaryUnmaterialized { tree: t } => false
   }
 }
 
-fn is_unmaterialized_for(a: BoundaryAdmission, tree: NamespaceTree) -> Bool {
+fn is_unmaterialized_for(a: std.frame_boundary.BoundaryAdmission, tree: std.effect_grant.NamespaceTree) -> Bool {
   match a {
-    BoundaryMaterialized { grade: g } => false
-    BoundaryUnmaterialized { tree: t } => t == tree
+    std.frame_boundary.BoundaryMaterialized { grade: g } => false
+    std.frame_boundary.BoundaryUnmaterialized { tree: t } => t == tree
   }
 }
 
 test fn simulated_boundary_satisfies_spec() -> Bool {
   is_materialized_convention(
-    a: boundary_admits(
+    a: std.frame_boundary.boundary_admits(
       required_trees: require_network,
-      provided: simulated_boundary(trees: require_network)
+      provided: extdeps.realization.frame_boundary_simulated.simulated_boundary(trees: require_network)
     )
   )
 }
 
 test fn simulated_boundary_closes_only_given_layers() -> Bool {
   is_unmaterialized_for(
-    a: boundary_admits(
+    a: std.frame_boundary.boundary_admits(
       required_trees: require_network,
-      provided: simulated_boundary(trees: [FilesystemPathTree])
+      provided: extdeps.realization.frame_boundary_simulated.simulated_boundary(trees: [std.effect_grant.FilesystemPathTree])
     ),
-    tree: UriTree
+    tree: std.effect_grant.UriTree
   )
 }
 
 test fn simulated_boundary_grade_is_convention() -> Bool {
   is_materialized_convention(
-    a: boundary_admits(
-      required_trees: [UriTree, FilesystemPathTree],
-      provided: simulated_boundary(trees: [UriTree, FilesystemPathTree])
+    a: std.frame_boundary.boundary_admits(
+      required_trees: [std.effect_grant.UriTree, std.effect_grant.FilesystemPathTree],
+      provided: extdeps.realization.frame_boundary_simulated.simulated_boundary(trees: [std.effect_grant.UriTree, std.effect_grant.FilesystemPathTree])
     )
   )
 }

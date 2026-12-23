@@ -1,23 +1,5 @@
 module gunbc.serving.serving_capacity_anchor
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat, nat_max }
-import std.optional { Optional, Present, Absent }
-import std.measure { TokensPerSecond, tokens_per_second, tokens_per_second_count, TokenCount, token_count, token_count_value, Permille, permille, permille_count, Millisecond, millisecond, millisecond_count, token_count_duration_at }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
-import product.fabric.serving_throughput { ServingThroughput, ThroughputOperatorReading, ThroughputUnread }
-import gunbc.serving.flash_next_maxq_fork_measurements { fork_prefill_readings, ForkPrefillReading }
-import gunbc.serving.flash_next_topology { topology_dp }
-import gunbc.serving.srv1_topology_comparison { Srv1TopologyReading, srv1_topology_reading, srv1_layout, srv1_tp1_kv_capacity }
-import gunbc.serving.serving_layout { ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, srv3_layout, srv4_layout }
-import gunbc.serving.strata_parked_tier { strata_warm_admission, srv4_strata_rung_admissible }
-import gunbc.serving.serving_warm_admission { ServingWarmAdmission, WarmAdmit, WarmRungUnread, WarmRungRefused }
-import gunbc.serving.serving_host_memory {
-  ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, ServingEngineMemory, ConversationSnapshotCost,
-  conversation_snapshot_bytes, serving_warm_sessions_within, srv4_strata_parked_budget,
-  srv3_strata_engine_memory, srv4_serving_engine_memory, host_6ce85c_engine_as_launched,
-  srv3_strata_snapshot_cost, srv4_strata_snapshot_cost, strata_iq3_s_snapshot_cost, srv1_vllm_disk_snapshot_cost, srv1_vllm_disk_tier,
-}
 
 type ServingSwapTier = SwapTierHostRam | SwapTierDisk
 
@@ -25,56 +7,56 @@ type ServingSwapMechanism = SwapByEngineEviction | SwapByRouterSlotFile
 
 type ServingSwapDurability = LostWithProcess | SurvivesProcessRestart
 
-type ServingRungSharing = RungAdds | RungInclusiveOfHotter | RungSharingUnread { reason: NonEmptyStr }
+type ServingRungSharing = RungAdds | RungInclusiveOfHotter | RungSharingUnread { reason: std.types.NonEmptyStr }
 
 type ServingWarmSwap
-  = WarmSwapRestores { tier: ServingSwapTier, mechanism: ServingSwapMechanism, durability: ServingSwapDurability, sharing: ServingRungSharing, restore: Millisecond, cache: ServingMemoryReading, slots: Nat?, cost: ConversationSnapshotCost, standing: CitedFigureStanding, admission_standings: List<CitedFigureStanding> }
+  = WarmSwapRestores { tier: ServingSwapTier, mechanism: ServingSwapMechanism, durability: ServingSwapDurability, sharing: ServingRungSharing, restore: std.measure.Millisecond, cache: gunbc.serving.serving_host_memory.ServingMemoryReading, slots: std.nat.Nat?, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, standing: extdeps.external_authority.CitedFigureStanding, admission_standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
   | WarmSwapAbsent
-  | WarmSwapRefused { reason: NonEmptyStr, cites: NonEmptyStr }
+  | WarmSwapRefused { reason: std.types.NonEmptyStr, cites: std.types.NonEmptyStr }
 
 type ServingGpuKvPool
-  = GpuKvPoolRead { tokens: TokenCount, standing: CitedFigureStanding, provenance: NonEmptyStr }
-  | GpuKvPoolNotBinding { reason: NonEmptyStr, trigger: NonEmptyStr }
-  | GpuKvPoolUnread { obligation: NonEmptyStr }
+  = GpuKvPoolRead { tokens: std.measure.TokenCount, standing: extdeps.external_authority.CitedFigureStanding, provenance: std.types.NonEmptyStr }
+  | GpuKvPoolNotBinding { reason: std.types.NonEmptyStr, trigger: std.types.NonEmptyStr }
+  | GpuKvPoolUnread { obligation: std.types.NonEmptyStr }
 
 fn srv1_gpu_kv_pool() -> ServingGpuKvPool {
-  match srv1_tp1_kv_capacity() {
-    Present { value: row } => GpuKvPoolRead {
+  match gunbc.serving.srv1_topology_comparison.srv1_tp1_kv_capacity() {
+    std.optional.Present { value: row } => GpuKvPoolRead {
       tokens: row.kv_tokens_per_replica,
       standing: row.standing,
-      provenance: "srv1 TP=1 KV pool per replica, derived from gunbc.serving.srv1_topology_comparison's srv1_topology_kv_capacities (the relayed 2026-11-08 measurement)" as NonEmptyStr,
+      provenance: "srv1 TP=1 KV pool per replica, derived from gunbc.serving.srv1_topology_comparison's srv1_topology_kv_capacities (the relayed 2026-11-08 measurement)" as std.types.NonEmptyStr,
     }
-    Absent => GpuKvPoolUnread { obligation: "No srv1 TP=1 KV pool row in srv1_topology_comparison; the pool is unread. Read the engine's 'GPU KV cache size' log line (num_gpu_blocks x block_size) and add the topology row before rendering this card's cap." as NonEmptyStr }
+    std.optional.Absent => GpuKvPoolUnread { obligation: "No srv1 TP=1 KV pool row in srv1_topology_comparison; the pool is unread. Read the engine's 'GPU KV cache size' log line (num_gpu_blocks x block_size) and add the topology row before rendering this card's cap." as std.types.NonEmptyStr }
   }
 }
 
 type ServingWarmStore
-  = WarmStoreKeeps { conversations: Nat }
-  | WarmStoreUnread { obligation: NonEmptyStr }
+  = WarmStoreKeeps { conversations: std.nat.Nat }
+  | WarmStoreUnread { obligation: std.types.NonEmptyStr }
 
-fn serving_warm_store(cache: ServingMemoryReading, slots: Nat?, cost: ConversationSnapshotCost, context: TokenCount) -> ServingWarmStore {
+fn serving_warm_store(cache: gunbc.serving.serving_host_memory.ServingMemoryReading, slots: std.nat.Nat?, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, context: std.measure.TokenCount) -> ServingWarmStore {
   match cache {
-    ServingMemoryRead { bytes: b, provenance: _ } => WarmStoreKeeps { conversations: serving_warm_sessions_within(cache: b, slots: slots, snapshot: conversation_snapshot_bytes(cost: cost, context: context)) }
-    ServingMemoryAssumed { bytes: b, reason: _ } => WarmStoreKeeps { conversations: serving_warm_sessions_within(cache: b, slots: slots, snapshot: conversation_snapshot_bytes(cost: cost, context: context)) }
-    ServingMemoryUnread { reason: r } => WarmStoreUnread { obligation: r }
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: b, provenance: _ } => WarmStoreKeeps { conversations: gunbc.serving.serving_host_memory.serving_warm_sessions_within(cache: b, slots: slots, snapshot: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: context)) }
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: _ } => WarmStoreKeeps { conversations: gunbc.serving.serving_host_memory.serving_warm_sessions_within(cache: b, slots: slots, snapshot: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: context)) }
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r } => WarmStoreUnread { obligation: r }
   }
 }
 
-fn engine_warm_swap(e: ServingEngineMemory, cost: ConversationSnapshotCost, restore: Millisecond, standing: CitedFigureStanding) -> ServingWarmSwap {
+fn engine_warm_swap(e: gunbc.serving.serving_host_memory.ServingEngineMemory, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, restore: std.measure.Millisecond, standing: extdeps.external_authority.CitedFigureStanding) -> ServingWarmSwap {
   WarmSwapRestores { tier: SwapTierHostRam, mechanism: SwapByEngineEviction, durability: LostWithProcess, sharing: RungAdds, restore: restore, cache: e.conversation_cache, slots: e.conversation_slots, cost: cost, standing: standing, admission_standings: [] }
 }
 
-fn slot_file_warm_swap(admissible: ServingWarmAdmission, budget: ServingMemoryReading, cost: ConversationSnapshotCost, restore: Millisecond, standing: CitedFigureStanding, durability: ServingSwapDurability) -> ServingWarmSwap {
+fn slot_file_warm_swap(admissible: gunbc.serving.serving_warm_admission.ServingWarmAdmission, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost, restore: std.measure.Millisecond, standing: extdeps.external_authority.CitedFigureStanding, durability: ServingSwapDurability) -> ServingWarmSwap {
   match admissible {
-    WarmAdmit { admission_standings: adm } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: budget, slots: Absent, cost: cost, standing: standing, admission_standings: adm }
-    WarmRungUnread { reason: r } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: ServingMemoryUnread { reason: r }, slots: Absent, cost: cost, standing: standing, admission_standings: [] }
-    WarmRungRefused { reason: r, cites: c } => WarmSwapRefused { reason: r, cites: c }
+    gunbc.serving.serving_warm_admission.WarmAdmit { admission_standings: adm } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: budget, slots: std.optional.Absent, cost: cost, standing: standing, admission_standings: adm }
+    gunbc.serving.serving_warm_admission.WarmRungUnread { reason: r } => WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: durability, sharing: RungSharingUnread { reason: strata_slot_file_sharing_unread }, restore: restore, cache: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r }, slots: std.optional.Absent, cost: cost, standing: standing, admission_standings: [] }
+    gunbc.serving.serving_warm_admission.WarmRungRefused { reason: r, cites: c } => WarmSwapRefused { reason: r, cites: c }
   }
 }
 
-type ServingLadderTally { kept: Nat, read_any: Bool, too_slow_any: Bool, used: List<CitedFigureStanding>, unread: List<NonEmptyStr>, refused: List<NonEmptyStr> }
+type ServingLadderTally { kept: std.nat.Nat, read_any: Bool, too_slow_any: Bool, used: std.types.List<extdeps.external_authority.CitedFigureStanding>, unread: std.types.List<std.types.NonEmptyStr>, refused: std.types.List<std.types.NonEmptyStr> }
 
-data strata_slot_file_sharing_unread: NonEmptyStr = "whether a conversation the router saved to a Strata slot file is still resident in the engine's RAM cache is not read" as NonEmptyStr
+data strata_slot_file_sharing_unread: std.types.NonEmptyStr = "whether a conversation the router saved to a Strata slot file is still resident in the engine's RAM cache is not read" as std.types.NonEmptyStr
 
 fn rung_adds_hotter(sh: ServingRungSharing) -> Bool {
   match sh {
@@ -84,20 +66,20 @@ fn rung_adds_hotter(sh: ServingRungSharing) -> Bool {
   }
 }
 
-fn ladder_step(t: ServingLadderTally, rung: ServingWarmSwap, wait: Millisecond, context: TokenCount) -> ServingLadderTally {
+fn ladder_step(t: ServingLadderTally, rung: ServingWarmSwap, wait: std.measure.Millisecond, context: std.measure.TokenCount) -> ServingLadderTally {
   match rung {
     WarmSwapAbsent => t
     WarmSwapRefused { reason: r, cites: _ } =>
       ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: t.too_slow_any, used: t.used, unread: t.unread, refused: concat(t.refused, [r]) }
     WarmSwapRestores { tier: _, mechanism: _, durability: _, sharing: sh, restore: r, cache: ch, slots: sl, cost: co, standing: st, admission_standings: adm } =>
-      if millisecond_count(m: r) > millisecond_count(m: wait) {
+      if std.measure.millisecond_count(m: r) > std.measure.millisecond_count(m: wait) {
         ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: true, used: concat(concat(t.used, [st]), adm), unread: t.unread, refused: t.refused }
       } else {
         match serving_warm_store(cache: ch, slots: sl, cost: co, context: context) {
           WarmStoreUnread { obligation: o } =>
-            ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: t.too_slow_any, used: concat(concat(t.used, [st, TranscribedUncited { read_obligation: o }]), adm), unread: concat(t.unread, [o]), refused: t.refused }
+            ServingLadderTally { kept: t.kept, read_any: t.read_any, too_slow_any: t.too_slow_any, used: concat(concat(t.used, [st, extdeps.external_authority.TranscribedUncited { read_obligation: o }]), adm), unread: concat(t.unread, [o]), refused: t.refused }
           WarmStoreKeeps { conversations: n } => {
-            let grew = if rung_adds_hotter(sh: sh) { t.kept + n } else { nat_max(a: t.kept, b: n) }
+            let grew = if rung_adds_hotter(sh: sh) { t.kept + n } else { std.nat.nat_max(a: t.kept, b: n) }
             ServingLadderTally { kept: grew, read_any: true, too_slow_any: t.too_slow_any, used: concat(concat(concat(t.used, [st]), cache_standings(cache: ch)), adm), unread: t.unread, refused: t.refused }
           }
         }
@@ -105,44 +87,44 @@ fn ladder_step(t: ServingLadderTally, rung: ServingWarmSwap, wait: Millisecond, 
   }
 }
 
-fn ladder_tally(rungs: List<ServingWarmSwap>, wait: Millisecond, context: TokenCount) -> ServingLadderTally {
+fn ladder_tally(rungs: std.types.List<ServingWarmSwap>, wait: std.measure.Millisecond, context: std.measure.TokenCount) -> ServingLadderTally {
   fold(rungs, init: ServingLadderTally { kept: 0, read_any: false, too_slow_any: false, used: [], unread: [], refused: [] }, f: (acc, rung) => ladder_step(t: acc, rung: rung, wait: wait, context: context))
 }
 
-fn first_obligation(os: List<NonEmptyStr>) -> NonEmptyStr {
+fn first_obligation(os: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match os |> first() {
-    Present { value: o } => o
-    Absent => "no rung of the warm ladder reported its bytes" as NonEmptyStr
+    std.optional.Present { value: o } => o
+    std.optional.Absent => "no rung of the warm ladder reported its bytes" as std.types.NonEmptyStr
   }
 }
 
-fn first_refusal(os: List<NonEmptyStr>) -> NonEmptyStr {
+fn first_refusal(os: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match os |> first() {
-    Present { value: o } => o
-    Absent => "a rung of the warm ladder was refused" as NonEmptyStr
+    std.optional.Present { value: o } => o
+    std.optional.Absent => "a rung of the warm ladder was refused" as std.types.NonEmptyStr
   }
 }
 
 type ServingRetentionGrant
-  = GrantAdmits { conversations: Nat }
-  | GrantUnmodeled { obligation: NonEmptyStr }
-  | GrantRefused { reason: NonEmptyStr }
+  = GrantAdmits { conversations: std.nat.Nat }
+  | GrantUnmodeled { obligation: std.types.NonEmptyStr }
+  | GrantRefused { reason: std.types.NonEmptyStr }
 
 type ServingCapacityAnchor {
-  deployment: NonEmptyStr
+  deployment: std.types.NonEmptyStr
   grant: ServingRetentionGrant
-  context: TokenCount
-  throughput: ServingThroughput
-  cold_prefill: TokensPerSecond?
-  cold_prefill_standing: CitedFigureStanding
-  warm_swap: List<ServingWarmSwap>
+  context: std.measure.TokenCount
+  throughput: product.fabric.serving_throughput.ServingThroughput
+  cold_prefill: std.measure.TokensPerSecond?
+  cold_prefill_standing: extdeps.external_authority.CitedFigureStanding
+  warm_swap: std.types.List<ServingWarmSwap>
 }
 
 type ServingConversationPolicy {
-  anchor_context: TokenCount
-  min_stream_rate: TokensPerSecond
-  active_share: Permille
-  max_swap_wait: Millisecond
+  anchor_context: std.measure.TokenCount
+  min_stream_rate: std.measure.TokensPerSecond
+  active_share: std.measure.Permille
+  max_swap_wait: std.measure.Millisecond
 }
 
 type ServingHeldBound
@@ -150,21 +132,21 @@ type ServingHeldBound
   | HeldBySwapStore
   | HeldToTurnsNoWarmSwap
   | HeldToTurnsSwapTooSlow
-  | HeldToTurnsStoreUnread { obligation: NonEmptyStr }
-  | HeldToTurnsRungRefused { reason: NonEmptyStr }
-  | HeldBySwapStoreRungRefused { reason: NonEmptyStr }
-  | HeldByActiveShareRungRefused { reason: NonEmptyStr }
+  | HeldToTurnsStoreUnread { obligation: std.types.NonEmptyStr }
+  | HeldToTurnsRungRefused { reason: std.types.NonEmptyStr }
+  | HeldBySwapStoreRungRefused { reason: std.types.NonEmptyStr }
+  | HeldByActiveShareRungRefused { reason: std.types.NonEmptyStr }
   | HeldByRetentionGrant
 
 type ServingTurnsBound
   = TurnsByThroughput
   | TurnsByHeld
-  | TurnsByGpuKvPool { pool_tokens: TokenCount }
+  | TurnsByGpuKvPool { pool_tokens: std.measure.TokenCount }
 
 type ServingCapacityShape
-  = ServingShapeDerived { deployment: NonEmptyStr, turns: Nat, held: Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: Millisecond }
-  | ServingShapeEstimated { deployment: NonEmptyStr, turns: Nat, held: Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: Millisecond, standings: List<CitedFigureStanding> }
-  | ServingShapeRefused { deployment: NonEmptyStr, reason: ServingShapeRefusalReason }
+  = ServingShapeDerived { deployment: std.types.NonEmptyStr, turns: std.nat.Nat, held: std.nat.Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: std.measure.Millisecond }
+  | ServingShapeEstimated { deployment: std.types.NonEmptyStr, turns: std.nat.Nat, held: std.nat.Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: std.measure.Millisecond, standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
+  | ServingShapeRefused { deployment: std.types.NonEmptyStr, reason: ServingShapeRefusalReason }
 
 type ServingShapeRefusalReason
   = ShapeThroughputUnread
@@ -175,9 +157,9 @@ type ServingShapeRefusalReason
   | ShapeColdPrefillZero
   | ShapeLeastRateBelowPolicyAtConcurrency
   | ShapeNoResumableConversation
-  | ShapeGrantRefused { detail: NonEmptyStr }
-  | ShapeGpuKvPoolTooSmall { pool_tokens: TokenCount, context: TokenCount }
-  | ShapeGpuKvPoolUnread { obligation: NonEmptyStr }
+  | ShapeGrantRefused { detail: std.types.NonEmptyStr }
+  | ShapeGpuKvPoolTooSmall { pool_tokens: std.measure.TokenCount, context: std.measure.TokenCount }
+  | ShapeGpuKvPoolUnread { obligation: std.types.NonEmptyStr }
 
 fn serving_shape_refusal_message(reason: ServingShapeRefusalReason) -> String {
   match reason {
@@ -190,7 +172,7 @@ fn serving_shape_refusal_message(reason: ServingShapeRefusalReason) -> String {
     ShapeLeastRateBelowPolicyAtConcurrency => "at its measured concurrency the anchor gives each turn less than the policy's least stream rate, and no reading at a lower concurrency is supplied"
     ShapeNoResumableConversation => "the deployment can keep no conversation of the anchor context resumable within the swap wait"
     ShapeGrantRefused { detail: d } => concat("the grant refused: ", d as String)
-    ShapeGpuKvPoolTooSmall { pool_tokens: p, context: c } => concat("the GPU KV pool holds fewer than one conversation at the policy context (pool ", concat(to_string(token_count_value(t: p) as Int), concat(" tokens below the ", concat(to_string(token_count_value(t: c) as Int), " token context"))))
+    ShapeGpuKvPoolTooSmall { pool_tokens: p, context: c } => concat("the GPU KV pool holds fewer than one conversation at the policy context (pool ", concat(to_string(std.measure.token_count_value(t: p) as Int), concat(" tokens below the ", concat(to_string(std.measure.token_count_value(t: c) as Int), " token context"))))
     ShapeGpuKvPoolUnread { obligation: o } => concat("the GPU KV pool is unread: ", o as String)
   }
 }
@@ -199,12 +181,12 @@ fn shape_refused(a: ServingCapacityAnchor, reason: ServingShapeRefusalReason) ->
   ServingShapeRefused { deployment: a.deployment, reason: reason }
 }
 
-type ServingHeldFigures { turns: Nat, held: Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: Millisecond, used: List<CitedFigureStanding> }
+type ServingHeldFigures { turns: std.nat.Nat, held: std.nat.Nat, bound: ServingHeldBound, turns_bound: ServingTurnsBound, cold_reread: std.measure.Millisecond, used: std.types.List<extdeps.external_authority.CitedFigureStanding> }
 
-fn standing_is_uncited(s: CitedFigureStanding) -> Bool {
-  match cited_figure_read_obligation(standing: s) {
-    Present { value: _ } => true
-    Absent => false
+fn standing_is_uncited(s: extdeps.external_authority.CitedFigureStanding) -> Bool {
+  match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -220,7 +202,7 @@ fn shape_of(a: ServingCapacityAnchor, f: ServingHeldFigures) -> ServingCapacityS
 fn within_grant(a: ServingCapacityAnchor, f: ServingHeldFigures) -> ServingCapacityShape {
   match a.grant {
     GrantRefused { reason: r } => ServingShapeRefused { deployment: a.deployment, reason: ShapeGrantRefused { detail: r } }
-    GrantUnmodeled { obligation: o } => turns_within_held(a: a, f: ServingHeldFigures { turns: f.turns, held: f.held, bound: f.bound, turns_bound: f.turns_bound, cold_reread: f.cold_reread, used: concat(f.used, [TranscribedUncited { read_obligation: o }]) })
+    GrantUnmodeled { obligation: o } => turns_within_held(a: a, f: ServingHeldFigures { turns: f.turns, held: f.held, bound: f.bound, turns_bound: f.turns_bound, cold_reread: f.cold_reread, used: concat(f.used, [extdeps.external_authority.TranscribedUncited { read_obligation: o }]) })
     GrantAdmits { conversations: n } =>
       if n >= f.held { turns_within_held(a: a, f: f) }
       else { turns_within_held(a: a, f: ServingHeldFigures { turns: f.turns, held: n, bound: HeldByRetentionGrant, turns_bound: f.turns_bound, cold_reread: f.cold_reread, used: f.used }) }
@@ -233,21 +215,21 @@ fn turns_within_held(a: ServingCapacityAnchor, f: ServingHeldFigures) -> Serving
   } else if f.held >= f.turns {
     shape_of(a: a, f: f)
   } else {
-    shape_of(a: a, f: ServingHeldFigures { turns: f.held, held: f.held, bound: f.bound, turns_bound: TurnsByHeld, cold_reread: f.cold_reread, used: concat(f.used, [TranscribedUncited { read_obligation: ("held conversations lower turns from " + to_string(f.turns as Int) + " to " + to_string(f.held as Int) + "; no throughput reading exists at the lower concurrency, so its rate is extrapolated from the reading's") as NonEmptyStr }]) })
+    shape_of(a: a, f: ServingHeldFigures { turns: f.held, held: f.held, bound: f.bound, turns_bound: TurnsByHeld, cold_reread: f.cold_reread, used: concat(f.used, [extdeps.external_authority.TranscribedUncited { read_obligation: ("held conversations lower turns from " + to_string(f.turns as Int) + " to " + to_string(f.held as Int) + "; no throughput reading exists at the lower concurrency, so its rate is extrapolated from the reading's") as std.types.NonEmptyStr }]) })
   }
 }
 
-fn within_gpu_kv_pool(shape: ServingCapacityShape, pool: ServingGpuKvPool, context: TokenCount) -> ServingCapacityShape {
+fn within_gpu_kv_pool(shape: ServingCapacityShape, pool: ServingGpuKvPool, context: std.measure.TokenCount) -> ServingCapacityShape {
   match shape {
     ServingShapeRefused { deployment: d, reason: r } => ServingShapeRefused { deployment: d, reason: r }
     _ => match pool {
       GpuKvPoolNotBinding { reason: _, trigger: _ } => shape
       GpuKvPoolUnread { obligation: o } => ServingShapeRefused { deployment: shape_deployment(s: shape), reason: ShapeGpuKvPoolUnread { obligation: o } }
       GpuKvPoolRead { tokens: tokens, standing: st, provenance: _ } => {
-        let ctx = token_count_value(t: context)
-        let pool_tokens = token_count_value(t: tokens)
+        let ctx = std.measure.token_count_value(t: context)
+        let pool_tokens = std.measure.token_count_value(t: tokens)
         if ctx == 0 {
-          ServingShapeRefused { deployment: shape_deployment(s: shape), reason: ShapeGpuKvPoolUnread { obligation: "policy anchor_context is zero, so the GPU KV pool floor (pool tokens / context) is undefined and the pool was never consulted; the serving_conversation_policy anchor_context must be read before this card's cap renders" as NonEmptyStr } }
+          ServingShapeRefused { deployment: shape_deployment(s: shape), reason: ShapeGpuKvPoolUnread { obligation: "policy anchor_context is zero, so the GPU KV pool floor (pool tokens / context) is undefined and the pool was never consulted; the serving_conversation_policy anchor_context must be read before this card's cap renders" as std.types.NonEmptyStr } }
         } else {
           let floor = pool_tokens / ctx
           if floor == 0 {
@@ -263,7 +245,7 @@ fn within_gpu_kv_pool(shape: ServingCapacityShape, pool: ServingGpuKvPool, conte
   }
 }
 
-fn lower_turns_to_gpu_kv_floor(shape: ServingCapacityShape, floor: Nat, pool_tokens: TokenCount, standing: CitedFigureStanding) -> ServingCapacityShape {
+fn lower_turns_to_gpu_kv_floor(shape: ServingCapacityShape, floor: std.nat.Nat, pool_tokens: std.measure.TokenCount, standing: extdeps.external_authority.CitedFigureStanding) -> ServingCapacityShape {
   match shape {
     ServingShapeDerived { deployment: d, turns: _, held: h, bound: bnd, cold_reread: c } =>
       if standing_is_uncited(s: standing) {
@@ -281,7 +263,7 @@ fn lower_turns_to_gpu_kv_floor(shape: ServingCapacityShape, floor: Nat, pool_tok
   }
 }
 
-fn shape_deployment(s: ServingCapacityShape) -> NonEmptyStr {
+fn shape_deployment(s: ServingCapacityShape) -> std.types.NonEmptyStr {
   match s {
     ServingShapeDerived { deployment: d, turns: _, held: _, bound: _, cold_reread: _ } => d
     ServingShapeEstimated { deployment: d, turns: _, held: _, bound: _, cold_reread: _, standings: _ } => d
@@ -289,7 +271,7 @@ fn shape_deployment(s: ServingCapacityShape) -> NonEmptyStr {
   }
 }
 
-fn shape_turns(s: ServingCapacityShape) -> Nat {
+fn shape_turns(s: ServingCapacityShape) -> std.nat.Nat {
   match s {
     ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => t
     ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } => t
@@ -298,41 +280,41 @@ fn shape_turns(s: ServingCapacityShape) -> Nat {
 }
 
 type ServingReplicaGrant {
-  group: NonEmptyStr
+  group: std.types.NonEmptyStr
   grant: ServingRetentionGrant
 }
 
-fn serving_replica_grants(layout: ServingLayoutResult, deployment: String) -> List<ServingReplicaGrant> {
+fn serving_replica_grants(layout: gunbc.serving.serving_layout.ServingLayoutResult, deployment: String) -> std.types.List<ServingReplicaGrant> {
   match layout {
-    ServingLayoutRefused { refusal: _ } => [] as List<ServingReplicaGrant>
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
-      fold(rs, init: [] as List<ServingReplicaGrant>, f: (acc, c) =>
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => [] as std.types.List<ServingReplicaGrant>
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+      fold(rs, init: [] as std.types.List<ServingReplicaGrant>, f: (acc, c) =>
         concat(acc, [ServingReplicaGrant { group: c.group, grant: GrantAdmits { conversations: c.admitted_conversations } }]))
   }
 }
 
-fn serving_replica_grant_for(layout: ServingLayoutResult, deployment: String, group: NonEmptyStr) -> ServingRetentionGrant {
+fn serving_replica_grant_for(layout: gunbc.serving.serving_layout.ServingLayoutResult, deployment: String, group: std.types.NonEmptyStr) -> ServingRetentionGrant {
   match filter(serving_replica_grants(layout, deployment), g => (g.group as String) == (group as String)) |> first() {
-    Present { value: g } => g.grant
-    Absent => GrantRefused { reason: ("no replica group " + (group as String) + " is granted by " + deployment) as NonEmptyStr }
+    std.optional.Present { value: g } => g.grant
+    std.optional.Absent => GrantRefused { reason: ("no replica group " + (group as String) + " is granted by " + deployment) as std.types.NonEmptyStr }
   }
 }
 
-fn gpu_resident_turns() -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: "the active turns' KV is assumed to stay GPU-resident between turns; read the engine's KV pool against the turns at the anchor context" as NonEmptyStr }
+fn gpu_resident_turns() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: "the active turns' KV is assumed to stay GPU-resident between turns; read the engine's KV pool against the turns at the anchor context" as std.types.NonEmptyStr }
 }
 
-fn cache_standings(cache: ServingMemoryReading) -> List<CitedFigureStanding> {
+fn cache_standings(cache: gunbc.serving.serving_host_memory.ServingMemoryReading) -> std.types.List<extdeps.external_authority.CitedFigureStanding> {
   match cache {
-    ServingMemoryRead { bytes: _, provenance: _ } => []
-    ServingMemoryAssumed { bytes: _, reason: r } => [TranscribedUncited { read_obligation: r }]
-    ServingMemoryUnread { reason: _ } => []
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: _, provenance: _ } => []
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: r } => [extdeps.external_authority.TranscribedUncited { read_obligation: r }]
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => []
   }
 }
 
-fn serving_held(turns: Nat, by_share: Nat, cold: Millisecond, a: ServingCapacityAnchor, p: ServingConversationPolicy) -> ServingHeldFigures {
-  let wait = millisecond_count(m: p.max_swap_wait)
-  if millisecond_count(m: cold) <= wait {
+fn serving_held(turns: std.nat.Nat, by_share: std.nat.Nat, cold: std.measure.Millisecond, a: ServingCapacityAnchor, p: ServingConversationPolicy) -> ServingHeldFigures {
+  let wait = std.measure.millisecond_count(m: p.max_swap_wait)
+  if std.measure.millisecond_count(m: cold) <= wait {
     ServingHeldFigures { turns: turns, held: by_share, bound: HeldByActiveShare, turns_bound: TurnsByThroughput, cold_reread: cold, used: [] }
   } else {
     let t = ladder_tally(rungs: a.warm_swap, wait: p.max_swap_wait, context: p.anchor_context)
@@ -361,12 +343,12 @@ fn serving_held(turns: Nat, by_share: Nat, cold: Millisecond, a: ServingCapacity
 }
 
 fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy) -> ServingCapacityShape {
-  let stream = tokens_per_second_count(r: p.min_stream_rate)
-  let share = permille_count(p: p.active_share)
+  let stream = std.measure.tokens_per_second_count(r: p.min_stream_rate)
+  let share = std.measure.permille_count(p: p.active_share)
   match a.throughput {
-    ThroughputUnread => shape_refused(a: a, reason: ShapeThroughputUnread)
-    ThroughputOperatorReading { tokens_per_second: agg, at_concurrency: c, standing: st } =>
-      if token_count_value(t: a.context) < token_count_value(t: p.anchor_context) {
+    product.fabric.serving_throughput.ThroughputUnread => shape_refused(a: a, reason: ShapeThroughputUnread)
+    product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: agg, at_concurrency: c, standing: st } =>
+      if std.measure.token_count_value(t: a.context) < std.measure.token_count_value(t: p.anchor_context) {
         shape_refused(a: a, reason: ShapeAnchorContextShorterThanPolicy)
       } else if stream == 0 {
         shape_refused(a: a, reason: ShapeLeastStreamRateZero)
@@ -374,11 +356,11 @@ fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy
         shape_refused(a: a, reason: ShapeActiveShareOutsidePermille)
       } else {
         match a.cold_prefill {
-          Absent => shape_refused(a: a, reason: ShapeColdPrefillUnread)
-          Present { value: rate } => match token_count_duration_at(tokens: p.anchor_context, rate: rate) {
-            Absent => shape_refused(a: a, reason: ShapeColdPrefillZero)
-            Present { value: cold } =>
-              if c == 0 || tokens_per_second_count(r: agg) / c < stream {
+          std.optional.Absent => shape_refused(a: a, reason: ShapeColdPrefillUnread)
+          std.optional.Present { value: rate } => match std.measure.token_count_duration_at(tokens: p.anchor_context, rate: rate) {
+            std.optional.Absent => shape_refused(a: a, reason: ShapeColdPrefillZero)
+            std.optional.Present { value: cold } =>
+              if c == 0 || std.measure.tokens_per_second_count(r: agg) / c < stream {
                 shape_refused(a: a, reason: ShapeLeastRateBelowPolicyAtConcurrency)
               } else {
                 let f = serving_held(turns: c, by_share: c * 1000 / share, cold: cold, a: a, p: p)
@@ -391,8 +373,8 @@ fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy
 }
 
 data serving_conversation_policy: ServingConversationPolicy = ServingConversationPolicy {
-  anchor_context: token_count(count: 100000),
-  min_stream_rate: tokens_per_second(count: 10),
-  active_share: permille(count: 250),
-  max_swap_wait: millisecond(count: 5000),
+  anchor_context: std.measure.token_count(count: 100000),
+  min_stream_rate: std.measure.tokens_per_second(count: 10),
+  active_share: std.measure.permille(count: 250),
+  max_swap_wait: std.measure.millisecond(count: 5000),
 }

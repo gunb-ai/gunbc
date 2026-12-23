@@ -1,203 +1,189 @@
 module test.claim.live_deploy.release_pair_delivery_plan_witness
 
-import std.types { String, NonEmptyStr, Bool, CommitSha }
-import std.algebra { fold_list, string_contains }
-import extdeps.tools.gh { gh_run_download_argv }
-import gunbc.live_deploy.release_pair_delivery {
-  PackFetch, PackPresent, PackAbsent, PackVerify, VerifiedOn, Refused,
-  DeliveryPlan, PlanToInstall, PlanKeepsLastGood, PlanWaits, FilePlacement, SourceReceiptWrite,
-  release_pair_fetch_argv, release_pair_verify_dispatch, release_pair_install_plan,
-  release_pair_incoming_pack_dir, release_pair_incoming_serve_source, release_pair_source_dir,
-}
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding, RevisionBoundAtEmission,
-  release_locus_member_path, release_locus_tree_receipt_path,
-}
-import gunbc.live_deploy.operations { systemctl_restart_command }
-import gunbc.fleet.fleet_workflow_steps { ci_release_bins_artifact_name }
 
 data base_root: String = "/opt/gunbc/releases"
 data main_sha: String = "3333333333333333333333333333333333333333"
 data last_good_sha: String = "2222222222222222222222222222222222222222"
 data wrong_sha: String = "9999999999999999999999999999999999999999"
-data bin_sha256: NonEmptyStr = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
-data fetched_src: NonEmptyStr = release_pair_incoming_serve_source(base_root: base_root, revision: main_sha) as NonEmptyStr
+data bin_sha256: std.types.NonEmptyStr = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+data fetched_src: std.types.NonEmptyStr = gunbc.live_deploy.release_pair_delivery.release_pair_incoming_serve_source(base_root: base_root, revision: main_sha) as std.types.NonEmptyStr
 data run_id: String = "43968177413"
 data repo_slug: String = "gunb-ai/gunbc"
-data pack_dir: NonEmptyStr = release_pair_incoming_pack_dir(base_root: base_root, revision: main_sha) as NonEmptyStr
-data other_pack_dir: NonEmptyStr = "/opt/gunbc/releases/some-other-head"
-data source_dir: NonEmptyStr = release_pair_source_dir(base_root: base_root, revision: main_sha as CommitSha) as NonEmptyStr
-data other_source_dir: NonEmptyStr = release_pair_source_dir(base_root: base_root, revision: wrong_sha as CommitSha) as NonEmptyStr
+data pack_dir: std.types.NonEmptyStr = gunbc.live_deploy.release_pair_delivery.release_pair_incoming_pack_dir(base_root: base_root, revision: main_sha) as std.types.NonEmptyStr
+data other_pack_dir: std.types.NonEmptyStr = "/opt/gunbc/releases/some-other-head"
+data source_dir: std.types.NonEmptyStr = gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: base_root, revision: main_sha as std.types.CommitSha) as std.types.NonEmptyStr
+data other_source_dir: std.types.NonEmptyStr = gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: base_root, revision: wrong_sha as std.types.CommitSha) as std.types.NonEmptyStr
 data serve_unit_text: String = "gunbc-srv1-lab-codex-feedback-v0.service"
+data serve_bin: String = "/opt/gunbc/lab/bin/gunbc"
 
-fn main_head() -> CommitSha { main_sha as CommitSha }
-fn wrong_head() -> CommitSha { wrong_sha as CommitSha }
-fn last_good_serving() -> ReleaseRevisionBinding { RevisionBoundAtEmission { revision: last_good_sha as CommitSha } }
-fn serve_unit() -> NonEmptyStr { serve_unit_text as NonEmptyStr }
+fn main_head() -> std.types.CommitSha { main_sha as std.types.CommitSha }
+fn wrong_head() -> std.types.CommitSha { wrong_sha as std.types.CommitSha }
+fn last_good_serving() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding { gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: last_good_sha as std.types.CommitSha } }
+fn serve_unit() -> std.types.NonEmptyStr { serve_unit_text as std.types.NonEmptyStr }
 
-fn fetched_pack() -> PackFetch {
-  PackPresent { sha256: bin_sha256, pack_dir: pack_dir, binary_source: fetched_src }
+fn fetched_pack() -> gunbc.live_deploy.release_pair_delivery.PackFetch {
+  gunbc.live_deploy.release_pair_delivery.PackPresent { sha256: bin_sha256, pack_dir: pack_dir, binary_source: fetched_src }
 }
-fn verified_on_fetched() -> PackVerify { VerifiedOn { pack_dir: pack_dir, source_dir: source_dir } }
+fn verified_on_fetched() -> gunbc.live_deploy.release_pair_delivery.PackVerify { gunbc.live_deploy.release_pair_delivery.VerifiedOn { pack_dir: pack_dir, source_dir: source_dir } }
 
 fn join_argv(xs: List<String>) -> String {
-  fold_list(xs: xs, empty: "", cons: fn(acc, x) { if acc == "" { x } else { join([acc, " ", x], "") } })
+  std.algebra.fold_list(xs: xs, empty: "", cons: fn(acc, x) { if acc == "" { x } else { join([acc, " ", x], "") } })
 }
 
 test fn witness_stage1_fetch_argv_reuses_gh_download_authority() -> Bool {
-  let got = release_pair_fetch_argv(base_root: base_root, run_id: run_id, repo: repo_slug, revision: main_sha)
-  let want = gh_run_download_argv(run_id: run_id, repo: repo_slug, artifact: ci_release_bins_artifact_name, dir: pack_dir as String)
+  let got = gunbc.live_deploy.release_pair_delivery.release_pair_fetch_argv(base_root: base_root, run_id: run_id, repo: repo_slug, revision: main_sha)
+  let want = extdeps.tools.gh.gh_run_download_argv(run_id: run_id, repo: repo_slug, artifact: gunbc.fleet.fleet_workflow_steps.ci_release_bins_artifact_name, dir: pack_dir as String)
   join_argv(xs: got) == join_argv(xs: want)
 }
 
 test fn witness_verify_dispatch_exists_only_for_a_fetched_pack() -> Bool {
-  let present_dispatch = release_pair_verify_dispatch(fetch: fetched_pack(), source_dir: source_dir as String)
-  let absent_dispatch = release_pair_verify_dispatch(fetch: PackAbsent { reason: "no pack" as NonEmptyStr }, source_dir: source_dir as String)
+  let present_dispatch = gunbc.live_deploy.release_pair_delivery.release_pair_verify_dispatch(fetch: fetched_pack(), source_dir: source_dir as String)
+  let absent_dispatch = gunbc.live_deploy.release_pair_delivery.release_pair_verify_dispatch(fetch: gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: "no pack" as std.types.NonEmptyStr }, source_dir: source_dir as String)
   match present_dispatch {
     Present { value: script } =>
-      string_contains(s: script, pattern: pack_dir as String) && string_contains(s: script, pattern: source_dir as String)
+      std.algebra.string_contains(s: script, pattern: pack_dir as String) && std.algebra.string_contains(s: script, pattern: source_dir as String)
         && match absent_dispatch { none => true, Present { value: _ } => false }
     none => false
   }
 }
 
 test fn witness_plan_good_head_builds_bound_install() -> Bool {
-  let plan = release_pair_install_plan(
+  let plan = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     fetch: fetched_pack(),
     verify: verified_on_fetched(),
-    serve_unit: serve_unit(),
+    serve_unit: serve_unit(), serve_binary: serve_bin,
   )
-  let want_rev = RevisionBoundAtEmission { revision: main_head() }
+  let want_rev = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: main_head() }
   match plan {
-    PlanToInstall { place_binary: FilePlacement { source: src, destination: dst }, write_source_receipt: SourceReceiptWrite { destination: rdst, revision: rrev, digest: rdg }, restart_command: rc, revision: _ } =>
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: gunbc.live_deploy.release_pair_delivery.FilePlacement { source: src, destination: dst }, write_source_receipt: gunbc.live_deploy.release_pair_delivery.SourceReceiptWrite { destination: rdst, revision: rrev, digest: rdg }, restart_command: rc, revision: _ } =>
       ((src as String) == (fetched_src as String)) &&
-        (dst == release_locus_member_path(root: base_root, revision: want_rev, name: bin_sha256 as String)) &&
-        (rdst == release_locus_tree_receipt_path(root: base_root, revision: want_rev)) &&
-        (rc == systemctl_restart_command(unit: serve_unit(), privileged: true)) &&
+        (dst == gunbc.live_deploy.release_locus.release_locus_binary_path(root: base_root, revision: want_rev)) &&
+        (rdst == gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_bin)) &&
+        (rc == gunbc.live_deploy.operations.systemctl_restart_command(unit: serve_unit(), privileged: true)) &&
         ((rrev as String) == main_sha) &&
         ((rdg as String) == (bin_sha256 as String))
-    PlanKeepsLastGood { kept: _, reason: _ } => false
-    PlanWaits { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => false
   }
 }
 
 test fn witness_plan_pack_fetch_absent_refuses() -> Bool {
-  let plan = release_pair_install_plan(
+  let plan = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
-    fetch: PackAbsent { reason: "the release-bins download was refused (gh auth expired / disk full)" as NonEmptyStr },
-    verify: Refused { reason: "not run — no pack was fetched" as NonEmptyStr },
-    serve_unit: serve_unit(),
+    fetch: gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: "the release-bins download was refused (gh auth expired / disk full)" as std.types.NonEmptyStr },
+    verify: gunbc.live_deploy.release_pair_delivery.Refused { reason: "not run — no pack was fetched" as std.types.NonEmptyStr },
+    serve_unit: serve_unit(), serve_binary: serve_bin,
   )
   match plan {
-    PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
-    PlanKeepsLastGood { kept: _, reason: why } => (why as String) == "the release-bins download was refused (gh auth expired / disk full)"
-    PlanWaits { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: why } => (why as String) == "the release-bins download was refused (gh auth expired / disk full)"
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => false
   }
 }
 
 test fn witness_plan_pack_unverified_keeps_last_good() -> Bool {
-  let plan = release_pair_install_plan(
+  let plan = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     fetch: fetched_pack(),
-    verify: Refused { reason: "the lab consumer refused the fetched release-bins pack: MemberDigestMismatch" as NonEmptyStr },
-    serve_unit: serve_unit(),
+    verify: gunbc.live_deploy.release_pair_delivery.Refused { reason: "the lab consumer refused the fetched release-bins pack: MemberDigestMismatch" as std.types.NonEmptyStr },
+    serve_unit: serve_unit(), serve_binary: serve_bin,
   )
   match plan {
-    PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
-    PlanKeepsLastGood { kept: _, reason: why } => string_contains(s: why as String, pattern: "MemberDigestMismatch")
-    PlanWaits { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: why } => std.algebra.string_contains(s: why as String, pattern: "MemberDigestMismatch")
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => false
   }
 }
 
 test fn witness_plan_verify_on_wrong_pack_keeps_last_good() -> Bool {
-  let plan = release_pair_install_plan(
+  let plan = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     fetch: fetched_pack(),
-    verify: VerifiedOn { pack_dir: other_pack_dir, source_dir: source_dir },
-    serve_unit: serve_unit(),
+    verify: gunbc.live_deploy.release_pair_delivery.VerifiedOn { pack_dir: other_pack_dir, source_dir: source_dir },
+    serve_unit: serve_unit(), serve_binary: serve_bin,
   )
   match plan {
-    PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
-    PlanKeepsLastGood { kept: _, reason: _ } => true
-    PlanWaits { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: _ } => true
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => false
   }
 }
 
 test fn witness_plan_verify_against_another_source_tree_keeps_last_good() -> Bool {
-  let plan = release_pair_install_plan(
+  let plan = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     fetch: fetched_pack(),
-    verify: VerifiedOn { pack_dir: pack_dir, source_dir: other_source_dir },
-    serve_unit: serve_unit(),
+    verify: gunbc.live_deploy.release_pair_delivery.VerifiedOn { pack_dir: pack_dir, source_dir: other_source_dir },
+    serve_unit: serve_unit(), serve_binary: serve_bin,
   )
   match plan {
-    PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
-    PlanKeepsLastGood { kept: _, reason: _ } => true
-    PlanWaits { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: _ } => true
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => false
   }
 }
 
 test fn witness_plan_source_head_mismatch_keeps_last_good() -> Bool {
-  let plan = release_pair_install_plan(
+  let plan = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: wrong_head(),
     fetch: fetched_pack(),
     verify: verified_on_fetched(),
-    serve_unit: serve_unit(),
+    serve_unit: serve_unit(), serve_binary: serve_bin,
   )
   match plan {
-    PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
-    PlanKeepsLastGood { kept: _, reason: _ } => true
-    PlanWaits { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: _ } => true
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => false
   }
 }
 
-fn plan_is_red(plan: DeliveryPlan) -> Bool {
+fn plan_is_red(plan: gunbc.live_deploy.release_pair_delivery.DeliveryPlan) -> Bool {
   match plan {
-    PlanKeepsLastGood { kept: _, reason: _ } => true
-    PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
-    PlanWaits { kept: _, reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: _ } => true
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: _, write_source_receipt: _, restart_command: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => false
   }
 }
 
 test fn witness_refusal_exit_is_reason_independent() -> Bool {
-  let absent_a = release_pair_install_plan(
+  let absent_a = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root, serving: last_good_serving(), main_head: main_head(), source_head: main_head(),
-    fetch: PackAbsent { reason: "the release-bins download was refused (gh auth expired)" as NonEmptyStr },
-    verify: Refused { reason: "not run" as NonEmptyStr }, serve_unit: serve_unit(),
+    fetch: gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: "the release-bins download was refused (gh auth expired)" as std.types.NonEmptyStr },
+    verify: gunbc.live_deploy.release_pair_delivery.Refused { reason: "not run" as std.types.NonEmptyStr }, serve_unit: serve_unit(), serve_binary: serve_bin,
   )
-  let absent_b = release_pair_install_plan(
+  let absent_b = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root, serving: last_good_serving(), main_head: main_head(), source_head: main_head(),
-    fetch: PackAbsent { reason: "the digest was unreadable — disk full (worded no differently)" as NonEmptyStr },
-    verify: Refused { reason: "not run" as NonEmptyStr }, serve_unit: serve_unit(),
+    fetch: gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: "the digest was unreadable — disk full (worded no differently)" as std.types.NonEmptyStr },
+    verify: gunbc.live_deploy.release_pair_delivery.Refused { reason: "not run" as std.types.NonEmptyStr }, serve_unit: serve_unit(), serve_binary: serve_bin,
   )
-  let present_refused = release_pair_install_plan(
+  let present_refused = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root, serving: last_good_serving(), main_head: main_head(), source_head: main_head(),
     fetch: fetched_pack(),
-    verify: Refused { reason: "the build key rejected the pack" as NonEmptyStr },
-    serve_unit: serve_unit(),
+    verify: gunbc.live_deploy.release_pair_delivery.Refused { reason: "the build key rejected the pack" as std.types.NonEmptyStr },
+    serve_unit: serve_unit(), serve_binary: serve_bin,
   )
-  let good = release_pair_install_plan(
+  let good = gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root, serving: last_good_serving(), main_head: main_head(), source_head: main_head(),
-    fetch: fetched_pack(), verify: verified_on_fetched(), serve_unit: serve_unit(),
+    fetch: fetched_pack(), verify: verified_on_fetched(), serve_unit: serve_unit(), serve_binary: serve_bin,
   )
   plan_is_red(plan: absent_a) && plan_is_red(plan: absent_b) && plan_is_red(plan: present_refused) && !plan_is_red(plan: good)
 }

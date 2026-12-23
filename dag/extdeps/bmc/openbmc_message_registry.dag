@@ -1,30 +1,25 @@
 module extdeps.bmc.openbmc_message_registry
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openbmc/bmcweb/blob/master/redfish-core/include/registries/openbmc_message_registry.hpp"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.openbmc_message_registry",
       decl_name: "OpenBmcMemoryEccMessage",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "github.com/openbmc/phosphor-sel-logger/blob/master/include/threshold_event_monitor.hpp" } },
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "github.com/ampere-openbmc/ampere-platform-mgmt" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/openbmc/phosphor-sel-logger/blob/master/include/threshold_event_monitor.hpp" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/ampere-openbmc/ampere-platform-mgmt" } },
   ]
 }
 
@@ -32,11 +27,11 @@ type OpenBmcMemoryEccMessage
   = OpenBmcMemoryEccCorrectable
   | OpenBmcMemoryEccUncorrectable
 
-data openbmc_memory_ecc_correctable_id: NonEmptyStr = "OpenBMC.0.1.MemoryECCCorrectable"
-data openbmc_memory_ecc_uncorrectable_id: NonEmptyStr = "OpenBMC.0.1.MemoryECCUncorrectable"
+data openbmc_memory_ecc_correctable_id: std.types.NonEmptyStr = "OpenBMC.0.1.MemoryECCCorrectable"
+data openbmc_memory_ecc_uncorrectable_id: std.types.NonEmptyStr = "OpenBMC.0.1.MemoryECCUncorrectable"
 
-fn openbmc_message_id_is(message: String, id: NonEmptyStr) -> Bool {
-  let first_line = match split(s: message, delimiter: "\n").first() { Present { value: l } => trim(s: l) Absent => "" }
+fn openbmc_message_id_is(message: String, id: std.types.NonEmptyStr) -> Bool {
+  let first_line = match split(s: message, delimiter: "\n").first() { Present { value: l } => std.algebra.trim(s: l) Absent => "" }
   first_line == id as String || starts_with(s: first_line, prefix: concat(id as String, "."))
 }
 
@@ -50,18 +45,18 @@ fn openbmc_memory_ecc_message(message: String) -> OpenBmcMemoryEccMessage? {
   }
 }
 
-data openbmc_memory_ecc_extended_data_id: NonEmptyStr = "OpenBMC.0.1.MemoryExtendedECCCEData"
-data ampere_warning_id: NonEmptyStr = "OpenBMC.0.1.AmpereWarning"
+data openbmc_memory_ecc_extended_data_id: std.types.NonEmptyStr = "OpenBMC.0.1.MemoryExtendedECCCEData"
+data ampere_warning_id: std.types.NonEmptyStr = "OpenBMC.0.1.AmpereWarning"
 data ampere_dimm_hot_prefix: String = "Event DIMM_HOT at "
 
 type OpenBmcEventClass
   = OpenBmcMemoryEcc { ecc: OpenBmcMemoryEccMessage }
   | OpenBmcMemoryEccDetail
-  | AmpereDimmHot { subject: NonEmptyStr, asserted: Bool }
-  | SelLoggerThreshold { sensor: NonEmptyStr, critical: Bool, high: Bool, asserted: Bool }
+  | AmpereDimmHot { subject: std.types.NonEmptyStr, asserted: Bool }
+  | SelLoggerThreshold { sensor: std.types.NonEmptyStr, critical: Bool, high: Bool, asserted: Bool }
 
 fn second_line(message: String) -> String {
-  match split(s: message, delimiter: "\n").skip(n: 1).first() { Present { value: l } => trim(s: l) Absent => "" }
+  match split(s: message, delimiter: "\n").skip(n: 1).first() { Present { value: l } => std.algebra.trim(s: l) Absent => "" }
 }
 
 fn ampere_dimm_hot(message: String) -> OpenBmcEventClass? {
@@ -70,22 +65,22 @@ fn ampere_dimm_hot(message: String) -> OpenBmcEventClass? {
     let rest = substring(s: body, start: ampere_dimm_hot_prefix.length(), end: body.length())
     let parts = split(s: rest, delimiter: ",")
     if count(parts) != 2 { none } else {
-      let subject = trim(s: match parts.first() { Present { value: p } => p Absent => "" })
-      let state = trim(s: match parts.skip(n: 1).first() { Present { value: p } => p Absent => "" })
+      let subject = std.algebra.trim(s: match parts.first() { Present { value: p } => p Absent => "" })
+      let state = std.algebra.trim(s: match parts.skip(n: 1).first() { Present { value: p } => p Absent => "" })
       if subject == "" { none }
-      else if state == "Asserted." { Present { value: AmpereDimmHot { subject: subject as NonEmptyStr, asserted: true } } }
-      else if state == "Deasserted." { Present { value: AmpereDimmHot { subject: subject as NonEmptyStr, asserted: false } } }
+      else if state == "Asserted." { Present { value: AmpereDimmHot { subject: subject as std.types.NonEmptyStr, asserted: true } } }
+      else if state == "Deasserted." { Present { value: AmpereDimmHot { subject: subject as std.types.NonEmptyStr, asserted: false } } }
       else { none }
     }
   }
 }
 
-fn word_at(words: List<String>, n: Int) -> String {
+fn word_at(words: std.types.List<String>, n: Int) -> String {
   match words.skip(n: n).first() { Present { value: x } => x Absent => "" }
 }
 
 fn sel_logger_threshold(message: String) -> OpenBmcEventClass? {
-  let words = split(s: match split(s: message, delimiter: "\n").first() { Present { value: l } => trim(s: l) Absent => "" }, delimiter: " ")
+  let words = split(s: match split(s: message, delimiter: "\n").first() { Present { value: l } => std.algebra.trim(s: l) Absent => "" }, delimiter: " ")
   if count(words) < 5 { none } else {
     let sensor = word_at(words: words, n: 0)
     let level = word_at(words: words, n: 1)
@@ -96,7 +91,7 @@ fn sel_logger_threshold(message: String) -> OpenBmcEventClass? {
     else if level != "warning" && level != "critical" { none }
     else if side != "low" && side != "high" { none }
     else if action != "assert." && action != "deassert." { none }
-    else { Present { value: SelLoggerThreshold { sensor: sensor as NonEmptyStr, critical: level == "critical", high: side == "high", asserted: action == "assert." } } }
+    else { Present { value: SelLoggerThreshold { sensor: sensor as std.types.NonEmptyStr, critical: level == "critical", high: side == "high", asserted: action == "assert." } } }
   }
 }
 

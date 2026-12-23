@@ -1,33 +1,6 @@
 module gunbc.roadmap.roadmap_review_role
 
-import std.types { String, Int, List, Bool, NonEmptyStr }
-import extdeps.posix.signal { linux_standard_signal_render, linux_standard_signal_number }
-import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
-import extdeps.systemd.service_exec { ServiceResult, service_result_wire_label }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  AttemptExitRecord, AttemptExitRecordObservation,
-  AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordWriterUnsubstituted, AttemptExitRecordUnreadable,
-  AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import extdeps.languages.json.emit {
-  JsonValue, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, json_null, json_bool,
-}
-import gunbc.roadmap.roadmap_workflow_stage {
-  WorkflowSegmentState, WorkflowSegmentComplete, WorkflowSegmentFailed, WorkflowSegmentRefused,
-  WorkflowSegmentPending, WorkflowSegmentActive,
-}
-import gunbc.worker_lifecycle {
-  WorkerProcessEvidence, WorkerProcessRunning, WorkerProcessExited, WorkerProcessSignaled, WorkerProcessAbsent, WorkerProcessUnobserved,
-}
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criterion_brief_text }
-import gunbc.roadmap.roadmap_refused_retry {
-  RefusalCauseClass, RefusalCauseInfrastructure, RefusalCauseCandidate,
-}
-import gunbc.design_argument { ReviewAnswerAlgebra, YesIsADefect, ConformanceThreeValued }
+
 
 type ReviewReason {
   path: String
@@ -36,7 +9,7 @@ type ReviewReason {
 
 type HeadVerdict
   = ReviewApproved { summary: String }
-  | ReviewChangesRequested { reasons: List<ReviewReason> }
+  | ReviewChangesRequested { reasons: std.types.List<ReviewReason> }
   | ReviewCannotJudge { reason: String }
 
 type ReviewVerdictDecode
@@ -50,17 +23,17 @@ type ReviewReceiptSource
 
 data review_verdict_schema: String = "roadmap-review-verdict/v1"
 
-fn review_member_string(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
-    JsonMemberFound { value: _ } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn review_member_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => Present { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn review_reason_of(v: JsonValue) -> ReviewReason? {
+fn review_reason_of(v: extdeps.languages.json.emit.JsonValue) -> ReviewReason? {
   match review_member_string(doc: v, key: "path") {
     Absent => none
     Present { value: p } =>
@@ -71,9 +44,9 @@ fn review_reason_of(v: JsonValue) -> ReviewReason? {
   }
 }
 
-fn review_reasons_of(doc: JsonValue) -> List<ReviewReason>? {
-  match json_object_unique_member(v: doc, key: "reasons") {
-    JsonMemberFound { value: JsonArray { elements } } => {
+fn review_reasons_of(doc: extdeps.languages.json.emit.JsonValue) -> std.types.List<ReviewReason>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "reasons") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } => {
       let parsed = map(elements, e => review_reason_of(v: e))
       if any(parsed, r => match r { Absent => true  Present { value: _ } => false }) {
         none
@@ -81,21 +54,21 @@ fn review_reasons_of(doc: JsonValue) -> List<ReviewReason>? {
         Present { value: fold(parsed, init: [], f: (acc, r) => match r { Present { value: x } => concat(acc, [x])  Absent => acc }) }
       }
     }
-    JsonMemberFound { value: _ } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 fn review_verdict_decode(text: String) -> ReviewVerdictDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } => ReviewVerdictUndecodable { reason: join(["verdict file is not JSON: ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } => review_verdict_of_document(doc: doc)
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => ReviewVerdictUndecodable { reason: join(["verdict file is not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => review_verdict_of_document(doc: doc)
   }
 }
 
-fn review_verdict_of_document(doc: JsonValue) -> ReviewVerdictDecode {
+fn review_verdict_of_document(doc: extdeps.languages.json.emit.JsonValue) -> ReviewVerdictDecode {
   match review_member_string(doc: doc, key: "schema") {
         Absent => ReviewVerdictUndecodable { reason: "verdict file has no schema member" }
         Present { value: s } =>
@@ -110,7 +83,7 @@ fn review_verdict_of_document(doc: JsonValue) -> ReviewVerdictDecode {
   }
 }
 
-fn review_verdict_of_word(doc: JsonValue, word: String) -> ReviewVerdictDecode {
+fn review_verdict_of_word(doc: extdeps.languages.json.emit.JsonValue, word: String) -> ReviewVerdictDecode {
   if word == "approve" {
     match review_member_string(doc: doc, key: "summary") {
       Present { value: s } => ReviewVerdictDecoded { verdict: ReviewApproved { summary: s } }
@@ -154,29 +127,29 @@ fn review_verdict_detail(v: HeadVerdict) -> String {
 }
 
 type ReviewLaunchCoordinate {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
   criterion_key: String
   head_sha: String
 }
 
 type ReviewVerdictInvocation
-  = VerdictInvocationNamed { id: SystemdInvocationId }
+  = VerdictInvocationNamed { id: extdeps.systemd.invocation_id.SystemdInvocationId }
   | VerdictInvocationUnstated { detail: String }
 
 data review_verdict_invocation_member: String = "invocation"
 
-fn review_verdict_invocation_of(doc: JsonValue) -> ReviewVerdictInvocation {
-  match json_object_unique_member(v: doc, key: review_verdict_invocation_member) {
-    JsonMemberFound { value: JsonString { value: s } } =>
-      match systemd_invocation_id_of(text: s) {
+fn review_verdict_invocation_of(doc: extdeps.languages.json.emit.JsonValue) -> ReviewVerdictInvocation {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: review_verdict_invocation_member) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } =>
+      match extdeps.systemd.invocation_id.systemd_invocation_id_of(text: s) {
         Present { value: id } => VerdictInvocationNamed { id: id }
         Absent => VerdictInvocationUnstated { detail: join(["the ", review_verdict_invocation_member, " member is not 32 lowercase hexadecimal digits"], "") }
       }
-    JsonMemberFound { value: _ } => VerdictInvocationUnstated { detail: join(["the ", review_verdict_invocation_member, " member is not a string"], "") }
-    JsonMemberAbsent => VerdictInvocationUnstated { detail: join(["the receipt has no ", review_verdict_invocation_member, " member"], "") }
-    JsonMemberDuplicated { count: times } => VerdictInvocationUnstated { detail: join(["the receipt names the ", review_verdict_invocation_member, " member ", to_string(value: times), " times"], "") }
-    JsonMemberNotAnObject => VerdictInvocationUnstated { detail: "the receipt is not a JSON object" }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => VerdictInvocationUnstated { detail: join(["the ", review_verdict_invocation_member, " member is not a string"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => VerdictInvocationUnstated { detail: join(["the receipt has no ", review_verdict_invocation_member, " member"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: times } => VerdictInvocationUnstated { detail: join(["the receipt names the ", review_verdict_invocation_member, " member ", to_string(value: times), " times"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => VerdictInvocationUnstated { detail: "the receipt is not a JSON object" }
   }
 }
 
@@ -191,9 +164,9 @@ fn review_verdict_reading(receipt: ReviewReceiptSource) -> ReviewVerdictReading 
     ReviewReceiptAbsent => ReviewVerdictReadAbsent
     ReviewReceiptUnreadable { detail } => ReviewVerdictReadUnreadable { detail: detail }
     ReviewReceiptPresent { text } =>
-      match parse_json_document(s: text) {
-        JsonDocumentUnreadable { gap } => ReviewVerdictReadUndecodable { reason: join(["verdict file is not JSON: ", json_document_gap_text(gap: gap)], "") }
-        JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.parse_json_document(s: text) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => ReviewVerdictReadUndecodable { reason: join(["verdict file is not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
           match review_verdict_of_document(doc: doc) {
             ReviewVerdictUndecodable { reason } => ReviewVerdictReadUndecodable { reason: reason }
             ReviewVerdictDecoded { verdict } => ReviewVerdictRead { verdict: verdict, invocation: review_verdict_invocation_of(doc: doc) }
@@ -210,34 +183,34 @@ type ReviewReceiptRefusal
 
 type ReviewNoVerdictCause {
   receipt: ReviewReceiptRefusal
-  result: ServiceResult
-  end: AttemptProcessEnd
+  result: extdeps.systemd.service_exec.ServiceResult
+  end: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessEnd
   exit_entry: String
 }
 
 type ReviewJoinedOutcome
   = ReviewOutcomeJoined {
       coordinate: ReviewLaunchCoordinate,
-      invocation_id: SystemdInvocationId,
+      invocation_id: extdeps.systemd.invocation_id.SystemdInvocationId,
       verdict: HeadVerdict,
-      result: ServiceResult,
-      end: AttemptProcessEnd,
+      result: extdeps.systemd.service_exec.ServiceResult,
+      end: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessEnd,
       exit_entry: String,
     }
   | ReviewOutcomeNoVerdict {
       coordinate: ReviewLaunchCoordinate,
-      invocation_id: SystemdInvocationId,
+      invocation_id: extdeps.systemd.invocation_id.SystemdInvocationId,
       cause: ReviewNoVerdictCause,
     }
   | ReviewOutcomeInvocationDiffers {
       coordinate: ReviewLaunchCoordinate,
-      verdict_invocation: SystemdInvocationId,
-      exit_invocation: SystemdInvocationId,
+      verdict_invocation: extdeps.systemd.invocation_id.SystemdInvocationId,
+      exit_invocation: extdeps.systemd.invocation_id.SystemdInvocationId,
     }
   | ReviewOutcomeEndUnobserved {
       coordinate: ReviewLaunchCoordinate,
       verdict: HeadVerdict,
-      claimed_invocation: SystemdInvocationId,
+      claimed_invocation: extdeps.systemd.invocation_id.SystemdInvocationId,
       reason: String,
     }
   | ReviewOutcomeNothingToJoin {
@@ -248,23 +221,23 @@ type ReviewJoinedOutcome
 fn review_outcome_join(
   coordinate: ReviewLaunchCoordinate,
   reading: ReviewVerdictReading,
-  exit_observation: AttemptExitRecordObservation,
+  exit_observation: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordObservation,
 ) -> ReviewJoinedOutcome {
   match exit_observation {
-    AttemptExitRecordFound { record } =>
-      match systemd_invocation_id_of(text: record.invocation_id) {
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordFound { record } =>
+      match extdeps.systemd.invocation_id.systemd_invocation_id_of(text: record.invocation_id) {
         Absent => ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the exit record ", record.entry_name, " names an invocation that is not 32 lowercase hexadecimal digits, so it cannot be put beside any verdict"], "") }
         Present { value: exit_invocation } => review_outcome_of_record(coordinate: coordinate, reading: reading, record: record, exit_invocation: exit_invocation)
       }
-    AttemptExitRecordNone =>
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone =>
       review_outcome_without_end(coordinate: coordinate, reading: reading, reason: "the exit spool holds no record of this launch's reviewer unit ending")
-    AttemptExitRecordWriterUnsubstituted { entries, variables } =>
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordWriterUnsubstituted { entries, variables } =>
       review_outcome_without_end(
         coordinate: coordinate,
         reading: reading,
         reason: join(["an exit entry for this launch (", join(entries, "; "), ") still spells the stop variables unexpanded (", join(variables, ", "), "), so it was written by something that never went through the manager's substitution and reports no end"], ""),
       )
-    AttemptExitRecordUnreadable { reason } =>
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordUnreadable { reason } =>
       review_outcome_without_end(coordinate: coordinate, reading: reading, reason: join(["the exit spool could not be read: ", reason], ""))
   }
 }
@@ -272,8 +245,8 @@ fn review_outcome_join(
 fn review_outcome_of_record(
   coordinate: ReviewLaunchCoordinate,
   reading: ReviewVerdictReading,
-  record: AttemptExitRecord,
-  exit_invocation: SystemdInvocationId,
+  record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecord,
+  exit_invocation: extdeps.systemd.invocation_id.SystemdInvocationId,
 ) -> ReviewJoinedOutcome {
   match reading {
     ReviewVerdictRead { verdict, invocation: VerdictInvocationNamed { id } } =>
@@ -302,10 +275,10 @@ fn review_outcome_of_record(
 
 fn review_outcome_no_verdict(
   coordinate: ReviewLaunchCoordinate,
-  record: AttemptExitRecord,
+  record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecord,
   receipt: ReviewReceiptRefusal,
 ) -> ReviewJoinedOutcome {
-  match systemd_invocation_id_of(text: record.invocation_id) {
+  match extdeps.systemd.invocation_id.systemd_invocation_id_of(text: record.invocation_id) {
     Absent => ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the exit record ", record.entry_name, " names an invocation that is not 32 lowercase hexadecimal digits, so it cannot be put beside any verdict"], "") }
     Present { value: exit_invocation } =>
       ReviewOutcomeNoVerdict {
@@ -354,10 +327,10 @@ fn review_receipt_refusal_text(refusal: ReviewReceiptRefusal) -> String {
   }
 }
 
-fn review_joined_end_text(end: AttemptProcessEnd) -> String {
+fn review_joined_end_text(end: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessEnd) -> String {
   match end {
-    AttemptProcessExitedWith { status } => join(["exited ", to_string(value: status)], "")
-    AttemptProcessSignaled { signal } => join(["killed by ", linux_standard_signal_render(n: linux_standard_signal_number(signal: signal))], "")
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessExitedWith { status } => join(["exited ", to_string(value: status)], "")
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessSignaled { signal } => join(["killed by ", extdeps.posix.signal.linux_standard_signal_render(n: extdeps.posix.signal.linux_standard_signal_number(signal: signal))], "")
   }
 }
 
@@ -374,9 +347,9 @@ fn review_joined_outcome_key(outcome: ReviewJoinedOutcome) -> String {
 fn review_joined_outcome_text(outcome: ReviewJoinedOutcome) -> String {
   match outcome {
     ReviewOutcomeJoined { coordinate, invocation_id, verdict, result, end, exit_entry } =>
-      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " (", review_verdict_detail(v: verdict), ") under invocation ", invocation_id as String, ", which ", service_result_wire_label(result: result), " with ", review_joined_end_text(end: end), " in ", exit_entry], "")
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " (", review_verdict_detail(v: verdict), ") under invocation ", invocation_id as String, ", which ", extdeps.systemd.service_exec.service_result_wire_label(result: result), " with ", review_joined_end_text(end: end), " in ", exit_entry], "")
     ReviewOutcomeNoVerdict { coordinate, invocation_id, cause } =>
-      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": no verdict under invocation ", invocation_id as String, " -- ", review_receipt_refusal_text(refusal: cause.receipt), "; the unit ", service_result_wire_label(result: cause.result), " with ", review_joined_end_text(end: cause.end), " in ", cause.exit_entry], "")
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": no verdict under invocation ", invocation_id as String, " -- ", review_receipt_refusal_text(refusal: cause.receipt), "; the unit ", extdeps.systemd.service_exec.service_result_wire_label(result: cause.result), " with ", review_joined_end_text(end: cause.end), " in ", cause.exit_entry], "")
     ReviewOutcomeInvocationDiffers { coordinate, verdict_invocation, exit_invocation } =>
       join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": not joined -- the verdict names invocation ", verdict_invocation as String, " and the exit record names ", exit_invocation as String], "")
     ReviewOutcomeEndUnobserved { coordinate, verdict, claimed_invocation, reason } =>
@@ -388,48 +361,48 @@ fn review_joined_outcome_text(outcome: ReviewJoinedOutcome) -> String {
 
 data review_joined_outcome_schema: String = "roadmap-review-outcome/v1"
 
-fn review_joined_outcome_json(outcome: ReviewJoinedOutcome) -> JsonValue {
-  json_object(members: concat(
+fn review_joined_outcome_json(outcome: ReviewJoinedOutcome) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(
     [
-      json_kv(key: "schema", value: json_string(s: review_joined_outcome_schema)),
-      json_kv(key: "outcome", value: json_string(s: review_joined_outcome_key(outcome: outcome))),
-      json_kv(key: "node", value: json_string(s: review_joined_coordinate(outcome: outcome).node_id)),
-      json_kv(key: "attempt_key", value: json_string(s: review_joined_coordinate(outcome: outcome).attempt_key)),
-      json_kv(key: "criterion_key", value: json_string(s: review_joined_coordinate(outcome: outcome).criterion_key)),
-      json_kv(key: "head_sha", value: json_string(s: review_joined_coordinate(outcome: outcome).head_sha)),
+      extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: review_joined_outcome_schema)),
+      extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: review_joined_outcome_key(outcome: outcome))),
+      extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: review_joined_coordinate(outcome: outcome).node_id)),
+      extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: review_joined_coordinate(outcome: outcome).attempt_key)),
+      extdeps.languages.json.emit.json_kv(key: "criterion_key", value: extdeps.languages.json.emit.json_string(s: review_joined_coordinate(outcome: outcome).criterion_key)),
+      extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: review_joined_coordinate(outcome: outcome).head_sha)),
     ],
     match outcome {
       ReviewOutcomeJoined { invocation_id, verdict, result, end, exit_entry } => [
-        json_kv(key: "invocation_id", value: json_string(s: invocation_id as String)),
-        json_kv(key: "verdict", value: json_string(s: review_verdict_key(v: verdict))),
-        json_kv(key: "verdict_detail", value: json_string(s: review_verdict_detail(v: verdict))),
-        json_kv(key: "service_result", value: json_string(s: service_result_wire_label(result: result))),
-        json_kv(key: "end", value: json_string(s: review_joined_end_text(end: end))),
-        json_kv(key: "exit_entry", value: json_string(s: exit_entry)),
+        extdeps.languages.json.emit.json_kv(key: "invocation_id", value: extdeps.languages.json.emit.json_string(s: invocation_id as String)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: review_verdict_key(v: verdict))),
+        extdeps.languages.json.emit.json_kv(key: "verdict_detail", value: extdeps.languages.json.emit.json_string(s: review_verdict_detail(v: verdict))),
+        extdeps.languages.json.emit.json_kv(key: "service_result", value: extdeps.languages.json.emit.json_string(s: extdeps.systemd.service_exec.service_result_wire_label(result: result))),
+        extdeps.languages.json.emit.json_kv(key: "end", value: extdeps.languages.json.emit.json_string(s: review_joined_end_text(end: end))),
+        extdeps.languages.json.emit.json_kv(key: "exit_entry", value: extdeps.languages.json.emit.json_string(s: exit_entry)),
       ]
       ReviewOutcomeNoVerdict { invocation_id, cause } => [
-        json_kv(key: "invocation_id", value: json_string(s: invocation_id as String)),
-        json_kv(key: "verdict", value: json_null()),
-        json_kv(key: "cause", value: json_string(s: review_receipt_refusal_text(refusal: cause.receipt))),
-        json_kv(key: "service_result", value: json_string(s: service_result_wire_label(result: cause.result))),
-        json_kv(key: "end", value: json_string(s: review_joined_end_text(end: cause.end))),
-        json_kv(key: "exit_entry", value: json_string(s: cause.exit_entry)),
+        extdeps.languages.json.emit.json_kv(key: "invocation_id", value: extdeps.languages.json.emit.json_string(s: invocation_id as String)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_null()),
+        extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: review_receipt_refusal_text(refusal: cause.receipt))),
+        extdeps.languages.json.emit.json_kv(key: "service_result", value: extdeps.languages.json.emit.json_string(s: extdeps.systemd.service_exec.service_result_wire_label(result: cause.result))),
+        extdeps.languages.json.emit.json_kv(key: "end", value: extdeps.languages.json.emit.json_string(s: review_joined_end_text(end: cause.end))),
+        extdeps.languages.json.emit.json_kv(key: "exit_entry", value: extdeps.languages.json.emit.json_string(s: cause.exit_entry)),
       ]
       ReviewOutcomeInvocationDiffers { verdict_invocation, exit_invocation } => [
-        json_kv(key: "verdict", value: json_null()),
-        json_kv(key: "verdict_invocation", value: json_string(s: verdict_invocation as String)),
-        json_kv(key: "exit_invocation", value: json_string(s: exit_invocation as String)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_null()),
+        extdeps.languages.json.emit.json_kv(key: "verdict_invocation", value: extdeps.languages.json.emit.json_string(s: verdict_invocation as String)),
+        extdeps.languages.json.emit.json_kv(key: "exit_invocation", value: extdeps.languages.json.emit.json_string(s: exit_invocation as String)),
       ]
       ReviewOutcomeEndUnobserved { verdict, claimed_invocation, reason } => [
-        json_kv(key: "verdict", value: json_string(s: review_verdict_key(v: verdict))),
-        json_kv(key: "verdict_detail", value: json_string(s: review_verdict_detail(v: verdict))),
-        json_kv(key: "claimed_invocation", value: json_string(s: claimed_invocation as String)),
-        json_kv(key: "corroborated_by_exit_record", value: json_bool(b: false)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: review_verdict_key(v: verdict))),
+        extdeps.languages.json.emit.json_kv(key: "verdict_detail", value: extdeps.languages.json.emit.json_string(s: review_verdict_detail(v: verdict))),
+        extdeps.languages.json.emit.json_kv(key: "claimed_invocation", value: extdeps.languages.json.emit.json_string(s: claimed_invocation as String)),
+        extdeps.languages.json.emit.json_kv(key: "corroborated_by_exit_record", value: extdeps.languages.json.emit.json_bool(b: false)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ]
       ReviewOutcomeNothingToJoin { reason } => [
-        json_kv(key: "verdict", value: json_null()),
-        json_kv(key: "reason", value: json_string(s: reason)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_null()),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ]
     },
   ))
@@ -455,7 +428,7 @@ fn review_verdict_shape_text() -> String {
   ], "")
 }
 
-fn review_verdict_invocation_instruction(invocation: SystemdInvocationId?) -> String {
+fn review_verdict_invocation_instruction(invocation: extdeps.systemd.invocation_id.SystemdInvocationId?) -> String {
   match invocation {
     Present { value: id } => join([
       "Include the member \"", review_verdict_invocation_member, "\": \"", id as String,
@@ -472,12 +445,12 @@ fn review_verdict_invocation_instruction(invocation: SystemdInvocationId?) -> St
 type CriterionReviewEvidence {
   criterion_key: String
   source: ReviewReceiptSource
-  process: WorkerProcessEvidence
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence
 }
 
 type CriterionStanding
   = CriterionApproved { key: String, summary: String }
-  | CriterionChangesRequested { key: String, reasons: List<ReviewReason> }
+  | CriterionChangesRequested { key: String, reasons: std.types.List<ReviewReason> }
   | CriterionCannotJudge { key: String, reason: String }
   | CriterionUndecodable { key: String, reason: String }
   | CriterionUnreadable { key: String, detail: String }
@@ -499,11 +472,11 @@ fn criterion_standing(e: CriterionReviewEvidence) -> CriterionStanding {
     ReviewReceiptUnreadable { detail } => CriterionUnreadable { key: e.criterion_key, detail: detail }
     ReviewReceiptAbsent =>
       match e.process {
-        WorkerProcessRunning { command: _ } => CriterionReviewerRunning { key: e.criterion_key }
-        WorkerProcessExited { exit_code, last_command: _ } => CriterionReviewerExitedWithoutVerdict { key: e.criterion_key, exit_code: exit_code }
-        WorkerProcessSignaled { signal, last_command: _ } => CriterionReviewerSignaledWithoutVerdict { key: e.criterion_key, signal: signal }
-        WorkerProcessUnobserved { reason } => CriterionReviewerUnobserved { key: e.criterion_key, reason: reason as String }
-        WorkerProcessAbsent => CriterionAwaitingReviewer { key: e.criterion_key }
+        gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => CriterionReviewerRunning { key: e.criterion_key }
+        gunbc.worker_lifecycle.WorkerProcessExited { exit_code, last_command: _ } => CriterionReviewerExitedWithoutVerdict { key: e.criterion_key, exit_code: exit_code }
+        gunbc.worker_lifecycle.WorkerProcessSignaled { signal, last_command: _ } => CriterionReviewerSignaledWithoutVerdict { key: e.criterion_key, signal: signal }
+        gunbc.worker_lifecycle.WorkerProcessUnobserved { reason } => CriterionReviewerUnobserved { key: e.criterion_key, reason: reason as String }
+        gunbc.worker_lifecycle.WorkerProcessAbsent => CriterionAwaitingReviewer { key: e.criterion_key }
       }
   }
 }
@@ -517,7 +490,7 @@ fn criterion_standing_text(s: CriterionStanding) -> String {
     CriterionUnreadable { key, detail } => join([key, ": verdict unreadable — ", detail], "")
     CriterionReviewerRunning { key } => join([key, ": reviewer running"], "")
     CriterionReviewerExitedWithoutVerdict { key, exit_code } => join([key, ": reviewer exited ", to_string(value: exit_code), " without a verdict"], "")
-    CriterionReviewerSignaledWithoutVerdict { key, signal } => join([key, ": reviewer killed by ", linux_standard_signal_render(n: signal), " without a verdict"], "")
+    CriterionReviewerSignaledWithoutVerdict { key, signal } => join([key, ": reviewer killed by ", extdeps.posix.signal.linux_standard_signal_render(n: signal), " without a verdict"], "")
     CriterionReviewerUnobserved { key, reason } => join([key, ": reviewer unobserved — ", reason], "")
     CriterionAwaitingReviewer { key } => join([key, ": awaiting reviewer"], "")
   }
@@ -602,15 +575,15 @@ fn standing_ended_without_verdict(s: CriterionStanding) -> Bool {
   }
 }
 
-fn review_refusal_cause_class(standings: List<CriterionStanding>) -> RefusalCauseClass {
+fn review_refusal_cause_class(standings: std.types.List<CriterionStanding>) -> gunbc.roadmap.roadmap_refused_retry.RefusalCauseClass {
   if count(standings) > 0 && any(standings, s => standing_ended_without_verdict(s: s)) && count(review_refusal_withholding(standings: standings)) == 0 {
-    RefusalCauseInfrastructure
+    gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure
   } else {
-    RefusalCauseCandidate
+    gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate
   }
 }
 
-fn review_refusal_withholding(standings: List<CriterionStanding>) -> List<CriterionStanding> {
+fn review_refusal_withholding(standings: std.types.List<CriterionStanding>) -> std.types.List<CriterionStanding> {
   filter(standings, s => !standing_is_approved(s: s) && !standing_ended_without_verdict(s: s))
 }
 
@@ -622,11 +595,11 @@ fn standing_spoke_about_the_candidate(s: CriterionStanding) -> Bool {
   }
 }
 
-fn review_standings_listed(standings: List<CriterionStanding>) -> String {
+fn review_standings_listed(standings: std.types.List<CriterionStanding>) -> String {
   join(map(standings, s => criterion_standing_text(s: s)), " · ")
 }
 
-fn review_rerun_refusal_reason(standings: List<CriterionStanding>) -> String {
+fn review_rerun_refusal_reason(standings: std.types.List<CriterionStanding>) -> String {
   let withholding = review_refusal_withholding(standings: standings)
   let spoke = filter(withholding, s => standing_spoke_about_the_candidate(s: s))
   let unfinished = filter(withholding, s => standing_is_unfinished(s: s))
@@ -637,9 +610,9 @@ fn review_rerun_refusal_reason(standings: List<CriterionStanding>) -> String {
     "no reviewer ended without a verdict, so a re-run would re-ask nothing"
   } else {
     join(concat(concat(
-      if count(spoke) == 0 { [] as List<String> } else { [join(["a reviewer spoke about the candidate, so the operator decides and a re-run would only re-ask reviewers that already spoke: ", review_standings_listed(standings: spoke)], "")] },
-      if count(unread) == 0 { [] as List<String> } else { [join(["a verdict or reviewer could not be read, so the refusal cannot be classified as the environment's: ", review_standings_listed(standings: unread)], "")] }),
-      if count(unfinished) == 0 { [] as List<String> } else { [join(["the review is not finished -- ", to_string(value: count(unfinished)), " criterion(s) have not ended, and the belt owes them under the current round before any re-run is decided: ", review_standings_listed(standings: unfinished)], "")] }),
+      if count(spoke) == 0 { [] as std.types.List<String> } else { [join(["a reviewer spoke about the candidate, so the operator decides and a re-run would only re-ask reviewers that already spoke: ", review_standings_listed(standings: spoke)], "")] },
+      if count(unread) == 0 { [] as std.types.List<String> } else { [join(["a verdict or reviewer could not be read, so the refusal cannot be classified as the environment's: ", review_standings_listed(standings: unread)], "")] }),
+      if count(unfinished) == 0 { [] as std.types.List<String> } else { [join(["the review is not finished -- ", to_string(value: count(unfinished)), " criterion(s) have not ended, and the belt owes them under the current round before any re-run is decided: ", review_standings_listed(standings: unfinished)], "")] }),
       "; ")
   }
 }
@@ -657,18 +630,18 @@ fn review_receipt_present_is_approval(receipt: ReviewReceiptSource) -> Bool {
     ReviewReceiptUnreadable { detail: _ } => false
   }
 }
-fn review_carried_approval(prior_receipts: List<ReviewReceiptSource>) -> ReviewReceiptSource {
+fn review_carried_approval(prior_receipts: std.types.List<ReviewReceiptSource>) -> ReviewReceiptSource {
   match filter(prior_receipts, rcpt => review_receipt_present_is_approval(receipt: rcpt)).first() {
     Present { value: r } => r
     Absent => ReviewReceiptAbsent
   }
 }
-fn review_round_indices_below(round: Int) -> List<Int> {
+fn review_round_indices_below(round: Int) -> std.types.List<Int> {
   if round <= 0 { [] } else { concat(review_round_indices_below(round: round - 1), [round - 1]) }
 }
 
 type ReviewReconciliation {
-  state: WorkflowSegmentState
+  state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState
   detail: String
 }
 
@@ -679,18 +652,18 @@ type CriterionFinding {
 
 type FeedbackAtPath {
   path: String
-  findings: List<CriterionFinding>
+  findings: std.types.List<CriterionFinding>
 }
 
 type WorkerFeedback {
-  must_fix: List<FeedbackAtPath>
-  could_not_judge: List<String>
-  approved: List<String>
-  incomplete: List<String>
+  must_fix: std.types.List<FeedbackAtPath>
+  could_not_judge: std.types.List<String>
+  approved: std.types.List<String>
+  incomplete: std.types.List<String>
   overlap_count: Int
 }
 
-fn feedback_add(acc: List<FeedbackAtPath>, criterion: String, r: ReviewReason) -> List<FeedbackAtPath> {
+fn feedback_add(acc: std.types.List<FeedbackAtPath>, criterion: String, r: ReviewReason) -> std.types.List<FeedbackAtPath> {
   if any(acc, g => g.path == r.path) {
     map(acc, g =>
       if g.path == r.path {
@@ -711,11 +684,11 @@ fn feedback_path_criteria_count(g: FeedbackAtPath) -> Int {
   count(fold(g.findings, init: [], f: (acc, f) => if any(acc, k => k == f.criterion) { acc } else { concat(acc, [f.criterion]) }))
 }
 
-fn review_feedback(evidence: List<CriterionReviewEvidence>) -> WorkerFeedback {
+fn review_feedback(evidence: std.types.List<CriterionReviewEvidence>) -> WorkerFeedback {
   review_feedback_standings(standings: map(evidence, e => criterion_standing(e: e)))
 }
 
-fn review_feedback_standings(standings: List<CriterionStanding>) -> WorkerFeedback {
+fn review_feedback_standings(standings: std.types.List<CriterionStanding>) -> WorkerFeedback {
   let must_fix = fold(standings, init: [], f: (acc, s) => match s {
     CriterionChangesRequested { key, reasons } => fold(reasons, init: acc, f: (acc2, r) => feedback_add(acc: acc2, criterion: key, r: r))
     CriterionApproved { key: _, summary: _ } => acc
@@ -735,7 +708,7 @@ fn review_feedback_standings(standings: List<CriterionStanding>) -> WorkerFeedba
       CriterionUndecodable { key, reason } => [join([key, ": verdict undecodable: ", reason], "")]
       CriterionUnreadable { key, detail } => [join([key, ": verdict unreadable: ", detail], "")]
       CriterionReviewerExitedWithoutVerdict { key, exit_code } => [join([key, ": reviewer exited ", to_string(value: exit_code), " without a verdict"], "")]
-      CriterionReviewerSignaledWithoutVerdict { key, signal } => [join([key, ": reviewer killed by ", linux_standard_signal_render(n: signal), " without a verdict"], "")]
+      CriterionReviewerSignaledWithoutVerdict { key, signal } => [join([key, ": reviewer killed by ", extdeps.posix.signal.linux_standard_signal_render(n: signal), " without a verdict"], "")]
       CriterionReviewerUnobserved { key, reason } => [join([key, ": reviewer unobserved: ", reason], "")]
       CriterionApproved { key: _, summary: _ } => []
       CriterionChangesRequested { key: _, reasons: _ } => []
@@ -790,38 +763,38 @@ fn review_feedback_text(f: WorkerFeedback) -> String {
   ), "\n")
 }
 
-fn review_reconcile(evidence: List<CriterionReviewEvidence>) -> ReviewReconciliation {
+fn review_reconcile(evidence: std.types.List<CriterionReviewEvidence>) -> ReviewReconciliation {
   review_reconcile_standings(standings: map(evidence, e => criterion_standing(e: e)))
 }
 
-fn review_reconcile_standings(standings: List<CriterionStanding>) -> ReviewReconciliation {
+fn review_reconcile_standings(standings: std.types.List<CriterionStanding>) -> ReviewReconciliation {
   let text = join(map(standings, s => criterion_standing_text(s: s)), " · ")
   if count(standings) == 0 {
-    ReviewReconciliation { state: WorkflowSegmentRefused, detail: "no review criteria are declared, so nothing can approve this head" }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused, detail: "no review criteria are declared, so nothing can approve this head" }
   } else if any(standings, s => standing_is_changes(s: s)) {
-    ReviewReconciliation { state: WorkflowSegmentFailed, detail: review_feedback_text(f: review_feedback_standings(standings: standings)) }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed, detail: review_feedback_text(f: review_feedback_standings(standings: standings)) }
   } else if any(standings, s => standing_blocks(s: s) && !standing_ended_without_verdict(s: s)) {
-    ReviewReconciliation { state: WorkflowSegmentRefused, detail: join(map(filter(standings, s => standing_blocks(s: s)), s => criterion_standing_text(s: s)), " · ") }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused, detail: join(map(filter(standings, s => standing_blocks(s: s)), s => criterion_standing_text(s: s)), " · ") }
   } else if any(standings, s => standing_is_running(s: s)) {
-    ReviewReconciliation { state: WorkflowSegmentActive, detail: text }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive, detail: text }
   } else if any(standings, s => standing_is_unfinished(s: s)) {
-    ReviewReconciliation { state: WorkflowSegmentPending, detail: text }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, detail: text }
   } else if any(standings, s => standing_blocks(s: s)) {
-    ReviewReconciliation { state: WorkflowSegmentRefused, detail: join(map(filter(standings, s => standing_blocks(s: s)), s => criterion_standing_text(s: s)), " · ") }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused, detail: join(map(filter(standings, s => standing_blocks(s: s)), s => criterion_standing_text(s: s)), " · ") }
   } else if all(standings, s => standing_is_approved(s: s)) {
-    ReviewReconciliation { state: WorkflowSegmentComplete, detail: text }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, detail: text }
   } else {
-    ReviewReconciliation { state: WorkflowSegmentPending, detail: text }
+    ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, detail: text }
   }
 }
 
-fn review_all_approved(evidence: List<CriterionReviewEvidence>) -> Bool {
+fn review_all_approved(evidence: std.types.List<CriterionReviewEvidence>) -> Bool {
   count(evidence) > 0 && all(map(evidence, e => criterion_standing(e: e)), s => standing_is_approved(s: s))
 }
 
 fn review_brief(
-  criterion: ReviewCriterion,
-  node_id: String,
+  criterion: gunbc.roadmap.roadmap_review_criteria.ReviewCriterion,
+  node_id: gunbc.planning.piece.MintedIdentity,
   boundary: String,
   red_control: String,
   acceptance_command: String,
@@ -831,7 +804,7 @@ fn review_brief(
 ) -> String {
   join([
     "Review of node ", node_id, ", on one criterion.\n",
-    review_criterion_brief_text(c: criterion),
+    gunbc.roadmap.roadmap_review_criteria.review_criterion_brief_text(c: criterion),
     "Brief the worker was given (context, not the goal you judge): ", boundary, "\n",
     "What should go red if the change is wrong: ", red_control, "\n",
     "Acceptance command: ", acceptance_command, "\n",
@@ -844,7 +817,7 @@ fn review_brief(
 type ConformanceAnswer
   = Conforms { summary: String }
   | DivergesStated { reason: String }
-  | DivergesUnstated { reasons: List<ReviewReason> }
+  | DivergesUnstated { reasons: std.types.List<ReviewReason> }
 
 fn conformance_answer_verdict(a: ConformanceAnswer) -> HeadVerdict {
   match a {
@@ -854,10 +827,10 @@ fn conformance_answer_verdict(a: ConformanceAnswer) -> HeadVerdict {
   }
 }
 
-fn review_answer_instruction(a: ReviewAnswerAlgebra) -> String {
+fn review_answer_instruction(a: gunbc.design_argument.ReviewAnswerAlgebra) -> String {
   match a {
-    YesIsADefect => "Answer the criterion and only the criterion: approve means the answer to its question is no; request_changes means yes, with each reason naming the path and the tell.\n"
-    ConformanceThreeValued => "Answer the criterion and only the criterion, in one of three ways: the change conforms to the named homes (approve, summary saying which home it inhabits); it diverges and states its reason in the change itself (approve, summary quoting that reason); it diverges and states no reason (request_changes, each reason naming the path, the tell, and the home it should have inhabited).\n"
+    gunbc.design_argument.YesIsADefect => "Answer the criterion and only the criterion: approve means the answer to its question is no; request_changes means yes, with each reason naming the path and the tell.\n"
+    gunbc.design_argument.ConformanceThreeValued => "Answer the criterion and only the criterion, in one of three ways: the change conforms to the named homes (approve, summary saying which home it inhabits); it diverges and states its reason in the change itself (approve, summary quoting that reason); it diverges and states no reason (request_changes, each reason naming the path, the tell, and the home it should have inhabited).\n"
   }
 }
 

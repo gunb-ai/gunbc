@@ -1,0 +1,74 @@
+module test.claim.emitted_rust_path_one_rule_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data main_module: String = "main"
+data dotted_module: String = "v2.compiler.emit_rust"
+
+data emitted_closure_compile_host_source_path: String =
+  "src/v1/stage0/src/emitted_closure_compile_host.rs"
+data cssl_seed_linked_closure_assembly_source_path: String =
+  "src/v1/stage0/src/cssl_seed_linked_closure_assembly.rs"
+data emitter_source_path: String = "src/v1/05_emit_rust.dag"
+data local_dot_fold: String = ".replace('.', "
+
+fn planted_local_fold(name: String) -> String {
+  name |> split(delimiter: ".") |> join(separator: "_")
+}
+
+test fn the_one_rule_renames_main_and_folds_every_dotted_separator() -> Bool {
+  gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: main_module) == "main_mod"
+    && gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: dotted_module) == "v2_compiler_emit_rust"
+    && gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: "a.b.c") == "a_b_c"
+    && gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: "one") == "one"
+}
+
+test fn the_emitters_own_path_fn_composes_the_one_rule() -> Bool {
+  let emitter = extdeps.filesystem.filesystem_io.Filesystem.Read(path: emitter_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: emitter, pattern: "fn rust_module_emit_path(module_name: String) -> String {")
+    && std.algebra.string_contains(
+      s: emitter,
+      pattern: "concat(rust_source_root(), rust_module_emit_filename(module_name: module_name), rust_source_ext())"
+    )
+}
+
+test fn the_seed_linked_contract_driver_names_the_module_by_the_one_rule() -> Bool {
+  std.algebra.string_contains(
+    s: gunbc.instruments.self_host_curated_seed_linked_harness.cssl_contract_driver_main_source(
+      contract_module: main_module,
+      contract_function: "contract_holds",
+      pass_marker: "CSSL-OK"
+    ),
+    pattern: concat("v1_compiled::", concat(gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: main_module), "::"))
+  )
+}
+
+test fn a_planted_local_fold_is_not_the_one_rule_and_the_difference_is_main() -> Bool {
+  planted_local_fold(name: main_module) != gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: main_module)
+    && planted_local_fold(name: dotted_module) == gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: dotted_module)
+    && planted_local_fold(name: "a.b.c") == gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: "a.b.c")
+}
+
+test fn the_seed_hosts_ask_the_one_rule_and_carry_no_local_fold() -> Bool {
+  let host = extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: emitted_closure_compile_host_source_path,
+    expect: gunbc.output_policy.ExpectSuccess
+  ).content
+  let assembly = extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: cssl_seed_linked_closure_assembly_source_path,
+    expect: gunbc.output_policy.ExpectSuccess
+  ).content
+  std.algebra.string_contains(
+    s: host,
+    pattern: "use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;"
+  )
+    && std.algebra.string_contains(s: host, pattern: "rust_module_emit_filename(line.trim_start_matches(")
+    && std.algebra.string_contains(
+      s: assembly,
+      pattern: "use v1_compiler::gunbc_rust_emitted_edge::rust_module_emit_filename;"
+    )
+    && std.algebra.string_contains(s: assembly, pattern: "rust_module_emit_filename(qualified.to_string())")
+    && (std.algebra.string_contains(s: host, pattern: local_dot_fold) == false)
+    && (std.algebra.string_contains(s: assembly, pattern: local_dot_fold) == false)
+}

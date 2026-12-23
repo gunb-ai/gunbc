@@ -239,13 +239,6 @@ pub fn subject_digest_for_closure(sources: &[Rc<SourceFile>]) -> Hash {
     derive_subject_digest(&materials)
 }
 
-pub fn witness_work_subject_key(closure_subject_digest: &str, function: &str) -> Hash {
-    v1_rt::hash_combine(
-        v1_rt::atom_identity_hash(closure_subject_digest.to_string()),
-        v1_rt::atom_identity_hash(function.to_string()),
-    )
-}
-
 // --- census-reuse key (the v1 compiler reuse experiment) -------------------------------
 //
 // The existing `hash_combine` chain above is FNV-16-hex and is preserved byte-for-byte so the

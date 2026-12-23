@@ -1,438 +1,407 @@
 module test.claim.emit_copy_qualification_witness
 
-import std.measure { byte_size }
-import gunbc.emit_copy_qualification {
-  all_ownership_patterns, all_carrier_realizations, all_control_shapes, all_consumer_contracts,
-  all_input_size_bases, ruling_shape_assignments,
-  OwnershipPatternAxis, CarrierRealizationAxis, ControlShapeAxis,
-  full_case_roster, roster_denominator, applicable_case_count, row_is_applicable,
-  case_slug, case_applicability, derive_expectation, judge_alloc_growth, judge_case,
-  ownership_pattern_slug, carrier_realization_slug, control_shape_slug,
-  EmitCopyQualificationCaseId, ConsumedOnce, ByValueThenReused, LoopCarriedAccumulator,
-  OwnedStringCarrier, DeepCloningSequenceCarrier, CopyScalarControl, SharedRecordCarrier,
-  StraightLine, LoopRecursion, ConsumesByValue, BorrowsByRef,
-  ScalarUnitBasis, SizedCardinalityBasis,
-  CaseApplicable, CaseNotApplicable, CarrierUnrealizedInProductionEmission,
-  DerivedExpectation, ExpectationUnderivable,
-  ConstantAllocGrowth, LinearAllocGrowth, AllocObservationRow,
-  GrowthWithinExpectation, GrowthExceeds,
-  BehaviorAgreed, BehaviorDisagreed, BehaviorUnavailable,
-  NoRedundantCloneReported, RedundantCloneReported, StaticObservationUnavailable,
-  RuntimeRowsObserved, RuntimeObservationUnavailable,
-  Qualified, QualificationRefusedBehaviorMismatch, QualificationRefusedCaseNotExecutable,
-  QualificationRefusedCostOracleUnavailable, QualificationRefusedObservationUnavailable,
-  QualificationRefusedExcessCopy, QualificationRefusedRedundantClone,
-  CloneNecessary, CloneNecessityUnjudgeable,
-  StaticObservationDidNotRun, StaticObservationNonDiscriminating,
-  clone_lint_discrimination, LintDiscriminates, LintNonDiscriminating
-}
-import gunbc.emit_copy_qualification_fixture_gen {
-  CleanSubject, PlantCopiedAccumulator, DisconnectCounter, PlantHiddenDeepCopy,
-  PlantRedundantShareClone, PlantRedundantDeepClone,
-  fixture_module_text, runner_main_text, shard_case_rows, driver_module_text
-}
 
 test fn ecq_denominator_is_axis_product_holds() -> Bool {
-  let p = all_ownership_patterns |> count
-  let c = all_carrier_realizations |> count
-  let s = all_control_shapes |> count
-  let k = all_consumer_contracts |> count
-  let b = all_input_size_bases |> count
-  roster_denominator() == p * c * s * k * b
+  let p = gunbc.emit_copy_qualification.all_ownership_patterns |> count
+  let c = gunbc.emit_copy_qualification.all_carrier_realizations |> count
+  let s = gunbc.emit_copy_qualification.all_control_shapes |> count
+  let k = gunbc.emit_copy_qualification.all_consumer_contracts |> count
+  let b = gunbc.emit_copy_qualification.all_input_size_bases |> count
+  gunbc.emit_copy_qualification.roster_denominator() == p * c * s * k * b
 }
 
 test fn ecq_roster_partitions_exactly_holds() -> Bool {
-  let roster = full_case_roster()
-  let applicable = roster |> filter(r => row_is_applicable(r: r)) |> count
-  let inapplicable = roster |> filter(r => !row_is_applicable(r: r)) |> count
-  applicable + inapplicable == roster_denominator() && applicable == applicable_case_count()
+  let roster = gunbc.emit_copy_qualification.full_case_roster()
+  let applicable = roster |> filter(r => gunbc.emit_copy_qualification.row_is_applicable(r: r)) |> count
+  let inapplicable = roster |> filter(r => !gunbc.emit_copy_qualification.row_is_applicable(r: r)) |> count
+  applicable + inapplicable == gunbc.emit_copy_qualification.roster_denominator() && applicable == gunbc.emit_copy_qualification.applicable_case_count()
 }
 
 test fn ecq_case_identity_is_unique_holds() -> Bool {
-  let roster = full_case_roster()
-  let seen = roster |> fold(init: empty_map(), f: (acc, r) => map_insert(acc, case_slug(id: r.id), true))
+  let roster = gunbc.emit_copy_qualification.full_case_roster()
+  let seen = roster |> fold(init: empty_map(), f: (acc, r) => map_insert(acc, gunbc.emit_copy_qualification.case_slug(id: r.id), true))
   (map_keys(seen) |> count) == (roster |> count)
 }
 
 test fn ecq_population_is_nonempty_and_carries_both_arms_holds() -> Bool {
-  let roster = full_case_roster()
-  let applicable = roster |> filter(r => row_is_applicable(r: r)) |> count
-  let inapplicable = roster |> filter(r => !row_is_applicable(r: r)) |> count
+  let roster = gunbc.emit_copy_qualification.full_case_roster()
+  let applicable = roster |> filter(r => gunbc.emit_copy_qualification.row_is_applicable(r: r)) |> count
+  let inapplicable = roster |> filter(r => !gunbc.emit_copy_qualification.row_is_applicable(r: r)) |> count
   applicable > 0 && inapplicable > 0
 }
 
 test fn ecq_unrealized_carrier_column_fully_typed_holds() -> Bool {
-  let deep_rows = full_case_roster() |> filter(r => r.id.carrier_realization == DeepCloningSequenceCarrier)
+  let deep_rows = gunbc.emit_copy_qualification.full_case_roster() |> filter(r => r.id.carrier_realization == gunbc.emit_copy_qualification.DeepCloningSequenceCarrier)
   let typed = deep_rows |> all(r => match r.applicability {
-    CaseNotApplicable { reason: CarrierUnrealizedInProductionEmission } => true
+    gunbc.emit_copy_qualification.CaseNotApplicable { reason: gunbc.emit_copy_qualification.CarrierUnrealizedInProductionEmission } => true
     _ => false
   })
   (deep_rows |> count) > 0 && typed
 }
 
 test fn ecq_every_realized_carrier_has_applicable_cases_holds() -> Bool {
-  all_carrier_realizations
-    |> filter(c => c != DeepCloningSequenceCarrier)
-    |> all(c => (full_case_roster() |> filter(r => r.id.carrier_realization == c && row_is_applicable(r: r)) |> count) > 0)
+  gunbc.emit_copy_qualification.all_carrier_realizations
+    |> filter(c => c != gunbc.emit_copy_qualification.DeepCloningSequenceCarrier)
+    |> all(c => (gunbc.emit_copy_qualification.full_case_roster() |> filter(r => r.id.carrier_realization == c && gunbc.emit_copy_qualification.row_is_applicable(r: r)) |> count) > 0)
 }
 
 test fn ecq_ruling_shapes_count_holds() -> Bool {
-  (ruling_shape_assignments |> count) == 10
+  (gunbc.emit_copy_qualification.ruling_shape_assignments |> count) == 10
 }
 
 test fn ecq_ruling_shapes_unique_holds() -> Bool {
-  let seen = ruling_shape_assignments |> fold(init: empty_map(), f: (acc, a) => map_insert(acc, a.ruling_shape, true))
-  (map_keys(seen) |> count) == (ruling_shape_assignments |> count)
+  let seen = gunbc.emit_copy_qualification.ruling_shape_assignments |> fold(init: empty_map(), f: (acc, a) => map_insert(acc, a.ruling_shape, true))
+  (map_keys(seen) |> count) == (gunbc.emit_copy_qualification.ruling_shape_assignments |> count)
 }
 
 test fn ecq_ruling_shape_members_resolve_on_their_axis_holds() -> Bool {
-  ruling_shape_assignments |> all(a =>
+  gunbc.emit_copy_qualification.ruling_shape_assignments |> all(a =>
     match a.axis {
-      OwnershipPatternAxis =>
-        all_ownership_patterns |> any(p => ownership_pattern_slug(p: p) == a.member)
-      CarrierRealizationAxis =>
-        all_carrier_realizations |> any(c => carrier_realization_slug(c: c) == a.member)
-      ControlShapeAxis =>
-        all_control_shapes |> any(s => control_shape_slug(s: s) == a.member)
+      gunbc.emit_copy_qualification.OwnershipPatternAxis =>
+        gunbc.emit_copy_qualification.all_ownership_patterns |> any(p => gunbc.emit_copy_qualification.ownership_pattern_slug(p: p) == a.member)
+      gunbc.emit_copy_qualification.CarrierRealizationAxis =>
+        gunbc.emit_copy_qualification.all_carrier_realizations |> any(c => gunbc.emit_copy_qualification.carrier_realization_slug(c: c) == a.member)
+      gunbc.emit_copy_qualification.ControlShapeAxis =>
+        gunbc.emit_copy_qualification.all_control_shapes |> any(s => gunbc.emit_copy_qualification.control_shape_slug(s: s) == a.member)
       _ => false
     }
   )
 }
 
 test fn ecq_every_applicable_case_derives_expectation_holds() -> Bool {
-  full_case_roster()
-    |> filter(r => row_is_applicable(r: r))
-    |> all(r => match derive_expectation(id: r.id) {
-      DerivedExpectation { expected: _ } => true
-      ExpectationUnderivable { unresolved_fact: _ } => false
+  gunbc.emit_copy_qualification.full_case_roster()
+    |> filter(r => gunbc.emit_copy_qualification.row_is_applicable(r: r))
+    |> all(r => match gunbc.emit_copy_qualification.derive_expectation(id: r.id) {
+      gunbc.emit_copy_qualification.DerivedExpectation { expected: _ } => true
+      gunbc.emit_copy_qualification.ExpectationUnderivable { unresolved_fact: _ } => false
     })
 }
 
 test fn ecq_unrealized_carrier_expectation_refuses_holds() -> Bool {
-  let id = EmitCopyQualificationCaseId {
-    ownership_pattern: ConsumedOnce,
-    carrier_realization: DeepCloningSequenceCarrier,
-    control_shape: StraightLine,
-    consumer_contract: ConsumesByValue,
-    input_size_basis: SizedCardinalityBasis
+  let id = gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+    ownership_pattern: gunbc.emit_copy_qualification.ConsumedOnce,
+    carrier_realization: gunbc.emit_copy_qualification.DeepCloningSequenceCarrier,
+    control_shape: gunbc.emit_copy_qualification.StraightLine,
+    consumer_contract: gunbc.emit_copy_qualification.ConsumesByValue,
+    input_size_basis: gunbc.emit_copy_qualification.SizedCardinalityBasis
   }
-  match derive_expectation(id: id) {
-    ExpectationUnderivable { unresolved_fact: _ } => true
-    DerivedExpectation { expected: _ } => false
+  match gunbc.emit_copy_qualification.derive_expectation(id: id) {
+    gunbc.emit_copy_qualification.ExpectationUnderivable { unresolved_fact: _ } => true
+    gunbc.emit_copy_qualification.DerivedExpectation { expected: _ } => false
   }
 }
 
 test fn ecq_reuse_by_value_string_expects_one_deep_materialization_holds() -> Bool {
-  let id = EmitCopyQualificationCaseId {
-    ownership_pattern: ByValueThenReused,
-    carrier_realization: OwnedStringCarrier,
-    control_shape: StraightLine,
-    consumer_contract: ConsumesByValue,
-    input_size_basis: SizedCardinalityBasis
+  let id = gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+    ownership_pattern: gunbc.emit_copy_qualification.ByValueThenReused,
+    carrier_realization: gunbc.emit_copy_qualification.OwnedStringCarrier,
+    control_shape: gunbc.emit_copy_qualification.StraightLine,
+    consumer_contract: gunbc.emit_copy_qualification.ConsumesByValue,
+    input_size_basis: gunbc.emit_copy_qualification.SizedCardinalityBasis
   }
-  match derive_expectation(id: id) {
-    DerivedExpectation { expected: e } =>
+  match gunbc.emit_copy_qualification.derive_expectation(id: id) {
+    gunbc.emit_copy_qualification.DerivedExpectation { expected: e } =>
       e.whole_value_materializations == 1
-        && (match e.alloc_growth { LinearAllocGrowth => true, _ => false })
-    ExpectationUnderivable { unresolved_fact: _ } => false
+        && (match e.alloc_growth { gunbc.emit_copy_qualification.LinearAllocGrowth => true, _ => false })
+    gunbc.emit_copy_qualification.ExpectationUnderivable { unresolved_fact: _ } => false
   }
 }
 
 test fn ecq_consumed_once_scalar_expects_constant_zero_materializations_holds() -> Bool {
-  let id = EmitCopyQualificationCaseId {
-    ownership_pattern: ConsumedOnce,
-    carrier_realization: CopyScalarControl,
-    control_shape: StraightLine,
-    consumer_contract: ConsumesByValue,
-    input_size_basis: ScalarUnitBasis
+  let id = gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+    ownership_pattern: gunbc.emit_copy_qualification.ConsumedOnce,
+    carrier_realization: gunbc.emit_copy_qualification.CopyScalarControl,
+    control_shape: gunbc.emit_copy_qualification.StraightLine,
+    consumer_contract: gunbc.emit_copy_qualification.ConsumesByValue,
+    input_size_basis: gunbc.emit_copy_qualification.ScalarUnitBasis
   }
-  match derive_expectation(id: id) {
-    DerivedExpectation { expected: e } =>
+  match gunbc.emit_copy_qualification.derive_expectation(id: id) {
+    gunbc.emit_copy_qualification.DerivedExpectation { expected: e } =>
       e.whole_value_materializations == 0
-        && (match e.alloc_growth { ConstantAllocGrowth => true, _ => false })
-    ExpectationUnderivable { unresolved_fact: _ } => false
+        && (match e.alloc_growth { gunbc.emit_copy_qualification.ConstantAllocGrowth => true, _ => false })
+    gunbc.emit_copy_qualification.ExpectationUnderivable { unresolved_fact: _ } => false
   }
 }
 
 test fn ecq_accumulator_expectation_is_linear_holds() -> Bool {
-  let id = EmitCopyQualificationCaseId {
-    ownership_pattern: LoopCarriedAccumulator,
-    carrier_realization: OwnedStringCarrier,
-    control_shape: LoopRecursion,
-    consumer_contract: ConsumesByValue,
-    input_size_basis: SizedCardinalityBasis
+  let id = gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+    ownership_pattern: gunbc.emit_copy_qualification.LoopCarriedAccumulator,
+    carrier_realization: gunbc.emit_copy_qualification.OwnedStringCarrier,
+    control_shape: gunbc.emit_copy_qualification.LoopRecursion,
+    consumer_contract: gunbc.emit_copy_qualification.ConsumesByValue,
+    input_size_basis: gunbc.emit_copy_qualification.SizedCardinalityBasis
   }
-  match derive_expectation(id: id) {
-    DerivedExpectation { expected: e } =>
-      match e.alloc_growth { LinearAllocGrowth => true, _ => false }
-    ExpectationUnderivable { unresolved_fact: _ } => false
+  match gunbc.emit_copy_qualification.derive_expectation(id: id) {
+    gunbc.emit_copy_qualification.DerivedExpectation { expected: e } =>
+      match e.alloc_growth { gunbc.emit_copy_qualification.LinearAllocGrowth => true, _ => false }
+    gunbc.emit_copy_qualification.ExpectationUnderivable { unresolved_fact: _ } => false
   }
 }
 
-fn rows_constant() -> List<AllocObservationRow> {
+fn rows_constant() -> List<gunbc.emit_copy_qualification.AllocObservationRow> {
   [
-    AllocObservationRow { cardinality: 0, allocation_operations: 1, allocated_bytes: byte_size(count: 32) },
-    AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: byte_size(count: 32) },
-    AllocObservationRow { cardinality: 16, allocation_operations: 1, allocated_bytes: byte_size(count: 32) },
-    AllocObservationRow { cardinality: 64, allocation_operations: 1, allocated_bytes: byte_size(count: 32) }
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 0, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 32) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 32) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 16, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 32) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 64, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 32) }
   ]
 }
 
-fn rows_linear() -> List<AllocObservationRow> {
+fn rows_linear() -> List<gunbc.emit_copy_qualification.AllocObservationRow> {
   [
-    AllocObservationRow { cardinality: 0, allocation_operations: 0, allocated_bytes: byte_size(count: 0) },
-    AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: byte_size(count: 128) },
-    AllocObservationRow { cardinality: 16, allocation_operations: 2, allocated_bytes: byte_size(count: 512) },
-    AllocObservationRow { cardinality: 64, allocation_operations: 3, allocated_bytes: byte_size(count: 2048) }
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 0, allocation_operations: 0, allocated_bytes: std.measure.byte_size(count: 0) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 128) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 16, allocation_operations: 2, allocated_bytes: std.measure.byte_size(count: 512) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 64, allocation_operations: 3, allocated_bytes: std.measure.byte_size(count: 2048) }
   ]
 }
 
-fn rows_quadratic() -> List<AllocObservationRow> {
+fn rows_quadratic() -> List<gunbc.emit_copy_qualification.AllocObservationRow> {
   [
-    AllocObservationRow { cardinality: 0, allocation_operations: 0, allocated_bytes: byte_size(count: 0) },
-    AllocObservationRow { cardinality: 4, allocation_operations: 4, allocated_bytes: byte_size(count: 64) },
-    AllocObservationRow { cardinality: 16, allocation_operations: 16, allocated_bytes: byte_size(count: 1024) },
-    AllocObservationRow { cardinality: 64, allocation_operations: 64, allocated_bytes: byte_size(count: 16384) }
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 0, allocation_operations: 0, allocated_bytes: std.measure.byte_size(count: 0) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 4, allocation_operations: 4, allocated_bytes: std.measure.byte_size(count: 64) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 16, allocation_operations: 16, allocated_bytes: std.measure.byte_size(count: 1024) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 64, allocation_operations: 64, allocated_bytes: std.measure.byte_size(count: 16384) }
   ]
 }
 
 test fn ecq_growth_constant_accepts_flat_rows_holds() -> Bool {
-  match judge_alloc_growth(expected: ConstantAllocGrowth, rows: rows_constant()) {
-    GrowthWithinExpectation => true
-    GrowthExceeds { cardinality: _, observed_bytes: _, allowed_bytes: _ } => false
+  match gunbc.emit_copy_qualification.judge_alloc_growth(expected: gunbc.emit_copy_qualification.ConstantAllocGrowth, rows: rows_constant()) {
+    gunbc.emit_copy_qualification.GrowthWithinExpectation => true
+    gunbc.emit_copy_qualification.GrowthExceeds { cardinality: _, observed_bytes: _, allowed_bytes: _ } => false
   }
 }
 
 test fn ecq_growth_constant_refuses_growing_rows_holds() -> Bool {
-  match judge_alloc_growth(expected: ConstantAllocGrowth, rows: rows_linear()) {
-    GrowthExceeds { cardinality: n, observed_bytes: _, allowed_bytes: _ } => n == 16
-    GrowthWithinExpectation => false
+  match gunbc.emit_copy_qualification.judge_alloc_growth(expected: gunbc.emit_copy_qualification.ConstantAllocGrowth, rows: rows_linear()) {
+    gunbc.emit_copy_qualification.GrowthExceeds { cardinality: n, observed_bytes: _, allowed_bytes: _ } => n == 16
+    gunbc.emit_copy_qualification.GrowthWithinExpectation => false
   }
 }
 
-fn rows_plateau_with_zero_boundary() -> List<AllocObservationRow> {
+fn rows_plateau_with_zero_boundary() -> List<gunbc.emit_copy_qualification.AllocObservationRow> {
   [
-    AllocObservationRow { cardinality: 0, allocation_operations: 0, allocated_bytes: byte_size(count: 0) },
-    AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: byte_size(count: 24) },
-    AllocObservationRow { cardinality: 16, allocation_operations: 1, allocated_bytes: byte_size(count: 24) },
-    AllocObservationRow { cardinality: 64, allocation_operations: 1, allocated_bytes: byte_size(count: 24) }
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 0, allocation_operations: 0, allocated_bytes: std.measure.byte_size(count: 0) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 24) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 16, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 24) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 64, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 24) }
   ]
 }
 
 test fn ecq_growth_constant_accepts_zero_boundary_below_plateau_holds() -> Bool {
-  match judge_alloc_growth(expected: ConstantAllocGrowth, rows: rows_plateau_with_zero_boundary()) {
-    GrowthWithinExpectation => true
-    GrowthExceeds { cardinality: _, observed_bytes: _, allowed_bytes: _ } => false
+  match gunbc.emit_copy_qualification.judge_alloc_growth(expected: gunbc.emit_copy_qualification.ConstantAllocGrowth, rows: rows_plateau_with_zero_boundary()) {
+    gunbc.emit_copy_qualification.GrowthWithinExpectation => true
+    gunbc.emit_copy_qualification.GrowthExceeds { cardinality: _, observed_bytes: _, allowed_bytes: _ } => false
   }
 }
 
 test fn ecq_growth_constant_refuses_boundary_above_plateau_holds() -> Bool {
   let rows = [
-    AllocObservationRow { cardinality: 0, allocation_operations: 2, allocated_bytes: byte_size(count: 64) },
-    AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: byte_size(count: 24) },
-    AllocObservationRow { cardinality: 16, allocation_operations: 1, allocated_bytes: byte_size(count: 24) },
-    AllocObservationRow { cardinality: 64, allocation_operations: 1, allocated_bytes: byte_size(count: 24) }
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 0, allocation_operations: 2, allocated_bytes: std.measure.byte_size(count: 64) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 4, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 24) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 16, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 24) },
+    gunbc.emit_copy_qualification.AllocObservationRow { cardinality: 64, allocation_operations: 1, allocated_bytes: std.measure.byte_size(count: 24) }
   ]
-  match judge_alloc_growth(expected: ConstantAllocGrowth, rows: rows) {
-    GrowthExceeds { cardinality: n, observed_bytes: _, allowed_bytes: _ } => n == 0
-    GrowthWithinExpectation => false
+  match gunbc.emit_copy_qualification.judge_alloc_growth(expected: gunbc.emit_copy_qualification.ConstantAllocGrowth, rows: rows) {
+    gunbc.emit_copy_qualification.GrowthExceeds { cardinality: n, observed_bytes: _, allowed_bytes: _ } => n == 0
+    gunbc.emit_copy_qualification.GrowthWithinExpectation => false
   }
 }
 
 test fn ecq_growth_linear_accepts_linear_rows_holds() -> Bool {
-  match judge_alloc_growth(expected: LinearAllocGrowth, rows: rows_linear()) {
-    GrowthWithinExpectation => true
-    GrowthExceeds { cardinality: _, observed_bytes: _, allowed_bytes: _ } => false
+  match gunbc.emit_copy_qualification.judge_alloc_growth(expected: gunbc.emit_copy_qualification.LinearAllocGrowth, rows: rows_linear()) {
+    gunbc.emit_copy_qualification.GrowthWithinExpectation => true
+    gunbc.emit_copy_qualification.GrowthExceeds { cardinality: _, observed_bytes: _, allowed_bytes: _ } => false
   }
 }
 
 test fn ecq_growth_linear_refuses_quadratic_rows_holds() -> Bool {
-  match judge_alloc_growth(expected: LinearAllocGrowth, rows: rows_quadratic()) {
-    GrowthExceeds { cardinality: n, observed_bytes: _, allowed_bytes: _ } => n == 64
-    GrowthWithinExpectation => false
+  match gunbc.emit_copy_qualification.judge_alloc_growth(expected: gunbc.emit_copy_qualification.LinearAllocGrowth, rows: rows_quadratic()) {
+    gunbc.emit_copy_qualification.GrowthExceeds { cardinality: n, observed_bytes: _, allowed_bytes: _ } => n == 64
+    gunbc.emit_copy_qualification.GrowthWithinExpectation => false
   }
 }
 
-fn clean_case_id() -> EmitCopyQualificationCaseId {
-  EmitCopyQualificationCaseId {
-    ownership_pattern: ConsumedOnce,
-    carrier_realization: SharedRecordCarrier,
-    control_shape: StraightLine,
-    consumer_contract: ConsumesByValue,
-    input_size_basis: SizedCardinalityBasis
+fn clean_case_id() -> gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+  gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+    ownership_pattern: gunbc.emit_copy_qualification.ConsumedOnce,
+    carrier_realization: gunbc.emit_copy_qualification.SharedRecordCarrier,
+    control_shape: gunbc.emit_copy_qualification.StraightLine,
+    consumer_contract: gunbc.emit_copy_qualification.ConsumesByValue,
+    input_size_basis: gunbc.emit_copy_qualification.SizedCardinalityBasis
   }
 }
 
 test fn ecq_join_clean_qualifies_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: clean_case_id(),
-    behavior: BehaviorAgreed,
-    static_obs: NoRedundantCloneReported,
-    runtime_obs: RuntimeRowsObserved { rows: rows_constant() }
+    behavior: gunbc.emit_copy_qualification.BehaviorAgreed,
+    static_obs: gunbc.emit_copy_qualification.NoRedundantCloneReported,
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeRowsObserved { rows: rows_constant() }
   )
   match v {
-    Qualified { case: _, behavior_agreement: ba, clone_minimality: CloneNecessary, expected: _, observed_rows: _, lint_observation: _ } => ba
+    gunbc.emit_copy_qualification.Qualified { case: _, behavior_agreement: ba, clone_minimality: gunbc.emit_copy_qualification.CloneNecessary, expected: _, observed_rows: _, lint_observation: _ } => ba
     _ => false
   }
 }
 
 test fn ecq_join_behavior_mismatch_refuses_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: clean_case_id(),
-    behavior: BehaviorDisagreed { expected_line: "result=3", observed_line: "result=4" },
-    static_obs: NoRedundantCloneReported,
-    runtime_obs: RuntimeRowsObserved { rows: rows_constant() }
+    behavior: gunbc.emit_copy_qualification.BehaviorDisagreed { expected_line: "result=3", observed_line: "result=4" },
+    static_obs: gunbc.emit_copy_qualification.NoRedundantCloneReported,
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeRowsObserved { rows: rows_constant() }
   )
   match v {
-    QualificationRefusedBehaviorMismatch { case: _, expected_line: _, observed_line: _ } => true
+    gunbc.emit_copy_qualification.QualificationRefusedBehaviorMismatch { case: _, expected_line: _, observed_line: _ } => true
     _ => false
   }
 }
 
 test fn ecq_join_not_executable_refuses_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: clean_case_id(),
-    behavior: BehaviorUnavailable { phase: "cargo_build", detail: "fixture crate did not compile" },
-    static_obs: StaticObservationUnavailable { cause: "build refused before clippy" },
-    runtime_obs: RuntimeObservationUnavailable { cause: "runner never built" }
+    behavior: gunbc.emit_copy_qualification.BehaviorUnavailable { phase: "cargo_build", detail: "fixture crate did not compile" },
+    static_obs: gunbc.emit_copy_qualification.StaticObservationUnavailable { cause: "build refused before clippy" },
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeObservationUnavailable { cause: "runner never built" }
   )
   match v {
-    QualificationRefusedCaseNotExecutable { case: _, phase: p, detail: _ } => p == "cargo_build"
+    gunbc.emit_copy_qualification.QualificationRefusedCaseNotExecutable { case: _, phase: p, detail: _ } => p == "cargo_build"
     _ => false
   }
 }
 
 test fn ecq_join_cost_oracle_unavailable_refuses_holds() -> Bool {
-  let id = EmitCopyQualificationCaseId {
-    ownership_pattern: ConsumedOnce,
-    carrier_realization: DeepCloningSequenceCarrier,
-    control_shape: StraightLine,
-    consumer_contract: ConsumesByValue,
-    input_size_basis: SizedCardinalityBasis
+  let id = gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+    ownership_pattern: gunbc.emit_copy_qualification.ConsumedOnce,
+    carrier_realization: gunbc.emit_copy_qualification.DeepCloningSequenceCarrier,
+    control_shape: gunbc.emit_copy_qualification.StraightLine,
+    consumer_contract: gunbc.emit_copy_qualification.ConsumesByValue,
+    input_size_basis: gunbc.emit_copy_qualification.SizedCardinalityBasis
   }
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: id,
-    behavior: BehaviorAgreed,
-    static_obs: NoRedundantCloneReported,
-    runtime_obs: RuntimeRowsObserved { rows: rows_constant() }
+    behavior: gunbc.emit_copy_qualification.BehaviorAgreed,
+    static_obs: gunbc.emit_copy_qualification.NoRedundantCloneReported,
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeRowsObserved { rows: rows_constant() }
   )
   match v {
-    QualificationRefusedCostOracleUnavailable { case: _, unresolved_fact: _ } => true
+    gunbc.emit_copy_qualification.QualificationRefusedCostOracleUnavailable { case: _, unresolved_fact: _ } => true
     _ => false
   }
 }
 
 test fn ecq_join_observation_unavailable_refuses_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: clean_case_id(),
-    behavior: BehaviorAgreed,
-    static_obs: NoRedundantCloneReported,
-    runtime_obs: RuntimeObservationUnavailable { cause: "counter=disconnected" }
+    behavior: gunbc.emit_copy_qualification.BehaviorAgreed,
+    static_obs: gunbc.emit_copy_qualification.NoRedundantCloneReported,
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeObservationUnavailable { cause: "counter=disconnected" }
   )
   match v {
-    QualificationRefusedObservationUnavailable { case: _, cause: c } => c == "counter=disconnected"
+    gunbc.emit_copy_qualification.QualificationRefusedObservationUnavailable { case: _, cause: c } => c == "counter=disconnected"
     _ => false
   }
 }
 
 test fn ecq_join_excess_copy_refuses_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: clean_case_id(),
-    behavior: BehaviorAgreed,
-    static_obs: NoRedundantCloneReported,
-    runtime_obs: RuntimeRowsObserved { rows: rows_linear() }
+    behavior: gunbc.emit_copy_qualification.BehaviorAgreed,
+    static_obs: gunbc.emit_copy_qualification.NoRedundantCloneReported,
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeRowsObserved { rows: rows_linear() }
   )
   match v {
-    QualificationRefusedExcessCopy { case: _, cardinality: _, observed_bytes: _, allowed_bytes: _ } => true
+    gunbc.emit_copy_qualification.QualificationRefusedExcessCopy { case: _, cardinality: _, observed_bytes: _, allowed_bytes: _ } => true
     _ => false
   }
 }
 
 test fn ecq_join_redundant_clone_refuses_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: clean_case_id(),
-    behavior: BehaviorAgreed,
-    static_obs: RedundantCloneReported { lint: "clippy::redundant_clone", emitted_item: "ecq_subject_x", line: 12, message: "redundant clone" },
-    runtime_obs: RuntimeRowsObserved { rows: rows_constant() }
+    behavior: gunbc.emit_copy_qualification.BehaviorAgreed,
+    static_obs: gunbc.emit_copy_qualification.RedundantCloneReported { lint: "clippy::redundant_clone", emitted_item: "ecq_subject_x", line: 12, message: "redundant clone" },
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeRowsObserved { rows: rows_constant() }
   )
   match v {
-    QualificationRefusedRedundantClone { case: _, lint: l, emitted_item: item, line: n } => l == "clippy::redundant_clone" && item == "ecq_subject_x" && n == 12
+    gunbc.emit_copy_qualification.QualificationRefusedRedundantClone { case: _, lint: l, emitted_item: item, line: n } => l == "clippy::redundant_clone" && item == "ecq_subject_x" && n == 12
     _ => false
   }
 }
 
 test fn ecq_join_static_unavailable_is_unjudgeable_not_refusal_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: clean_case_id(),
-    behavior: BehaviorAgreed,
-    static_obs: StaticObservationUnavailable { cause: "clippy did not run" },
-    runtime_obs: RuntimeRowsObserved { rows: rows_constant() }
+    behavior: gunbc.emit_copy_qualification.BehaviorAgreed,
+    static_obs: gunbc.emit_copy_qualification.StaticObservationUnavailable { cause: "clippy did not run" },
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeRowsObserved { rows: rows_constant() }
   )
   match v {
-    Qualified { case: _, behavior_agreement: _, clone_minimality: CloneNecessityUnjudgeable { ground: StaticObservationDidNotRun { cause: c } }, expected: _, observed_rows: _, lint_observation: _ } =>
+    gunbc.emit_copy_qualification.Qualified { case: _, behavior_agreement: _, clone_minimality: gunbc.emit_copy_qualification.CloneNecessityUnjudgeable { ground: gunbc.emit_copy_qualification.StaticObservationDidNotRun { cause: c } }, expected: _, observed_rows: _, lint_observation: _ } =>
       c == "clippy did not run"
     _ => false
   }
 }
 
-fn copy_scalar_case_id() -> EmitCopyQualificationCaseId {
-  EmitCopyQualificationCaseId {
-    ownership_pattern: ConsumedOnce,
-    carrier_realization: CopyScalarControl,
-    control_shape: StraightLine,
-    consumer_contract: ConsumesByValue,
-    input_size_basis: ScalarUnitBasis
+fn copy_scalar_case_id() -> gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+  gunbc.emit_copy_qualification.EmitCopyQualificationCaseId {
+    ownership_pattern: gunbc.emit_copy_qualification.ConsumedOnce,
+    carrier_realization: gunbc.emit_copy_qualification.CopyScalarControl,
+    control_shape: gunbc.emit_copy_qualification.StraightLine,
+    consumer_contract: gunbc.emit_copy_qualification.ConsumesByValue,
+    input_size_basis: gunbc.emit_copy_qualification.ScalarUnitBasis
   }
 }
 
 test fn ecq_clean_lint_on_copy_carrier_is_unjudgeable_not_necessary_holds() -> Bool {
-  let v = judge_case(
+  let v = gunbc.emit_copy_qualification.judge_case(
     id: copy_scalar_case_id(),
-    behavior: BehaviorAgreed,
-    static_obs: NoRedundantCloneReported,
-    runtime_obs: RuntimeRowsObserved { rows: rows_constant() }
+    behavior: gunbc.emit_copy_qualification.BehaviorAgreed,
+    static_obs: gunbc.emit_copy_qualification.NoRedundantCloneReported,
+    runtime_obs: gunbc.emit_copy_qualification.RuntimeRowsObserved { rows: rows_constant() }
   )
   match v {
-    Qualified { case: _, behavior_agreement: _, clone_minimality: CloneNecessityUnjudgeable { ground: StaticObservationNonDiscriminating { reason: r } }, expected: _, observed_rows: _, lint_observation: _ } =>
+    gunbc.emit_copy_qualification.Qualified { case: _, behavior_agreement: _, clone_minimality: gunbc.emit_copy_qualification.CloneNecessityUnjudgeable { ground: gunbc.emit_copy_qualification.StaticObservationNonDiscriminating { reason: r } }, expected: _, observed_rows: _, lint_observation: _ } =>
       (split(s: r, delimiter: "Copy-eligible") |> count) > 1
     _ => false
   }
 }
 
 test fn ecq_lint_discrimination_splits_the_carriers_holds() -> Bool {
-  let non = all_carrier_realizations |> filter(c =>
-    match clone_lint_discrimination(c: c) {
-      LintNonDiscriminating { reason: _ } => true
-      LintDiscriminates => false
+  let non = gunbc.emit_copy_qualification.all_carrier_realizations |> filter(c =>
+    match gunbc.emit_copy_qualification.clone_lint_discrimination(c: c) {
+      gunbc.emit_copy_qualification.LintNonDiscriminating { reason: _ } => true
+      gunbc.emit_copy_qualification.LintDiscriminates => false
     })
-  let disc = all_carrier_realizations |> filter(c =>
-    match clone_lint_discrimination(c: c) {
-      LintDiscriminates => true
-      LintNonDiscriminating { reason: _ } => false
+  let disc = gunbc.emit_copy_qualification.all_carrier_realizations |> filter(c =>
+    match gunbc.emit_copy_qualification.clone_lint_discrimination(c: c) {
+      gunbc.emit_copy_qualification.LintDiscriminates => true
+      gunbc.emit_copy_qualification.LintNonDiscriminating { reason: _ } => false
     })
   (non |> count) > 0 && (disc |> count) > 0
-    && (non |> count) + (disc |> count) == (all_carrier_realizations |> count)
-    && (non |> filter(c => c == CopyScalarControl) |> count) == 1
-    && (disc |> filter(c => c == SharedRecordCarrier) |> count) == 1
+    && (non |> count) + (disc |> count) == (gunbc.emit_copy_qualification.all_carrier_realizations |> count)
+    && (non |> filter(c => c == gunbc.emit_copy_qualification.CopyScalarControl) |> count) == 1
+    && (disc |> filter(c => c == gunbc.emit_copy_qualification.SharedRecordCarrier) |> count) == 1
 }
 
 test fn ecq_copied_accumulator_mutant_changes_fixture_holds() -> Bool {
-  fixture_module_text(c: OwnedStringCarrier, mutant: CleanSubject)
-    != fixture_module_text(c: OwnedStringCarrier, mutant: PlantCopiedAccumulator)
+  gunbc.emit_copy_qualification_fixture_gen.fixture_module_text(c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.CleanSubject)
+    != gunbc.emit_copy_qualification_fixture_gen.fixture_module_text(c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.PlantCopiedAccumulator)
 }
 
 test fn ecq_disconnect_counter_mutant_removes_allocator_registration_holds() -> Bool {
-  let clean = runner_main_text(module_path: "fixture::m", c: OwnedStringCarrier, mutant: CleanSubject)
-  let cut = runner_main_text(module_path: "fixture::m", c: OwnedStringCarrier, mutant: DisconnectCounter)
+  let clean = gunbc.emit_copy_qualification_fixture_gen.runner_main_text(module_path: "fixture::m", c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.CleanSubject)
+  let cut = gunbc.emit_copy_qualification_fixture_gen.runner_main_text(module_path: "fixture::m", c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.DisconnectCounter)
   string_contains_marker(haystack: clean, marker: "#[global_allocator]")
     && !string_contains_marker(haystack: cut, marker: "#[global_allocator]")
 }
 
 test fn ecq_runner_mutants_touch_the_runner_text_holds() -> Bool {
-  let clean = runner_main_text(module_path: "fixture::m", c: OwnedStringCarrier, mutant: CleanSubject)
-  let hidden = runner_main_text(module_path: "fixture::m", c: OwnedStringCarrier, mutant: PlantHiddenDeepCopy)
-  let share = runner_main_text(module_path: "fixture::m", c: OwnedStringCarrier, mutant: PlantRedundantShareClone)
-  let deep = runner_main_text(module_path: "fixture::m", c: OwnedStringCarrier, mutant: PlantRedundantDeepClone)
+  let clean = gunbc.emit_copy_qualification_fixture_gen.runner_main_text(module_path: "fixture::m", c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.CleanSubject)
+  let hidden = gunbc.emit_copy_qualification_fixture_gen.runner_main_text(module_path: "fixture::m", c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.PlantHiddenDeepCopy)
+  let share = gunbc.emit_copy_qualification_fixture_gen.runner_main_text(module_path: "fixture::m", c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.PlantRedundantShareClone)
+  let deep = gunbc.emit_copy_qualification_fixture_gen.runner_main_text(module_path: "fixture::m", c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.PlantRedundantDeepClone)
   clean != hidden && clean != share && clean != deep
     && string_contains_marker(haystack: hidden, marker: ".chars().collect()")
     && string_contains_marker(haystack: share, marker: "ecq_sink(planted.clone())")
@@ -440,16 +409,16 @@ test fn ecq_runner_mutants_touch_the_runner_text_holds() -> Bool {
 }
 
 test fn ecq_hidden_deep_copy_wrapper_skips_loop_cases_holds() -> Bool {
-  let hidden = runner_main_text(module_path: "fixture::m", c: OwnedStringCarrier, mutant: PlantHiddenDeepCopy)
+  let hidden = gunbc.emit_copy_qualification_fixture_gen.runner_main_text(module_path: "fixture::m", c: gunbc.emit_copy_qualification.OwnedStringCarrier, mutant: gunbc.emit_copy_qualification_fixture_gen.PlantHiddenDeepCopy)
   string_contains_marker(haystack: hidden, marker: ".chars().collect()")
     && string_contains_marker(haystack: hidden, marker: "loop_recursion__by_value__sized(input)")
 }
 
 test fn ecq_shard_driver_names_every_shard_case_holds() -> Bool {
-  let rows = shard_case_rows(carrier: OwnedStringCarrier)
-  let text = driver_module_text(c: OwnedStringCarrier)
+  let rows = gunbc.emit_copy_qualification_fixture_gen.shard_case_rows(carrier: gunbc.emit_copy_qualification.OwnedStringCarrier)
+  let text = gunbc.emit_copy_qualification_fixture_gen.driver_module_text(c: gunbc.emit_copy_qualification.OwnedStringCarrier)
   (rows |> count) > 0
-    && rows |> all(r => string_contains_marker(haystack: text, marker: concat("case=", case_slug(id: r.id))))
+    && rows |> all(r => string_contains_marker(haystack: text, marker: concat("case=", gunbc.emit_copy_qualification.case_slug(id: r.id))))
 }
 
 fn string_contains_marker(haystack: String, marker: String) -> Bool {

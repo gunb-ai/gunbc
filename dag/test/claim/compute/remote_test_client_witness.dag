@@ -1,84 +1,47 @@
 module test.claim.compute.remote_test_client_witness
 
-import test.fixture.machine_identity { fixture_handle, SyntheticSrvProbe }
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.retry_law { RetryHintNone }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.compute.test_selection { ClaimModuleMatch, TestSelectionMade, TestSelectionRefused, SelectionAllDeclined, WitnessDeclined, DeclinedCostDebt }
-import gunbc.compute.work_provider_local { ProvideFresh, HostRecordWritten }
-import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteClaimModule, RemoteRunClaims, RemoteCompileEntry, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildOperation, RemoteBuildAnswered,
-  remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation, remote_build_claim_module_operation,
-}
-import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, remote_build_claims_operand_limit,
-  remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
-import gunbc.target_invocation { ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged, ClaimHeld }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
-import gunbc.compute.remote_build_client {
-  RemoteTestRequest, RemoteTestSend, RemoteTestNotSent, remote_test_request_of, remote_test_claim_modules, RemoteTestTooBigForMemory, RemoteTestNotRun,
-  RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildRun, remote_test_receipt_json,
-  RemoteBuildDriven, remote_build_request_result_of_driven, remote_build_no_capacity_wait,
-  RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_exit_reason,
-  remote_test_exit_status, RemoteBuildNotSent, remote_build_operator_cli_dispatch,
-  RemoteTestRounds, RemoteTestRound, RemoteTestModuleReading, remote_test_rounds, remote_test_not_sent_rounds,
-  RemoteTestPacking, RemoteTestPacked, RemoteTestModuleOverOperandBound, remote_test_packs, RemoteTestClaim, remote_test_claim_json,
-}
-import gunbc.target_invocation { invocation_exit_status }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.compute.restricted_compile_serve {
-  RestrictedClaimRunMember, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer, RestrictedClaimModuleResult,
-  RestrictedClaimRunCutShort, RestrictedClaimRunCutShortUnread, RestrictedClaimModuleDecided, RestrictedUnitEnding,
-  RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers,
-  restricted_claim_run_outcomes, restricted_claim_module_labels, restricted_compile_claims_document, restricted_compile_claims_ending, restricted_compile_failed_answer_text,
-  restricted_unit_ending_refusal,
-}
-import gunbc.compute.work_request { WorkRefusedByInfrastructure, WorkInfrastructureRefusal, ClaimModuleNotRun, work_outcome_wire_unresolved }
-import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line }
-import std.algebra { string_contains, skip, take_prefix }
-import std.process { ExitSuccess, ExitFailure }
 
-fn w_selected(path: String, stem: String, planned: List<String>) -> ClaimModuleMatch {
-  ClaimModuleMatch { path: path, module_path: concat("test.claim.", stem), planned: planned, declined: [] }
+fn w_selected(path: String, stem: String, planned: std.types.List<String>) -> gunbc.compute.test_selection.ClaimModuleMatch {
+  gunbc.compute.test_selection.ClaimModuleMatch { path: path, module_path: concat("test.claim.", stem), planned: planned, declined: [] }
 }
 
-fn w_two_modules() -> List<ClaimModuleMatch> {
+fn w_two_modules() -> std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> {
   [w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f", "g"]), w_selected(path: "dag/test/claim/b_witness.dag", stem: "b_witness", planned: ["h"])]
 }
 
-fn w_three_modules() -> List<ClaimModuleMatch> {
+fn w_three_modules() -> std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> {
   concat(w_two_modules(), [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
 }
 
 test fn a_selection_planning_no_claim_is_not_sent_and_says_why() -> Bool {
-  let declined = TestSelectionRefused { cause: SelectionAllDeclined {
+  let declined = gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionAllDeclined {
     pattern: "//test/claim/long_witness:all", long_home: 0, fixture_home: 0, cost_debt: 1, declined: ["test.claim.long_witness.slow: cost debt roster"],
   } }
-  match remote_test_request_of(selection: declined) {
-    RemoteTestSend { modules: _, packs: _ } => false
-    RemoteTestNotSent { step, detail } =>
-      step == "selection" && string_contains(s: detail, pattern: "all-declined: ") && string_contains(s: detail, pattern: "1 by the cost-debt roster")
-        && remote_test_exit_status(run: remote_test_not_sent_rounds(step: step, detail: detail)) == 2
+  match gunbc.compute.remote_build_client.remote_test_request_of(selection: declined) {
+    gunbc.compute.remote_build_client.RemoteTestSend { modules: _, packs: _ } => false
+    gunbc.compute.remote_build_client.RemoteTestNotSent { step, detail } =>
+      step == "selection" && std.algebra.string_contains(s: detail, pattern: "all-declined: ") && std.algebra.string_contains(s: detail, pattern: "1 by the cost-debt roster")
+        && gunbc.compute.remote_build_client.remote_test_exit_status(run: gunbc.compute.remote_build_client.remote_test_not_sent_rounds(step: step, detail: detail)) == 2
   }
-    && match remote_test_request_of(selection: TestSelectionMade { modules: [
+    && match gunbc.compute.remote_build_client.remote_test_request_of(selection: (gunbc.compute.test_selection.TestSelectionMade { modules: [
       w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f"]),
-      ClaimModuleMatch { path: "dag/test/claim/b_witness.dag", module_path: "test.claim.b_witness", planned: [], declined: [WitnessDeclined { function: "slow", policy: DeclinedCostDebt }] },
-    ] }) {
-      RemoteTestSend { modules, packs: _ } => map(modules, m => m.entry as String) == ["dag/test/claim/a_witness.dag"]
-      RemoteTestNotSent { step: _, detail: _ } => false
+      (gunbc.compute.test_selection.ClaimModuleMatch { path: "dag/test/claim/b_witness.dag", module_path: "test.claim.b_witness", planned: [], declined: [(gunbc.compute.test_selection.WitnessDeclined { function: "slow", policy: gunbc.compute.test_selection.DeclinedCostDebt })] }),
+    ] })) {
+      gunbc.compute.remote_build_client.RemoteTestSend { modules, packs: _ } => map(modules, m => m.entry as String) == ["dag/test/claim/a_witness.dag"]
+      gunbc.compute.remote_build_client.RemoteTestNotSent { step: _, detail: _ } => false
     }
 }
 
-fn w_operation_tail(operation: RemoteBuildOperation, n: Int) -> List<String> {
-  match git_object_id_from_untagged_hex(hex: "89abcdef0123456789abcdef0123456789abcdef") {
-    Absent => []
-    Present { value: commit } => match remote_build_source_ref(id: "probe.1") {
-      Absent => []
-      Present { value: source } => {
-        let words = remote_build_request_words(r: RemoteBuildWork { commit: commit, source: source, isolation: remote_build_shared_os_isolation, operation: operation })
-        match remote_build_restricted_words_refusal(words: words) {
-          Present { value: _ } => []
-          Absent => words |> skip(n: count(words) - n)
+fn w_operation_tail(operation: gunbc.compute.remote_build.RemoteBuildOperation, n: Int) -> std.types.List<String> {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "89abcdef0123456789abcdef0123456789abcdef") {
+    std.optional.Absent => []
+    std.optional.Present { value: commit } => match gunbc.compute.remote_build.remote_build_source_ref(id: "probe.1") {
+      std.optional.Absent => []
+      std.optional.Present { value: source } => {
+        let words = gunbc.compute.remote_build.remote_build_request_words(r: gunbc.compute.remote_build.RemoteBuildWork { commit: commit, source: source, isolation: gunbc.compute.remote_build.remote_build_shared_os_isolation, operation: operation })
+        match gunbc.compute.remote_build_wire.remote_build_restricted_words_refusal(words: words) {
+          std.optional.Present { value: _ } => []
+          std.optional.Absent => words |> skip(n: count(words) - n)
         }
       }
     }
@@ -86,57 +49,57 @@ fn w_operation_tail(operation: RemoteBuildOperation, n: Int) -> List<String> {
 }
 
 test fn two_small_modules_travel_in_one_request() -> Bool {
-  match remote_test_request_of(selection: TestSelectionMade { modules: w_two_modules() }) {
-    RemoteTestNotSent { step: _, detail: _ } => false
-    RemoteTestSend { modules: _, packs } =>
+  match gunbc.compute.remote_build_client.remote_test_request_of(selection: (gunbc.compute.test_selection.TestSelectionMade { modules: w_two_modules() })) {
+    gunbc.compute.remote_build_client.RemoteTestNotSent { step: _, detail: _ } => false
+    gunbc.compute.remote_build_client.RemoteTestSend { modules: _, packs } =>
       count(packs) == 1
         && match packs |> first {
-          Present { value: p } => w_operation_tail(operation: RemoteRunClaims { modules: p }, n: 6) == ["claims", "dag/test/claim/a_witness.dag", "f", "g", "dag/test/claim/b_witness.dag", "h"]
-          Absent => false
+          std.optional.Present { value: p } => w_operation_tail(operation: gunbc.compute.remote_build.RemoteRunClaims { modules: p }, n: 6) == ["claims", "dag/test/claim/a_witness.dag", "f", "g", "dag/test/claim/b_witness.dag", "h"]
+          std.optional.Absent => false
         }
   }
 }
 
-data w_seventeen: List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"]
+data w_seventeen: std.types.List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"]
 
-fn w_function_names(n: Int) -> List<String> {
-  let none_yet: List<String> = []
-  take_prefix(fold(w_seventeen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_seventeen, y => concat(concat("f", x), y))) }), n)
+fn w_function_names(n: Int) -> std.types.List<String> {
+  let none_yet: std.types.List<String> = []
+  std.algebra.take_prefix(fold(w_seventeen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_seventeen, y => concat(concat("f", x), y))) }), n)
 }
 
-fn w_sized(stem: String, functions: Int) -> RemoteClaimModule {
-  RemoteClaimModule { entry: join(["dag/test/claim/", stem, ".dag"], "") as FilePath, functions: map(w_function_names(n: functions), f => f as NonEmptyStr) }
+fn w_sized(stem: String, functions: Int) -> gunbc.compute.remote_build.RemoteClaimModule {
+  gunbc.compute.remote_build.RemoteClaimModule { entry: join(["dag/test/claim/", stem, ".dag"], "") as std.types.FilePath, functions: map(w_function_names(n: functions), f => f as std.types.NonEmptyStr) }
 }
 
-fn w_pack_entries(p: RemoteTestPacking) -> List<List<String>> {
+fn w_pack_entries(p: gunbc.compute.remote_build_client.RemoteTestPacking) -> std.types.List<std.types.List<String>> {
   match p {
-    RemoteTestPacked { packs } => map(packs, pk => map(pk, m => m.entry as String))
-    RemoteTestModuleOverOperandBound { entry: _, operands: _ } => []
+    gunbc.compute.remote_build_client.RemoteTestPacked { packs } => map(packs, pk => map(pk, m => m.entry as String))
+    gunbc.compute.remote_build_client.RemoteTestModuleOverOperandBound { entry: _, operands: _ } => []
   }
 }
 
 test fn packing_is_first_fit_over_whole_modules_and_refuses_a_module_over_the_bound() -> Bool {
-  let big = w_sized(stem: "big_witness", functions: remote_build_claims_operand_limit - 101)
+  let big = w_sized(stem: "big_witness", functions: gunbc.compute.remote_build_wire.remote_build_claims_operand_limit - 101)
   let mid = w_sized(stem: "mid_witness", functions: 100)
   let small = w_sized(stem: "small_witness", functions: 50)
-  let edge = w_sized(stem: "edge_witness", functions: remote_build_claims_operand_limit - 1)
-  let over = w_sized(stem: "over_witness", functions: remote_build_claims_operand_limit)
-  w_pack_entries(p: remote_test_packs(modules: [big, mid, small])) == [["dag/test/claim/big_witness.dag", "dag/test/claim/small_witness.dag"], ["dag/test/claim/mid_witness.dag"]]
-    && w_pack_entries(p: remote_test_packs(modules: [edge])) == [["dag/test/claim/edge_witness.dag"]]
-    && match remote_test_packs(modules: [small, over]) {
-      RemoteTestModuleOverOperandBound { entry, operands } => entry == "dag/test/claim/over_witness.dag" && operands == remote_build_claims_operand_limit + 1
-      RemoteTestPacked { packs: _ } => false
+  let edge = w_sized(stem: "edge_witness", functions: gunbc.compute.remote_build_wire.remote_build_claims_operand_limit - 1)
+  let over = w_sized(stem: "over_witness", functions: gunbc.compute.remote_build_wire.remote_build_claims_operand_limit)
+  w_pack_entries(p: gunbc.compute.remote_build_client.remote_test_packs(modules: [big, mid, small])) == [["dag/test/claim/big_witness.dag", "dag/test/claim/small_witness.dag"], ["dag/test/claim/mid_witness.dag"]]
+    && w_pack_entries(p: gunbc.compute.remote_build_client.remote_test_packs(modules: [edge])) == [["dag/test/claim/edge_witness.dag"]]
+    && match gunbc.compute.remote_build_client.remote_test_packs(modules: [small, over]) {
+      gunbc.compute.remote_build_client.RemoteTestModuleOverOperandBound { entry, operands } => entry == "dag/test/claim/over_witness.dag" && operands == gunbc.compute.remote_build_wire.remote_build_claims_operand_limit + 1
+      gunbc.compute.remote_build_client.RemoteTestPacked { packs: _ } => false
     }
 }
 
-fn w_member_of(m: RemoteClaimModule) -> List<RestrictedClaimRunMember> {
-  match restricted_claim_module_labels(claim_module: m) {
-    Absent => []
-    Present { value: labels } => [RestrictedClaimRunMember { entry: m.entry as String, op: remote_build_claim_module_operation(claim_module: m), identity: concat("identity-", m.entry as String), labels: labels }]
+fn w_member_of(m: gunbc.compute.remote_build.RemoteClaimModule) -> std.types.List<gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember> {
+  match gunbc.compute.restricted_compile_serve.restricted_claim_module_labels(claim_module: m) {
+    std.optional.Absent => []
+    std.optional.Present { value: labels } => [gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember { entry: m.entry as String, op: gunbc.compute.remote_build.remote_build_claim_module_operation(claim_module: m), identity: concat("identity-", m.entry as String), labels: labels }]
   }
 }
 
-fn w_module_lines(m: RestrictedClaimRunMember, failed: List<String>, unobserved: List<String>, over_budget: List<String>, unjudged: List<String>) -> List<String> {
+fn w_module_lines(m: gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember, failed: std.types.List<String>, unobserved: std.types.List<String>, over_budget: std.types.List<String>, unjudged: std.types.List<String>) -> std.types.List<String> {
   map(m.labels, l => if any(failed, f => f == l) { concat(l, " DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1") }
     else if any(unobserved, u => u == l) { concat(l, " UNOBSERVED outcome=HostEffectRefused eval_steps=3 cpu_ms=1") }
     else if any(over_budget, o => o == l) { concat(l, " HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks") }
@@ -144,188 +107,214 @@ fn w_module_lines(m: RestrictedClaimRunMember, failed: List<String>, unobserved:
     else { concat(l, " HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") })
 }
 
-fn w_ending(service_result: String, exit_code: String, exit_status: String) -> RestrictedUnitEnding? {
-  match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
-    RestrictedUnitEndingUnread { reason: _ } => none
-    RestrictedUnitEndingRead { ending } => Present { value: ending }
+fn w_module_status(m: gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember, failed: std.types.List<String>, unobserved: std.types.List<String>) -> Int {
+  if any(m.labels, l => any(unobserved, u => u == l)) { 2 } else if any(m.labels, l => any(failed, f => f == l)) { 1 } else { 0 }
+}
+
+fn w_recorded(labels: std.types.List<String>, status: Int) -> String {
+  join(concat(
+    if status == 0 { [] as std.types.List<String> } else { [concat("Command exited with non-zero status ", to_string(value: status))] },
+    [gunbc.compute.restricted_compile_units.restricted_compile_claim_recorded_line(labels: labels), "\tMaximum resident set size (kbytes): 4200000", concat("\tExit status: ", to_string(value: status))],
+  ), "\n")
+}
+
+fn w_ending(service_result: String, exit_code: String, exit_status: String) -> gunbc.compute.restricted_compile_serve.RestrictedUnitEnding? {
+  match gunbc.compute.restricted_compile_serve.restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingUnread { reason: _ } => none
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingRead { ending } => std.optional.Present { value: ending }
   }
 }
 
-fn w_refused(m: RestrictedClaimRunMember, cause: WorkInfrastructureRefusal) -> RestrictedClaimModuleResult {
-  let outcome = WorkRefusedByInfrastructure { identity: m.identity, cause: cause }
-  RestrictedClaimModuleResult { entry: m.entry, result: ProvideFresh { outcome: outcome, document: work_outcome_wire_unresolved(o: outcome, op: m.op), host_record: HostRecordWritten }, verdicts: [], consumption: "" }
+fn w_refused(m: gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember, cause: gunbc.compute.work_request.WorkInfrastructureRefusal) -> gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
+  let outcome = gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: m.identity, cause: cause }
+  gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult { entry: m.entry, result: gunbc.compute.work_provider_local.ProvideFresh { outcome: outcome, document: gunbc.compute.work_request.work_outcome_wire_unresolved(o: outcome, op: m.op), host_record: gunbc.compute.work_provider_local.HostRecordWritten }, verdicts: [], consumption: "" }
 }
 
-fn w_decided(d: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
-  RestrictedClaimModuleResult { entry: d.member.entry, result: ProvideFresh { outcome: d.outcome, document: work_outcome_wire_unresolved(o: d.outcome, op: d.member.op), host_record: HostRecordWritten }, verdicts: d.verdicts, consumption: "" }
+fn w_decided(d: gunbc.compute.restricted_compile_serve.RestrictedClaimModuleDecided) -> gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
+  gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult { entry: d.member.entry, result: gunbc.compute.work_provider_local.ProvideFresh { outcome: d.outcome, document: gunbc.compute.work_request.work_outcome_wire_unresolved(o: d.outcome, op: d.member.op), host_record: gunbc.compute.work_provider_local.HostRecordWritten }, verdicts: d.verdicts, consumption: "" }
 }
 
-fn w_answer_of(results: List<RestrictedClaimModuleResult>, body: String) -> RemoteBuildHostAnswer? {
-  match restricted_compile_claims_document(modules: results) {
-    Absent => none
-    Present { value: document } => match restricted_compile_claims_ending(modules: results) {
-      ServeServed => Present { value: HostServed { receipt: document } }
-      ServeWorkEndedUnsuccessfully => Present { value: HostWorkFailed { receipt: restricted_compile_failed_answer_text(document: document, output: body) } }
+fn w_answer_of(results: std.types.List<gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult>, body: String) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_claims_document(modules: results) {
+    std.optional.Absent => none
+    std.optional.Present { value: document } => match gunbc.compute.restricted_compile_serve.restricted_compile_claims_ending(modules: results) {
+      gunbc.compute.remote_build_wire.ServeServed => std.optional.Present { value: gunbc.compute.remote_build.HostServed { receipt: document } }
+      gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully => std.optional.Present { value: gunbc.compute.remote_build.HostWorkFailed { receipt: gunbc.compute.restricted_compile_serve.restricted_compile_failed_answer_text(document: document, output: body) } }
       _ => none
     }
   }
 }
 
 type WRan {
-  members: List<RestrictedClaimRunMember>
+  members: std.types.List<gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember>
   stopped: Bool
 }
 
-fn w_serve(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteBuildHostAnswer? {
+fn w_serve(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, kill: String?, failed: std.types.List<String>, unobserved: std.types.List<String>) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
   w_serve_judged(asked: asked, kill: kill, failed: failed, unobserved: unobserved, over_budget: [], unjudged: [])
 }
 
-fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>, over_budget: List<String>, unjudged: List<String>) -> RemoteBuildHostAnswer? {
+fn w_serve_judged(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, kill: String?, failed: std.types.List<String>, unobserved: std.types.List<String>, over_budget: std.types.List<String>, unjudged: std.types.List<String>) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
+  w_serve_stopped(asked: asked, kill: kill, kill_result: "oom-kill", failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged)
+}
+
+fn w_serve_stopped(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, kill: String?, kill_result: String, failed: std.types.List<String>, unobserved: std.types.List<String>, over_budget: std.types.List<String>, unjudged: std.types.List<String>) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
   let members = flat_map(asked, m => w_member_of(m: m))
-  let killed_entry = match kill { Present { value: k } => k  Absent => "" }
+  let killed_entry = match kill { std.optional.Present { value: k } => k  std.optional.Absent => "" }
   let ran = fold(members, init: WRan { members: [], stopped: false }, f: (acc, m) => if acc.stopped { acc } else { WRan { members: append(acc.members, items: [m]), stopped: m.entry == killed_entry } }).members
-  let lines = flat_map(ran, m => concat([restricted_compile_claim_trace_line(labels: m.labels)], if m.entry == killed_entry { [] } else { w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged) }))
+  let lines = flat_map(ran, m => concat([gunbc.compute.restricted_compile_units.restricted_compile_claim_trace_line(labels: m.labels)], if m.entry == killed_entry { [] } else { append(w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged), items: [w_recorded(labels: m.labels, status: w_module_status(m: m, failed: failed, unobserved: unobserved))]) }))
   let body = join(concat(["   Compiling v1-compiler v0.1.0"], lines), "\n")
   let all_held = count(failed) == 0 && count(unobserved) == 0
   let ending = if any(members, m => m.entry == killed_entry) {
-    w_ending(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL")
+    w_ending(service_result: kill_result, exit_code: "killed", exit_status: "KILL")
   } else {
     if all_held { w_ending(service_result: "success", exit_code: "exited", exit_status: "0") } else { w_ending(service_result: "exit-code", exit_code: "exited", exit_status: "123") }
   }
   match ending {
-    Absent => none
-    Present { value: e } => match restricted_claim_run_outcomes(members: members, body: body, ending: e) {
-      RestrictedClaimRunDecided { modules } => w_answer_of(results: map(modules, d => w_decided(d: d)), body: body)
-      RestrictedClaimRunCutShort { finished, killed, not_run } => w_answer_of(
-        results: concat(map(finished, d => w_decided(d: d)), concat([w_refused(m: killed, cause: restricted_unit_ending_refusal(ending: e, op: killed.op, limits: restricted_compile_limit_maximums()))], map(not_run, m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })))),
+    std.optional.Absent => none
+    std.optional.Present { value: e } => match members |> filter(m => m.entry == killed_entry) |> first {
+      std.optional.Absent => match gunbc.compute.restricted_compile_serve.restricted_claim_run_outcomes(members: members, body: body, ending: e) {
+        gunbc.compute.restricted_compile_serve.RestrictedClaimRunDecided { modules } => w_answer_of(results: map(modules, d => w_decided(d: d)), body: body)
+        _ => none
+      }
+      std.optional.Present { value: killed } => w_answer_of(
+        results: concat(
+          map(ran |> filter(m => m.entry != killed_entry), m => w_held_as_the_host_decides(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged)),
+          concat([w_refused(m: killed, cause: gunbc.compute.restricted_compile_serve.restricted_unit_ending_refusal(ending: e, op: killed.op, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), time: gunbc.compute.restricted_compile_serve.RestrictedUnitTimeGrant { per_command_seconds: 932, elapsed_upper_seconds: std.optional.Present { value: 1292 } }, peak: gunbc.compute.work_request.UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" }))],
+            map(members |> filter(m => !any(ran, r => r.entry == m.entry)), m => w_refused(m: m, cause: gunbc.compute.work_request.ClaimModuleNotRun { killed_entry: killed.entry })))),
         body: body,
       )
-      _ => none
     }
   }
 }
 
-fn w_result_of(op: RemoteBuildOperation, answer: RemoteBuildHostAnswer?) -> List<RemoteBuildRequestResult> {
+fn w_held_as_the_host_decides(m: gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember, failed: std.types.List<String>, unobserved: std.types.List<String>, over_budget: std.types.List<String>, unjudged: std.types.List<String>) -> gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
+  w_decided(d: gunbc.compute.restricted_compile_serve.restricted_claim_module_decided(member: m, located: gunbc.compute.restricted_compile_serve.restricted_claim_located_verdicts(body: join(w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged), "\n"))))
+}
+
+fn w_result_of(op: gunbc.compute.remote_build.RemoteBuildOperation, answer: gunbc.compute.remote_build.RemoteBuildHostAnswer?) -> std.types.List<gunbc.compute.remote_build_client.RemoteBuildRequestResult> {
   match answer {
-    Absent => []
-    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: fixture_handle(key: SyntheticSrvProbe), answer: a }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })]
+    std.optional.Absent => []
+    std.optional.Present { value: a } => [gunbc.compute.remote_build_client.remote_build_request_result_of_driven(operation: op, driven: gunbc.compute.remote_build_client.RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildAnswered { host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvProbe), answer: a }, passed: [], deliveries: [], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() })]
   }
 }
 
-fn w_ran(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
-  RemoteBuildRan { commit: "c", snapshot: "s", source_ref: "r", results: results }
+fn w_ran(results: std.types.List<gunbc.compute.remote_build_client.RemoteBuildRequestResult>) -> gunbc.compute.remote_build_client.RemoteBuildRun {
+  gunbc.compute.remote_build_client.RemoteBuildRan { commit: "c", snapshot: "s", source_ref: "r", results: results }
 }
 
-fn w_op_modules(op: RemoteBuildOperation) -> List<RemoteClaimModule> {
-  match op { RemoteRunClaims { modules } => modules  RemoteCompileEntry { entry: _ } => [] }
+fn w_op_modules(op: gunbc.compute.remote_build.RemoteBuildOperation) -> std.types.List<gunbc.compute.remote_build.RemoteClaimModule> {
+  match op { gunbc.compute.remote_build.RemoteRunClaims { modules } => modules  gunbc.compute.remote_build.RemoteCompileEntry { entry: _ } => []  gunbc.compute.remote_build.RemoteRunDeclared { row: _ } => [] }
 }
 
-fn w_rounds(selections: List<ClaimModuleMatch>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteTestRounds {
-  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: kill, failed: failed, unobserved: unobserved)))))
+fn w_rounds(selections: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>, kill: String?, failed: std.types.List<String>, unobserved: std.types.List<String>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: kill, failed: failed, unobserved: unobserved)))))
 }
 
-fn w_over_budget_rounds(selections: List<ClaimModuleMatch>, over_budget: List<String>) -> RemoteTestRounds {
+fn w_over_budget_rounds(selections: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>, over_budget: std.types.List<String>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
   w_judged_rounds(selections: selections, failed: [], unobserved: [], over_budget: over_budget, unjudged: [])
 }
 
-fn w_judged_rounds(selections: List<ClaimModuleMatch>, failed: List<String>, unobserved: List<String>, over_budget: List<String>, unjudged: List<String>) -> RemoteTestRounds {
-  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_judged(asked: w_op_modules(op: op), kill: none, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged)))))
+fn w_judged_rounds(selections: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>, failed: std.types.List<String>, unobserved: std.types.List<String>, over_budget: std.types.List<String>, unjudged: std.types.List<String>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_judged(asked: w_op_modules(op: op), kill: none, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged)))))
 }
 
-fn w_reading_word(r: RemoteTestReading) -> String {
+fn w_reading_word(r: gunbc.compute.remote_build_client.RemoteTestReading) -> String {
   match r {
-    RemoteTestClaimsRead { claims } => concat("claims:", to_string(value: count(claims)))
-    RemoteTestTooBigForMemory { entry: _, cause: _ } => "too-big"
-    RemoteTestNotRun { entry: _, killed } => concat("not-run-after:", killed)
-    RemoteTestNoReading { detail } => concat("no-result:", detail)
+    gunbc.compute.remote_build_client.RemoteTestClaimsRead { claims } => concat("claims:", to_string(value: count(claims)))
+    gunbc.compute.remote_build_client.RemoteTestTooBigForMemory { entry: _, cause: _ } => "too-big"
+    gunbc.compute.remote_build_client.RemoteTestOverTimeGrant { entry: _, cause: _ } => "over-time"
+    gunbc.compute.remote_build_client.RemoteTestNotRun { entry: _, killed } => concat("not-run-after:", killed)
+    gunbc.compute.remote_build_client.RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause: _ } => concat("refused:", refusal)
+    gunbc.compute.remote_build_client.RemoteTestNoReading { detail } => concat("no-result:", detail)
   }
 }
 
-fn w_modules_words(run: RemoteTestRounds) -> List<String> {
+fn w_modules_words(run: gunbc.compute.remote_build_client.RemoteTestRounds) -> std.types.List<String> {
   map(run.modules, m => concat(concat(m.entry, " "), w_reading_word(r: m.reading)))
 }
 
-fn w_round_entries(run: RemoteTestRounds) -> List<List<List<String>>> {
+fn w_round_entries(run: gunbc.compute.remote_build_client.RemoteTestRounds) -> std.types.List<std.types.List<std.types.List<String>>> {
   map(run.rounds, r => map(r.packs, p => map(p, m => m.entry as String)))
 }
 
 test fn every_claim_held_reads_as_exit_0() -> Bool {
   let run = w_rounds(selections: w_two_modules(), kill: none, failed: [], unobserved: [])
-  remote_test_exit_status(run: run) == 0 && count(run.rounds) == 1
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 0 && count(run.rounds) == 1
     && w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
 }
 
 test fn a_claim_that_did_not_hold_reads_as_exit_1_and_unobserved_as_2() -> Bool {
   let failed = w_rounds(selections: w_two_modules(), kill: none, failed: ["//test/claim/a_witness:g"], unobserved: [])
   let unobserved = w_rounds(selections: w_two_modules(), kill: none, failed: [], unobserved: ["//test/claim/b_witness:h"])
-  remote_test_exit_status(run: failed) == 1 && w_modules_words(run: failed) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
-    && remote_test_exit_status(run: unobserved) == 2
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: failed) == 1 && w_modules_words(run: failed) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: unobserved) == 2
 }
 
-fn w_read_claim(run: RemoteTestRounds, label: String) -> List<RemoteTestClaim> {
-  flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims } => claims |> filter(c => c.label == label)  _ => [] as List<RemoteTestClaim> })
+fn w_read_claim(run: gunbc.compute.remote_build_client.RemoteTestRounds, label: String) -> std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim> {
+  flat_map(run.modules, m => match m.reading { gunbc.compute.remote_build_client.RemoteTestClaimsRead { claims } => claims |> filter(c => c.label == label)  _ => [] as std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim> })
 }
 
-fn w_receipt(run: RemoteTestRounds) -> String {
-  serialize_json(v: remote_test_receipt_json(run: run))
+fn w_receipt(run: gunbc.compute.remote_build_client.RemoteTestRounds) -> String {
+  extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: run))
 }
 
-fn w_summary(run: RemoteTestRounds) -> String {
-  match remote_test_exit_reason(run: run, receipt_path: "r.json", document: "{}").split(sep: "\n") |> first {
-    Present { value: line } => line
-    Absent => ""
+fn w_summary(run: gunbc.compute.remote_build_client.RemoteTestRounds) -> String {
+  match gunbc.compute.remote_build_client.remote_test_exit_reason(run: run, receipt_path: "r.json", document: "{}").split(sep: "\n") |> first {
+    std.optional.Present { value: line } => line
+    std.optional.Absent => ""
   }
 }
 
 test fn a_held_claim_over_its_eval_step_budget_reads_as_exit_1_named_over_budget() -> Bool {
   let over = w_over_budget_rounds(selections: w_two_modules(), over_budget: ["//test/claim/a_witness:g"])
-  remote_test_exit_status(run: over) == 1
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: over) == 1
     && w_modules_words(run: over) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
     && count(w_read_claim(run: over, label: "//test/claim/a_witness:g")) == 1
     && match w_read_claim(run: over, label: "//test/claim/a_witness:g") |> first {
-      Present { value: c } => c.verdict == ClaimHeld
-        && match c.eval_step_standing { Present { value: s } => match s { ClaimEvalStepsBlocked { eval_steps, budget_steps } => eval_steps == 300 && budget_steps == 100  _ => false }  Absent => false }
-        && string_contains(s: serialize_json(v: remote_test_claim_json(c: c)), pattern: "\"verdict\": \"HELD\", \"eval_step_standing\": \"blocks\", \"eval_steps\": 300, \"eval_step_budget\": 100")
-      Absent => false
+      std.optional.Present { value: c } => c.verdict == gunbc.target_invocation.ClaimHeld
+        && match c.eval_step_standing { std.optional.Present { value: s } => match s { gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps, budget_steps } => eval_steps == 300 && budget_steps == 100  _ => false }  std.optional.Absent => false }
+        && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_claim_json(c: c)), pattern: "\"verdict\": \"HELD\", \"eval_step_standing\": \"blocks\", \"eval_steps\": 300, \"eval_step_budget\": 100")
+      std.optional.Absent => false
     }
-    && string_contains(s: w_receipt(run: over), pattern: "\"outcome\": \"OVER-EVAL-STEP-BUDGET\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [{\"label\": \"//test/claim/a_witness:g\", \"eval_steps\": 300, \"eval_step_budget\": 100}], \"eval_steps_unjudged\": [], \"modules_without_reading\": [], \"exit\": \"1\"")
-    && w_summary(run: over) == "gunbc remote test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
-    && remote_test_exit_status(run: w_over_budget_rounds(selections: w_two_modules(), over_budget: [])) == 0
+    && std.algebra.string_contains(s: w_receipt(run: over), pattern: "\"outcome\": \"OVER-EVAL-STEP-BUDGET\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [{\"label\": \"//test/claim/a_witness:g\", \"eval_steps\": 300, \"eval_step_budget\": 100}], \"eval_steps_unjudged\": [], \"modules_without_reading\": [], \"exit\": \"1\"")
+    && w_summary(run: over) == "gunbc test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: w_over_budget_rounds(selections: w_two_modules(), over_budget: [])) == 0
 }
 
 test fn a_claim_that_did_not_hold_outranks_one_over_its_budget() -> Bool {
   let both = w_judged_rounds(selections: w_two_modules(), failed: ["//test/claim/a_witness:f"], unobserved: [], over_budget: ["//test/claim/a_witness:g"], unjudged: [])
   let failed = w_judged_rounds(selections: w_two_modules(), failed: ["//test/claim/a_witness:f"], unobserved: [], over_budget: [], unjudged: [])
-  remote_test_exit_status(run: both) == 1
-    && w_summary(run: both) == "gunbc remote test: DID-NOT-HOLD (exit 1) -- 3 claims: 2 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
-    && remote_test_exit_status(run: failed) == 1
-    && string_contains(s: w_receipt(run: failed), pattern: "\"outcome\": \"DID-NOT-HOLD\", \"verdicts\": {\"HELD\": 2, \"DID-NOT-HOLD\": 1, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], ")
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: both) == 1
+    && w_summary(run: both) == "gunbc test: DID-NOT-HOLD (exit 1) -- 3 claims: 2 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: failed) == 1
+    && std.algebra.string_contains(s: w_receipt(run: failed), pattern: "\"outcome\": \"DID-NOT-HOLD\", \"verdicts\": {\"HELD\": 2, \"DID-NOT-HOLD\": 1, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], ")
 }
 
 test fn an_over_budget_claim_outranks_an_unobserved_one() -> Bool {
   let run = w_judged_rounds(selections: w_two_modules(), failed: [], unobserved: ["//test/claim/b_witness:h"], over_budget: ["//test/claim/a_witness:g"], unjudged: [])
-  remote_test_exit_status(run: run) == 1
-    && w_summary(run: run) == "gunbc remote test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 2 HELD, 0 DID-NOT-HOLD, 1 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 1
+    && w_summary(run: run) == "gunbc test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 2 HELD, 0 DID-NOT-HOLD, 1 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
 }
 
 test fn a_held_claim_the_build_did_not_judge_reads_as_exit_2_unobserved() -> Bool {
   let run = w_judged_rounds(selections: w_two_modules(), failed: [], unobserved: [], over_budget: [], unjudged: ["//test/claim/a_witness:g"])
-  remote_test_exit_status(run: run) == 2
-    && string_contains(s: w_receipt(run: run), pattern: "\"outcome\": \"UNOBSERVED\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], \"eval_steps_unjudged\": [\"//test/claim/a_witness:g\"], ")
-    && w_summary(run: run) == "gunbc remote test: UNOBSERVED (exit 2) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; eval steps unjudged: //test/claim/a_witness:g; receipt r.json"
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 2
+    && std.algebra.string_contains(s: w_receipt(run: run), pattern: "\"outcome\": \"UNOBSERVED\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], \"eval_steps_unjudged\": [\"//test/claim/a_witness:g\"], ")
+    && w_summary(run: run) == "gunbc test: UNOBSERVED (exit 2) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; eval steps unjudged: //test/claim/a_witness:g; receipt r.json"
 }
 
 fn w_standing_read(document: String) -> String {
-  match parse_json_document(s: document) {
-    JsonDocumentUnreadable { gap: _ } => "unparsed"
-    JsonDocumentParsed { value } => match remote_build_claim_standing_of(claim: value) {
-      RemoteBuildClaimStandingMalformed => "malformed"
-      RemoteBuildClaimStandingOf { standing } => match standing {
-        Absent => "none"
-        Present { value: s } => match s {
-          ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
-          ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
-          ClaimEvalStepsUnjudged => "unjudged"
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => "unparsed"
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => match gunbc.compute.remote_build_wire.remote_build_claim_standing_of(claim: value) {
+      gunbc.compute.remote_build_wire.RemoteBuildClaimStandingMalformed => "malformed"
+      gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => match standing {
+        std.optional.Absent => "none"
+        std.optional.Present { value: s } => match s {
+          gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+          gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+          gunbc.target_invocation.ClaimEvalStepsUnjudged => "unjudged"
         }
       }
     }
@@ -341,30 +330,39 @@ test fn a_claims_standing_is_read_only_in_its_one_shape() -> Bool {
     && w_standing_read(document: "{\"eval_step_standing\":7}") == "malformed"
 }
 
+fn w_b_then_c() -> std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> {
+  [w_selected(path: "dag/test/claim/b_witness.dag", stem: "b_witness", planned: ["h"]), w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])]
+}
+
 test fn a_module_killed_at_the_memory_limit_reads_as_too_big_for_the_builds_memory() -> Bool {
-  let run = w_rounds(selections: w_three_modules(), kill: Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
-  let receipt = serialize_json(v: remote_test_receipt_json(run: run))
-  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag too-big", "dag/test/claim/c_witness.dag claims:1"]
-    && w_round_entries(run: run) == [[["dag/test/claim/a_witness.dag", "dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
-    && remote_test_exit_status(run: run) == 2
-    && string_contains(s: receipt, pattern: "too_big_for_the_builds_memory") && string_contains(s: receipt, pattern: "not_run_after")
+  let run = w_rounds(selections: w_two_modules(), kill: std.optional.Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
+  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag too-big"]
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 2
     && match run.modules |> skip(n: 1) |> first {
-      Present { value: m } => match m.reading { RemoteTestTooBigForMemory { entry: _, cause } => string_contains(s: cause, pattern: "OOM-killed at its memory grant")  _ => false }
-      Absent => false
+      std.optional.Present { value: m } => match m.reading { gunbc.compute.remote_build_client.RemoteTestTooBigForMemory { entry: _, cause } => std.algebra.string_contains(s: cause, pattern: "OOM-killed (its manager ended it with result oom-kill)")  _ => false }
+      std.optional.Absent => false
     }
 }
 
-fn w_kill_first_rounds(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
-  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
+test fn the_module_after_one_killed_at_the_memory_limit_is_asked_again_and_the_receipt_names_both() -> Bool {
+  let run = w_rounds(selections: w_b_then_c(), kill: std.optional.Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: run))
+  w_modules_words(run: run) == ["dag/test/claim/b_witness.dag too-big", "dag/test/claim/c_witness.dag claims:1"]
+    && w_round_entries(run: run) == [[["dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
+    && std.algebra.string_contains(s: receipt, pattern: "too_big_for_the_builds_memory") && std.algebra.string_contains(s: receipt, pattern: "not_run_after")
+}
+
+fn w_kill_first_rounds(selections: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
     let asked = w_op_modules(op: op)
-    w_result_of(op: op, answer: w_serve(asked: asked, kill: match asked |> first { Present { value: m } => Present { value: m.entry as String }  Absent => none }, failed: [], unobserved: []))
+    w_result_of(op: op, answer: w_serve(asked: asked, kill: match asked |> first { std.optional.Present { value: m } => std.optional.Present { value: m.entry as String }  std.optional.Absent => none }, failed: [], unobserved: []))
   })))
 }
 
-fn w_never_started_rounds(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
-  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
+fn w_never_started_rounds(selections: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
     let members = flat_map(w_op_modules(op: op), m => w_member_of(m: m))
-    w_result_of(op: op, answer: w_answer_of(results: map(members, m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: "dag/test/claim/elsewhere.dag" })), body: ""))
+    w_result_of(op: op, answer: w_answer_of(results: map(members, m => w_refused(m: m, cause: gunbc.compute.work_request.ClaimModuleNotRun { killed_entry: "dag/test/claim/elsewhere.dag" })), body: ""))
   })))
 }
 
@@ -377,29 +375,82 @@ test fn the_rounds_terminate_and_never_ask_a_killed_module_again() -> Bool {
     [["dag/test/claim/c_witness.dag"]],
   ]
     && w_modules_words(run: worst) == ["dag/test/claim/a_witness.dag too-big", "dag/test/claim/b_witness.dag too-big", "dag/test/claim/c_witness.dag too-big"]
-    && remote_test_exit_status(run: worst) == 2
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: worst) == 2
     && count(lying.rounds) == 1
-    && all(lying.modules, m => match m.reading { RemoteTestNoReading { detail } => string_contains(s: detail, pattern: "no single module killed")  _ => false })
+    && all(lying.modules, m => match m.reading { gunbc.compute.remote_build_client.RemoteTestNoReading { detail } => std.algebra.string_contains(s: detail, pattern: "no single module stopped at a grant")  _ => false })
 }
 
 test fn an_answer_that_disagrees_or_answers_another_request_is_no_result() -> Bool {
-  let asked = remote_test_claim_modules(selections: w_two_modules())
-  let disagreeing = remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: match w_serve(asked: w_op_modules(op: op), kill: none, failed: ["//test/claim/a_witness:g"], unobserved: []) {
-    Present { value: HostWorkFailed { receipt } } => Present { value: HostServed { receipt: receipt } }
+  let asked = gunbc.compute.remote_build_client.remote_test_claim_modules(selections: w_two_modules())
+  let disagreeing = gunbc.compute.remote_build_client.remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: match w_serve(asked: w_op_modules(op: op), kill: none, failed: ["//test/claim/a_witness:g"], unobserved: []) {
+    std.optional.Present { value: gunbc.compute.remote_build.HostWorkFailed { receipt } } => std.optional.Present { value: gunbc.compute.remote_build.HostServed { receipt: receipt } }
     _ => none
   }))))
-  let other_request = remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: asked |> skip(n: 1), kill: none, failed: [], unobserved: [])))))
-  let capacity = remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: Present { value: HostCapacityFull { detail: "every build slot is taken", retry: RetryHintNone } }))))
-  remote_test_exit_status(run: disagreeing) == 2 && count(disagreeing.rounds) == 1
-    && remote_test_exit_status(run: other_request) == 2
-    && remote_test_exit_status(run: capacity) == 2
+  let other_request = gunbc.compute.remote_build_client.remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: asked |> skip(n: 1), kill: none, failed: [], unobserved: [])))))
+  let capacity = gunbc.compute.remote_build_client.remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: std.optional.Present { value: gunbc.compute.remote_build.HostCapacityFull { detail: "every build slot is taken", retry: std.retry_law.RetryHintNone } }))))
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: disagreeing) == 2 && count(disagreeing.rounds) == 1
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: other_request) == 2
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: capacity) == 2
 }
 
 test fn the_remote_verb_routes_test_to_the_remote_test() -> Bool {
   let nowhere = "/nonexistent.remote-test-client-witness"
-  match remote_build_operator_cli_dispatch(operation: "test", target: "not a pattern", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "") {
-    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote test: the pattern is refused")
-    ExitFailure { code: _, reason: _ } => false
-    ExitSuccess => false
+  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", target: "not a pattern", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "") {
+    std.process.ExitFailure { code: 2, reason: r } => std.algebra.string_contains(s: r, pattern: "gunbc test: the pattern is refused")
+    std.process.ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => false
   }
+}
+
+fn w_time_rounds(selections: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_stopped(asked: w_op_modules(op: op), kill: std.optional.Present { value: "dag/test/claim/b_witness.dag" }, kill_result: "timeout", failed: [], unobserved: [], over_budget: [], unjudged: [])))))
+}
+
+test fn the_module_after_one_stopped_at_the_time_grant_is_asked_again_and_the_receipt_names_the_grant() -> Bool {
+  let run = w_time_rounds(selections: w_b_then_c())
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: run))
+  w_modules_words(run: run) == ["dag/test/claim/b_witness.dag over-time", "dag/test/claim/c_witness.dag claims:1"]
+    && w_round_entries(run: run) == [[["dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
+    && std.algebra.string_contains(s: receipt, pattern: "over_the_builds_time_grant") && !std.algebra.string_contains(s: receipt, pattern: "too_big_for_the_builds_memory") && std.algebra.string_contains(s: receipt, pattern: "not_run_after")
+}
+
+test fn a_module_stopped_at_the_time_grant_reads_as_over_the_builds_time_grant() -> Bool {
+  let run = w_time_rounds(selections: w_two_modules())
+  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag over-time"]
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 2
+    && match run.modules |> skip(n: 1) |> first {
+      std.optional.Present { value: m } => match m.reading { gunbc.compute.remote_build_client.RemoteTestOverTimeGrant { entry: _, cause } => std.algebra.string_contains(s: cause, pattern: "stopped at its time grant") && std.algebra.string_contains(s: cause, pattern: "932 s")  _ => false }
+      std.optional.Absent => false
+    }
+}
+
+fn w_terminations_output() -> String {
+  "gunbc test: //test/claim/c_witness:k refused: dag/test/claim/c_witness.dag:2:1: name 'k_input' not found in scope"
+}
+
+fn w_terminations_result(m: gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember) -> gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
+  if m.entry == "dag/test/claim/a_witness.dag" { w_held_as_the_host_decides(m: m, failed: [], unobserved: [], over_budget: [], unjudged: []) }
+  else if m.entry == "dag/test/claim/b_witness.dag" { w_held_as_the_host_decides(m: m, failed: ["//test/claim/b_witness:h"], unobserved: [], over_budget: [], unjudged: []) }
+  else { w_refused(m: m, cause: gunbc.compute.work_request.ClaimModuleMadeNoObservation { entry: m.entry, exit_status: 2, output: w_terminations_output() }) }
+}
+
+fn w_terminations_run(selections: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_answer_of(results: map(flat_map(w_op_modules(op: op), m => w_member_of(m: m)), m => w_terminations_result(m: m)), body: w_terminations_output())))))
+}
+
+test fn the_three_terminations_of_gunbc_test_arrive_at_the_client_distinctly() -> Bool {
+  let run = w_terminations_run(selections: w_three_modules())
+  let c_cause = match run.modules |> skip(n: 2) |> first {
+    std.optional.Present { value: m } => match m.reading { gunbc.compute.remote_build_client.RemoteTestModuleRefusedByTheHost { entry: _, refusal: _, cause } => cause  _ => "" }
+    std.optional.Absent => ""
+  }
+  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1", "dag/test/claim/c_witness.dag refused:claim-module-made-no-observation"]
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 1 && count(run.rounds) == 1
+    && std.algebra.string_contains(s: c_cause, pattern: "name 'k_input' not found in scope") && std.algebra.string_contains(s: c_cause, pattern: "gunbc test exited 2")
+    && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: run)), pattern: "\"refused_by_the_host\"")
+}
+
+test fn a_module_that_made_no_observation_alone_reads_as_exit_2() -> Bool {
+  let alone = w_terminations_run(selections: [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
+  w_modules_words(run: alone) == ["dag/test/claim/c_witness.dag refused:claim-module-made-no-observation"] && gunbc.compute.remote_build_client.remote_test_exit_status(run: alone) == 2
 }

@@ -1,104 +1,88 @@
 module test.claim.observed_host_identity_witness
 
-import std.types { String, Bool, Int }
-import std.optional { Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import extdeps.dns.domain_name { DnsLabel }
-import gunbc.hostname_allocation {
-  HostnameAllocation, LegacyHostname, DrawnHumanName, HumanNameDraw, FirstOnly, FirstLast,
-  fleet_machine_registry,
-  ObservedHostIdentity, ObservedHostIdentityResolved, ObservedHostIdentityRefused,
-  ObservedHostUnnamed, ObservedHostAmbiguous, ObservedHostUnknown, ObservedHostRegistryRefused,
-  observed_host_identity, observed_host_identity_in, observed_host_identity_refusal_text,
-  ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused,
-  JoinSideRefused, JoinHostsDisagree, join_side_is_observed,
-  observed_host_selector_join, observed_host_selector_join_in, observed_host_join_refusal_text,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv15 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn legacy_row(slot: String, hostname: String) -> HostnameAllocation {
-  HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
-    name: LegacyHostname { label: hostname as DnsLabel },
-    next_name: Absent,
+fn legacy_row(slot: String, hostname: String) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.LegacyHostname { label: hostname as extdeps.dns.domain_name.DnsLabel },
+    next_name: std.optional.Absent,
   }
 }
 
-fn drawn_row(slot: String, first: String, entropy: Int) -> HostnameAllocation {
-  HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
-    name: DrawnHumanName {
-      name: FirstOnly { first: first as DnsLabel },
-      draw: HumanNameDraw { entropy: entropy },
+fn drawn_row(slot: String, first: String, entropy: Int) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.DrawnHumanName {
+      name: gunbc.hostname_allocation.FirstOnly { first: first as extdeps.dns.domain_name.DnsLabel },
+      draw: gunbc.hostname_allocation.HumanNameDraw { entropy: entropy },
     },
-    next_name: Absent,
+    next_name: std.optional.Absent,
   }
 }
 
-fn drawn_pair_row(slot: String, first: String, last: String, entropy: Int) -> HostnameAllocation {
-  HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
-    name: DrawnHumanName {
-      name: FirstLast { first: first as DnsLabel, last: last as DnsLabel },
-      draw: HumanNameDraw { entropy: entropy },
+fn drawn_pair_row(slot: String, first: String, last: String, entropy: Int) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.DrawnHumanName {
+      name: gunbc.hostname_allocation.FirstLast { first: first as extdeps.dns.domain_name.DnsLabel, last: last as extdeps.dns.domain_name.DnsLabel },
+      draw: gunbc.hostname_allocation.HumanNameDraw { entropy: entropy },
     },
-    next_name: Absent,
+    next_name: std.optional.Absent,
   }
 }
 
 test fn witness_a_host_answering_its_name_resolves_to_its_identity() -> Bool {
-  match observed_host_identity(observed: "butch") {
-    ObservedHostIdentityResolved { host: h } =>
-      match observed_host_identity(observed: "bobo") {
-        ObservedHostIdentityResolved { host: other } =>
-          (h as String) == (operator_host_srv14 as String)
-            && (other as String) == (operator_host_srv15 as String)
-        ObservedHostIdentityRefused { refusal: _ } => false
+  match gunbc.hostname_allocation.observed_host_identity(observed: "butch") {
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: h } =>
+      match gunbc.hostname_allocation.observed_host_identity(observed: "bobo") {
+        gunbc.hostname_allocation.ObservedHostIdentityResolved { host: other } =>
+          (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+            && (other as String) == (gunbc.fleet.fleet_host_identity.operator_host_021171 as String)
+        gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: _ } => false
       }
-    ObservedHostIdentityRefused { refusal: _ } => false
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: _ } => false
   }
 }
 
 test fn witness_identity_and_hostname_are_two_names_for_one_host() -> Bool {
-  match observed_host_identity(observed: "srv14") {
-    ObservedHostIdentityResolved { host: by_identity } =>
-      match observed_host_identity(observed: "butch") {
-        ObservedHostIdentityResolved { host: by_name } => (by_identity as String) == (by_name as String)
-        ObservedHostIdentityRefused { refusal: _ } => false
+  match gunbc.hostname_allocation.observed_host_identity(observed: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)) {
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: by_identity } =>
+      match gunbc.hostname_allocation.observed_host_identity(observed: "butch") {
+        gunbc.hostname_allocation.ObservedHostIdentityResolved { host: by_name } => (by_identity as String) == (by_name as String)
+        gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: _ } => false
       }
-    ObservedHostIdentityRefused { refusal: _ } => false
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: _ } => false
   }
 }
 
 test fn witness_an_unknown_spelling_refuses_naming_it() -> Bool {
-  match observed_host_identity(observed: "totch") {
-    ObservedHostIdentityRefused { refusal: r } =>
+  match gunbc.hostname_allocation.observed_host_identity(observed: "totch") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
       match r {
-        ObservedHostUnknown { observed: o } =>
+        gunbc.hostname_allocation.ObservedHostUnknown { observed: o } =>
           o == "totch"
-            && string_contains(s: observed_host_identity_refusal_text(refusal: r), pattern: "totch")
-        ObservedHostUnnamed { observed: _ } => false
-        ObservedHostAmbiguous { observed: _, candidates: _ } => false
-        ObservedHostRegistryRefused { key: _ } => false
+            && string_contains(s: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r), pattern: "totch")
+        gunbc.hostname_allocation.ObservedHostUnnamed { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostAmbiguous { observed: _, candidates: _ } => false
+        gunbc.hostname_allocation.ObservedHostRegistryRefused { key: _ } => false
       }
-    ObservedHostIdentityResolved { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
   }
 }
 
 test fn witness_an_empty_answer_refuses_as_unnamed() -> Bool {
-  match observed_host_identity(observed: "   ") {
-    ObservedHostIdentityRefused { refusal: r } =>
+  match gunbc.hostname_allocation.observed_host_identity(observed: "   ") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
       match r {
-        ObservedHostUnnamed { observed: _ } =>
-          string_contains(s: observed_host_identity_refusal_text(refusal: r), pattern: "named nothing")
-        ObservedHostUnknown { observed: _ } => false
-        ObservedHostAmbiguous { observed: _, candidates: _ } => false
-        ObservedHostRegistryRefused { key: _ } => false
+        gunbc.hostname_allocation.ObservedHostUnnamed { observed: _ } =>
+          string_contains(s: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r), pattern: "named nothing")
+        gunbc.hostname_allocation.ObservedHostUnknown { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostAmbiguous { observed: _, candidates: _ } => false
+        gunbc.hostname_allocation.ObservedHostRegistryRefused { key: _ } => false
       }
-    ObservedHostIdentityResolved { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
   }
 }
 
@@ -107,131 +91,131 @@ test fn witness_a_short_name_two_hosts_answer_to_refuses() -> Bool {
     drawn_pair_row(slot: "host-ada-smith", first: "ada", last: "smith", entropy: 707054856316),
     drawn_pair_row(slot: "host-ada-jones", first: "ada", last: "jones", entropy: 707054856317),
   ]
-  let ambiguous = match observed_host_identity_in(allocations: roster, observed: "ada") {
-    ObservedHostIdentityRefused { refusal: r } =>
+  let ambiguous = match gunbc.hostname_allocation.observed_host_identity_in(allocations: roster, observed: "ada") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
       match r {
-        ObservedHostAmbiguous { observed: o, candidates: c } =>
+        gunbc.hostname_allocation.ObservedHostAmbiguous { observed: o, candidates: c } =>
           o == "ada"
             && c.length() == 2
             && any(c, x => (x as String) == "ada-smith")
             && any(c, x => (x as String) == "ada-jones")
-            && string_contains(s: observed_host_identity_refusal_text(refusal: r),
+            && string_contains(s: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r),
                                pattern: "answers to more than one host")
-        ObservedHostUnknown { observed: _ } => false
-        ObservedHostUnnamed { observed: _ } => false
-        ObservedHostRegistryRefused { key: _ } => false
+        gunbc.hostname_allocation.ObservedHostUnknown { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostUnnamed { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostRegistryRefused { key: _ } => false
       }
-    ObservedHostIdentityResolved { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
   }
-  let resolved = match observed_host_identity_in(allocations: roster, observed: "ada-jones") {
-    ObservedHostIdentityResolved { host: h } => (h as String) == "host-ada-jones"
-    ObservedHostIdentityRefused { refusal: _ } => false
+  let resolved = match gunbc.hostname_allocation.observed_host_identity_in(allocations: roster, observed: "ada-jones") {
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: h } => (h as String) == "host-ada-jones"
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: _ } => false
   }
   ambiguous && resolved
 }
 
 test fn witness_the_join_agrees_between_a_selection_and_an_answer() -> Bool {
-  match observed_host_selector_join(expected: "srv14", observed: "butch") {
-    ObservedHostSelectorAgreed { host: h } => (h as String) == (operator_host_srv14 as String)
-    ObservedHostSelectorJoinRefused { cause: _ } => false
+  match gunbc.hostname_allocation.observed_host_selector_join(expected: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), observed: "butch") {
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: _ } => false
   }
 }
 
 test fn witness_the_join_refuses_two_different_machines_by_identity() -> Bool {
-  match observed_host_selector_join(expected: "srv14", observed: "bobo") {
-    ObservedHostSelectorJoinRefused { cause: c } =>
+  match gunbc.hostname_allocation.observed_host_selector_join(expected: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), observed: "bobo") {
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        JoinHostsDisagree { expected: e, observed: o } =>
-          (e as String) == (operator_host_srv14 as String)
-            && (o as String) == (operator_host_srv15 as String)
-            && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: "srv14")
-            && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: "srv15")
+        gunbc.hostname_allocation.JoinHostsDisagree { expected: e, observed: o } =>
+          (e as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+            && (o as String) == (gunbc.fleet.fleet_host_identity.operator_host_021171 as String)
+            && string_contains(s: gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c), pattern: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String))
+            && string_contains(s: gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c), pattern: gunbc.fleet.fleet_host_identity.operator_host_021171 as String)
         _ => false
       }
-    ObservedHostSelectorAgreed { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => false
   }
 }
 
 test fn witness_the_join_refuses_an_unknown_selection() -> Bool {
-  match observed_host_selector_join(expected: "srv99", observed: "butch") {
-    ObservedHostSelectorJoinRefused { cause: c } =>
+  match gunbc.hostname_allocation.observed_host_selector_join(expected: "srv99", observed: "butch") {
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        JoinSideRefused { side: s, refusal: r } =>
+        gunbc.hostname_allocation.JoinSideRefused { side: s, refusal: r } =>
           match r {
-            ObservedHostUnknown { observed: e } =>
-              !join_side_is_observed(side: s) && e == "srv99"
-                && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: "srv99")
+            gunbc.hostname_allocation.ObservedHostUnknown { observed: e } =>
+              !gunbc.hostname_allocation.join_side_is_observed(side: s) && e == "srv99"
+                && string_contains(s: gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c), pattern: "srv99")
             _ => false
           }
-        JoinHostsDisagree { expected: _, observed: _ } => false
+        gunbc.hostname_allocation.JoinHostsDisagree { expected: _, observed: _ } => false
       }
-    ObservedHostSelectorAgreed { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => false
   }
 }
 
 test fn witness_the_join_refuses_an_unknown_answer() -> Bool {
   let roster = [legacy_row(slot: "host-alone", hostname: "lantern")]
-  match observed_host_selector_join_in(allocations: roster, expected: "host-alone", observed: "lanterns") {
-    ObservedHostSelectorJoinRefused { cause: c } =>
+  match gunbc.hostname_allocation.observed_host_selector_join_in(allocations: roster, expected: "host-alone", observed: "lanterns") {
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        JoinSideRefused { side: s, refusal: r } =>
+        gunbc.hostname_allocation.JoinSideRefused { side: s, refusal: r } =>
           match r {
-            ObservedHostUnknown { observed: o } =>
-              join_side_is_observed(side: s) && o == "lanterns"
-                && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: "lanterns")
+            gunbc.hostname_allocation.ObservedHostUnknown { observed: o } =>
+              gunbc.hostname_allocation.join_side_is_observed(side: s) && o == "lanterns"
+                && string_contains(s: gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c), pattern: "lanterns")
             _ => false
           }
-        JoinHostsDisagree { expected: _, observed: _ } => false
+        gunbc.hostname_allocation.JoinHostsDisagree { expected: _, observed: _ } => false
       }
-    ObservedHostSelectorAgreed { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => false
   }
 }
 
 test fn witness_an_empty_selection_refuses_before_the_kernel_is_judged() -> Bool {
-  match observed_host_selector_join(expected: "", observed: "") {
-    ObservedHostSelectorJoinRefused { cause: c } =>
+  match gunbc.hostname_allocation.observed_host_selector_join(expected: "", observed: "") {
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        JoinSideRefused { side: s, refusal: r } =>
+        gunbc.hostname_allocation.JoinSideRefused { side: s, refusal: r } =>
           match r {
-            ObservedHostUnnamed { observed: _ } =>
-              !join_side_is_observed(side: s)
-                && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: "caller selected")
+            gunbc.hostname_allocation.ObservedHostUnnamed { observed: _ } =>
+              !gunbc.hostname_allocation.join_side_is_observed(side: s)
+                && string_contains(s: gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c), pattern: "caller selected")
             _ => false
           }
-        JoinHostsDisagree { expected: _, observed: _ } => false
+        gunbc.hostname_allocation.JoinHostsDisagree { expected: _, observed: _ } => false
       }
-    ObservedHostSelectorAgreed { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => false
   }
 }
 
 test fn witness_the_fleet_roster_resolves_every_allocated_host_by_both_names() -> Bool {
-  let unmet = filter(fleet_machine_registry, row => {
+  let unmet = filter(gunbc.hostname_allocation.fleet_machine_registry, row => {
     match row.name {
-      LegacyHostname { label: l } =>
+      gunbc.hostname_allocation.LegacyHostname { label: l } =>
         !resolves_as(observed: row.fleet_slot as String, want: row.fleet_slot)
           || !resolves_as(observed: l as String, want: row.fleet_slot)
-      DrawnHumanName { name: _, draw: _ } => !resolves_as(observed: row.fleet_slot as String, want: row.fleet_slot)
+      gunbc.hostname_allocation.DrawnHumanName { name: _, draw: _ } => !resolves_as(observed: row.fleet_slot as String, want: row.fleet_slot)
     }
   })
   unmet.length() == 0
 }
 
-fn resolves_as(observed: String, want: HostIdentity) -> Bool {
-  match observed_host_identity(observed: observed) {
-    ObservedHostIdentityResolved { host: h } => (h as String) == (want as String)
-    ObservedHostIdentityRefused { refusal: _ } => false
+fn resolves_as(observed: String, want: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.hostname_allocation.observed_host_identity(observed: observed) {
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: h } => (h as String) == (want as String)
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: _ } => false
   }
 }
 
 test fn witness_a_pending_rename_target_is_not_yet_an_answer() -> Bool {
-  match observed_host_identity(observed: "fox") {
-    ObservedHostIdentityRefused { refusal: r } =>
+  match gunbc.hostname_allocation.observed_host_identity(observed: "fox") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
       match r {
-        ObservedHostUnknown { observed: o } =>
-          o == "fox" && string_contains(s: observed_host_identity_refusal_text(refusal: r), pattern: "fox")
+        gunbc.hostname_allocation.ObservedHostUnknown { observed: o } =>
+          o == "fox" && string_contains(s: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r), pattern: "fox")
         _ => false
       }
-    ObservedHostIdentityResolved { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
   }
 }
 
@@ -240,25 +224,25 @@ test fn witness_a_refused_registry_resolves_nothing_and_names_the_key() -> Bool 
     legacy_row(slot: "srv-one", hostname: "shared-name"),
     legacy_row(slot: "srv-two", hostname: "shared-name"),
   ]
-  let on_the_collision = observed_host_identity_in(allocations: collided, observed: "shared-name")
-  let on_a_clean_row = observed_host_identity_in(allocations: collided, observed: "srv-two")
+  let on_the_collision = gunbc.hostname_allocation.observed_host_identity_in(allocations: collided, observed: "shared-name")
+  let on_a_clean_row = gunbc.hostname_allocation.observed_host_identity_in(allocations: collided, observed: "srv-two")
   match on_the_collision {
-    ObservedHostIdentityRefused { refusal: r } =>
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
       match r {
-        ObservedHostRegistryRefused { key: k } =>
+        gunbc.hostname_allocation.ObservedHostRegistryRefused { key: k } =>
           k == "shared-name"
-            && string_contains(s: observed_host_identity_refusal_text(refusal: r), pattern: "shared-name")
-            && string_contains(s: observed_host_identity_refusal_text(refusal: r), pattern: "registry")
+            && string_contains(s: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r), pattern: "shared-name")
+            && string_contains(s: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r), pattern: "registry")
             && clean_row_also_refuses(resolution: on_a_clean_row)
         _ => false
       }
-    ObservedHostIdentityResolved { host: _ } => false
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
   }
 }
 
-fn clean_row_also_refuses(resolution: ObservedHostIdentity) -> Bool {
+fn clean_row_also_refuses(resolution: gunbc.hostname_allocation.ObservedHostIdentity) -> Bool {
   match resolution {
-    ObservedHostIdentityRefused { refusal: ObservedHostRegistryRefused { key: _ } } => true
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: gunbc.hostname_allocation.ObservedHostRegistryRefused { key: _ } } => true
     _ => false
   }
 }

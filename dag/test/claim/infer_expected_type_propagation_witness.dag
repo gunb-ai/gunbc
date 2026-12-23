@@ -1,152 +1,136 @@
 module test.claim.infer_expected_type_propagation_witness
 
-import std.types { Bool, Int, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  census_relation_total_blocking_delta,
-  cmp_eq,
-  delta_cmp_eq,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  rows_all,
-  selector_classes,
-  severity_blocking,
-  single_module_fixture,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data type_mismatch_class: String = "TypeMismatch"
 
 data fold_red_source: String = "module probe_expprop_fold_red\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn total(xs: List<Int>) -> ExpPropResult<Int, String> {\n  let initial: ExpPropResult<Int, String> = ExpPropOk { value: 0 }\n  fold(xs, init: initial, f: (acc, x) => match acc {\n    ExpPropErr { value: e } => ExpPropErr { value: 7 }\n    ExpPropOk { value: n } => ExpPropOk { value: n + x }\n  })\n}\n"
 data fold_green_source: String = "module probe_expprop_fold_green\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn total(xs: List<Int>) -> ExpPropResult<Int, String> {\n  let initial: ExpPropResult<Int, String> = ExpPropOk { value: 0 }\n  fold(xs, init: initial, f: (acc, x) => match acc {\n    ExpPropErr { value: e } => ExpPropErr { value: e }\n    ExpPropOk { value: n } => ExpPropOk { value: n + x }\n  })\n}\n"
 
-test data a_mistyped_arm_inside_a_fold_step_is_refused: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(fold_red_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data a_mistyped_arm_inside_a_fold_step_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(fold_red_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-    measure: measure_occurrences()),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(fold_green_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(fold_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(fold_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(fold_red_source)),
       source_b: fold_green_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])
 
 data positional_red_source: String = "module probe_expprop_positional_red\ntype ExpPropBox<T> { v: T }\ntype ExpPropWrapped = ExpPropWrap(ExpPropBox<Int>) | ExpPropNothing\nfn wrapped() -> ExpPropWrapped {\n  ExpPropWrap(ExpPropBox { v: \"not an int\" })\n}\n"
 data positional_green_source: String = "module probe_expprop_positional_green\ntype ExpPropBox<T> { v: T }\ntype ExpPropWrapped = ExpPropWrap(ExpPropBox<Int>) | ExpPropNothing\nfn wrapped() -> ExpPropWrapped {\n  ExpPropWrap(ExpPropBox { v: 3 })\n}\n"
 
-test data a_mistyped_positional_payload_is_refused: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(positional_red_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data a_mistyped_positional_payload_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(positional_red_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-    measure: measure_occurrences()),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(positional_green_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(positional_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(positional_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(positional_red_source)),
       source_b: positional_green_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])
 
 data alias_red_source: String = "module probe_expprop_alias_red\ntype ExpPropList<T> = ExpPropCons { head: T, tail: ExpPropList<T> } | ExpPropEmpty\ntype ExpPropNames<X> = ExpPropList<X>\nfn rows() -> ExpPropNames<String> {\n  ExpPropCons { head: \"a\", tail: ExpPropCons { head: 5, tail: ExpPropEmpty {} } }\n}\n"
 data alias_green_source: String = "module probe_expprop_alias_green\ntype ExpPropList<T> = ExpPropCons { head: T, tail: ExpPropList<T> } | ExpPropEmpty\ntype ExpPropNames<X> = ExpPropList<X>\nfn rows() -> ExpPropNames<String> {\n  ExpPropCons { head: \"a\", tail: ExpPropCons { head: \"b\", tail: ExpPropEmpty {} } }\n}\n"
 
-test data a_mistyped_nested_tail_under_a_generic_alias_is_refused: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(alias_red_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data a_mistyped_nested_tail_under_a_generic_alias_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_red_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-    measure: measure_occurrences()),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(alias_green_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(alias_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_red_source)),
       source_b: alias_green_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])
 
 data present_red_source: String = "module probe_expprop_present_red\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn maybe(b: Bool) -> ExpPropResult<String, String>? {\n  if b { Present { value: ExpPropErr { value: 1 } } } else { none }\n}\n"
 data present_green_source: String = "module probe_expprop_present_green\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn maybe(b: Bool) -> ExpPropResult<String, String>? {\n  if b { Present { value: ExpPropErr { value: \"x\" } } } else { none }\n}\n"
 
-test data a_mistyped_value_under_an_expected_optional_is_refused: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(present_red_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data a_mistyped_value_under_an_expected_optional_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(present_red_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-    measure: measure_occurrences()),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(present_green_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(present_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(present_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(present_red_source)),
       source_b: present_green_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])
 
 data uninstantiated_owner_source: String = "module probe_expprop_uninstantiated_owner\ntype ExpPropRec { v: Int }\ntype ExpPropInner<S> { value: S }\ntype ExpPropOuter<S> { inner: ExpPropInner<S> }\nfn f() -> Int {\n  let o = ExpPropOuter { inner: ExpPropInner { value: ExpPropRec { v: 9 } } }\n  o.inner.value.v\n}\n"
 
-test data an_uninstantiated_owner_passes_no_parameter_name_down: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(uninstantiated_owner_source)),
-    selector: selector_classes([type_mismatch_class], severity_blocking()),
-    cmp: cmp_eq(),
+test data an_uninstantiated_owner_passes_no_parameter_name_down: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uninstantiated_owner_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
 data mixed_red_source: String = "module probe_expprop_mixed_red\ntype ExpPropMixedRec { v: Int }\ntype ExpPropMixedInner<X, S> { known: X, extra: S }\ntype ExpPropMixedOuter<S> { inner: ExpPropMixedInner<Int, S> }\nfn f() -> Int {\n  let o = ExpPropMixedOuter { inner: ExpPropMixedInner { known: \"not an int\", extra: ExpPropMixedRec { v: 9 } } }\n  o.inner.extra.v\n}\n"
 data mixed_green_source: String = "module probe_expprop_mixed_green\ntype ExpPropMixedRec { v: Int }\ntype ExpPropMixedInner<X, S> { known: X, extra: S }\ntype ExpPropMixedOuter<S> { inner: ExpPropMixedInner<Int, S> }\nfn f() -> Int {\n  let o = ExpPropMixedOuter { inner: ExpPropMixedInner { known: 7, extra: ExpPropMixedRec { v: 9 } } }\n  o.inner.extra.v\n}\n"
 
-test data a_known_position_beside_an_unbound_one_is_still_judged: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(mixed_red_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data a_known_position_beside_an_unbound_one_is_still_judged: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mixed_red_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-    measure: measure_occurrences()),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(mixed_green_source)),
-      selector: selector_classes([type_mismatch_class], severity_blocking()),
-      cmp: cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mixed_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(mixed_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mixed_red_source)),
       source_b: mixed_green_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])

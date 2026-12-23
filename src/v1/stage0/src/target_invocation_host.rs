@@ -15,6 +15,11 @@
 // of witness selection, which is `gunbc.compute.test_selection`'s to own.
 
 use crate::cli_run;
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_memory_read_refusal_text, CgroupMemoryReadRefusal, CgroupMemorySnapshot,
+    CgroupSwapSnapshot,
+};
+use crate::gunbc_invocation_termination::{invocation_exit_status, InvocationTermination};
 use crate::instrument_registry_generated::{
     claim_route_universe, emitted_crate_workspace_source_roots,
     heads_reading_differential_source_roots, self_host_source_roots, v2_native_cli_source_roots,
@@ -123,8 +128,7 @@ pub fn parse_target_pattern(
 }
 
 /// Modules this producer evaluates by name at spawn. Listing here is what makes that by-name
-/// evaluation legitimate rather than an undeclared reach. Not a floor-subject seed — the floor
-/// list must not grow this module's closure.
+/// evaluation legitimate rather than an undeclared reach.
 const NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES: [&str; 1] = ["gunbc.instrument_targets"];
 /// THE INSTRUMENT TABLE THE DISPATCH READS, RENDERED FROM THE MODEL'S BINDING ROWS.
 ///
@@ -157,6 +161,18 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
     crate::instrument_registry_generated::instrument_registry_rows()
 }
 
+/// Whether `operand` is exactly a registry label bound to a declared operation row. Such a label
+/// runs on a remote-build serving host by default (`gunbc test`'s route), because its only
+/// realization is `RunDeclared` there; the remote client decodes the same label against
+/// `gunbc.instrument_targets` `declared_operation_bound_to`.
+pub fn operand_is_declared_operation_label(operand: &str) -> bool {
+    instrument_registry().iter().any(|(label, producer)| {
+        matches!(producer, TargetProducer::DeclaredOperation { .. })
+            && render_label(label) == operand
+    })
+}
+
+#[cfg(test)]
 fn instrument_label(target: &str) -> Label {
     Label {
         package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
@@ -185,11 +201,20 @@ pub enum InvocationRefusal {
     /// A generated row names a subject -- the entry path the host would evaluate -- that this
     /// checkout does not carry. The table and the corpus disagree; running the row would report on a
     /// subject that is gone, so the dispatch refuses instead (gunbc.design_argument::fail_closed: a refusal, not a plausible
-    /// line). `Termination::Refused` is the instrument contract's exit 2.
+    /// line). `InvocationTermination::InvocationRefused` is the instrument contract's exit 2.
     InstrumentSubjectAbsent {
         label: String,
         field: String,
         path: String,
+    },
+    /// A declared-operation label (`gunbc.target_binding` `DeclaredOperationProducer`) asked to run
+    /// on this host. Its only realization is `RunDeclared` on a remote-build serving host; no
+    /// local-provider entry admits a declared row yet (planning piece
+    /// `gunbc.planning.piece.declared_operation_runs_through_the_local_provider`), so the request
+    /// refuses at exit 2 rather than hand-rolling the command here.
+    DeclaredOperationHasNoLocalEntry {
+        label: String,
+        row: String,
     },
 }
 
@@ -218,34 +243,17 @@ fn invocation_refusal_rendered(refusal: &InvocationRefusal) -> String {
                     rostered_targets_rendered()
                 )
             }
+            InvocationRefusal::DeclaredOperationHasNoLocalEntry { label, row } => {
+                format!(
+                    "gunbc test: REFUSED: {label} is the declared operation `{row}`, realized as RunDeclared on a remote-build serving host, and no local-provider entry admits a declared row yet (gunbc.planning.piece.declared_operation_runs_through_the_local_provider); this request runs here (--local, --wet, --record, --fixture-store, CI, a served unit or GUNBC_TEST_ROUTE=local), so nothing ran. Drop what routes it here to run it remotely"
+                )
+            }
             InvocationRefusal::InstrumentSubjectAbsent { label, field, path } => {
                 format!(
                     "gunbc test: instrument {label} names {field} \"{path}\" which is absent from this checkout; the instrument table is stale against the corpus -- regenerate src/v1/stage0/src/instrument_registry_generated.rs from gunbc.instrument_targets instrument_bindings() rather than run a subject that is gone"
                 )
             }
         }
-    }
-}
-
-/// `gunbc.target_invocation` `InvocationTermination`. `SubjectUnreached` is NOT
-/// `ObservationDidNotHold`: a nonexistent root observed nothing, and that is not a defect finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Termination {
-    ObservationHeld,
-    ObservationDidNotHold,
-    SubjectUnreached,
-    Refused,
-}
-
-/// Three statuses, not two: 1 is an observation that did not hold, 2 is no observation — conflating
-/// them is the absorbing answer gunbc.design_argument::fail_closed forbids. Wildcard-free: a fifth termination must
-/// fail to compile rather than inherit a `_` status.
-pub fn invocation_exit_status(t: Termination) -> i32 {
-    match t {
-        Termination::ObservationHeld => 0,
-        Termination::ObservationDidNotHold => 1,
-        Termination::SubjectUnreached => 2,
-        Termination::Refused => 2,
     }
 }
 
@@ -264,7 +272,7 @@ pub fn invocation_exit_status(t: Termination) -> i32 {
 /// NOT CLAIMED: target-result caching, cross-run comparison, remote execution, replay, or "this
 /// standing was about source X". Each needs source binding first.
 pub struct InvocationOutcome {
-    pub termination: Termination,
+    pub termination: InvocationTermination,
     pub message: String,
 }
 
@@ -281,7 +289,7 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
     if !missing.is_empty() {
         let named: Vec<String> = missing.into_iter().cloned().collect();
         return InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!(
                 "heads-reading-differential: subject unreached (source root absent): {}",
                 named.join(", ")
@@ -291,7 +299,7 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
     let d = cli_run::heads_reading_differential(source_roots);
     if d.modules_compared == 0 {
         return InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!(
                 "heads-reading-differential: subject unreached (source population index refused): {}",
                 source_roots.join(", ")
@@ -345,9 +353,9 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
     ));
     InvocationOutcome {
         termination: if d.holds() {
-            Termination::ObservationHeld
+            InvocationTermination::InvocationObservationHeld
         } else {
-            Termination::ObservationDidNotHold
+            InvocationTermination::InvocationObservationDidNotHold
         },
         message,
     }
@@ -370,7 +378,7 @@ fn instrument_subject_is_present(path: &str) -> bool {
 /// not carry can only mean the committed table is stale against the corpus -- the shape of the defect
 /// this change removes, where the host read its own copy and a gone subject kept being reported on as
 /// though it were present. The dispatch therefore refuses, located and typed, at the instrument
-/// contract's exit 2 (`Termination::Refused`), rather than run what is no longer there.
+/// contract's exit 2 (`InvocationTermination::InvocationRefused`), rather than run what is no longer there.
 fn instrument_subject_absence_refusal(
     producer: &TargetProducer,
     label: &str,
@@ -402,7 +410,7 @@ fn instrument_subject_absence_refusal(
 fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
     if let Some(refusal) = instrument_subject_absence_refusal(&producer, label) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: invocation_refusal_rendered(&refusal),
         };
     }
@@ -424,9 +432,6 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             run_emitted_crate_workspace(&emitted_crate_workspace_source_roots())
         }
         TargetProducer::TypedGraphExclusiveBytes => run_typed_graph_exclusive_bytes(),
-        TargetProducer::TypedGraphExclusiveBytesFloorSubject => {
-            run_typed_graph_exclusive_bytes_floor_subject()
-        }
         TargetProducer::SelfHostFrontier => run_self_host_frontier(
             &self_host_source_roots(),
             &crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
@@ -437,6 +442,15 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
             "take_self_host_behavioral_equivalence_receipt",
         ),
+        TargetProducer::DeclaredOperation { row } => InvocationOutcome {
+            termination: InvocationTermination::InvocationRefused,
+            message: invocation_refusal_rendered(
+                &InvocationRefusal::DeclaredOperationHasNoLocalEntry {
+                    label: label.to_string(),
+                    row: row.to_string(),
+                },
+            ),
+        },
     }
 }
 
@@ -448,7 +462,7 @@ fn run_cli_wire_program(entry: &'static str, function: &'static str) -> Invocati
 
 /// ONE RUNNER FOR EVERY INSTRUMENT WHOSE `.dag` ENTRY ANSWERS A `CliWireResponse`: resolve the
 /// entry, evaluate the named function, print the wire bytes on every termination, and map the
-/// wire exit to a Termination through the one classifier in `cli_run`. A new instrument of that
+/// wire exit to a InvocationTermination through the one classifier in `cli_run`. A new instrument of that
 /// shape is a label row plus one arm naming its entry and function, never a second runner.
 fn run_cli_wire_census(
     label: &'static str,
@@ -459,7 +473,7 @@ fn run_cli_wire_census(
     let function_name = function;
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -475,7 +489,7 @@ fn run_cli_wire_census(
         Ok(loaded) => loaded,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {entry}: {cause}"),
             };
         }
@@ -491,7 +505,7 @@ fn run_cli_wire_census(
                 cli_run::NamedFunctionRefusal::EvaluationFailed(error) => error.to_string(),
             };
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: eval failed: {cause}"),
             };
         }
@@ -499,10 +513,14 @@ fn run_cli_wire_census(
     match cli_run::classify_cli_wire(&value, &ctx) {
         cli_run::CliWireClass::Printable { bytes, exit } => {
             let termination = match &exit {
-                cli_run::ExitClass::Success => Termination::ObservationHeld,
-                cli_run::ExitClass::Failure { code: 1, .. } => Termination::ObservationDidNotHold,
-                cli_run::ExitClass::Failure { .. } => Termination::Refused,
-                cli_run::ExitClass::NotProcessExit { .. } => Termination::Refused,
+                cli_run::ExitClass::Success => InvocationTermination::InvocationObservationHeld,
+                cli_run::ExitClass::Failure { code: 1, .. } => {
+                    InvocationTermination::InvocationObservationDidNotHold
+                }
+                cli_run::ExitClass::Failure { .. } => InvocationTermination::InvocationRefused,
+                cli_run::ExitClass::NotProcessExit { .. } => {
+                    InvocationTermination::InvocationRefused
+                }
             };
             let reason = match exit {
                 cli_run::ExitClass::Success => format!("{label_name}: held"),
@@ -519,19 +537,45 @@ fn run_cli_wire_census(
             }
         }
         cli_run::CliWireClass::Unprintable { cause } => InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: renderer refused: {cause}"),
         },
         cli_run::CliWireClass::NotCliWire { type_name } => InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!(
                 "{label_name}: {function_name} returned `{type_name}`, not a CliWireResponse"
             ),
         },
         cli_run::CliWireClass::MalformedCliWire { detail } => InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: malformed CliWireResponse: {detail}"),
         },
+    }
+}
+
+fn emitted_build_outcome(
+    label: &str,
+    status: i64,
+    warnings: i64,
+    headers: &[String],
+    counters: String,
+) -> InvocationOutcome {
+    match cli_run::emitted_build_not_clean_cause(label, status, warnings, headers) {
+        Some(cause) => InvocationOutcome {
+            termination: InvocationTermination::InvocationObservationDidNotHold,
+            message: format!("{cause}\n{counters}"),
+        },
+        None => InvocationOutcome {
+            termination: InvocationTermination::InvocationObservationHeld,
+            message: counters,
+        },
+    }
+}
+
+fn subject_unreached(message: String) -> InvocationOutcome {
+    InvocationOutcome {
+        termination: InvocationTermination::InvocationSubjectUnreached,
+        message,
     }
 }
 
@@ -552,19 +596,6 @@ fn run_cli_wire_census(
 fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_self_host(source_roots) {
         Ok(held) => {
-            // THE TERMINATION IS DERIVED FROM THE CAUSE, so a did-not-hold cannot exit 1 without
-            // printing why: the cause IS the discriminator (gunbc.design_argument::fail_closed).
-            let not_clean = cli_run::emitted_build_not_clean_cause(
-                "SELF-HOST",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-            );
-            let termination = if not_clean.is_none() {
-                Termination::ObservationHeld
-            } else {
-                Termination::ObservationDidNotHold
-            };
             let counters = format!(
                 "self-host v1->v2: closure={} binary={} seed={} exit_status={} warning_count={} \
                  door_refusal_reason=\"{}\"",
@@ -575,18 +606,15 @@ fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
                 held.warning_count,
                 held.door_refusal_reason,
             );
-            InvocationOutcome {
-                termination,
-                message: match not_clean {
-                    Some(cause) => format!("{cause}\n{counters}"),
-                    None => counters,
-                },
-            }
+            emitted_build_outcome(
+                "SELF-HOST",
+                held.exit_status,
+                held.warning_count,
+                &held.warning_headers,
+                counters,
+            )
         }
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -610,12 +638,12 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_v2_native_frontier(source_roots) {
         Ok(run) => {
             let termination = match run.frontier.as_str() {
-                "held" | "advanced" | "grew-by-owned-correctness-flip" => Termination::ObservationHeld,
-                "lost" | "unminted" => Termination::ObservationDidNotHold,
-                "not-a-measurement" => Termination::SubjectUnreached,
+                "held" | "advanced" | "grew-by-owned-correctness-flip" => InvocationTermination::InvocationObservationHeld,
+                "lost" | "unminted" => InvocationTermination::InvocationObservationDidNotHold,
+                "not-a-measurement" => InvocationTermination::InvocationSubjectUnreached,
                 other => {
                     return InvocationOutcome {
-                        termination: Termination::SubjectUnreached,
+                        termination: InvocationTermination::InvocationSubjectUnreached,
                         message: format!(
                             "v2-native-frontier: the emitted binary reported an unknown frontier word {other:?}; \
                              v2.workflow.native_frontier_ratchet native_frontier_verdict_word and this match must agree"
@@ -632,10 +660,7 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
                 ),
             }
         }
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -662,19 +687,6 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
 fn run_v2_native_cli(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_v2_native_cli(source_roots) {
         Ok(held) => {
-            // THE TERMINATION IS DERIVED FROM THE CAUSE, so a did-not-hold cannot exit 1 without
-            // printing why: the cause IS the discriminator (gunbc.design_argument::fail_closed).
-            let not_clean = cli_run::emitted_build_not_clean_cause(
-                "V2-NATIVE-CLI",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-            );
-            let termination = if not_clean.is_none() {
-                Termination::ObservationHeld
-            } else {
-                Termination::ObservationDidNotHold
-            };
             let counters = format!(
                 "v2-native-cli: closure={} binary={} seed={} exit_status={} warning_count={} \
                  door_exit_status={} door_emitted_bytes={} door_refusal_exit_status={} \
@@ -689,18 +701,15 @@ fn run_v2_native_cli(source_roots: &[String]) -> InvocationOutcome {
                 held.door_refusal_exit_status,
                 held.generation_one_executable,
             );
-            InvocationOutcome {
-                termination,
-                message: match not_clean {
-                    Some(cause) => format!("{cause}\n{counters}"),
-                    None => counters,
-                },
-            }
+            emitted_build_outcome(
+                "V2-NATIVE-CLI",
+                held.exit_status,
+                held.warning_count,
+                &held.warning_headers,
+                counters,
+            )
         }
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -712,9 +721,9 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_emitted_crate_workspace(source_roots) {
         Ok(held) => InvocationOutcome {
             termination: if held.green_exit_status == 0 && held.green_warning_count == 0 {
-                Termination::ObservationHeld
+                InvocationTermination::InvocationObservationHeld
             } else {
-                Termination::ObservationDidNotHold
+                InvocationTermination::InvocationObservationDidNotHold
             },
             message: format!(
                 "emitted-crate-workspace: head={} closure_modules={} crates={}                  facade_is_whole_closure={} rustc={} green_exit_status={} green_warning_count={}                  red=drop {} from {} ({} -> {}) red_refused=\"{}\"",
@@ -732,10 +741,7 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
                 held.red_diagnostic,
             ),
         },
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -754,7 +760,7 @@ fn native_claim_child_deadline_from_binding(
     let authority = NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES[0];
     let ungrounded = |detail: String| -> InvocationOutcome {
         InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!(
                 "{label_name}: NATIVE-CLAIM REFUSAL cause=NativeClaimDeadlineUngrounded \
                  module={authority} entry={entry} — {detail}"
@@ -776,7 +782,7 @@ fn native_claim_child_deadline_from_binding(
             return Err(ungrounded(format!("resolve failed for {READER}: {cause}")));
         }
     };
-    let value = match crate::v1_interpreter::run_in_context_with_args(
+    let value = match crate::v1_interpreter::evaluate_entry(
         &ctx,
         DEADLINE,
         &[(
@@ -836,12 +842,12 @@ fn run_cardinality_realization() -> InvocationOutcome {
     let label_name = "cardinality-realization";
     const READER: &str = "src/v2/test/claim/cardinality_realization_coverage.dag";
     let unreached = |message: String| InvocationOutcome {
-        termination: Termination::SubjectUnreached,
+        termination: InvocationTermination::InvocationSubjectUnreached,
         message: format!("{label_name}: {message}"),
     };
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -859,7 +865,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
-    let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[]) {
+    let plan_value = match crate::v1_interpreter::evaluate_entry(&ctx, PLAN, &[]) {
         Ok(value) => value,
         Err(cause) => return unreached(format!("instrument_plan failed: {cause}")),
     };
@@ -1069,7 +1075,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
             })
             .collect::<Vec<_>>(),
     );
-    let standing = match crate::v1_interpreter::run_in_context_with_args(
+    let standing = match crate::v1_interpreter::evaluate_entry(
         &ctx,
         STANDING,
         &[(Some("observations".to_string()), observations)],
@@ -1078,17 +1084,20 @@ fn run_cardinality_realization() -> InvocationOutcome {
         Err(cause) => return unreached(format!("the standing failed: {cause}")),
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the standing returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -1102,7 +1111,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     let label_name = "native-claim";
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -1126,7 +1135,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
             warning_count,
         }) => {
             return InvocationOutcome {
-                termination: Termination::ObservationDidNotHold,
+                termination: InvocationTermination::InvocationObservationDidNotHold,
                 message: format!(
                     "{label_name}: deadline exceeded entry={entry} budget_ms={} elapsed_ms={} closure={closure_identity} binary={binary_identity} seed={seed_identity} warning_count={warning_count}",
                     budget.as_millis(),
@@ -1136,7 +1145,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         }
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: cause.message,
             }
         }
@@ -1155,7 +1164,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {READER}: {cause}"),
             };
         }
@@ -1171,27 +1180,30 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
             crate::v1_interpreter::Value::Int(status),
         ),
     ];
-    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+    let standing = match crate::v1_interpreter::evaluate_entry(&ctx, STANDING, &args) {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the report reader failed: {cause}"),
             }
         }
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the report reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -1260,7 +1272,7 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[(
@@ -1359,7 +1371,7 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[(
@@ -1421,7 +1433,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 Ok(value) => value,
                 Err(cause) => {
                     return InvocationOutcome {
-                        termination: Termination::Refused,
+                        termination: InvocationTermination::InvocationRefused,
                         message: format!("{label_name}: {cause}"),
                     }
                 }
@@ -1430,7 +1442,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     }
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -1438,7 +1450,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(read) => read,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the binding row is unreadable: {cause}"),
             }
         }
@@ -1513,7 +1525,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {READER}: {cause}"),
             };
         }
@@ -1525,7 +1537,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let ask_entry = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[(
@@ -1536,7 +1548,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let ask_plain = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
+        crate::v1_interpreter::evaluate_entry(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     // A READER FUNCTION THAT TAKES ONE ARGUMENT, then three: the template a subject is bound for, and the
@@ -1544,7 +1556,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     // bytes by the name the reader declares them under, as it does for every other reader call.
     let ask_one_arg =
         |function: &str, argument: &str| -> Result<crate::v1_interpreter::Value, String> {
-            crate::v1_interpreter::run_in_context_with_args(
+            crate::v1_interpreter::evaluate_entry(
                 &ctx,
                 function,
                 &[(
@@ -1555,7 +1567,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
         };
     let ask_case_row = |request: &str, status1: i64, status2: i64| -> String {
-        match crate::v1_interpreter::run_in_context_with_args(
+        match crate::v1_interpreter::evaluate_entry(
             &ctx,
             CASE_ROW,
             &[
@@ -1584,7 +1596,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                    door: &str,
                    store: &str|
      -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(
+        crate::v1_interpreter::evaluate_entry(
             &ctx,
             function,
             &[
@@ -1626,7 +1638,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     let serve_roots = need!(a_string_list(need!(ask_entry(ROOTS)), "the source roots"));
     if serve_roots.is_empty() {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: {READER} names no source root for {entry}"),
         };
     }
@@ -1634,7 +1646,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         crate::v1_interpreter::Value::Int(n) => n,
         other => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the cpu budget is not an Int: {other:?}"),
             }
         }
@@ -1643,7 +1655,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         crate::v1_interpreter::Value::Int(n) => n,
         other => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the wall budget is not an Int: {other:?}"),
             }
         }
@@ -1655,7 +1667,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     let requests = need!(a_string_list(need!(ask_entry(REQUESTS)), "the requests"));
     if requests.is_empty() {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: {READER} names no request for {entry}: parity between zero answers is not parity"),
         };
     }
@@ -1671,7 +1683,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         need!(ask_plain(ANN_PREFIX)),
         "the announcement prefix"
     ));
-    let announce_suffix = match crate::v1_interpreter::run_in_context_with_args(
+    let announce_suffix = match crate::v1_interpreter::evaluate_entry(
         &ctx,
         ANN_SUFFIX,
         &[
@@ -1701,14 +1713,14 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             Ok(suffix) => suffix,
             Err(cause) => {
                 return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
+                    termination: InvocationTermination::InvocationSubjectUnreached,
                     message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
                 }
             }
         },
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
             }
         }
@@ -1726,7 +1738,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         std::process::id()
     ));
     let refuse_stage = |cause: std::io::Error| InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!(
             "{label_name}: refused: could not stage the door at {}: {cause}",
             stage_dir.display()
@@ -1748,25 +1760,22 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         argv.push("--source-root".to_string());
         argv.push(root.clone());
     }
-    argv.extend(
-        [
-            "--entry".to_string(),
-            entry.to_string(),
-            "--function".to_string(),
-            admit.clone(),
-            "--arg".to_string(),
-            format!("handler={handler}"),
-            "--arg".to_string(),
-            "listener=tcp:127.0.0.1:0".to_string(),
-            "--arg".to_string(),
-            format!("release_revision={release_revision}"),
-            "--arg".to_string(),
-            format!("cpu_limit_ms={cpu_limit_ms}"),
-            "--arg".to_string(),
-            format!("wall_limit_ms={wall_limit_ms}"),
-        ]
-        .into_iter(),
-    );
+    argv.extend([
+        "--entry".to_string(),
+        entry.to_string(),
+        "--function".to_string(),
+        admit.clone(),
+        "--arg".to_string(),
+        format!("handler={handler}"),
+        "--arg".to_string(),
+        "listener=tcp:127.0.0.1:0".to_string(),
+        "--arg".to_string(),
+        format!("release_revision={release_revision}"),
+        "--arg".to_string(),
+        format!("cpu_limit_ms={cpu_limit_ms}"),
+        "--arg".to_string(),
+        format!("wall_limit_ms={wall_limit_ms}"),
+    ]);
 
     // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
     // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
@@ -1822,7 +1831,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             Ok(source) => source,
             Err(cause) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("{label_name}: {cause}"),
                 };
             }
@@ -1835,7 +1844,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         match answer {
             None => binding_rows.push(format!("{template}|")),
             Some(body) => {
-                let binding = crate::v1_interpreter::run_in_context_with_args(
+                let binding = crate::v1_interpreter::evaluate_entry(
                     &ctx,
                     SUBJECT_OF,
                     &[
@@ -1852,7 +1861,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 match binding {
                     Err(cause) => {
                         return InvocationOutcome {
-                            termination: Termination::Refused,
+                            termination: InvocationTermination::InvocationRefused,
                             message: format!(
                                 "{label_name}: {READER} {SUBJECT_OF} failed for {template}: {cause}"
                             ),
@@ -1906,7 +1915,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     // and sent to both arms, and as NOT RUN exactly when it was not -- the two independent derivations that
     // contradicted each other on srv1 (2026-12-13) are gone with this argument.
     let disposition_rows = need!(a_string_list(
-        need!(crate::v1_interpreter::run_in_context_with_args(
+        need!(crate::v1_interpreter::evaluate_entry(
             &ctx,
             DISPOSITION_ROWS,
             &[
@@ -1986,7 +1995,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             staged_exe.display()
         ),
     };
-    let judgment = crate::v1_interpreter::run_in_context_with_args(
+    let judgment = crate::v1_interpreter::evaluate_entry(
         &ctx,
         JUDGE,
         &[
@@ -2013,23 +2022,26 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the probe reader failed: {cause}"),
             }
         }
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -2106,7 +2118,7 @@ fn interpreted_serve_accepted_report(
                 .collect(),
         )
     };
-    match crate::v1_interpreter::run_in_context_with_args(
+    match crate::v1_interpreter::evaluate_entry(
         ctx,
         REPORT,
         &[
@@ -2194,11 +2206,11 @@ fn run_interpreted_serve_parity_witness(
     const CASE_ROW: &str = "interpreted_serve_probe_case_row";
     const REPORT: &str = "interpreted_serve_parity_report";
     let refuse = |cause: String| InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!("{LABEL_NAME}: refused: {cause}"),
     };
     let unreached = |cause: String| InvocationOutcome {
-        termination: Termination::SubjectUnreached,
+        termination: InvocationTermination::InvocationSubjectUnreached,
         message: format!("{LABEL_NAME}: {cause}"),
     };
     let (reader, _) = match read_interpreted_serve_binding(entry) {
@@ -2267,7 +2279,7 @@ fn run_interpreted_serve_parity_witness(
                 .into_iter()
                 .map(|(name, value)| (Some(name.to_string()), value)),
         );
-        crate::v1_interpreter::run_in_context_with_args(&wctx, function, &args)
+        crate::v1_interpreter::evaluate_entry(&wctx, function, &args)
     };
     let expectation = match ask_witness(EXPECT, vec![]) {
         Ok(crate::v1_interpreter::Value::Int(n)) => n,
@@ -2395,7 +2407,7 @@ fn run_interpreted_serve_parity_witness(
                 .unwrap_or_else(|| "the door died before exchanging".to_string());
             return if expectation == 2 {
                 InvocationOutcome {
-                    termination: Termination::ObservationHeld,
+                    termination: InvocationTermination::InvocationObservationHeld,
                     message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
                 }
             } else {
@@ -2415,7 +2427,7 @@ fn run_interpreted_serve_parity_witness(
                 .unwrap_or_else(|| "the door died before exchanging".to_string());
             return if expectation == 2 {
                 InvocationOutcome {
-                    termination: Termination::ObservationHeld,
+                    termination: InvocationTermination::InvocationObservationHeld,
                     message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
                 }
             } else {
@@ -2434,7 +2446,7 @@ fn run_interpreted_serve_parity_witness(
         } else {
             vec![]
         };
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &args)
+        crate::v1_interpreter::evaluate_entry(&ctx, function, &args)
     };
     let as_strings = |value: &crate::v1_interpreter::Value| -> Vec<String> {
         match value {
@@ -2470,7 +2482,7 @@ fn run_interpreted_serve_parity_witness(
          supplied, and the bound-subject cases are exercised only by the real arm, which reads a subject \
          from a document a live arm fetched",
     );
-    let judgment = crate::v1_interpreter::run_in_context_with_args(
+    let judgment = crate::v1_interpreter::evaluate_entry(
         &ctx,
         JUDGE,
         &[
@@ -2608,7 +2620,7 @@ fn run_interpreted_serve_parity_witness(
             .into_iter()
             .map(|(name, value)| (Some(name.to_string()), value))
             .collect();
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &spelled) {
+        match crate::v1_interpreter::evaluate_entry(&ctx, function, &spelled) {
             Ok(value) => Ok(render_interpreted_serve_surface_value(&ctx, &value)),
             Err(cause) => Err(unreached(format!(
                 "{READER} {function} failed on the canned arm: {cause}"
@@ -2755,13 +2767,13 @@ fn run_interpreted_serve_parity_witness(
     if actual == expectation {
         match missing_sentence {
             None => InvocationOutcome {
-                termination: Termination::ObservationHeld,
+                termination: InvocationTermination::InvocationObservationHeld,
                 message: format!(
                     "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects, and the reader said what it accepted ({reason}){report_note}{surface_note}"
                 ),
             },
             Some(cause) => InvocationOutcome {
-                termination: Termination::ObservationDidNotHold,
+                termination: InvocationTermination::InvocationObservationDidNotHold,
                 message: format!(
                     "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: {cause}"
                 ),
@@ -2769,7 +2781,7 @@ fn run_interpreted_serve_parity_witness(
         }
     } else {
         InvocationOutcome {
-            termination: Termination::ObservationDidNotHold,
+            termination: InvocationTermination::InvocationObservationDidNotHold,
             message: format!(
                 "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason}){report_note}{surface_note}"
             ),
@@ -3027,7 +3039,7 @@ impl InterpretedServeDoor {
                     // The door is dropped as this refusal unwinds, and dropping a door it started is what
                     // kills and reaps it: a transport failure cannot leave a listener answering on the port.
                     return Err(InvocationOutcome {
-                        termination: Termination::SubjectUnreached,
+                        termination: InvocationTermination::InvocationSubjectUnreached,
                         message: format!(
                             "interpreted-serve-parity: the request {path} failed: {cause}"
                         ),
@@ -3088,7 +3100,7 @@ fn interpreted_serve_door_start(
     announce_suffix: &str,
 ) -> Result<InterpretedServeDoor, InvocationOutcome> {
     use std::io::Read;
-    let refuse = |termination: Termination, cause: String| {
+    let refuse = |termination: InvocationTermination, cause: String| {
         Err(InvocationOutcome {
             termination,
             message: format!("interpreted-serve-parity: {cause}"),
@@ -3103,7 +3115,7 @@ fn interpreted_serve_door_start(
         Ok(child) => child,
         Err(cause) => {
             return refuse(
-                Termination::SubjectUnreached,
+                InvocationTermination::InvocationSubjectUnreached,
                 format!("could not start the staged door: {cause}"),
             )
         }
@@ -3147,7 +3159,7 @@ fn interpreted_serve_door_start(
         match child.try_wait() {
             Ok(Some(status)) => {
                 return refuse(
-                    Termination::SubjectUnreached,
+                    InvocationTermination::InvocationSubjectUnreached,
                     format!(
                         "the door exited ({status}) before announcing: {}",
                         snapshot(&err).trim_end()
@@ -3159,7 +3171,7 @@ fn interpreted_serve_door_start(
                 let _ = child.kill();
                 let _ = child.wait();
                 return refuse(
-                    Termination::SubjectUnreached,
+                    InvocationTermination::InvocationSubjectUnreached,
                     format!("could not observe the door before it announced: {cause}"),
                 );
             }
@@ -3180,7 +3192,7 @@ fn interpreted_serve_door_start(
                     let _ = child.kill();
                     let _ = child.wait();
                     return refuse(
-                        Termination::Refused,
+                        InvocationTermination::InvocationRefused,
                         format!("the door announced a port this run cannot read: {line}"),
                     );
                 }
@@ -3190,7 +3202,7 @@ fn interpreted_serve_door_start(
             let _ = child.kill();
             let _ = child.wait();
             return refuse(
-                Termination::SubjectUnreached,
+                InvocationTermination::InvocationSubjectUnreached,
                 format!(
                     "the door did not announce within {admit_deadline_ms} ms: {}",
                     snapshot(&err).trim_end()
@@ -3245,7 +3257,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let label_name = "native-serve";
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -3253,7 +3265,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(binding) => binding,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the binding row is unreadable: {cause}"),
             }
         }
@@ -3292,13 +3304,13 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {READER}: {cause}"),
             };
         }
     };
     let read = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
+        crate::v1_interpreter::evaluate_entry(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let text = |value: &crate::v1_interpreter::Value| -> Option<String> {
@@ -3317,7 +3329,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             .collect::<Vec<_>>()
             .into(),
     ));
-    let refusals = crate::v1_interpreter::run_in_context_with_args(
+    let refusals = crate::v1_interpreter::evaluate_entry(
         &ctx,
         PHASES,
         &[(Some("declared".to_string()), declared_value)],
@@ -3327,7 +3339,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(crate::v1_interpreter::Value::List(items)) => {
             let causes: Vec<String> = items.iter().filter_map(|item| text(item)).collect();
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                     "{label_name}: NATIVE-SERVE REFUSAL cause=PhaseUnsatisfied entry={entry} reader={READER} — {}",
                     causes.join("; ")
@@ -3336,7 +3348,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
         Ok(other) => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                 "{label_name}: {READER} native_serve_probe_phases_refused is not a List: {other:?}"
             ),
@@ -3344,7 +3356,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!(
                     "{label_name}: {READER} native_serve_probe_phases_refused failed: {cause}"
                 ),
@@ -3355,7 +3367,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     // is -1 for a row declaring no peer), so they are read from the reader module with that port as
     // its argument -- still every byte there.
     let requests_for_peer_port = |peer_port: i64| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::run_in_context_with_args(
+        let value = crate::v1_interpreter::evaluate_entry(
             &ctx,
             REQUESTS,
             &[(
@@ -3375,7 +3387,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let deadline_requests_for_silent_port = |silent_port: i64| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::run_in_context_with_args(
+        let value = crate::v1_interpreter::evaluate_entry(
             &ctx,
             DEADLINE_REQUESTS,
             &[(
@@ -3428,7 +3440,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         };
         if let Err(cause) = created {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!(
                     "{label_name}: NATIVE-SERVE REFUSAL cause=SocketDirectoryUncreated path={} — {cause}",
                     dir.display()
@@ -3445,7 +3457,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     // Every launch's argv is the reader's (gunbc.native_serve_probe_plan native_serve_probe_launch); a
     // phase the row does not declare owes no function.
     let unix_launch = |path: &str| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::run_in_context_with_args(
+        let value = crate::v1_interpreter::evaluate_entry(
             &ctx,
             UNIX_LAUNCH,
             &[(
@@ -3505,7 +3517,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(plan) => plan,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the probe plan is unreadable: {cause}"),
             }
         }
@@ -3522,7 +3534,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(run) => run,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: cause,
             }
         }
@@ -3609,27 +3621,30 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             )),
         ),
     ];
-    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+    let standing = match crate::v1_interpreter::evaluate_entry(&ctx, STANDING, &args) {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the probe reader failed: {cause}"),
             }
         }
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -3648,6 +3663,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     }
 }
 
+#[cfg(test)]
 fn target_pattern_within(inner: &TargetPattern, outer: &TargetPattern) -> bool {
     patterns::target_pattern_within(inner.model(), outer.model())
 }
@@ -3688,11 +3704,14 @@ fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPa
 /// reported as the operator's tests PASSING. That class is rostered as
 /// `gunbc.recurring_failure_mode` `route_scoped_qualification_read_as_one_members_verdict`.
 ///
-/// The route now folds the population it actually emitted through
-/// `v2.workflow.native_route_member_termination` `native_route_member_termination`, mirrored in the runner, so this
-/// caller receives a MEMBER-SCOPED standing and reads it directly. The lane's qualification is
-/// still carried and still reported, because a route-integrity refusal is something an operator
-/// needs to see -- but it no longer decides this verb's exit status.
+/// The route now folds the population it actually emitted -- INSIDE the emitted binary, by
+/// `v2.workflow.native_route_member_termination` `native_route_member_termination` and
+/// `native_route_termination_under_qualification`, over the rows, the universe and the file refusals
+/// that run holds -- and carries the two words `gunbc.invocation_termination`
+/// `invocation_termination_word` minted for them. This caller reads those words and decides nothing
+/// of its own. The lane's qualification is still carried and still reported, because a
+/// route-integrity refusal is something an operator needs to see -- but the seed no longer holds a
+/// second copy of either fold.
 ///
 /// THE LANE'S QUALIFICATION GATES A PASS, AND THE SUMMARY RIDES ON EVERY ARM. An earlier shape of
 /// this function said "only the member one decides the status", which over-corrected the original
@@ -3703,72 +3722,71 @@ fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPa
 fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
     let rendered = render_target_pattern(pattern);
     match cli_run::run_required_v2_native(&self_host_source_roots(), Some(&rendered)) {
-        cli_run::NativeRouteOutcome::LaneQualificationHeld { summary, members } => {
-            native_member_outcome(
-                &rendered,
-                members,
-                true,
-                "the lane's qualification held",
-                &summary,
-            )
-        }
-        cli_run::NativeRouteOutcome::LaneQualificationRefused { summary, members } => {
-            native_member_outcome(
-                &rendered,
-                members,
-                false,
-                "the lane's qualification REFUSED",
-                &summary,
-            )
-        }
+        cli_run::NativeRouteOutcome::LaneQualificationHeld {
+            summary,
+            member_termination,
+            termination,
+        } => native_member_outcome(
+            &rendered,
+            &member_termination,
+            &termination,
+            "the lane's qualification held",
+            &summary,
+        ),
+        cli_run::NativeRouteOutcome::LaneQualificationRefused {
+            summary,
+            member_termination,
+            termination,
+        } => native_member_outcome(
+            &rendered,
+            &member_termination,
+            &termination,
+            "the lane's qualification REFUSED",
+            &summary,
+        ),
         cli_run::NativeRouteOutcome::Unreached { cause } => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!("native test route: {rendered} — {cause}"),
         },
     }
 }
 
-/// THE MEMBER STANDING BECOMES THIS VERB'S TERMINATION, ONE ARM EACH AND NO WILDCARD.
+/// THE AUTHORITY'S WORDS BECOME THIS VERB'S TERMINATION, AND AN UNKNOWN ONE IS NEVER A PASS.
 ///
-/// `NativeMemberTermination` has three arms because `InvocationRefused` is unreachable from a
-/// population fold; a fourth arm here would be a constructor nothing can build. A new arm upstream
-/// must fail to compile here rather than inherit whichever status a `_` happened to name.
+/// Both arrive from the emitted binary, minted by `gunbc.invocation_termination`
+/// `invocation_termination_word` over what `v2.workflow.native_route_member_termination`
+/// `native_route_member_termination` and `native_route_termination_under_qualification` decided
+/// there -- the same boundary shape `run_v2_native_frontier` already uses for
+/// `native_frontier_verdict_word`. What no longer exists is the seed's copy of either fold. The
+/// words' own round trip through `invocation_termination_of_word` is held by the `.dag` witness
+/// `each_termination_word_reads_back_as_its_termination`; this side's refusal is held by
+/// `an_unknown_termination_word_is_no_observation` below.
 fn native_member_outcome(
     rendered: &str,
-    members: cli_run::NativeMemberTermination,
-    lane_qualified: bool,
+    member_word: &str,
+    termination_word: &str,
     lane_note: &str,
     summary: &str,
 ) -> InvocationOutcome {
-    let member_termination = match members {
-        cli_run::NativeMemberTermination::ObservationHeld => Termination::ObservationHeld,
-        cli_run::NativeMemberTermination::ObservationDidNotHold => {
-            Termination::ObservationDidNotHold
-        }
-        cli_run::NativeMemberTermination::SubjectUnreached => Termination::SubjectUnreached,
-    };
-    // `v2.workflow.native_route_member_termination` `native_route_termination_under_qualification`, mirrored: the
-    // lane's qualification GATES a positive answer and nothing else. Several of its clauses are
-    // what establish the verdict surface is trustworthy at all -- the false and true controls, and
-    // MalformedSpecimenAccepted, whose own note says that when they fail every verdict in the
-    // census is worthless -- so a pass read off rows with no established provenance is the
-    // fabricated plausible output gunbc.design_argument::fail_closed forbids. The clamp is ONE-DIRECTIONAL: it can
-    // only weaken an answer, never strengthen one, and it never manufactures a failure no member
-    // reported.
-    let termination = if lane_qualified {
-        member_termination
-    } else {
-        match member_termination {
-            Termination::ObservationHeld => Termination::SubjectUnreached,
-            other => other,
+    let (member, termination) = match (
+        native_termination_from_word(member_word),
+        native_termination_from_word(termination_word),
+    ) {
+        (Ok(member), Ok(termination)) => (member, termination),
+        (Err(cause), _) | (_, Err(cause)) => {
+            return InvocationOutcome {
+                termination: InvocationTermination::InvocationSubjectUnreached,
+                message: format!("native test route: {rendered} — {cause}"),
+            }
         }
     };
-    let members_note = match members {
-        cli_run::NativeMemberTermination::ObservationHeld => "every selected test passed",
-        cli_run::NativeMemberTermination::ObservationDidNotHold => {
+    let members_note = match member {
+        InvocationTermination::InvocationObservationHeld => "every selected test passed",
+        InvocationTermination::InvocationObservationDidNotHold => {
             "a selected test evaluated and did not hold"
         }
-        cli_run::NativeMemberTermination::SubjectUnreached => {
+        InvocationTermination::InvocationSubjectUnreached
+        | InvocationTermination::InvocationRefused => {
             "no verdict was obtained for part of the selection (an empty selection, or a test that \
              could not be reached)"
         }
@@ -3778,6 +3796,24 @@ fn native_member_outcome(
         message: format!(
             "native test route: {rendered} adjudicated — {members_note}; {lane_note} — {summary}"
         ),
+    }
+}
+
+/// ONE WORD TO ONE STATUS, OR A REFUSAL NAMING THE AUTHORITY IT DISAGREES WITH. An unknown word is
+/// a harness defect, and it is reported as NO OBSERVATION -- never a pass, never a guessed status.
+/// (v1 PURPOSE admission, `gunbc.v1.v1_maintenance_standing`: this arm only maps a word the `.dag`
+/// authority minted onto this verb's own termination; the fold and the lane's clamp are decided in
+/// `.dag`, inside the emitted binary, so no seed growth.)
+fn native_termination_from_word(word: &str) -> Result<InvocationTermination, String> {
+    match word {
+        "held" => Ok(InvocationTermination::InvocationObservationHeld),
+        "did_not_hold" => Ok(InvocationTermination::InvocationObservationDidNotHold),
+        "subject_unreached" => Ok(InvocationTermination::InvocationSubjectUnreached),
+        "refused" => Ok(InvocationTermination::InvocationRefused),
+        other => Err(format!(
+            "the emitted binary reported an unknown termination word {other:?}; \
+             gunbc.invocation_termination invocation_termination_word and this match must agree"
+        )),
     }
 }
 
@@ -3867,13 +3903,13 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
 
 /// `gunbc.target_invocation` `claim_route_termination`, mirrored: a definite failure dominates, an
 /// unobserved member or an empty selection is `SubjectUnreached`.
-fn claim_route_termination(verdicts: &[ClaimRouteVerdict]) -> Termination {
+fn claim_route_termination(verdicts: &[ClaimRouteVerdict]) -> InvocationTermination {
     if verdicts.contains(&ClaimRouteVerdict::ClaimDidNotHold) {
-        Termination::ObservationDidNotHold
+        InvocationTermination::InvocationObservationDidNotHold
     } else if verdicts.contains(&ClaimRouteVerdict::ClaimUnobserved) || verdicts.is_empty() {
-        Termination::SubjectUnreached
+        InvocationTermination::InvocationSubjectUnreached
     } else {
-        Termination::ObservationHeld
+        InvocationTermination::InvocationObservationHeld
     }
 }
 
@@ -3910,20 +3946,12 @@ impl ClaimRouteFold {
     /// one-outcome-per-claim contract, so it blocks SUCCESS only: it upgrades a would-be success to
     /// the subject unreached, but it never overrides a definite failure (which still exits 1) and
     /// never softens an unobserved/empty result (which already exits 2).
-    fn termination(&self) -> Termination {
-        let batch: Vec<ClaimRouteVerdict> = self
-            .verdicts
-            .iter()
-            .copied()
-            .chain(
-                self.unmatched
-                    .iter()
-                    .map(|_| ClaimRouteVerdict::ClaimUnobserved),
-            )
-            .collect();
-        let base = claim_route_termination(&batch);
-        if self.duplicate.is_some() && base == Termination::ObservationHeld {
-            Termination::SubjectUnreached
+    fn termination(&self) -> InvocationTermination {
+        let base = claim_route_termination(&self.verdicts);
+        if (self.duplicate.is_some() || !self.unmatched.is_empty())
+            && base == InvocationTermination::InvocationObservationHeld
+        {
+            InvocationTermination::InvocationSubjectUnreached
         } else {
             base
         }
@@ -3946,17 +3974,20 @@ fn claim_route_unmatched_operands<'a>(
     patterns: &'a [TargetPattern],
     members: &[cli_run::ClaimRouteMember],
 ) -> Vec<&'a TargetPattern> {
-    patterns
-        .iter()
-        .filter(|pattern| {
-            !members.iter().any(|m| {
-                target_pattern_within(
-                    &TargetPattern::SingleTarget(claim_route_member_label(m)),
-                    pattern,
-                )
-            })
-        })
-        .collect()
+    // Retain only the outstanding operands, in caller order. Each candidate is
+    // converted once and can discharge several overlapping operands.
+    let mut outstanding: Vec<_> = patterns.iter().map(|p| (p, p.model())).collect();
+    for member in members {
+        if outstanding.is_empty() {
+            break;
+        }
+        let inner = Rc::new(patterns::TargetPattern::SingleTarget {
+            label: claim_route_member_label(member).model(),
+        });
+        outstanding
+            .retain(|(_, outer)| !patterns::target_pattern_within(inner.clone(), outer.clone()));
+    }
+    outstanding.into_iter().map(|(p, _)| p).collect()
 }
 
 fn claim_route_fold(
@@ -4319,9 +4350,9 @@ fn claim_eval_step_standing_of(
     identity: &str,
     eval_steps: u64,
 ) -> Result<ClaimEvalStepStanding, String> {
-    use crate::v1_interpreter::{run_in_context_with_args, str_value, Value};
+    use crate::v1_interpreter::{evaluate_entry, str_value, Value};
     let call = |function: &str, args: &[(Option<String>, Value)]| {
-        run_in_context_with_args(ctx, &format!("v2.workflow.required_floor.{function}"), args)
+        evaluate_entry(ctx, &format!("v2.workflow.required_floor.{function}"), args)
             .map_err(|e| format!("{function}: {e}"))
     };
     let named = |name: &str, value: Value| (Some(name.to_string()), value);
@@ -4385,6 +4416,44 @@ fn claim_eval_step_standing_of(
     }
 }
 
+// Convert each operand once per batch and each candidate once per lookup.
+fn claim_selectors(
+    operands: &[TargetPattern],
+) -> (impl Fn(&str) -> bool, impl Fn(&str, &str) -> bool) {
+    use patterns::TargetPattern as P;
+    let claims: Vec<_> = operands.iter().map(TargetPattern::model).collect();
+    let modules = claims.clone();
+    let package = |path: &str| {
+        Rc::new(labels::PackageName::PackagePath {
+            segments: Rc::new(path.split('.').map(str::to_owned).collect()),
+        })
+    };
+    let module_selected = move |path: &str| {
+        let package = package(path);
+        let inner = Rc::new(P::PackageTargets {
+            package: package.clone(),
+        });
+        modules.iter().any(|outer| match outer.as_ref() {
+            P::SingleTarget { label } => label.package == package,
+            _ => patterns::target_pattern_within(inner.clone(), outer.clone()),
+        })
+    };
+    let claim_selected = move |path: &str, function: &str| {
+        let inner = Rc::new(P::SingleTarget {
+            label: Rc::new(labels::Label {
+                package: package(path),
+                target: Rc::new(labels::TargetName {
+                    name: function.to_owned(),
+                }),
+            }),
+        });
+        claims
+            .iter()
+            .any(|outer| patterns::target_pattern_within(inner.clone(), outer.clone()))
+    };
+    (module_selected, claim_selected)
+}
+
 fn run_claim_selection(
     patterns: &[TargetPattern],
     acquisition: Result<cli_run::DemandAcquisition, String>,
@@ -4397,24 +4466,7 @@ fn run_claim_selection(
         .map(render_target_pattern)
         .collect::<Vec<String>>()
         .join(", ");
-    let module_selected = |module_path: &str| {
-        let segments: Vec<String> = module_path.split('.').map(str::to_string).collect();
-        patterns.iter().any(|pattern| match pattern {
-            TargetPattern::SingleTarget(label) => label.package_segments == segments,
-            TargetPattern::PackageTargets(_) | TargetPattern::SubtreeTargets(_) => {
-                target_pattern_within(&TargetPattern::PackageTargets(segments.clone()), pattern)
-            }
-        })
-    };
-    let claim_selected = |module_path: &str, function: &str| {
-        let label = Label {
-            package_segments: module_path.split('.').map(str::to_string).collect(),
-            target: function.to_string(),
-        };
-        patterns.iter().any(|pattern| {
-            target_pattern_within(&TargetPattern::SingleTarget(label.clone()), pattern)
-        })
-    };
+    let (module_selected, claim_selected) = claim_selectors(patterns);
     let scopes = claim_selection_scopes(patterns);
     let (members, standings) = match acquisition.and_then(|acquisition| {
         let store = cli_run::resolved_program_store_beside_running_binary()
@@ -4438,7 +4490,7 @@ fn run_claim_selection(
         Ok(judged) => judged,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("claim route: {rendered} — {cause}"),
             }
         }
@@ -4507,86 +4559,11 @@ pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY"
 /// copied binary may have no toolchain to observe.
 pub const CARRIED_BUILD_TOOLCHAIN_IDENTITY: &str = env!("GUNBC_BUILD_TOOLCHAIN_IDENTITY");
 
-/// `gunbc.target_invocation` `BinaryProvenanceObservation`, mirrored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BinaryProvenanceObservation {
-    Observed {
-        binary: String,
-        carried: String,
-        checkout: String,
-    },
-    CheckoutSliceUnreadable {
-        binary: String,
-        reason: String,
-    },
-}
-
-/// `gunbc.target_invocation` `BinaryFreshness`, mirrored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BinaryFreshness {
-    Fresh {
-        binary: String,
-        identity: String,
-    },
-    Stale {
-        binary: String,
-        carried: String,
-        checkout: String,
-    },
-    Undecided {
-        binary: String,
-        reason: String,
-    },
-}
-
-/// `gunbc.target_invocation` `assess_binary_freshness`, mirrored arm for arm.
-pub fn assess_binary_freshness(observed: &BinaryProvenanceObservation) -> BinaryFreshness {
-    match observed {
-        BinaryProvenanceObservation::CheckoutSliceUnreadable { binary, reason } => {
-            BinaryFreshness::Undecided {
-                binary: binary.clone(),
-                reason: reason.clone(),
-            }
-        }
-        BinaryProvenanceObservation::Observed {
-            binary,
-            carried,
-            checkout,
-        } => {
-            if carried == checkout {
-                BinaryFreshness::Fresh {
-                    binary: binary.clone(),
-                    identity: carried.clone(),
-                }
-            } else {
-                BinaryFreshness::Stale {
-                    binary: binary.clone(),
-                    carried: carried.clone(),
-                    checkout: checkout.clone(),
-                }
-            }
-        }
-    }
-}
-
-/// `gunbc.target_invocation` `binary_freshness_rendered`, mirrored.
-pub fn binary_freshness_rendered(f: &BinaryFreshness) -> String {
-    match f {
-        BinaryFreshness::Fresh { binary, identity } => {
-            format!("gunbc test: binary fresh against this checkout's build slice: {binary} ({identity})")
-        }
-        BinaryFreshness::Stale {
-            binary,
-            carried,
-            checkout,
-        } => format!(
-            "gunbc test: REFUSED cause=StaleBinary — {binary}: it was built from build slice {carried} and this checkout's build slice is {checkout}; rebuild before measuring"
-        ),
-        BinaryFreshness::Undecided { binary, reason } => {
-            format!("gunbc test: REFUSED cause=BinaryFreshnessUndecided — {binary}: {reason}")
-        }
-    }
-}
+use crate::gunbc_test_admission::{
+    self as admission, assess_binary_freshness, binary_freshness_rendered, BinaryFreshness,
+    BinaryProvenanceObservation, TestBatchRoute, TestExecutionModeAdmission,
+    TestExecutionModeRefusal, TestModeFlags,
+};
 
 /// The effectful half: derive this checkout's build-slice identity, by the same function that
 /// stamped `carried`. A slice that cannot be read refuses. It is never a pass because the
@@ -4614,7 +4591,7 @@ pub fn observe_binary_provenance_of(
     workspace: &std::path::Path,
 ) -> BinaryProvenanceObservation {
     match cli_run::build_slice_identity::build_slice_identity(workspace) {
-        Ok(checkout) => BinaryProvenanceObservation::Observed {
+        Ok(checkout) => BinaryProvenanceObservation::ProvenanceObserved {
             binary: binary.to_string(),
             carried: carried.to_string(),
             checkout,
@@ -4641,13 +4618,13 @@ fn observe_binary_provenance() -> BinaryProvenanceObservation {
 }
 
 /// THE INVOCATION'S FIRST ACT: refuse a binary that does not answer for this checkout's build
-/// slice (`gunbc.target_invocation` `assess_binary_freshness`), then route. Kept beside `test_verb`
+/// slice (`gunbc.test_admission` `assess_binary_freshness`), then route. Kept beside `test_verb`
 /// rather than inside it so the routing tests stay a function of the operand alone.
 /// WHAT A `gunbc test` INVOCATION ASKED FOR, as the CLI collected it. One struct rather than six
 /// parameters, because the admission below reads all of it together: the batch route decides whether the
 /// mode and the corpus may be spelled at all, so the operands and the options are one decision, not two.
 ///
-/// `gunbc.target_invocation` mirrors: the operand list is admitted by `admit_test_operands`, the options
+/// The operand list is admitted by `admit_test_operands`, the options
 /// by `admit_test_execution_mode` and `admit_test_source_roots`, each keyed on `test_selection_batch_route`.
 pub struct TestInvocationOptions {
     /// Absolute labels and target patterns, as typed. At least one; an empty batch refuses.
@@ -4661,6 +4638,12 @@ pub struct TestInvocationOptions {
     /// `--eval-step-standing`: judge each held claim's eval steps by the required floor's step standing
     /// for its identity and print it on the claim's line (`claim_eval_step_standings`).
     pub eval_step_standing: bool,
+    /// The global `--dry-run`, handed over by the verb kernel the way `run` and `stage0` hand it over.
+    /// It is a demand that NO service call be made, so the route either honours it (a hermetic claim
+    /// batch, where it agrees with the claim default) or refuses it typed: `--wet` and `--record` run
+    /// real effects, a native batch runs a real test binary, and a remote dispatch is itself a service
+    /// call. Never a mode of its own, and never silently dropped.
+    pub dry_run: bool,
 }
 
 impl TestInvocationOptions {
@@ -4674,67 +4657,26 @@ impl TestInvocationOptions {
             fixture_store: None,
             source_roots: Vec::new(),
             eval_step_standing: false,
+            dry_run: false,
         }
     }
 
-    /// The first mode flag spelled, in the order `--hermetic --wet --record`: `None` means the mode is
-    /// unspelled, which is a GRANT of Hermetic rather than a failure.
-    fn spelled_mode_flag(&self) -> Option<&'static str> {
-        [
-            (self.hermetic, "--hermetic"),
-            (self.wet, "--wet"),
-            (self.record, "--record"),
-        ]
-        .into_iter()
-        .find(|(set, _)| *set)
-        .map(|(_, name)| name)
-    }
-
-    /// THE OPTION SURFACE, ADMITTED ONCE FOR THE WHOLE BATCH: `gunbc.target_invocation`
-    /// `admit_test_execution_mode`, mirrored. Three refusals, each naming what the caller typed:
-    /// two mode flags (Record is a mode of its own, so `--record --wet` is a conflict rather than a
-    /// combination -- naming BOTH is what lets a reader correct it); `--record` with nowhere to write;
-    /// and a fixture store with no mode to belong to. With nothing spelled this returns `Ok(None)` and
-    /// the caller's `execution_mode_for` supplies Hermetic, which is what every existing
-    /// `gunbc test <label>` depends on -- there is deliberately no refusal arm for an unspelled mode.
-    fn admitted_execution_mode(
-        &self,
-    ) -> Result<Option<crate::v1_interpreter::ExecutionMode>, String> {
-        let spelled: Vec<&'static str> = [
-            (self.hermetic, "--hermetic"),
-            (self.wet, "--wet"),
-            (self.record, "--record"),
-        ]
-        .into_iter()
-        .filter(|(set, _)| *set)
-        .map(|(_, name)| name)
-        .collect();
-        if spelled.len() > 1 {
-            return Err(format!(
-                "two mode flags are not one batch's mode: {} and {}. Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination",
-                spelled[0], spelled[1]
-            ));
-        }
+    /// THE FLAGS AS THE MODEL DECLARES THEM: `gunbc.test_admission` `TestModeFlags`, built from what
+    /// the caller spelled and nothing else. An omitted store and a blank store stay distinct here,
+    /// because which of them may hold which mode is the authority's question, answered once for a
+    /// batch in `TestOperandClasses::admit_execution_mode` on that batch's own route.
+    fn model_flags(&self) -> Rc<TestModeFlags> {
         let store = self.fixture_store.as_deref().unwrap_or("");
-        if self.record && store.trim().is_empty() {
-            return Err(
-                "--record writes fixtures and was given nowhere to write them: pass --fixture-store <dir>. The fixture store is the mode's own argument, never a source root".to_string(),
-            );
-        }
-        if !store.trim().is_empty() && !self.record && !self.hermetic {
-            return Err(
-                "--fixture-store names the mode it belongs to and no mode was spelled: use --record (effects run, fixtures written) or --hermetic (replay from the store, no effects)"
-                    .to_string(),
-            );
-        }
-        Ok(if self.wet {
-            Some(crate::v1_interpreter::ExecutionMode::Wet)
-        } else if self.record {
-            Some(crate::v1_interpreter::ExecutionMode::Record)
-        } else if self.hermetic {
-            Some(crate::v1_interpreter::ExecutionMode::Hermetic)
-        } else {
-            None
+        Rc::new(TestModeFlags {
+            hermetic: self.hermetic,
+            wet: self.wet,
+            record: self.record,
+            dry_run: self.dry_run,
+            eval_step_standing: self.eval_step_standing,
+            store_spelled: self.fixture_store.is_some(),
+            store_nonblank: !store.trim().is_empty(),
+            source_roots_nonempty: !self.source_roots.is_empty(),
+            fixture_store: store.to_owned(),
         })
     }
 
@@ -4746,50 +4688,47 @@ impl TestInvocationOptions {
             .map(std::path::PathBuf::from)
     }
 
-    /// `gunbc.target_invocation` `admit_test_source_roots`, mirrored. THE REPLACE-NOT-APPEND RULE IS IN
-    /// THE SHAPE: this returns the corpus the route will read, and the route reads only what it returns,
-    /// so `default_roots` is a parameter here rather than something the route adds later -- an option
-    /// given leaves the defaults nowhere to reappear. The control that makes that readable gives one
-    /// root and asserts no default is among the granted roots.
+    // A whitespace-only argument is absent. Keep all other path bytes, including
+    // leading and trailing spaces. Walkability requires the execution envelope.
+    fn selected_source_roots(&self, defaults: &[String]) -> Result<Vec<String>, String> {
+        use admission::TestSourceRootsAdmission::*;
+        let given = self.source_roots.iter().map(|s| {
+            if s.trim().is_empty() {
+                String::new()
+            } else {
+                s.clone()
+            }
+        });
+        match admission::admit_test_source_roots(
+            Rc::new(admission::TestBatchRoute::ClaimBatch),
+            Rc::new(given.collect()), Rc::new(defaults.iter().cloned().collect()),
+        ).as_ref() {
+            TestSourceRootsGranted { roots } => Ok(roots.iter().cloned().collect()),
+            TestSourceRootsDenied { cause } => match cause.as_ref() {
+                admission::TestSourceRootRefusal::RootValueAbsent => Err(
+                    "--source-root was given without a value; a root is a directory the module index walks".to_string()
+                ),
+                other => Err(format!("source roots refused: {other:?}")),
+            },
+        }
+    }
+
     fn admitted_source_roots(&self, default_roots: &[String]) -> Result<Vec<String>, String> {
-        if self.source_roots.is_empty() {
-            return Ok(default_roots.to_vec());
-        }
-        if self.source_roots.iter().any(|r| r.trim().is_empty()) {
-            return Err(
-                "--source-root was given without a value; a root is a directory the module index walks"
-                    .to_string(),
-            );
-        }
-        // `gunbc.target_invocation` `test_source_root_not_walkable`: a root the walk cannot read refuses
-        // here rather than reaching the route, because an unreadable root selects no claims and the batch
-        // would report "selected no discovered claim" -- a true sentence about the wrong subject.
+        let selected = self.selected_source_roots(default_roots)?;
         for root in &self.source_roots {
             if let Some(reason) = test_source_root_not_walkable(root) {
                 return Err(format!("--source-root {root} cannot be read: {reason}"));
             }
         }
-        Ok(self.source_roots.clone())
-    }
-
-    /// Whether ANY option that belongs to the claim route was spelled. Checked on a native, registry or
-    /// mixed batch, where there is no claim evaluation for the option to reach.
-    fn claim_route_option_spelled(&self) -> Option<&'static str> {
-        match self.spelled_mode_flag() {
-            Some(flag) => Some(flag),
-            None if self.fixture_store.is_some() => Some("--fixture-store"),
-            None if !self.source_roots.is_empty() => Some("--source-root"),
-            None if self.eval_step_standing => Some("--eval-step-standing"),
-            None => None,
-        }
+        Ok(selected)
     }
 }
 
 /// WHY ONE INVOCATION RUNS ONE ROUTE. The counts are in the message because the remedy is to pass
 /// separate invocations, and a reader needs to know what was mixed with what.
-fn mixed_batch_refusal(native: usize, claim: usize, exact: usize) -> InvocationOutcome {
+fn mixed_batch_refusal(native: i64, claim: i64, exact: i64) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!(
             "gunbc test: one invocation runs one route's batch; this mixed {native} native, {claim} claim and {exact} registry operand(s). Pass them as separate invocations -- an invocation's result is derived by one rule, and a mixed batch would have two",
         ),
@@ -4801,12 +4740,12 @@ fn mixed_batch_refusal(native: usize, claim: usize, exact: usize) -> InvocationO
 /// written twice.
 fn option_on_other_route_refusal(option: &str, route: &str, why: &str) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!("gunbc test: {option} is a claim-route option; {route}. {why}"),
     }
 }
 
-/// `gunbc.target_invocation` `test_source_root_not_walkable`, mirrored: `Some(reason)` when the walk could
+/// `gunbc.test_admission` `test_source_root_not_walkable`, mirrored: `Some(reason)` when the walk could
 /// not read this root. Absence is reported distinctly from emptiness, because the two have different
 /// remedies -- a missing root is a typo or a deleted directory, an empty one is a corpus with no claims in
 /// it, which is a legitimate (if suspicious) request.
@@ -4830,7 +4769,7 @@ fn test_source_root_not_walkable(root: &str) -> Option<String> {
 /// The plan's batch is the CLAIM batch; widening these two is a change to those routes, not to this one.
 fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!(
             "gunbc test: the {route} route runs one operand per invocation and this named {count}; the batch form is the claim route's (claim-entrypoints-cutover, gunb-ai/gunbc#16872)",
         ),
@@ -4838,6 +4777,47 @@ fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome 
 }
 
 pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
+    // THE DECIDABLE REFUSALS, BEFORE ANY HOST EFFECT (gunb-ai/gunbc#18210 review P1, round 3).
+    // THE RULE: everything refused here is decided WITHOUT the promotion probe, so no answer here
+    // can turn on what the roots hold. The prelude may do real host work -- the user-work re-exec
+    // and the memory-cgroup bind can call systemctl, re-exec through systemd-run and write cgroup
+    // state -- and a request that was ALWAYS going to refuse must not pay for it. The body below
+    // repeats every check (defence in depth); what this block guarantees is ORDER.
+    //   * The boundary read, the operand fold and the empty-batch refusal are pure (the fold reads
+    //     only the generated boundary and universes), so their refusals -- including a classification
+    //     refusal, which round 2 found being discarded and re-reported after the prelude -- return
+    //     here, before any host effect.
+    //   * When every exact label in the batch is registry-bound, promotion cannot move any operand:
+    //     the body's OWN pure decision (`reading_outcome`: option, mixed-batch, claim-mode,
+    //     blank-root, single-operand) runs here -- every refusal the body
+    //     would reach without the probe, from one enumeration rather than a hand-kept copy (round 4).
+    //   * When an exact label is UNBOUND, the batch's class is the probe's answer. A combination
+    //     refused under EVERY class promotion could produce (e.g. `--wet --dry-run`, refused on the
+    //     claim batch AND on a non-claim batch) is still decidable and is refused here; only
+    //     refusals whose answer DEPENDS on the promoted class wait, and the body runs them after the
+    //     prelude and before any producer. The probe itself -- a census walk and module reads in
+    //     `cli_run::demand_acquire`, read-only unless `GUNBC_READ_SET_OUT` asks for a receipt, which
+    //     an ordinary invocation does not -- never runs outside the envelope this line would open.
+    let classes = match classify_decidable(options) {
+        Ok(classes) => classes,
+        Err(refused) => return refused,
+    };
+    if classes
+        .exact
+        .iter()
+        .all(|label| instrument_registry_binds(Rc::clone(label)))
+    {
+        // THE BODY'S OWN PURE DECISION for a finished class reading (round 4): option, mixed-batch,
+        // claim-mode, blank-root and single-operand refusals all run here,
+        // so every refusal the body would reach WITHOUT the probe is hoisted, not one of them by
+        // hand-maintained copy. `reading_outcome` is the single enumeration of that decision; the
+        // body repeats it after the prelude as defence in depth.
+        if let Some(refused) = reading_outcome(&classes, options) {
+            return refused;
+        }
+    } else if let Some(refused) = unanimous_promotion_refusal(&classes, options) {
+        return refused;
+    }
     cli_run::user_work_scope::reexec_into_user_work_slice_if_owed();
     // THE SECOND ACT, BEFORE ANY PRODUCER: bind this process to a kernel memory limit when the
     // invocation asked for one (`GUNBC_BIND_MEMORY_CGROUP_BYTES`, gunbc.host.memory_cgroup_binding --
@@ -4852,7 +4832,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
     if let Some(diagnostic) = crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: diagnostic,
         };
     }
@@ -4868,14 +4848,14 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         Err(refusal) => {
             eprintln!("{refusal}");
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: refusal,
             };
         }
     };
     let outcome = test_verb_after(
         options,
-        &assess_binary_freshness(&observe_binary_provenance()),
+        assess_binary_freshness(Rc::new(observe_binary_provenance())),
     );
     // THE PEAK-AND-SWAP RECEIPT, after the producer and whatever it spawned have run: read from
     // the cgroup that bounds the step (every child process was charged to it), against the
@@ -4892,7 +4872,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         Some(Err(violation)) => {
             eprintln!("{violation}");
             InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{}\n{violation}", outcome.message),
             }
         }
@@ -4906,124 +4886,43 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
 const MEMORY_ENVELOPE_REQUIRED_ENV: &str = "GUNBC_MEMORY_ENVELOPE_REQUIRED";
 const MEMORY_ENVELOPE_SLOT_VALUE: &str = "slot";
 
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeRequirement`. Absent and unreadable are
-/// different answers, exactly as for the bind request.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum MemoryEnvelopeRequirement {
-    NotRequested,
-    SlotRequired,
-    Unreadable { raw: String },
-}
+use crate::gunbc_host_memory_policy::{
+    self as memory_policy, MemoryEnvelopeDecision, MemoryEnvelopeGrain, MemoryEnvelopeRefusalCause,
+    MemoryEnvelopeRequirement,
+};
 
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeGrain` / `memory_envelope_grain_label`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MemoryEnvelopeGrain {
-    Leaf,
-    Existing,
-    Slot,
-}
-
-impl MemoryEnvelopeGrain {
-    fn label(self) -> &'static str {
-        match self {
-            MemoryEnvelopeGrain::Leaf => "leaf",
-            MemoryEnvelopeGrain::Existing => "existing",
-            MemoryEnvelopeGrain::Slot => "slot",
-        }
-    }
-}
-
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeRefusalCause`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum MemoryEnvelopeRefusalCause {
-    GrainUnknown { raw: String },
-    Absent { grain: MemoryEnvelopeGrain },
-}
-
-/// Authority: `gunbc.host.memory_envelope` `MemoryEnvelopeDecision`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum MemoryEnvelopeDecision {
-    NotRequired,
-    Bounded { grain: MemoryEnvelopeGrain },
-    Refused { cause: MemoryEnvelopeRefusalCause },
-}
-
-/// Mirror of `gunbc.host.memory_envelope` `memory_envelope_requirement_from_text`.
 fn memory_envelope_requirement_from_text(raw: Option<&str>) -> MemoryEnvelopeRequirement {
-    match raw {
-        None => MemoryEnvelopeRequirement::NotRequested,
-        Some(v) if v == MEMORY_ENVELOPE_SLOT_VALUE => MemoryEnvelopeRequirement::SlotRequired,
-        Some(v) => MemoryEnvelopeRequirement::Unreadable { raw: v.to_string() },
-    }
+    Rc::unwrap_or_clone(memory_policy::memory_envelope_requirement_from_text(
+        raw.map(str::to_owned),
+    ))
 }
 
-/// THE PURE DECISION, mirroring `gunbc.host.memory_envelope` `memory_envelope_decision` arm for arm:
-/// every input is a parameter so the discriminating cases -- above all a slot requirement over a
-/// process no numeric memory.max binds, which must refuse -- are reachable from a test on any
-/// machine. `numeric_max_binds` is the governor's `binding_cap_cgroup_dir` walk, read once by the
-/// shell below; a body of `max` is no limit.
 fn memory_envelope_decision(
     bind: &crate::memory_governor::CgroupBindDecision,
     requirement: &MemoryEnvelopeRequirement,
     numeric_max_binds: bool,
 ) -> MemoryEnvelopeDecision {
-    use crate::memory_governor::CgroupBindDecision as Bind;
-    let bounded_or_absent = |grain: MemoryEnvelopeGrain| {
-        if numeric_max_binds {
-            MemoryEnvelopeDecision::Bounded { grain }
-        } else {
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent { grain },
-            }
-        }
-    };
-    match requirement {
-        MemoryEnvelopeRequirement::Unreadable { raw } => MemoryEnvelopeDecision::Refused {
-            cause: MemoryEnvelopeRefusalCause::GrainUnknown { raw: raw.clone() },
-        },
-        MemoryEnvelopeRequirement::NotRequested => match bind {
-            Bind::Applicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
-            Bind::UnnecessaryLimitAlreadyBinds { .. } => {
-                bounded_or_absent(MemoryEnvelopeGrain::Existing)
-            }
-            Bind::NotRequested => MemoryEnvelopeDecision::NotRequired,
-            Bind::Refused { .. } => MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf,
-                },
-            },
-        },
-        MemoryEnvelopeRequirement::SlotRequired => match bind {
-            Bind::Applicable { .. } => bounded_or_absent(MemoryEnvelopeGrain::Leaf),
-            Bind::UnnecessaryLimitAlreadyBinds { .. } => {
-                bounded_or_absent(MemoryEnvelopeGrain::Existing)
-            }
-            Bind::NotRequested => bounded_or_absent(MemoryEnvelopeGrain::Slot),
-            Bind::Refused { .. } => MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf,
-                },
-            },
-        },
-    }
+    Rc::unwrap_or_clone(memory_policy::envelope_for_binding(
+        Rc::new(bind.clone()),
+        Rc::new(requirement.clone()),
+        numeric_max_binds,
+    ))
 }
 
-/// THE PURE VERDICT, mirroring `gunbc.host.memory_envelope` `memory_envelope_verdict`: violated on any
-/// OOM kill the step added, any swap resident at exit, an unreadable swap gauge, a swap peak that
-/// rose during the step, or a swap peak that could not be observed (`None`: no memory.swap.peak on
-/// this kernel) under a cgroup whose memory.swap.max is not zero -- unobservable is not "did not
-/// rise", and only a zero swap limit makes the missing counter moot.
 fn memory_envelope_violated(
     oom_kills_delta: u64,
     swap_current: Option<u64>,
     swap_peak_rose: Option<bool>,
     swap_max_zero: bool,
 ) -> bool {
-    let swap_rose_or_unobservable = match swap_peak_rose {
-        Some(rose) => rose,
-        None => !swap_max_zero,
-    };
-    oom_kills_delta > 0 || swap_current.map(|v| v > 0).unwrap_or(true) || swap_rose_or_unobservable
+    // Only positivity is tested. Saturation preserves it across the Int boundary.
+    let counter = |n| i64::try_from(n).unwrap_or(i64::MAX);
+    memory_policy::memory_envelope_violated(
+        counter(oom_kills_delta),
+        swap_current.map(counter),
+        swap_peak_rose,
+        swap_max_zero,
+    )
 }
 
 /// What bounds this run's memory, decided before any producer, with the readings taken at the
@@ -5033,13 +4932,13 @@ enum MemoryEnvelope {
     Bounded {
         grain: MemoryEnvelopeGrain,
         dir: std::path::PathBuf,
-        start: cli_run::cgroup_memory::CgroupMemoryRead,
-        start_swap: cli_run::cgroup_memory::CgroupSwapRead,
+        start: Rc<CgroupMemorySnapshot>,
+        start_swap: Rc<CgroupSwapSnapshot>,
     },
 }
 
 /// The effectful shell: read the requirement and the one host fact the decision needs, decide
-/// through the mirror, and take the start readings of the cgroup the decision named.
+/// through the generated policy, and take the start readings of the cgroup the decision named.
 fn memory_envelope_requirement(
     bind: &crate::memory_governor::CgroupBindDecision,
 ) -> Result<MemoryEnvelope, String> {
@@ -5051,10 +4950,10 @@ fn memory_envelope_requirement(
     // the first version used answers where counters may be read, never whether anything bounds them.
     let binding_dir = crate::memory_governor::binding_cap_cgroup_dir();
     let required_by = match (&requirement, bind) {
-        (MemoryEnvelopeRequirement::SlotRequired, Bind::NotRequested) => {
+        (MemoryEnvelopeRequirement::EnvelopeSlotRequired, Bind::BindNotRequested) => {
             format!("{MEMORY_ENVELOPE_REQUIRED_ENV}={MEMORY_ENVELOPE_SLOT_VALUE}")
         }
-        (MemoryEnvelopeRequirement::SlotRequired, _) => format!(
+        (MemoryEnvelopeRequirement::EnvelopeSlotRequired, _) => format!(
             "{MEMORY_ENVELOPE_REQUIRED_ENV}={MEMORY_ENVELOPE_SLOT_VALUE} and the bind {}",
             crate::memory_governor::BIND_MEMORY_CGROUP_ENV
         ),
@@ -5064,26 +4963,24 @@ fn memory_envelope_requirement(
         ),
     };
     match memory_envelope_decision(bind, &requirement, binding_dir.is_some()) {
-        MemoryEnvelopeDecision::NotRequired => Ok(MemoryEnvelope::NotRequired),
-        MemoryEnvelopeDecision::Refused {
-            cause: MemoryEnvelopeRefusalCause::GrainUnknown { raw },
-        } => Err(format!(
-            "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeGrainUnknown — \
+        MemoryEnvelopeDecision::EnvelopeNotRequired => Ok(MemoryEnvelope::NotRequired),
+        MemoryEnvelopeDecision::EnvelopeRefused { cause } => match cause.as_ref() {
+            MemoryEnvelopeRefusalCause::EnvelopeGrainUnknown { raw } => Err(format!(
+                "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeGrainUnknown — \
              {MEMORY_ENVELOPE_REQUIRED_ENV}={raw:?} names no envelope grain this binary knows \
              (it knows {MEMORY_ENVELOPE_SLOT_VALUE:?}); a run that asked to be bounded with a \
              value the binary cannot read proceeds nowhere"
-        )),
-        MemoryEnvelopeDecision::Refused {
-            cause: MemoryEnvelopeRefusalCause::Absent { grain },
-        } => Err(format!(
-            "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeAbsent — {required_by} \
+            )),
+            MemoryEnvelopeRefusalCause::EnvelopeAbsent { grain } => Err(format!(
+                "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeAbsent — {required_by} \
              requires a cgroup memory.max to bind this process (grain {}), and no cgroup on its \
              path to the root carries a numeric memory.max: a body of `max` is no limit \
              (extdeps.linux.cgroup_v2_memory CgroupMemoryUnlimited), and an unconverged slot is \
              refused rather than receipted as a bound",
-            grain.label()
-        )),
-        MemoryEnvelopeDecision::Bounded { grain } => {
+                memory_policy::memory_envelope_grain_label(*grain)
+            )),
+        },
+        MemoryEnvelopeDecision::EnvelopeBounded { grain } => {
             let Some(dir) = binding_dir else {
                 return Err(
                     "gunbc test: MEMORY ENVELOPE REFUSED cause=MemoryEnvelopeAbsent — the decision \
@@ -5092,16 +4989,16 @@ fn memory_envelope_requirement(
                         .to_string(),
                 );
             };
-            let start = cli_run::cgroup_memory::read_cgroup_memory(&dir).map_err(|refusal| {
+            let start = crate::memory_governor::read_cgroup_memory(&dir).map_err(|refusal| {
                 format!(
                     "gunbc test: MEMORY RECEIPT REFUSED cause=MemoryReceiptUnreadable — {}",
-                    refusal.render()
+                    cgroup_memory_read_refusal_text(refusal)
                 )
             })?;
-            let start_swap = cli_run::cgroup_memory::read_cgroup_swap(&dir).map_err(|refusal| {
+            let start_swap = crate::memory_governor::read_cgroup_swap(&dir).map_err(|refusal| {
                 format!(
                     "gunbc test: MEMORY RECEIPT REFUSED cause=MemoryReceiptUnreadable — {}",
-                    refusal.render()
+                    cgroup_memory_read_refusal_text(refusal)
                 )
             })?;
             Ok(MemoryEnvelope::Bounded {
@@ -5130,21 +5027,21 @@ fn memory_envelope_receipt(envelope: &MemoryEnvelope) -> Option<Result<String, S
     else {
         return None;
     };
-    let unreadable = |refusal: cli_run::cgroup_memory::QualificationRefusal| {
+    let unreadable = |refusal: Rc<CgroupMemoryReadRefusal>| {
         format!(
             "gunbc test: MEMORY RECEIPT REFUSED cause=MemoryReceiptUnreadable — {}",
-            refusal.render()
+            cgroup_memory_read_refusal_text(refusal)
         )
     };
-    let end = match cli_run::cgroup_memory::read_cgroup_memory(dir) {
+    let end = match crate::memory_governor::read_cgroup_memory(dir) {
         Ok(read) => read,
         Err(refusal) => return Some(Err(unreadable(refusal))),
     };
-    let end_swap = match cli_run::cgroup_memory::read_cgroup_swap(dir) {
+    let end_swap = match crate::memory_governor::read_cgroup_swap(dir) {
         Ok(read) => read,
         Err(refusal) => return Some(Err(unreadable(refusal))),
     };
-    let oom_kills_delta = end.oom_kills.saturating_sub(start.oom_kills);
+    let oom_kills_delta = end.oom_kills.saturating_sub(start.oom_kills) as u64;
     let max_events_delta = end.max_events.saturating_sub(start.max_events);
     let high_events_delta = end.high_events.saturating_sub(start.high_events);
     let (swap_peak_rose, swap_peak_text) = match (start_swap.swap_peak, end_swap.swap_peak) {
@@ -5171,7 +5068,7 @@ fn memory_envelope_receipt(envelope: &MemoryEnvelope) -> Option<Result<String, S
          peak_bytes={} (peak: {peak_scope}) high_events_delta={high_events_delta} \
          max_events_delta={max_events_delta} oom_kills_delta={oom_kills_delta} \
          swap_current_bytes={} swap_peak_delta={swap_peak_text}",
-        grain.label(),
+        memory_policy::memory_envelope_grain_label(*grain),
         end.dir,
         end.limit_max,
         end.limit_high,
@@ -5181,7 +5078,7 @@ fn memory_envelope_receipt(envelope: &MemoryEnvelope) -> Option<Result<String, S
     );
     if memory_envelope_violated(
         oom_kills_delta,
-        Some(end_swap.swap_current),
+        Some(end_swap.swap_current as u64),
         swap_peak_rose,
         swap_max_zero,
     ) {
@@ -5204,7 +5101,7 @@ mod memory_envelope_tests {
     };
 
     fn existing() -> Bind {
-        Bind::UnnecessaryLimitAlreadyBinds {
+        Bind::BindUnnecessaryLimitAlreadyBinds {
             source: HostBudgetSource::CgroupMemoryMax {
                 cgroup_dir: "/sys/fs/cgroup/system.slice/actions-runner@srv4-15.service"
                     .to_string(),
@@ -5216,15 +5113,15 @@ mod memory_envelope_tests {
     fn requirement_reads_absent_slot_and_anything_else_as_three_answers() {
         assert_eq!(
             memory_envelope_requirement_from_text(None),
-            MemoryEnvelopeRequirement::NotRequested
+            MemoryEnvelopeRequirement::EnvelopeNotRequested
         );
         assert_eq!(
             memory_envelope_requirement_from_text(Some("slot")),
-            MemoryEnvelopeRequirement::SlotRequired
+            MemoryEnvelopeRequirement::EnvelopeSlotRequired
         );
         assert_eq!(
             memory_envelope_requirement_from_text(Some("leaf")),
-            MemoryEnvelopeRequirement::Unreadable {
+            MemoryEnvelopeRequirement::EnvelopeRequirementUnreadable {
                 raw: "leaf".to_string()
             }
         );
@@ -5234,16 +5131,16 @@ mod memory_envelope_tests {
     #[allow(non_snake_case)]
     fn RED_a_slot_requirement_with_no_numeric_max_refuses_as_absent() {
         let d = memory_envelope_decision(
-            &Bind::NotRequested,
-            &MemoryEnvelopeRequirement::SlotRequired,
+            &Bind::BindNotRequested,
+            &MemoryEnvelopeRequirement::EnvelopeSlotRequired,
             false,
         );
         assert_eq!(
             d,
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Slot
-                }
+            MemoryEnvelopeDecision::EnvelopeRefused {
+                cause: Rc::new(MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeSlot
+                })
             }
         );
     }
@@ -5252,12 +5149,12 @@ mod memory_envelope_tests {
     fn a_slot_requirement_under_a_numeric_max_is_bounded_at_the_slot() {
         assert_eq!(
             memory_envelope_decision(
-                &Bind::NotRequested,
-                &MemoryEnvelopeRequirement::SlotRequired,
+                &Bind::BindNotRequested,
+                &MemoryEnvelopeRequirement::EnvelopeSlotRequired,
                 true
             ),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Slot
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeSlot
             }
         );
     }
@@ -5267,11 +5164,11 @@ mod memory_envelope_tests {
         for binds in [true, false] {
             assert_eq!(
                 memory_envelope_decision(
-                    &Bind::NotRequested,
-                    &MemoryEnvelopeRequirement::NotRequested,
+                    &Bind::BindNotRequested,
+                    &MemoryEnvelopeRequirement::EnvelopeNotRequested,
                     binds
                 ),
-                MemoryEnvelopeDecision::NotRequired
+                MemoryEnvelopeDecision::EnvelopeNotRequired
             );
         }
     }
@@ -5280,18 +5177,22 @@ mod memory_envelope_tests {
     fn binds_are_bounded_at_their_own_grains() {
         assert_eq!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
-                &MemoryEnvelopeRequirement::NotRequested,
+                &Bind::BindApplicable { bound: 1 },
+                &MemoryEnvelopeRequirement::EnvelopeNotRequested,
                 true
             ),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Leaf
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeLeaf
             }
         );
         assert_eq!(
-            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::SlotRequired, true),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Existing
+            memory_envelope_decision(
+                &existing(),
+                &MemoryEnvelopeRequirement::EnvelopeSlotRequired,
+                true
+            ),
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeExisting
             }
         );
     }
@@ -5299,28 +5200,24 @@ mod memory_envelope_tests {
     #[test]
     #[allow(non_snake_case)]
     fn RED_a_refused_bind_and_an_unknown_value_refuse() {
-        let refused = Bind::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+        let refused = Bind::BindRefused {
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
         assert!(matches!(
-            memory_envelope_decision(&refused, &MemoryEnvelopeRequirement::SlotRequired, true),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf
-                }
-            }
+            memory_envelope_decision(&refused, &MemoryEnvelopeRequirement::EnvelopeSlotRequired, true),
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeLeaf
+                })
         ));
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
-                &MemoryEnvelopeRequirement::Unreadable {
+                &Bind::BindApplicable { bound: 1 },
+                &MemoryEnvelopeRequirement::EnvelopeRequirementUnreadable {
                     raw: "leaf".to_string()
                 },
                 true
             ),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::GrainUnknown { .. }
-            }
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeGrainUnknown { .. })
         ));
     }
 
@@ -5329,6 +5226,18 @@ mod memory_envelope_tests {
         assert!(!memory_envelope_violated(0, Some(0), Some(false), false));
         assert!(!memory_envelope_violated(0, Some(0), None, true));
         assert!(memory_envelope_violated(1, Some(0), Some(false), false));
+        assert!(memory_envelope_violated(
+            u64::MAX,
+            Some(0),
+            Some(false),
+            false
+        ));
+        assert!(memory_envelope_violated(
+            0,
+            Some(u64::MAX),
+            Some(false),
+            false
+        ));
         assert!(memory_envelope_violated(0, Some(1), Some(false), false));
         assert!(memory_envelope_violated(0, None, Some(false), false));
         assert!(memory_envelope_violated(0, Some(0), Some(true), false));
@@ -5346,28 +5255,28 @@ mod memory_envelope_tests {
     fn RED_an_applied_or_existing_bind_over_no_numeric_max_refuses_at_its_grain() {
         assert!(matches!(
             memory_envelope_decision(
-                &Bind::Applicable { bound: 1 },
-                &MemoryEnvelopeRequirement::NotRequested,
+                &Bind::BindApplicable { bound: 1 },
+                &MemoryEnvelopeRequirement::EnvelopeNotRequested,
                 false
             ),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Leaf
-                }
-            }
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeLeaf
+                })
         ));
         assert!(matches!(
-            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::NotRequested, false),
-            MemoryEnvelopeDecision::Refused {
-                cause: MemoryEnvelopeRefusalCause::Absent {
-                    grain: MemoryEnvelopeGrain::Existing
-                }
-            }
+            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::EnvelopeNotRequested, false),
+            MemoryEnvelopeDecision::EnvelopeRefused { cause } if matches!(cause.as_ref(), MemoryEnvelopeRefusalCause::EnvelopeAbsent {
+                    grain: MemoryEnvelopeGrain::EnvelopeExisting
+                })
         ));
         assert!(matches!(
-            memory_envelope_decision(&existing(), &MemoryEnvelopeRequirement::NotRequested, true),
-            MemoryEnvelopeDecision::Bounded {
-                grain: MemoryEnvelopeGrain::Existing
+            memory_envelope_decision(
+                &existing(),
+                &MemoryEnvelopeRequirement::EnvelopeNotRequested,
+                true
+            ),
+            MemoryEnvelopeDecision::EnvelopeBounded {
+                grain: MemoryEnvelopeGrain::EnvelopeExisting
             }
         ));
     }
@@ -5375,7 +5284,7 @@ mod memory_envelope_tests {
 
 fn test_verb_after(
     options: &TestInvocationOptions,
-    freshness: &BinaryFreshness,
+    freshness: Rc<BinaryFreshness>,
 ) -> InvocationOutcome {
     match stale_binary_refusal(freshness) {
         Some(refused) => refused,
@@ -5387,41 +5296,79 @@ fn test_verb_after(
 /// producer runs, `None` admits the run (after logging the identity it matched). Split from
 /// `test_verb_after` so its witness exercises the decision without reaching `test_verb`'s producers,
 /// several of which set the process cwd (`process_cwd_mutation_reachability_gate`).
-fn stale_binary_refusal(freshness: &BinaryFreshness) -> Option<InvocationOutcome> {
-    let line = binary_freshness_rendered(freshness);
-    match freshness {
-        BinaryFreshness::Fresh { .. } => {
+fn stale_binary_refusal(freshness: Rc<BinaryFreshness>) -> Option<InvocationOutcome> {
+    let line = binary_freshness_rendered(freshness.clone());
+    match freshness.as_ref() {
+        BinaryFreshness::BinaryFresh { .. } => {
             eprintln!("{line}");
             None
         }
-        BinaryFreshness::Stale { .. } | BinaryFreshness::Undecided { .. } => {
+        BinaryFreshness::BinaryStale { .. } | BinaryFreshness::BinaryFreshnessUndecided { .. } => {
             Some(InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: line,
             })
         }
     }
 }
 
-/// WHAT A FOLDED BATCH CONTAINS, by route population. The three populations are the three arms of
-/// `gunbc.test_operands` `TestOperandSelection` (`exact` = `TestOperandExactTarget`, the registry's
-/// to answer; `native` and `claim` the two universes' patterns), and `selected` counts the operands that
-/// were admitted -- kept because a refusal that says "named nothing" must not fire on a batch whose
-/// operands were all duplicates of one another.
+/// Keep the generated vectors through exact-label promotion. Only the selected
+/// producer needs flat host patterns.
 #[derive(Default)]
-pub struct TestOperandClasses {
-    pub exact: Vec<Label>,
-    pub native: Vec<TargetPattern>,
-    pub claim: Vec<TargetPattern>,
-    pub selected: usize,
+struct TestOperandClasses {
+    exact: Rc<im::Vector<Rc<labels::Label>>>,
+    native: Rc<im::Vector<Rc<patterns::TargetPattern>>>,
+    claim: Rc<im::Vector<Rc<patterns::TargetPattern>>>,
+    seen: Rc<im::Vector<String>>,
 }
 
 impl TestOperandClasses {
     fn selected_is_empty(&self) -> bool {
-        self.selected == 0
+        self.seen.is_empty()
     }
+    fn selection(&self) -> Rc<operands::TestOperandSelection> {
+        Rc::new(operands::TestOperandSelection::TestOperandsSelected {
+            exact: self.exact.clone(),
+            native: self.native.clone(),
+            claim: self.claim.clone(),
+            seen: self.seen.clone(),
+        })
+    }
+    /// THE BATCH'S ROUTE, asked of the authority once: `gunbc.test_admission`
+    /// `test_selection_batch_route` on the selection this fold already holds.
+    fn batch_route(&self) -> Rc<TestBatchRoute> {
+        admission::test_selection_batch_route(self.selection())
+    }
+
     fn is_claim_selection(&self) -> bool {
-        !self.claim.is_empty() && self.native.is_empty() && self.exact.is_empty()
+        *self.batch_route() == TestBatchRoute::ClaimBatch
+    }
+
+    /// THE OPTION SURFACE, ADMITTED ONCE FOR THIS BATCH by the authority:
+    /// `gunbc.test_admission` `admit_test_execution_mode`, asked on this batch's OWN route with the
+    /// flags as the model declares them. A caller asserts nothing about which batch it is on, so a
+    /// refusal cannot be dodged by a caller that believes it is on another one.
+    fn admit_execution_mode(
+        &self,
+        options: &TestInvocationOptions,
+    ) -> Rc<TestExecutionModeAdmission> {
+        admission::admit_test_execution_mode(self.batch_route(), options.model_flags())
+    }
+
+    /// THE BOUNDARY, AND NOTHING ELSE: the granted mode, or the sentence the authority's own
+    /// `test_execution_mode_refusal_rendered` gives this denial. No prose and no priority order lives
+    /// on this side of the boundary, so there is no second answer to disagree with the first.
+    fn admitted_execution_mode(
+        &self,
+        options: &TestInvocationOptions,
+    ) -> Result<Option<crate::v1_interpreter::ExecutionMode>, String> {
+        match self.admit_execution_mode(options).as_ref() {
+            TestExecutionModeAdmission::TestExecutionModeGranted { mode } => Ok(Some(*mode)),
+            TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled => Ok(None),
+            TestExecutionModeAdmission::TestExecutionModeDenied { cause } => Err(
+                admission::test_execution_mode_refusal_rendered(cause.clone()),
+            ),
+        }
     }
 }
 
@@ -5430,14 +5377,18 @@ fn classify_test_operands(
     native_universe: &TargetPattern,
     claim_universe: &TargetPattern,
 ) -> Result<TestOperandClasses, InvocationOutcome> {
-    use operands::TestOperandSelection::*;
-    match operands::admit_test_operands(
+    operand_classes(operands::admit_test_operands(
         Rc::new(operands.iter().cloned().collect()),
         native_universe.model(),
         claim_universe.model(),
-    )
-    .as_ref()
-    {
+    ))
+}
+
+fn operand_classes(
+    selection: Rc<operands::TestOperandSelection>,
+) -> Result<TestOperandClasses, InvocationOutcome> {
+    use operands::TestOperandSelection::*;
+    match selection.as_ref() {
         TestOperandsEmpty => Ok(TestOperandClasses::default()),
         TestOperandsSelected {
             exact,
@@ -5445,13 +5396,13 @@ fn classify_test_operands(
             claim,
             seen,
         } => Ok(TestOperandClasses {
-            exact: exact.iter().map(Label::from_model).collect(),
-            native: native.iter().map(TargetPattern::from_model).collect(),
-            claim: claim.iter().map(TargetPattern::from_model).collect(),
-            selected: seen.len(),
+            exact: exact.clone(),
+            native: native.clone(),
+            claim: claim.clone(),
+            seen: seen.clone(),
         }),
         TestOperandsRefused { operand, cause } => Err(InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: crate::v1_compiler_seed_host_policy::seed_test_operand_refusal(
                 operand.clone(),
                 cause.clone(),
@@ -5460,41 +5411,169 @@ fn classify_test_operands(
     }
 }
 
-/// `gunbc.target_invocation` `admit_resolvable_exact_targets`, mirrored: an exact label the registry
-/// does not bind, whose module resolves in the roots, moves to the claim route as a `SingleTarget`.
-/// The registry is asked first, so a bound instrument subject keeps its producer, and an unbound label
-/// whose module does not resolve stays exact and is refused as `TargetIsUnknown`. Both questions are
-/// parameters, so the controls ask the step without a registry or a corpus.
+// The callbacks read only the registry and the completed module probe. The
+// model visits labels twice, so no filesystem reads belong in either callback.
 fn admit_resolvable_exact_targets(
-    classes: TestOperandClasses,
-    registry_binds: &dyn Fn(&Label) -> bool,
-    module_resolves: &dyn Fn(&Label) -> bool,
-) -> TestOperandClasses {
-    let (exact, moved): (Vec<Label>, Vec<Label>) = classes
+    classes: &TestOperandClasses,
+    registry_binds: impl Fn(Rc<labels::Label>) -> bool + Clone,
+    module_resolves: impl Fn(Rc<labels::Label>) -> bool + Clone,
+) -> Result<TestOperandClasses, InvocationOutcome> {
+    operand_classes(admission::admit_resolvable_exact_targets(
+        classes.selection(),
+        registry_binds,
+        module_resolves,
+    ))
+}
+
+fn instrument_registry_binds(label: Rc<labels::Label>) -> bool {
+    static BOUND: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    BOUND
+        .get_or_init(|| {
+            instrument_registry()
+                .iter()
+                .map(|(l, _)| render_label(l))
+                .collect()
+        })
+        .contains(&labels::render_label(label))
+}
+
+/// THE PURE FRONT OF THE ROUTING DECISION (round 3): the native-boundary read, the operand fold and
+/// the empty-batch refusal, in ONE function shared by the pre-check in `test_verb_checked` and the
+/// body in `test_verb`, so the two can never disagree about what the batch is before the probe
+/// speaks. Every refusal it returns is a refusal the body has always returned for the same input;
+/// nothing is discarded on the way -- an `Err` here is the caller's last word.
+fn classify_decidable(
+    options: &TestInvocationOptions,
+) -> Result<TestOperandClasses, InvocationOutcome> {
+    let native_universe = match native_route_default_pattern() {
+        Ok(universe) => universe,
+        Err(cause) => {
+            return Err(InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!(
+                    "gunbc test: the native route's boundary, {:?}, is not an admitted target pattern; \
+                     src/v1/stage0/src/native_route_seed_boundary_generated.rs is rendered from \
+                     gunbc.native_route_universe native_route_default_pattern by \
+                     gunbc.native_route_seed_boundary_emit, so regenerate it rather than route without a boundary\n  cause: {}",
+                    crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN,
+                    patterns::target_pattern_refusal_text(cause)
+                ),
+            });
+        }
+    };
+    let claim_universe = claim_route_universe();
+    let classes = classify_test_operands(&options.operands, &native_universe, &claim_universe)?;
+    if classes.selected_is_empty() {
+        return Err(InvocationOutcome {
+            termination: InvocationTermination::InvocationRefused,
+            message: "gunbc test: an invocation names at least one target; nothing was supplied"
+                .to_string(),
+        });
+    }
+    Ok(classes)
+}
+
+/// WHAT THE BODY WOULD ANSWER for one finished class reading, refusing or running: `None` means the
+/// reading RUNS (a pure claim batch with an admitted mode, one native pattern, one bound subject).
+fn reading_outcome(
+    reading: &TestOperandClasses,
+    options: &TestInvocationOptions,
+) -> Option<InvocationOutcome> {
+    if let Some(refused) = claim_route_option_refusal(reading, options) {
+        return Some(refused);
+    }
+    if let Some(refused) = mixed_batch_refusal_if_mixed(reading) {
+        return Some(refused);
+    }
+    if !reading.claim.is_empty() {
+        if let Err(reason) = reading.admitted_execution_mode(options) {
+            return Some(InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!("gunbc test: {reason}"),
+            });
+        }
+        // THE PURE HALF of the root admission, shared with the body's `admitted_source_roots`
+        // (round 4, review P1): a blank spelled root is decided from the argv, so it refuses here
+        // and never pays for the prelude. Walkability stays with the body, inside the envelope --
+        // it reads the filesystem, which is what the envelope bounds.
+        if let Err(reason) = options.selected_source_roots(&[]) {
+            return Some(root_refusal_outcome(reason));
+        }
+        return None;
+    }
+    if !reading.native.is_empty() {
+        return if reading.native.len() != 1 {
+            Some(single_operand_route_refusal(
+                "native test",
+                reading.native.len(),
+            ))
+        } else {
+            None
+        };
+    }
+    if reading.exact.len() != 1 {
+        return Some(single_operand_route_refusal(
+            "instrument registry",
+            reading.exact.len(),
+        ));
+    }
+    None
+}
+
+/// THE UNANIMOUS REFUSAL (round 3, operator-ruled): with an unbound exact label in the batch the
+/// class is the probe's answer -- but a combination REFUSED UNDER EVERY CLASS the promotion could
+/// produce is decidable without the probe, and refusing it before the prelude cannot be wrong. The
+/// readings enumerated are the two extremes of promotion; the middle (some unbound labels resolve,
+/// some do not) keeps a surviving exact label and so takes the non-claim side's answer, which is
+/// one of the two readings already. If BOTH readings refuse -- for any reason the body refuses for
+/// -- the request was always going to refuse and the prelude is not its price. The message is the
+/// PROMOTED reading's, the one under which the request could ever run -- QUALIFIED AS HYPOTHETICAL
+/// (round-1 review, P2-1): this arm is reached only when at least one exact label is unbound, and
+/// the promoted reading counts every such label as a claim operand though no probe ever showed its
+/// module to exist. The counts in the message are therefore the promoted reading's hypothesis, not
+/// an observed batch, and the message says so and names the labels.
+fn unanimous_promotion_refusal(
+    classes: &TestOperandClasses,
+    options: &TestInvocationOptions,
+) -> Option<InvocationOutcome> {
+    // The unpromoted reading and the all-promoted reading must both refuse.
+    reading_outcome(classes, options)?;
+    let promoted =
+        match admit_resolvable_exact_targets(classes, instrument_registry_binds, |_| true) {
+            Ok(promoted) => promoted,
+            Err(refused) => return Some(refused),
+        };
+    let promoted_refused = reading_outcome(&promoted, options)?;
+    let unbound = classes
         .exact
-        .into_iter()
-        .partition(|label| registry_binds(label) || !module_resolves(label));
-    let mut claim = classes.claim;
-    claim.extend(moved.into_iter().map(TargetPattern::SingleTarget));
-    TestOperandClasses {
-        exact,
-        native: classes.native,
-        claim,
-        selected: classes.selected,
+        .iter()
+        .filter(|label| !instrument_registry_binds(Rc::clone(label)));
+    // The caller's condition (`!classes.exact.iter().all(binds)`) makes `unbound` non-empty on
+    // every path through this arm, so the qualification always names at least one label. The
+    // wording must be valid for EVERY refusal the arm can return (round-2 review, P2): the
+    // promoted message may name counts (a mixed batch) or none at all (a mode-flag or blank-root
+    // refusal), so the sentence speaks of the ASSUMPTION, not of "the counts above".
+    let unbound_names: Vec<String> = unbound.cloned().map(labels::render_label).collect();
+    Some(InvocationOutcome {
+        termination: promoted_refused.termination,
+        message: format!(
+            "{} This explanation assumes hypothetically that the unbound exact label(s) [{}] \
+             are claims. Every classification refuses this invocation, so no module lookup ran.",
+            promoted_refused.message,
+            unbound_names.join(", "),
+        ),
+    })
+}
+
+/// THE RENDERED ROOT REFUSAL, the one sentence shared by the claim branch and the unanimity arm.
+fn root_refusal_outcome(reason: String) -> InvocationOutcome {
+    InvocationOutcome {
+        termination: InvocationTermination::InvocationRefused,
+        message: format!("gunbc test: {reason}"),
     }
 }
 
-/// Whether the instrument registry binds this exact label (`gunbc.instrument_targets`).
-fn instrument_registry_binds(label: &Label) -> bool {
-    let key = render_label(label);
-    instrument_registry()
-        .iter()
-        .any(|(candidate, _)| render_label(candidate) == key)
-}
-
-/// THE OPTION REFUSAL, KEPT OUT OF THE DISPATCH SO IT CAN BE ASKED WITHOUT RUNNING ANYTHING: an option
-/// belonging to the claim route, spelled on a batch that is not one, is refused with the reason that names
-/// the route it landed on.
 fn claim_route_option_refusal(
     classes: &TestOperandClasses,
     options: &TestInvocationOptions,
@@ -5502,7 +5581,27 @@ fn claim_route_option_refusal(
     if classes.is_claim_selection() {
         return None;
     }
-    let option = options.claim_route_option_spelled()?;
+    // THE DECISION IS THE TYPED JUDGMENT, consumed verbatim (round 3 P1-3): the non-claim arm of
+    // `gunbc.test_admission` `admit_test_execution_mode` is what the native and registry routes
+    // decide on -- production calls THIS function, on this batch's own route as the fold decided it,
+    // so the differential witness over `admit_test_execution_mode` covers what production decides for
+    // those routes, variant to variant, and not a shadow. Only the RENDERING is route-specific here.
+    let cause = match classes.admit_execution_mode(options).as_ref() {
+        TestExecutionModeAdmission::TestExecutionModeDenied { cause } => cause.clone(),
+        _ => return None,
+    };
+    let option = match cause.as_ref() {
+        TestExecutionModeRefusal::OptionOnOtherRoute { option } => option.as_str(),
+        _ => {
+            return Some(InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!(
+                    "gunbc test: {}",
+                    admission::test_execution_mode_refusal_rendered(cause.clone())
+                ),
+            })
+        }
+    };
     let route = if !classes.native.is_empty() {
         "the native route compiles and builds under the native compiler's own authority"
     } else if !classes.exact.is_empty() {
@@ -5517,41 +5616,25 @@ fn claim_route_option_refusal(
     ))
 }
 
-/// WHY A MIXED BATCH IS REFUSED RATHER THAN SPLIT: one invocation's result is derived by one rule, and a
-/// batch whose claims and native patterns would be answered by two executors has no single such rule.
+/// A mixed batch cannot be answered by one executor. Use the generated
+/// route so a native operand cannot silently discard a registry operand.
 fn mixed_batch_refusal_if_mixed(classes: &TestOperandClasses) -> Option<InvocationOutcome> {
-    if classes.claim.is_empty() || (classes.native.is_empty() && classes.exact.is_empty()) {
-        return None;
+    match admission::test_selection_batch_route(classes.selection()).as_ref() {
+        admission::TestBatchRoute::MixedBatch {
+            native,
+            claim,
+            exact,
+        } => Some(mixed_batch_refusal(*native, *claim, *exact)),
+        _ => None,
     }
-    Some(mixed_batch_refusal(
-        classes.native.len(),
-        classes.claim.len(),
-        classes.exact.len(),
-    ))
 }
 
 pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
-    // THE NATIVE ROUTE'S BOUNDARY IS READ FIRST, AND ITS OWN FAILURE IS REPORTED AS ITSELF: the
-    // boundary is a generated artifact of the seed build, and a batch cannot be routed without it.
-    let native_universe = match native_route_default_pattern() {
-        Ok(universe) => universe,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: Termination::Refused,
-                message: format!(
-                    "gunbc test: the native route's boundary, {:?}, is not an admitted target pattern; \
-                     src/v1/stage0/src/native_route_seed_boundary_generated.rs is rendered from \
-                     gunbc.native_route_universe native_route_default_pattern by \
-                     gunbc.native_route_seed_boundary_emit, so regenerate it rather than route without a boundary\n  cause: {}",
-                    crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN,
-                    patterns::target_pattern_refusal_text(cause)
-                ),
-            };
-        }
-    };
-    let claim_universe = claim_route_universe();
-    let classes = match classify_test_operands(&options.operands, &native_universe, &claim_universe)
-    {
+    // THE PURE FRONT (boundary read, operand fold, empty-batch refusal), in the ONE function the
+    // pre-check in `test_verb_checked` uses too -- the two paths cannot disagree about what the
+    // batch is. The boundary's own failure is reported as itself: it is a generated artifact of the
+    // seed build, and a batch cannot be routed without it.
+    let classes = match classify_decidable(options) {
         Ok(classes) => classes,
         Err(refused) => return refused,
     };
@@ -5562,7 +5645,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     let requested: Vec<_> = classes
         .exact
         .iter()
-        .filter(|label| !instrument_registry_binds(label))
+        .filter(|label| !instrument_registry_binds(Rc::clone(label)))
         .collect();
     let classes = if !requested.is_empty() {
         let roots = if options.source_roots.is_empty() {
@@ -5574,7 +5657,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             let acquisition = cli_run::DemandAcquisition::for_claims(&roots)?;
             let mut held = std::collections::HashSet::new();
             for label in &requested {
-                let name = label.package_segments.join(".");
+                let name = host_package(&label.package).join(".");
                 if acquisition.read(&name)?.is_some() {
                     held.insert(name);
                 }
@@ -5584,9 +5667,13 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         let (acquisition, modules) = match probe() {
             Ok(modules) => modules,
             Err(cause) => {
-                let unbound: Vec<_> = requested.into_iter().map(render_label).collect();
+                let unbound: Vec<_> = requested
+                    .into_iter()
+                    .cloned()
+                    .map(labels::render_label)
+                    .collect();
                 return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
+                    termination: InvocationTermination::InvocationSubjectUnreached,
                     message: format!(
                         "gunbc test: {} is bound to no instrument, and whether it names a claim \
                          could not be decided because module lookup in ({}) failed — no \
@@ -5598,20 +5685,18 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             }
         };
         prepared = Some(acquisition);
-        admit_resolvable_exact_targets(classes, &instrument_registry_binds, &|label: &Label| {
-            modules.contains(&label.package_segments.join("."))
-        })
+        match admit_resolvable_exact_targets(&classes, instrument_registry_binds, |label| {
+            modules.contains(&host_package(&label.package).join("."))
+        }) {
+            Ok(promoted) => promoted,
+            Err(refused) => return refused,
+        }
     } else {
         classes
     };
 
-    if classes.selected_is_empty() {
-        return InvocationOutcome {
-            termination: Termination::Refused,
-            message: "gunbc test: an invocation names at least one target; nothing was supplied"
-                .to_string(),
-        };
-    }
+    // THE EMPTY-BATCH REFUSAL lives in `classify_decidable` (it runs before the probe too); the
+    // promotion cannot change `selected`, so there is no second copy to keep honest here.
 
     // THE ROUTE, DECIDED FROM WHAT THE BATCH CONTAINS. An option that belongs to the claim route is
     // refused on every other route, because there is no claim evaluation there for it to reach -- and it
@@ -5623,15 +5708,19 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     if let Some(refused) = mixed_batch_refusal_if_mixed(&classes) {
         return refused;
     }
-    let (exact, native, claim) = (classes.exact, classes.native, classes.claim);
+    let (exact, native, claim) = (
+        classes.exact.clone(),
+        classes.native.clone(),
+        classes.claim.clone(),
+    );
     if !claim.is_empty() {
-        let execution_mode = match options.admitted_execution_mode() {
-            Ok(explicit) => cli_run::execution_mode_for(
-                explicit, /*is_claim*/ true, /*dry_run*/ false,
-            ),
+        let execution_mode = match classes.admitted_execution_mode(options) {
+            Ok(explicit) => {
+                cli_run::execution_mode_for(explicit, /*is_claim*/ true, options.dry_run)
+            }
             Err(reason) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("gunbc test: {reason}"),
                 }
             }
@@ -5640,13 +5729,16 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             Ok(roots) => roots,
             Err(reason) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("gunbc test: {reason}"),
                 }
             }
         };
         return run_claim_selection(
-            &claim,
+            &claim
+                .iter()
+                .map(TargetPattern::from_model)
+                .collect::<Vec<_>>(),
             prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
             cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
@@ -5657,13 +5749,12 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         if native.len() != 1 {
             return single_operand_route_refusal("native test", native.len());
         }
-        return run_native_test_route(&native[0]);
+        return run_native_test_route(&TargetPattern::from_model(&native[0]));
     }
     if exact.len() != 1 {
         return single_operand_route_refusal("instrument registry", exact.len());
     }
-    let label = &exact[0];
-    let key = render_label(label);
+    let key = labels::render_label(exact[0].clone());
     match instrument_registry()
         .into_iter()
         .find(|(candidate, _)| render_label(candidate) == key)
@@ -5671,11 +5762,11 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         None => {
             let refusal = InvocationRefusal::TargetIsUnknown { target: key };
             InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: invocation_refusal_rendered(&refusal),
             }
         }
-        Some((bound, producer)) => run_producer(producer, &bound.target),
+        Some((_, producer)) => run_producer(producer, &key),
     }
 }
 
@@ -5709,47 +5800,6 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     })
 }
 
-/// THE SAME READING OVER THE FLOOR'S OWN PREPARED SUBJECT AT THIS CHECKOUT: the nominal closure
-/// (gate prefixes, gate-authored modules, the local-repo wet schedule) the required floor prepares
-/// when no diff adds seeds, through the floor's own `prepare_repository_from_corpus`. A second
-/// SIZE of the same observation, so `type_env`'s exclusive bytes are read at two closure sizes and
-/// the scaling the floor's peak shows is measured on the class rather than inferred from the phase.
-fn run_typed_graph_exclusive_bytes_floor_subject() -> InvocationOutcome {
-    let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes-floor-subject", || {
-        let corpus = cli_run::read_source_corpus_once(&roots);
-        let gate_entry_index = cli_run::build_multi_entry_index(&roots);
-        let seeds =
-            cli_run::required_floor_nominal_subject_seeds_from_corpus(&corpus, &gate_entry_index)?;
-        let module_seeds = cli_run::required_floor_nominal_closure_module_seeds(
-            &seeds.required_gate_authored_modules,
-            &seeds.local_repo_wet_schedule_rows,
-        );
-        // THE FLOOR'S OWN SUBJECT, COMPILED AS ITS STRICT PREPARE COMPILES IT -- before the prepared
-        // repository drops the typecheck caches -- because the floor's peak is inside that compile,
-        // where the caches the import union rides on are still alive.
-        let subject = cli_run::assemble_prepared_subject_from_corpus(
-            &corpus,
-            &cli_run::floor_prepared_subject_exclusions(),
-            Some((
-                &gate_entry_index,
-                &seeds.required_gate_prefixes,
-                &module_seeds,
-            )),
-        )?;
-        drop(gate_entry_index);
-        let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(
-            subject.sources.into(),
-        ));
-        std::rc::Rc::try_unwrap(result)
-            .ok()
-            .and_then(|r| r.graph)
-            .ok_or_else(|| {
-                "the strict resolve produced no graph, or its result has another owner".to_string()
-            })
-    })
-}
-
 /// The leave-one-out loop, over whichever subject `subject` resolves -- once per class, from a
 /// fresh graph each time, since a dropped class cannot be restored.
 fn typed_graph_exclusive_bytes_over(
@@ -5759,7 +5809,7 @@ fn typed_graph_exclusive_bytes_over(
     use cli_run::TypedModuleClass as C;
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -5784,7 +5834,7 @@ fn typed_graph_exclusive_bytes_over(
             Ok(g) => g,
             Err(e) => {
                 return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
+                    termination: InvocationTermination::InvocationSubjectUnreached,
                     message: format!("{label}: subject unreached: {e}"),
                 }
             }
@@ -5793,7 +5843,7 @@ fn typed_graph_exclusive_bytes_over(
             Ok(r) => raw.push((class_name, r)),
             Err(cause) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("{label}: class {class_name} unattributable: {cause}"),
                 }
             }
@@ -5815,7 +5865,7 @@ fn typed_graph_exclusive_bytes_over(
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label}: resolve failed for {ENTRY}: {cause}"),
             }
         }
@@ -5839,7 +5889,7 @@ fn typed_graph_exclusive_bytes_over(
             .collect::<Result<Vec<_>, _>>()
         else {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                     "{label}: class {} carries a count past the i64 the fold reads",
                     class
@@ -5868,11 +5918,11 @@ fn typed_graph_exclusive_bytes_over(
         Some("readings".to_string()),
         crate::v1_interpreter::list_value(readings),
     )];
-    let report = match crate::v1_interpreter::run_in_context_with_args(&ctx, REPORT, &args) {
+    let report = match crate::v1_interpreter::evaluate_entry(&ctx, REPORT, &args) {
         Ok(v) => v,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label}: the report could not be reached: {cause}"),
             }
         }
@@ -5894,13 +5944,13 @@ fn typed_graph_exclusive_bytes_over(
     } = &report
     else {
         return InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!("{label}: unrecognised report {}", ctx.format_value(&report)),
         };
     };
     if !ctx.sym_eq(*variant_name, "ExclusiveBytesReported") {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label}: {}", ctx.format_value(&report)),
         };
     }
@@ -5936,7 +5986,7 @@ fn typed_graph_exclusive_bytes_over(
         bytes(ctx.field(fields, "sum_of_exclusives")),
     ));
     InvocationOutcome {
-        termination: Termination::ObservationHeld,
+        termination: InvocationTermination::InvocationObservationHeld,
         message: lines.join("\n"),
     }
 }
@@ -6023,7 +6073,7 @@ mod claim_route_result_contract_tests {
     /// outcomes into a result.
     fn route_fold(members: &[ClaimRouteMember]) -> (Vec<String>, i32, ClaimRouteFold) {
         let fold = claim_route_fold(&[], members, &[]);
-        let status = invocation_exit_status(fold.termination());
+        let status = invocation_exit_status(fold.termination()) as i32;
         (fold.lines.clone(), status, fold)
     }
 
@@ -7006,51 +7056,83 @@ mod native_route_termination_tests {
         assert!(!within("//gunbc/instruments:self-host"));
     }
 
-    /// `v2.workflow.native_route_member_termination` `native_route_termination_under_qualification`, mirrored here and
-    /// given its own red. The `.dag` witness pins the fold; this pins that THIS host applies it.
+    /// THE TERMINATION WORD DECIDES THIS VERB'S STATUS, NOT THE MEMBER WORD.
     ///
-    /// A REFUSED QUALIFICATION CANNOT YIELD A PASS (review 70107). Several qualification clauses
-    /// are what establish the verdict surface is trustworthy at all, so a pass read off rows with
-    /// no established provenance is fabricated plausible output.
+    /// `native_route_termination_under_qualification` now runs INSIDE the emitted binary, so the
+    /// `.dag` witness (`a_refused_qualification_cannot_yield_a_pass`) pins the clamp; what is pinned
+    /// HERE is that this host obeys the clamped word. The pair below is review 70107 read off the
+    /// authority's own words -- every member passed, the lane refused -- and a host that took the
+    /// status from the member word again goes red here and only here. A definite failure is status 1
+    /// whatever the lane says: demoting it would bury a located defect behind an infrastructure
+    /// problem. The member word still reaches the message, so a reader sees which of the two
+    /// questions the authority answered.
     #[test]
-    fn a_refused_qualification_clamps_a_pass_to_unreached() {
-        let out = native_member_outcome(
-            "//v2/test/claim/parse:all",
-            cli_run::NativeMemberTermination::ObservationHeld,
-            false,
-            "refused",
-            "s",
+    fn the_termination_word_and_not_the_member_word_decides_the_status() {
+        let outcome = |member: &str, termination: &str| {
+            native_member_outcome(
+                "//v2/test/claim/parse:all",
+                member,
+                termination,
+                "the lane's qualification REFUSED",
+                "s",
+            )
+        };
+        let out = outcome("held", "subject_unreached");
+        assert_eq!(
+            (out.termination, invocation_exit_status(out.termination)),
+            (InvocationTermination::InvocationSubjectUnreached, 2)
         );
-        assert_eq!(out.termination, Termination::SubjectUnreached);
+        let out = outcome("held", "held");
+        assert_eq!(
+            (out.termination, invocation_exit_status(out.termination)),
+            (InvocationTermination::InvocationObservationHeld, 0)
+        );
+        let out = outcome("did_not_hold", "did_not_hold");
+        assert_eq!(
+            (out.termination, invocation_exit_status(out.termination)),
+            (InvocationTermination::InvocationObservationDidNotHold, 1)
+        );
+        assert!(
+            out.message
+                .contains("a selected test evaluated and did not hold"),
+            "{}",
+            out.message
+        );
+        let out = outcome("subject_unreached", "subject_unreached");
+        assert_eq!(
+            out.termination,
+            InvocationTermination::InvocationSubjectUnreached
+        );
+        assert!(
+            out.message.contains("no verdict was obtained"),
+            "{}",
+            out.message
+        );
     }
 
-    /// AND A QUALIFIED ROUTE PASSES THE MEMBER STANDING THROUGH, which is what makes the clamp a
-    /// gate rather than a constant: without this, always answering SubjectUnreached would pass the
-    /// arm above.
+    /// AN UNKNOWN WORD IS NO OBSERVATION, IN EITHER SLOT. A binary printing a word outside the
+    /// authority's closed set is not the binary this host was built against, and reading it as any
+    /// status is the absorbing answer gunbc.design_argument::fail_closed refuses.
     #[test]
-    fn a_qualified_route_passes_a_pass_through() {
-        let out = native_member_outcome(
-            "//v2/test/claim/parse:all",
-            cli_run::NativeMemberTermination::ObservationHeld,
-            true,
-            "held",
-            "s",
-        );
-        assert_eq!(out.termination, Termination::ObservationHeld);
-    }
-
-    /// A DEFINITE FAILURE SURVIVES A REFUSED QUALIFICATION. Demoting it would bury a located defect
-    /// behind an infrastructure problem, and the gate is one-directional by construction.
-    #[test]
-    fn a_refused_qualification_does_not_demote_a_failure() {
-        let out = native_member_outcome(
-            "//v2/test/claim/parse:all",
-            cli_run::NativeMemberTermination::ObservationDidNotHold,
-            false,
-            "refused",
-            "s",
-        );
-        assert_eq!(out.termination, Termination::ObservationDidNotHold);
+    fn an_unknown_termination_word_is_no_observation() {
+        for (member, termination) in [("admitted", "held"), ("held", "admitted"), ("", "held")] {
+            let out = native_member_outcome(
+                "//v2/test/claim/parse:all",
+                member,
+                termination,
+                "the lane's qualification held",
+                "s",
+            );
+            assert_eq!(
+                out.termination,
+                InvocationTermination::InvocationSubjectUnreached
+            );
+            assert!(
+                out.message.contains("invocation_termination_word"),
+                "the refusal must name the authority it disagrees with, got: {}",
+                out.message
+            );
+        }
     }
 }
 
@@ -7063,7 +7145,7 @@ mod binary_freshness_tests {
     use std::path::{Path, PathBuf};
 
     fn observed(carried: &str, checkout: &str) -> BinaryProvenanceObservation {
-        BinaryProvenanceObservation::Observed {
+        BinaryProvenanceObservation::ProvenanceObserved {
             binary: "bin".into(),
             carried: carried.into(),
             checkout: checkout.into(),
@@ -7075,25 +7157,28 @@ mod binary_freshness_tests {
     #[test]
     fn freshness_matches_the_model() {
         assert_eq!(
-            assess_binary_freshness(&observed("sha256:aa", "sha256:aa")),
-            BinaryFreshness::Fresh {
+            assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:aa"))).as_ref(),
+            &BinaryFreshness::BinaryFresh {
                 binary: "bin".into(),
                 identity: "sha256:aa".into()
             }
         );
-        let stale = assess_binary_freshness(&observed("sha256:aa", "sha256:bb"));
-        let line = binary_freshness_rendered(&stale);
+        let stale = assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:bb")));
+        let line = binary_freshness_rendered(stale);
         assert!(line.contains("cause=StaleBinary"), "{line}");
         assert!(
             line.contains("sha256:aa") && line.contains("sha256:bb"),
             "{line}"
         );
         assert!(matches!(
-            assess_binary_freshness(&BinaryProvenanceObservation::CheckoutSliceUnreadable {
-                binary: "bin".into(),
-                reason: "none".into()
-            }),
-            BinaryFreshness::Undecided { .. }
+            assess_binary_freshness(Rc::new(
+                BinaryProvenanceObservation::CheckoutSliceUnreadable {
+                    binary: "bin".into(),
+                    reason: "none".into()
+                }
+            ))
+            .as_ref(),
+            BinaryFreshness::BinaryFreshnessUndecided { .. }
         ));
     }
 
@@ -7241,12 +7326,13 @@ mod binary_freshness_tests {
     fn the_carried_identity_is_this_checkouts_slice() {
         let ws = cli_run::process_workspace_root();
         assert_eq!(
-            assess_binary_freshness(&observe_binary_provenance_of(
+            assess_binary_freshness(Rc::new(observe_binary_provenance_of(
                 "test",
                 CARRIED_BUILD_SLICE_IDENTITY,
                 &ws
-            )),
-            BinaryFreshness::Fresh {
+            )))
+            .as_ref(),
+            &BinaryFreshness::BinaryFresh {
                 binary: "test".into(),
                 identity: CARRIED_BUILD_SLICE_IDENTITY.into()
             }
@@ -7306,16 +7392,19 @@ mod binary_freshness_tests {
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
     #[test]
     fn a_stale_binary_is_refused_before_any_instrument_runs() {
-        let stale = assess_binary_freshness(&observed("sha256:aa", "sha256:bb"));
-        let outcome = stale_binary_refusal(&stale).expect("a stale binary is refused");
-        assert_eq!(outcome.termination, Termination::Refused);
+        let stale = assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:bb")));
+        let outcome = stale_binary_refusal(stale).expect("a stale binary is refused");
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationRefused
+        );
         assert!(
             outcome.message.contains("cause=StaleBinary"),
             "{}",
             outcome.message
         );
-        let fresh = assess_binary_freshness(&observed("sha256:aa", "sha256:aa"));
-        assert!(stale_binary_refusal(&fresh).is_none());
+        let fresh = assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:aa")));
+        assert!(stale_binary_refusal(fresh).is_none());
     }
 }
 
@@ -7323,18 +7412,15 @@ fn run_self_host_frontier(source_roots: &[String], stage0_crate_dir: &str) -> In
     match cli_run::run_self_host_frontier(source_roots, stage0_crate_dir) {
         Ok(code) => InvocationOutcome {
             termination: match code {
-                0 => Termination::ObservationHeld,
-                1 => Termination::ObservationDidNotHold,
-                _ => Termination::SubjectUnreached,
+                0 => InvocationTermination::InvocationObservationHeld,
+                1 => InvocationTermination::InvocationObservationDidNotHold,
+                _ => InvocationTermination::InvocationSubjectUnreached,
             },
             message: format!(
                 "self-host-frontier: exit {code}; the [self-host-frontier] lines above are the derived frontier"
             ),
         },
-        Err(cause) => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
-            message: cause,
-        },
+        Err(cause) => subject_unreached(cause),
     }
 }
 
@@ -7411,9 +7497,8 @@ mod registry_rows_identity_tests {
             None,
         )
         .expect("resolve instrument_bindings");
-        let value =
-            crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[])
-                .expect("instrument_bindings");
+        let value = crate::v1_interpreter::evaluate_entry(&ctx, "instrument_bindings", &[])
+            .expect("instrument_bindings");
         let Value::List(bindings) = &value else {
             panic!("instrument_bindings is not a List")
         };
@@ -7467,11 +7552,7 @@ mod registry_rows_identity_tests {
 
     fn registry_reading(producer: &TargetProducer) -> RowReading {
         let debug = format!("{producer:?}");
-        let kind = debug
-            .split(|c: char| c == ' ' || c == '{')
-            .next()
-            .unwrap()
-            .to_string();
+        let kind = debug.split([' ', '{']).next().unwrap().to_string();
         let (entry, function, fixture) = match producer {
             TargetProducer::NativeClaimProgram { entry }
             | TargetProducer::NativeServeProgram { entry }
@@ -7490,10 +7571,10 @@ mod registry_rows_identity_tests {
             | TargetProducer::EmittedCrateWorkspace
             | TargetProducer::HeadsReadingDifferential
             | TargetProducer::TypedGraphExclusiveBytes
-            | TargetProducer::TypedGraphExclusiveBytesFloorSubject
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
-            | TargetProducer::CardinalityRealization => (None, None, None),
+            | TargetProducer::CardinalityRealization
+            | TargetProducer::DeclaredOperation { .. } => (None, None, None),
         };
         (format!("{kind}Producer"), entry, function, fixture)
     }
@@ -7682,7 +7763,7 @@ mod instrument_registry_generated_falsifier {
             let outcome = run_producer(producer, label);
             assert_eq!(
                 outcome.termination,
-                Termination::Refused,
+                InvocationTermination::InvocationRefused,
                 "an absent subject must refuse, not run: {label}"
             );
             assert!(
@@ -7701,6 +7782,40 @@ mod instrument_registry_generated_falsifier {
             );
         }
     }
+
+    /// A declared-operation label asked to run here refuses at exit 2 and names the missing
+    /// local-provider entry as its trigger; it never runs the declared command on this host. The
+    /// registry's clippy row is that label, and it is the only declared label the route sends remote.
+    #[test]
+    fn a_declared_operation_label_run_here_refuses_and_names_the_missing_local_entry() {
+        let label = "//gunbc/instruments:clippy";
+        let outcome = run_producer(TargetProducer::DeclaredOperation { row: "clippy" }, label);
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationRefused,
+            "{}",
+            outcome.message
+        );
+        assert_eq!(invocation_exit_status(outcome.termination), 2);
+        assert!(
+            outcome.message.contains(label)
+                && outcome.message.contains("`clippy`")
+                && outcome
+                    .message
+                    .contains("no local-provider entry admits a declared row")
+                && outcome.message.contains(
+                    "gunbc.planning.piece.declared_operation_runs_through_the_local_provider"
+                )
+                && outcome.message.contains("nothing ran"),
+            "{}",
+            outcome.message
+        );
+        assert!(operand_is_declared_operation_label(label));
+        assert!(!operand_is_declared_operation_label(
+            "//gunbc/instruments:self-host"
+        ));
+        assert!(!operand_is_declared_operation_label("clippy"));
+    }
 }
 
 #[cfg(test)]
@@ -7717,6 +7832,7 @@ mod test_batch_admission_controls {
             record: false,
             fixture_store: None,
             source_roots: Vec::new(),
+            dry_run: false,
         }
     }
 
@@ -7756,6 +7872,16 @@ mod test_batch_admission_controls {
     const CANARY: &str =
         "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
 
+    /// THE BATCH THE OPTIONS DESCRIBE, classified by the same fold production uses, so a row asks the
+    /// authority what a real batch's route is instead of asserting one.
+    fn batch_of(options: &TestInvocationOptions) -> TestOperandClasses {
+        let (native, claim) = universes();
+        match classify_test_operands(&options.operands, &native, &claim) {
+            Ok(classes) => classes,
+            Err(refused) => panic!("the batch was refused: {}", refused.message),
+        }
+    }
+
     fn classified(operands: &[&str]) -> TestOperandClasses {
         let (native, claim) = universes();
         let operands: Vec<String> = operands.iter().map(|o| o.to_string()).collect();
@@ -7770,13 +7896,14 @@ mod test_batch_admission_controls {
     #[test]
     fn an_unbound_exact_label_whose_module_resolves_is_a_claim() {
         let routed = admit_resolvable_exact_targets(
-            classified(&[CANARY, "//test/manual/roadmap_launch_canary_oracle_typo:x"]),
+            &classified(&[CANARY, "//test/manual/roadmap_launch_canary_oracle_typo:x"]),
             &|_| false,
-            &|label: &Label| render_label(label) == CANARY,
-        );
+            |label| labels::render_label(label) == CANARY,
+        )
+        .unwrap_or_else(|r| panic!("{}", r.message));
         assert_eq!(routed.exact.len(), 1);
         assert_eq!(
-            render_label(&routed.exact[0]),
+            labels::render_label(routed.exact[0].clone()),
             "//test/manual/roadmap_launch_canary_oracle_typo:x"
         );
         assert_eq!(routed.claim.len(), 1);
@@ -7798,7 +7925,7 @@ mod test_batch_admission_controls {
         let out = test_verb(&options);
         assert_eq!(
             out.termination,
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             "{}",
             out.message
         );
@@ -7808,23 +7935,25 @@ mod test_batch_admission_controls {
 
     #[test]
     fn an_unbound_exact_label_whose_module_does_not_resolve_stays_unknown() {
-        let routed = admit_resolvable_exact_targets(classified(&[CANARY]), &|_| false, &|_| false);
+        let routed = admit_resolvable_exact_targets(&classified(&[CANARY]), |_| false, |_| false)
+            .unwrap_or_else(|r| panic!("{}", r.message));
         assert_eq!((routed.exact.len(), routed.claim.len()), (1, 0));
     }
 
     #[test]
     fn a_registry_bound_label_keeps_its_producer_even_when_a_module_resolves() {
         let routed = admit_resolvable_exact_targets(
-            classified(&["//gunbc/instruments:self-host"]),
+            &classified(&["//gunbc/instruments:self-host"]),
             &instrument_registry_binds,
             &|_| true,
-        );
+        )
+        .unwrap_or_else(|r| panic!("{}", r.message));
         assert_eq!((routed.exact.len(), routed.claim.len()), (1, 0));
     }
 
     /// The fold, as `test_verb` uses it. `InvocationOutcome` carries no `Debug`, so a refusal is reported
     /// through the message the caller would have read rather than through a derived dump.
-    fn admitted(operands: &[&str]) -> TestOperandClasses {
+    pub(super) fn admitted(operands: &[&str]) -> TestOperandClasses {
         let (native_universe, claim_universe) = universes();
         classify_test_operands(
             &operands
@@ -7849,7 +7978,7 @@ mod test_batch_admission_controls {
         ) {
             Ok(classes) => panic!(
                 "the batch was admitted; it had to be refused (selected {} operand(s))",
-                classes.selected
+                classes.seen.len()
             ),
             Err(refused) => refused,
         }
@@ -7862,9 +7991,14 @@ mod test_batch_admission_controls {
     #[test]
     fn an_unspelled_mode_grants_hermetic() {
         let request = request(&["//test/claim/github_pull_request_decode_witness:the_recorded_pull_request_body_decodes_at_all"]);
-        assert_eq!(request.spelled_mode_flag(), None);
-        let granted = request
-            .admitted_execution_mode()
+        assert_eq!(
+            batch_of(&request)
+                .admitted_execution_mode(&request)
+                .unwrap(),
+            None
+        );
+        let granted = batch_of(&request)
+            .admitted_execution_mode(&request)
             .expect("no mode spelled is not a refusal");
         assert_eq!(granted, None);
         assert_eq!(
@@ -7884,8 +8018,8 @@ mod test_batch_admission_controls {
         };
         assert_eq!(
             cli_run::execution_mode_for(
-                hermetic
-                    .admitted_execution_mode()
+                batch_of(&hermetic)
+                    .admitted_execution_mode(&hermetic)
                     .expect("--hermetic is admissible"),
                 true,
                 false
@@ -7899,7 +8033,9 @@ mod test_batch_admission_controls {
         };
         assert_eq!(
             cli_run::execution_mode_for(
-                wet.admitted_execution_mode().expect("--wet is admissible"),
+                batch_of(&wet)
+                    .admitted_execution_mode(&wet)
+                    .expect("--wet is admissible"),
                 true,
                 false
             ),
@@ -7913,8 +8049,8 @@ mod test_batch_admission_controls {
         };
         assert_eq!(
             cli_run::execution_mode_for(
-                record
-                    .admitted_execution_mode()
+                batch_of(&record)
+                    .admitted_execution_mode(&record)
                     .expect("--record with a store is admissible"),
                 true,
                 false
@@ -7934,8 +8070,8 @@ mod test_batch_admission_controls {
             fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
             ..request(&["//test/claim/x:y"])
         };
-        let reason = request
-            .admitted_execution_mode()
+        let reason = batch_of(&request)
+            .admitted_execution_mode(&request)
             .expect_err("two mode flags are one batch's mode");
         assert!(
             reason.contains("--wet") && reason.contains("--record"),
@@ -7951,8 +8087,8 @@ mod test_batch_admission_controls {
             record: true,
             ..request(&["//test/claim/x:y"])
         };
-        let reason = request
-            .admitted_execution_mode()
+        let reason = batch_of(&request)
+            .admitted_execution_mode(&request)
             .expect_err("--record must name a store");
         assert!(reason.contains("--fixture-store"), "{reason}");
     }
@@ -7966,8 +8102,8 @@ mod test_batch_admission_controls {
             fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
             ..request(&["//test/claim/x:y"])
         };
-        let reason = request
-            .admitted_execution_mode()
+        let reason = batch_of(&request)
+            .admitted_execution_mode(&request)
             .expect_err("a store must name the mode it belongs to");
         assert!(
             reason.contains("--record") && reason.contains("--hermetic"),
@@ -7984,8 +8120,8 @@ mod test_batch_admission_controls {
             fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
             ..request(&["//test/claim/x:y"])
         };
-        let granted = request
-            .admitted_execution_mode()
+        let granted = batch_of(&request)
+            .admitted_execution_mode(&request)
             .expect("--hermetic with a store is one mode plus its argument");
         assert_eq!(
             cli_run::execution_mode_for(granted, true, false),
@@ -8092,7 +8228,10 @@ mod test_batch_admission_controls {
             let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
                 panic!("{route} batch must refuse --wet; it cannot be honoured there")
             });
-            assert_eq!(refused.termination, Termination::Refused);
+            assert_eq!(
+                refused.termination,
+                InvocationTermination::InvocationRefused
+            );
             assert!(refused.message.contains("--wet"), "{}", refused.message);
             assert!(
                 refused.message.contains("claim-route option"),
@@ -8112,12 +8251,124 @@ mod test_batch_admission_controls {
         assert_eq!(classes.native.len(), 1);
         assert_eq!(classes.claim.len(), 1);
         let refused = mixed_batch_refusal_if_mixed(&classes).expect("a mixed batch refuses");
-        assert_eq!(refused.termination, Termination::Refused);
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
         assert!(
             refused.message.contains("1 native") && refused.message.contains("1 claim"),
             "{}",
             refused.message
         );
+    }
+
+    /// A NATIVE + REGISTRY BATCH IS ANSWERED BY ITS ROUTE, NOT BY A COUNT. The route
+    /// `gunbc.test_admission.test_selection_batch_route` calls a batch with a native operand and
+    /// a registry operand `MixedBatch` -- there is no arm for that pair -- so the host's mixed
+    /// refusal must answer it, naming all three counts. Before this witness the host keyed the
+    /// refusal on claim-count presence alone, so this batch fell through the match and the registry
+    /// operand was silently discarded while the native operand ran; the row
+    /// `recurring_failure_mode a_native_and_registry_batch_is_answered_by_one_operand`
+    /// (gunb-ai/gunbc#18374) records the class, and the differential below in
+    /// `mod admission_differential` pins the generated verdict to the interpreted .dag's on every
+    /// combination.
+    #[test]
+    fn a_native_and_registry_batch_refuses_naming_the_counts() {
+        let native_operand = render_target_pattern(&universes().0);
+        let registry_operand = "//gunbc/instruments:v2-native-cli";
+        let classes = admitted(&[native_operand.as_str(), registry_operand]);
+        assert_eq!(classes.native.len(), 1);
+        assert_eq!(classes.exact.len(), 1);
+        assert_eq!(classes.claim.len(), 0);
+        let refused = mixed_batch_refusal_if_mixed(&classes)
+            .expect("native + registry is mixed on the .dag route and must refuse");
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
+        assert!(
+            refused.message.contains("1 native")
+                && refused.message.contains("1 registry")
+                && refused.message.contains("0 claim"),
+            "{}",
+            refused.message
+        );
+    }
+
+    /// NATIVE + AN UNBOUND EXACT LABEL REFUSES EARLY, WITH THE COUNTS MARKED HYPOTHETICAL
+    /// (round-1 review, P2-1): the unbound label names no instrument and its module is never
+    /// resolved -- the probe is precisely what this arm declines to run -- yet the promoted
+    /// reading, whose message is the one under which the request could ever run, counts it as a
+    /// claim. The refusal must stay (both readings refuse: pre-promotion 1 native and 1 registry,
+    /// promoted 1 native and 1 claim) but it must not report an unobserved claim as fact. The
+    /// control goes red if the early refusal is dropped (the `expect`), if the promotion loses the
+    /// claim count (the promoted counts), or if the qualification disappears.
+    #[test]
+    fn a_native_and_unbound_exact_batch_refuses_with_hypothetical_counts() {
+        let native_operand = render_target_pattern(&universes().0);
+        let unbound_operand = "//test/manual/qc_batch_route_unbound:ghost";
+        let options = request(&[native_operand.as_str(), unbound_operand]);
+        let classes = admitted(&[native_operand.as_str(), unbound_operand]);
+        assert_eq!(classes.native.len(), 1);
+        assert_eq!(classes.exact.len(), 1);
+        assert_eq!(classes.claim.len(), 0);
+        assert!(
+            !instrument_registry_binds(classes.exact[0].clone()),
+            "the control's exact label must be unbound, or this arm is not reached"
+        );
+        let refused = unanimous_promotion_refusal(&classes, &options).expect(
+            "native + an unbound exact label refuses under every reading and must refuse early",
+        );
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
+        assert!(
+            refused
+                .message
+                .contains("1 native, 1 claim and 0 registry operand(s)"),
+            "the message must be the promoted reading's, naming its counts: {}",
+            refused.message
+        );
+        assert!(
+            refused.message.contains("hypothetical") && refused.message.contains(unbound_operand),
+            "the message must mark the promoted counts hypothetical and name the unbound label: {}",
+            refused.message
+        );
+    }
+
+    /// EVERY SINGLE-KIND BATCH STAYS SINGLE-ROUTE: exactly one class populated, or none, must be
+    /// that class's route (or `NoOperandsSelected`), so the mixed refusal fires ONLY where the .dag
+    /// says MixedBatch. Two-native is the load-bearing row: it is NOT mixed, which is why the
+    /// existing single-operand refusal still owns it (and names "2"). Together with the witness
+    /// above this is the positive-control pair the manager ruled in.
+    #[test]
+    fn the_route_verdicts_for_every_single_kind_batch() {
+        let native_operand = render_target_pattern(&universes().0);
+        let registry_operand = "//gunbc/instruments:v2-native-cli";
+        let cases: &[(&[&str], &str)] = &[
+            (&[], "NoOperandsSelected"),
+            (&["//test/claim/x:y"], "ClaimBatch"),
+            (&[native_operand.as_str()], "NativeBatch"),
+            (&["//v2/alpha:one", "//v2/beta:two"], "NativeBatch"),
+            (&[registry_operand], "InstrumentRegistryBatch"),
+            (&["//test/claim/x:y", registry_operand], "MixedBatch"),
+            (&[native_operand.as_str(), "//test/claim/x:y"], "MixedBatch"),
+        ];
+        for (argv, want) in cases {
+            let classes = admitted(argv);
+            let got = admission::test_selection_batch_route(classes.selection());
+            let name = match got.as_ref() {
+                admission::TestBatchRoute::NoOperandsSelected => "NoOperandsSelected",
+                admission::TestBatchRoute::ClaimBatch => "ClaimBatch",
+                admission::TestBatchRoute::NativeBatch => "NativeBatch",
+                admission::TestBatchRoute::InstrumentRegistryBatch { exact: _ } => {
+                    "InstrumentRegistryBatch"
+                }
+                admission::TestBatchRoute::MixedBatch { .. } => "MixedBatch",
+            };
+            assert_eq!(&name, want, "argv {argv:?}");
+        }
     }
 
     /// AN OVERLAP SELECTS ONCE, at the fold: the same operand text twice is one selection, so a caller that
@@ -8133,7 +8384,8 @@ mod test_batch_admission_controls {
             "//test/claim/two:fn",
         ]);
         assert_eq!(
-            classes.selected, 2,
+            classes.seen.len(),
+            2,
             "the duplicate operand must not select twice"
         );
         assert_eq!(classes.claim.len(), 2);
@@ -8145,7 +8397,7 @@ mod test_batch_admission_controls {
             let all = admitted(&[operand]);
             assert_eq!(all.claim.len(), 1, "{operand}");
             assert_eq!(
-                all.claim[0],
+                TargetPattern::from_model(&all.claim[0]),
                 TargetPattern::PackageTargets(vec![
                     "test".to_string(),
                     "claim".to_string(),
@@ -8175,7 +8427,10 @@ mod test_batch_admission_controls {
     #[test]
     fn a_set_form_outside_every_universe_refuses() {
         let refused = refused(&["//not/a/universe/..."]);
-        assert_eq!(refused.termination, Termination::Refused);
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
     }
 
     /// `:all-targets` IS NOT THIS GRAMMAR'S ALL, and the refusal carries the pattern authority's own cause
@@ -8224,7 +8479,7 @@ mod test_batch_admission_controls {
         let out = test_verb(&both);
         assert_eq!(
             out.termination,
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             "{}",
             out.message
         );
@@ -8243,7 +8498,7 @@ mod test_batch_admission_controls {
         let out = test_verb(&twice);
         assert_eq!(
             out.termination,
-            Termination::ObservationHeld,
+            InvocationTermination::InvocationObservationHeld,
             "{}",
             out.message
         );
@@ -8301,27 +8556,12 @@ mod test_batch_admission_controls {
             ),
         };
         assert_eq!(classes.claim.len(), 2, "both operands are claim patterns");
-        let patterns = classes.claim.clone();
-        // THE BATCH'S OWN SELECTION, not a copy: run_claim_selection builds these two closures from the
-        // patterns, so the control drives the route the way the verb does.
-        let module_selected = |module_path: &str| {
-            let segments: Vec<String> = module_path.split('.').map(str::to_string).collect();
-            patterns.iter().any(|pattern| match pattern {
-                TargetPattern::SingleTarget(label) => label.package_segments == segments,
-                TargetPattern::PackageTargets(_) | TargetPattern::SubtreeTargets(_) => {
-                    target_pattern_within(&TargetPattern::PackageTargets(segments.clone()), pattern)
-                }
-            })
-        };
-        let claim_selected = |module_path: &str, function: &str| {
-            let label = Label {
-                package_segments: module_path.split('.').map(str::to_string).collect(),
-                target: function.to_string(),
-            };
-            patterns.iter().any(|pattern| {
-                target_pattern_within(&TargetPattern::SingleTarget(label.clone()), pattern)
-            })
-        };
+        let patterns: Vec<_> = classes
+            .claim
+            .iter()
+            .map(TargetPattern::from_model)
+            .collect();
+        let (module_selected, claim_selected) = claim_selectors(&patterns);
         let members = match cli_run::run_claim_route(
             &roots,
             &claim_selection_scopes(&patterns),
@@ -8365,6 +8605,105 @@ mod test_batch_admission_controls {
             "the line is keyed on the full label: {:?}",
             fold.lines
         );
+    }
+
+    /// THE FLAG PROMISES THAT NO SERVICE CALL IS MADE; THOSE TWO MODES ASK FOR REAL ONES.
+    /// `--dry-run --wet` and `--dry-run --record` are refused typed by the same admission that refuses
+    /// two mode flags, and before any producer is selected: a mocked wet claim observes nothing, and a
+    /// mocked record has nothing to write. The plain `--wet` / `--record` admissions are untouched,
+    /// which is what `each_mode_flag_grants_the_mode_it_names` reads.
+    #[test]
+    fn a_mocked_request_that_asks_for_real_effects_refuses() {
+        let wet = TestInvocationOptions {
+            wet: true,
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        let reason = batch_of(&wet)
+            .admitted_execution_mode(&wet)
+            .expect_err("--wet beside --dry-run is no observation");
+        assert!(
+            reason.contains("--dry-run") && reason.contains("--wet"),
+            "{reason}"
+        );
+
+        let record = TestInvocationOptions {
+            record: true,
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        let reason = batch_of(&record)
+            .admitted_execution_mode(&record)
+            .expect_err("--record beside --dry-run is no observation");
+        assert!(
+            reason.contains("--dry-run") && reason.contains("--record"),
+            "{reason}"
+        );
+    }
+
+    /// HONOURED WHERE IT CAN BE: on the claim route with no mode spelled, `--dry-run` is no mode of its
+    /// own -- it reaches `execution_mode_for` and comes back Hermetic, the same answer the claim
+    /// default gives, which is why no existing `gunbc test <label>` changes. `--hermetic --dry-run`
+    /// agrees with itself.
+    #[test]
+    fn a_mocked_hermetic_claim_batch_is_admitted_as_hermetic() {
+        let unspelled = TestInvocationOptions {
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        assert_eq!(
+            cli_run::execution_mode_for(
+                batch_of(&unspelled)
+                    .admitted_execution_mode(&unspelled)
+                    .expect("--dry-run is admissible on the claim route"),
+                true,
+                unspelled.dry_run,
+            ),
+            crate::v1_interpreter::ExecutionMode::Hermetic
+        );
+
+        let spelled = TestInvocationOptions {
+            hermetic: true,
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        assert_eq!(
+            cli_run::execution_mode_for(
+                batch_of(&spelled)
+                    .admitted_execution_mode(&spelled)
+                    .expect("--hermetic beside --dry-run is admissible"),
+                true,
+                spelled.dry_run,
+            ),
+            crate::v1_interpreter::ExecutionMode::Hermetic
+        );
+    }
+
+    /// AND REFUSED ON THE ROUTES THAT CANNOT RECEIVE IT AT ALL: a native batch builds under the native
+    /// compiler's own authority and a registry operand runs its bound producer; neither evaluates a
+    /// claim, so there is no evaluation for the flag to govern and dropping it silently would let a
+    /// caller read a run that made real calls as a mocked one.
+    #[test]
+    fn a_mocked_native_or_registry_batch_refuses_the_flag() {
+        let native_operand = render_target_pattern(&universes().0);
+        for operand in [
+            native_operand.as_str(),
+            "//gunbc/instruments/registry-absent-subject:x",
+        ] {
+            let classes = admitted(&[operand]);
+            let request = TestInvocationOptions {
+                dry_run: true,
+                ..request(&[operand])
+            };
+            let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
+                panic!("{operand} batch must refuse --dry-run; nothing on that route can honour it")
+            });
+            assert!(
+                refused.message.contains("--dry-run"),
+                "the refusal must name what was typed: {:?}",
+                refused.message
+            );
+        }
     }
 }
 
@@ -8525,6 +8864,456 @@ mod interpreted_serve_lifecycle_tests {
         assert!(
             !std::path::Path::new(&proc).exists(),
             "the door this run started outlived the run that let go of it: pid {pid} is still there"
+        );
+    }
+}
+
+#[cfg(test)]
+mod admission_differential {
+    //! Compare generated admission and its CLI adapter against interpreted
+    //! gunbc.test_admission for every flag combination, including refusal payloads.
+
+    use super::*;
+    use crate::v1_interpreter::{self, ExecutionMode, Symbol, Value};
+    use std::rc::Rc;
+
+    fn repo_root() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .expect("the repo root sits three levels above src/v1/stage0")
+            .to_path_buf()
+    }
+
+    /// The .dag judgment, executed by the seed interpreter over the real resolved graph -- the
+    /// same interpreter `gunbc test` evaluates claims with. One resolve for the whole run.
+    struct DagJudge {
+        ctx: v1_interpreter::InterpContext,
+    }
+
+    impl DagJudge {
+        fn open() -> Self {
+            let root = repo_root();
+            let source_roots = vec![
+                root.join("dag").to_string_lossy().to_string(),
+                root.join("src/v2").to_string_lossy().to_string(),
+            ];
+            let entry_file = root
+                .join("dag/gunbc/test_admission.dag")
+                .to_string_lossy()
+                .to_string();
+            let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+                &crate::cli_run::EntrySession::per_entry(&source_roots),
+                crate::cli_run::ProgramEntry::Path(&entry_file),
+                &[
+                    "gunbc.test_admission.admit_test_execution_mode",
+                    "gunbc.test_admission.test_selection_batch_route",
+                ],
+                ExecutionMode::Hermetic,
+                None,
+                None,
+            )
+            .expect("the authority module resolves in the corpus it lives in");
+            Self { ctx }
+        }
+
+        fn admission(&self, is_claim: bool, bits: &Bits) -> TestExecutionModeAdmission {
+            let ctx = &self.ctx;
+            let bool_value = |b: bool| Value::Bool(b);
+            let flags = Value::Record {
+                type_name: ctx.sym("TestModeFlags"),
+                fields: Rc::new(vec![
+                    (ctx.sym("hermetic"), bool_value(bits.hermetic)),
+                    (ctx.sym("wet"), bool_value(bits.wet)),
+                    (ctx.sym("record"), bool_value(bits.record)),
+                    (ctx.sym("dry_run"), bool_value(bits.dry_run)),
+                    (
+                        ctx.sym("eval_step_standing"),
+                        bool_value(bits.eval_step_standing),
+                    ),
+                    (ctx.sym("store_spelled"), bool_value(bits.store_spelled)),
+                    (ctx.sym("store_nonblank"), bool_value(bits.store_nonblank)),
+                    (
+                        ctx.sym("source_roots_nonempty"),
+                        bool_value(bits.source_roots_nonempty),
+                    ),
+                    (
+                        ctx.sym("fixture_store"),
+                        Value::Str(if bits.store_nonblank { "store" } else { "" }.into()),
+                    ),
+                ]),
+            };
+            let batch = Value::Variant {
+                type_name: ctx.sym("TestBatchRoute"),
+                variant_name: ctx.sym(if is_claim {
+                    "ClaimBatch"
+                } else {
+                    "NativeBatch"
+                }),
+                fields: Rc::new(vec![]),
+            };
+            let out = v1_interpreter::evaluate_entry(
+                ctx,
+                "gunbc.test_admission.admit_test_execution_mode",
+                &[
+                    (Some("batch".to_string()), batch),
+                    (Some("flags".to_string()), flags),
+                ],
+            )
+            .expect("the admission judgment executes on total inputs");
+            self.decode(&out)
+        }
+
+        /// THE ROUTE AUTHORITY, executed: `gunbc.test_admission.test_selection_batch_route`
+        /// (dag/gunbc/test_admission.dag) on a `TestOperandsSelected` carrying the three counts.
+        /// `exact`, `native` and `claim` are lists of distinct placeholder values of those lengths;
+        /// `seen` is the fold's text-dedup set, so it carries one distinct string per selected
+        /// operand -- the route reads only the three lengths, and the fold's own invariant is that
+        /// `seen` is exactly that set. The answer is decoded INTO the host enum by variant name,
+        /// through `sym_eq` -- a variant the host mirror cannot name is a panic, the same
+        /// refusal-by-divergence discipline as `decode`.
+        fn batch_route(
+            &self,
+            native: usize,
+            claim: usize,
+            exact: usize,
+        ) -> admission::TestBatchRoute {
+            let ctx = &self.ctx;
+            let labels = |n: usize| {
+                Value::List(Rc::new(
+                    (0..n)
+                        .map(|i| Value::Record {
+                            type_name: ctx.sym("Label"),
+                            fields: Rc::new(vec![(
+                                ctx.sym("text"),
+                                Value::Str(format!("l{i}").into()),
+                            )]),
+                        })
+                        .collect::<Vec<Value>>()
+                        .into(),
+                ))
+            };
+            let patterns = |n: usize| {
+                Value::List(Rc::new(
+                    (0..n)
+                        .map(|i| Value::Record {
+                            type_name: ctx.sym("TargetPattern"),
+                            fields: Rc::new(vec![(
+                                ctx.sym("text"),
+                                Value::Str(format!("p{i}").into()),
+                            )]),
+                        })
+                        .collect::<Vec<Value>>()
+                        .into(),
+                ))
+            };
+            let selection = Value::Variant {
+                type_name: ctx.sym("TestOperandSelection"),
+                variant_name: ctx.sym("TestOperandsSelected"),
+                fields: Rc::new(vec![
+                    (ctx.sym("exact"), labels(exact)),
+                    (ctx.sym("native"), patterns(native)),
+                    (ctx.sym("claim"), patterns(claim)),
+                    (
+                        ctx.sym("seen"),
+                        Value::List(Rc::new(
+                            (0..native + claim + exact)
+                                .map(|i| Value::Str(format!("o{i}").into()))
+                                .collect::<Vec<Value>>()
+                                .into(),
+                        )),
+                    ),
+                ]),
+            };
+            let out = v1_interpreter::evaluate_entry(
+                ctx,
+                "gunbc.test_admission.test_selection_batch_route",
+                &[(Some("selection".to_string()), selection)],
+            )
+            .expect("the route executes on total inputs");
+            let (variant_name, fields) = match &out {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } => {
+                    assert!(
+                        ctx.sym_eq(*type_name, "TestBatchRoute"),
+                        "the .dag answered the wrong type"
+                    );
+                    (variant_name, fields)
+                }
+                other => panic!("the .dag answered a non-variant route: {other:?}"),
+            };
+            let count = |name: &str| -> i64 {
+                fields
+                    .iter()
+                    .find(|(field, _)| ctx.sym_eq(*field, name))
+                    .map(|(_, value)| match value {
+                        Value::Int(i) => *i,
+                        other => panic!("{name} answered {other:?}"),
+                    })
+                    .unwrap_or_else(|| panic!("{name} absent from the .dag's MixedBatch answer"))
+            };
+            if ctx.sym_eq(*variant_name, "NoOperandsSelected") {
+                admission::TestBatchRoute::NoOperandsSelected
+            } else if ctx.sym_eq(*variant_name, "ClaimBatch") {
+                admission::TestBatchRoute::ClaimBatch
+            } else if ctx.sym_eq(*variant_name, "NativeBatch") {
+                admission::TestBatchRoute::NativeBatch
+            } else if ctx.sym_eq(*variant_name, "InstrumentRegistryBatch") {
+                admission::TestBatchRoute::InstrumentRegistryBatch {
+                    exact: count("exact"),
+                }
+            } else if ctx.sym_eq(*variant_name, "MixedBatch") {
+                admission::TestBatchRoute::MixedBatch {
+                    native: count("native"),
+                    claim: count("claim"),
+                    exact: count("exact"),
+                }
+            } else {
+                panic!(
+                    "the .dag answered a route variant the host mirror cannot name: {:?}",
+                    variant_name
+                );
+            }
+        }
+
+        /// Decode the .dag's answer INTO the host's typed enum, comparing variant names through the
+        /// interpreter's own Symbol equality (`sym_eq`, never an ad-hoc string compare on symbols).
+        /// A variant name the host mirror does not have is refusal-by-panic: that is exactly the
+        /// divergence this witness exists to catch.
+        fn decode(&self, v: &Value) -> TestExecutionModeAdmission {
+            let ctx = &self.ctx;
+            let (variant_name, fields) = match v {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } => {
+                    assert!(
+                        ctx.sym_eq(*type_name, "TestExecutionModeAdmission"),
+                        "the .dag answered the wrong type"
+                    );
+                    (variant_name, fields)
+                }
+                other => panic!("the .dag answered a non-variant admission: {other:?}"),
+            };
+            let field_in = |fields: &[(Symbol, Value)], name: &str| -> Option<Value> {
+                let key = ctx.sym(name);
+                fields
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| v.clone())
+            };
+            let str_in = |fields: &[(Symbol, Value)], name: &str| -> String {
+                let value = field_in(fields, name);
+                match value {
+                    Some(Value::Str(ref s)) => s.to_string(),
+                    Some(other) => panic!("field {name} is not a Str: {other:?}"),
+                    None => panic!("field {name} absent"),
+                }
+            };
+            if ctx.sym_eq(*variant_name, "TestExecutionModeGranted") {
+                let mode = match field_in(fields, "mode").as_ref() {
+                    Some(Value::Variant {
+                        type_name,
+                        variant_name,
+                        ..
+                    }) if ctx.sym_eq(*type_name, "ExecutionMode") => {
+                        if ctx.sym_eq(*variant_name, "Wet") {
+                            ExecutionMode::Wet
+                        } else if ctx.sym_eq(*variant_name, "Record") {
+                            ExecutionMode::Record
+                        } else if ctx.sym_eq(*variant_name, "Hermetic") {
+                            ExecutionMode::Hermetic
+                        } else {
+                            panic!("an ExecutionMode variant the host mirror cannot name")
+                        }
+                    }
+                    other => panic!("granted without an ExecutionMode mode: {other:?}"),
+                };
+                return TestExecutionModeAdmission::TestExecutionModeGranted { mode };
+            }
+            if ctx.sym_eq(*variant_name, "TestExecutionModeGrantedUnspelled") {
+                return TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled;
+            }
+            if ctx.sym_eq(*variant_name, "TestExecutionModeDenied") {
+                let cause_value = field_in(fields, "cause");
+                let (cause_sym, cause_fields) = match cause_value.as_ref() {
+                    Some(Value::Variant {
+                        variant_name,
+                        fields,
+                        ..
+                    }) => (*variant_name, fields),
+                    other => panic!("denied without a cause variant: {other:?}"),
+                };
+                let cause = match ctx.resolve(cause_sym).as_str() {
+                    "OptionOnOtherRoute" => {
+                        let option = str_in(cause_fields, "option");
+                        TestExecutionModeRefusal::OptionOnOtherRoute { option }
+                    }
+                    "TwoModeFlags" => TestExecutionModeRefusal::TwoModeFlags {
+                        first: str_in(cause_fields, "first"),
+                        second: str_in(cause_fields, "second"),
+                    },
+                    "DryRunRequestsWetEffects" => {
+                        TestExecutionModeRefusal::DryRunRequestsWetEffects
+                    }
+                    "DryRunRequestsRecordedEffects" => {
+                        TestExecutionModeRefusal::DryRunRequestsRecordedEffects
+                    }
+                    "RecordWithoutFixtureStore" => {
+                        TestExecutionModeRefusal::RecordWithoutFixtureStore
+                    }
+                    "FixtureStoreWithoutMode" => TestExecutionModeRefusal::FixtureStoreWithoutMode,
+                    other => panic!("a refusal cause the host mirror cannot name: {other}"),
+                };
+                return TestExecutionModeAdmission::TestExecutionModeDenied {
+                    cause: Rc::new(cause),
+                };
+            }
+            panic!(
+                "the .dag answered an admission variant the host mirror cannot name: {:?}",
+                variant_name
+            );
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct Bits {
+        hermetic: bool,
+        wet: bool,
+        record: bool,
+        dry_run: bool,
+        eval_step_standing: bool,
+        store_spelled: bool,
+        store_nonblank: bool,
+        source_roots_nonempty: bool,
+    }
+
+    /// THE DIFFERENTIAL, CROSS-RUNTIME: 2 x 2^8 combinations (the store pair `nonblank without
+    /// spelled` is not a spellable request and is skipped), each judged twice -- once by the GENERATED
+    /// Rust of `admit_test_execution_mode`, on the flags the host hands it from `model_flags`, and once
+    /// by the seed INTERPRETER evaluating `gunbc.test_admission` over the real resolved graph -- and
+    /// compared as one typed Rust value. No expected outcome is written down anywhere in this file: the
+    /// .dag is the authority, and this is the witness that the emitter realizes it faithfully.
+    #[test]
+    fn the_generated_admission_agrees_with_the_dag_authority_on_every_combination() {
+        let judge = DagJudge::open();
+        let mut checked = 0_usize;
+        for is_claim in [true, false] {
+            for hermetic in [false, true] {
+                for wet in [false, true] {
+                    for record in [false, true] {
+                        for dry_run in [false, true] {
+                            for eval_step_standing in [false, true] {
+                                for store_spelled in [false, true] {
+                                    for store_nonblank in [false, true] {
+                                        for source_roots_nonempty in [false, true] {
+                                            if store_nonblank && !store_spelled {
+                                                continue; // not spellable: a blank value was never spelled
+                                            }
+                                            let bits = Bits {
+                                                hermetic,
+                                                wet,
+                                                record,
+                                                dry_run,
+                                                eval_step_standing,
+                                                store_spelled,
+                                                store_nonblank,
+                                                source_roots_nonempty,
+                                            };
+                                            let fixture_store = if !store_spelled {
+                                                None
+                                            } else if store_nonblank {
+                                                Some("store".to_string())
+                                            } else {
+                                                Some("   ".to_string())
+                                            };
+                                            let options = TestInvocationOptions {
+                                                eval_step_standing,
+                                                operands: vec![
+                                                    "//test/claim/self_control/x:all".to_string()
+                                                ],
+                                                hermetic,
+                                                wet,
+                                                record,
+                                                fixture_store,
+                                                source_roots: if source_roots_nonempty {
+                                                    vec!["dag".to_string()]
+                                                } else {
+                                                    Vec::new()
+                                                },
+                                                dry_run,
+                                            };
+                                            let generated = admission::admit_test_execution_mode(
+                                                Rc::new(if is_claim {
+                                                    TestBatchRoute::ClaimBatch
+                                                } else {
+                                                    TestBatchRoute::NativeBatch
+                                                }),
+                                                options.model_flags(),
+                                            );
+                                            let authority = judge.admission(is_claim, &bits);
+                                            assert_eq!(
+                                                authority,
+                                                *generated,
+                                                "the generated Rust and the interpreted authority                                                  diverged for is_claim={is_claim} {bits:?}"
+                                            );
+                                            checked += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            checked, 384,
+            "the enumeration must cover the whole spellable space (2 x 2^8, minus the 2^6 combinations where a blank value is spelled on an unspellable empty store)"
+        );
+    }
+
+    /// Compare the generated route on real operands with the interpreter
+    /// over all 27 combinations of zero, one or two operands of each kind.
+    #[test]
+    fn the_host_route_agrees_with_the_dag_route_on_every_operand_combination() {
+        let judge = DagJudge::open();
+        let mut checked = 0_usize;
+        for native in 0..=2_usize {
+            for claim in 0..=2_usize {
+                for exact in 0..=2_usize {
+                    let mut argv = Vec::new();
+                    for (count, pair) in [
+                        (native, ["//v2/alpha:one", "//v2/beta:two"]),
+                        (claim, ["//test/claim/x:y", "//test/claim/x:z"]),
+                        (
+                            exact,
+                            [
+                                "//gunbc/instruments:v2-native-cli",
+                                "//gunbc/instruments:second",
+                            ],
+                        ),
+                    ] {
+                        argv.extend_from_slice(&pair[..count]);
+                    }
+                    let classes = super::test_batch_admission_controls::admitted(&argv);
+                    let host = admission::test_selection_batch_route(classes.selection());
+                    let authority = judge.batch_route(native, claim, exact);
+                    assert_eq!(
+                        &authority, host.as_ref(),
+                        "the two route realizations diverged for native={native} claim={claim} exact={exact}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(
+            checked, 27,
+            "the enumeration must cover every combination of the three counts at {{0,1,2}}"
         );
     }
 }

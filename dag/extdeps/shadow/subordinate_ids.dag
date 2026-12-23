@@ -1,11 +1,5 @@
 module extdeps.shadow.subordinate_ids
 
-import std.types { NonEmptyStr, String, List, Int, Bool }
-import std.algebra { trim }
-import std.optional { Absent, Present }
-import std.integer { qualified_octet_members }
-import std.encoding { ascii_decode_octets, AsciiDecoded, AsciiNonAscii }
-import extdeps.numeric.base16 { base16_decode_lower }
 
 type SubordinateIdFile
   = SubordinateUids
@@ -19,36 +13,36 @@ fn subordinate_id_file_path(f: SubordinateIdFile) -> String {
 }
 
 type SubordinateRange {
-  account: NonEmptyStr
+  account: std.types.NonEmptyStr
   first: Int
   count: Int
 }
 
 type SubordinateFileReading
-  = SubordinateFileRead { path: String, bytes: String, ranges: List<SubordinateRange> }
+  = SubordinateFileRead { path: String, bytes: String, ranges: std.types.List<SubordinateRange> }
   | SubordinateFileUnreadable { path: String, cause: String }
 
 fn parse_subordinate_line(line: String) -> SubordinateRange? {
   let fields = split(s: line, delimiter: ":")
   if length(fields) != 3 {
-    Absent
+    std.optional.Absent
   } else {
-    let account = match fields.first() { Absent => "" Present { value: a } => a }
-    let first = match fields.skip(n: 1).first() { Absent => "" Present { value: f } => f }
-    let count = match fields.skip(n: 2).first() { Absent => "" Present { value: c } => c }
+    let account = match fields.first() { std.optional.Absent => "" std.optional.Present { value: a } => a }
+    let first = match fields.skip(n: 1).first() { std.optional.Absent => "" std.optional.Present { value: f } => f }
+    let count = match fields.skip(n: 2).first() { std.optional.Absent => "" std.optional.Present { value: c } => c }
     if account == "" {
-      Absent
+      std.optional.Absent
     } else {
       match parse_int(s: first) {
-        Absent => Absent
-        Present { value: first_id } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: first_id } =>
           match parse_int(s: count) {
-            Absent => Absent
-            Present { value: count_id } =>
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: count_id } =>
               if first_id < 0 || count_id <= 0 {
-                Absent
+                std.optional.Absent
               } else {
-                Present { value: SubordinateRange { account: account as NonEmptyStr, first: first_id, count: count_id } }
+                std.optional.Present { value: SubordinateRange { account: account as std.types.NonEmptyStr, first: first_id, count: count_id } }
               }
           }
       }
@@ -58,18 +52,18 @@ fn parse_subordinate_line(line: String) -> SubordinateRange? {
 
 fn parse_subordinate_file(path: String, exit_code: Int, stdout: String, stderr: String) -> SubordinateFileReading {
   if exit_code != 0 {
-    SubordinateFileUnreadable { path: path, cause: join([path, " exit=", to_string(exit_code), " ", trim(s: stderr)], "") }
+    SubordinateFileUnreadable { path: path, cause: join([path, " exit=", to_string(exit_code), " ", std.algebra.trim(s: stderr)], "") }
   } else {
-    let lines = filter(split(s: stdout, delimiter: "\n"), l => trim(s: l) != "")
-    let parsed = map(lines, l => parse_subordinate_line(line: trim(s: l)))
-    if parsed.any(p => match p { Absent => true Present { value: _ } => false }) {
+    let lines = filter(split(s: stdout, delimiter: "\n"), l => std.algebra.trim(s: l) != "")
+    let parsed = map(lines, l => parse_subordinate_line(line: std.algebra.trim(s: l)))
+    if parsed.any(p => match p { std.optional.Absent => true std.optional.Present { value: _ } => false }) {
       SubordinateFileUnreadable { path: path, cause: concat(path, " contains an entry that does not parse as name:first:count") }
     } else {
       SubordinateFileRead {
         path: path,
         bytes: stdout,
-        ranges: map(filter(parsed, p => match p { Absent => false Present { value: _ } => true }),
-                    p => match p { Absent => SubordinateRange { account: "unparsed" as NonEmptyStr, first: 0, count: 0 } Present { value: r } => r }),
+        ranges: map(filter(parsed, p => match p { std.optional.Absent => false std.optional.Present { value: _ } => true }),
+                    p => match p { std.optional.Absent => SubordinateRange { account: "unparsed" as std.types.NonEmptyStr, first: 0, count: 0 } std.optional.Present { value: r } => r }),
       }
     }
   }
@@ -80,18 +74,18 @@ fn parse_subordinate_file_exact(path: String, exit_code: Int, od_stdout: String,
     parse_subordinate_file(path: path, exit_code: exit_code, stdout: "", stderr: stderr)
   } else {
     let digits = join(filter(split(s: join(split(s: od_stdout, delimiter: "\n"), " "), delimiter: " "), w => w != ""), "")
-    match base16_decode_lower(hex: digits) {
-      Absent => SubordinateFileUnreadable { path: path, cause: concat(path, " od output is not a hex dump of whole bytes") }
-      Present { value: q } =>
-        match ascii_decode_octets(octets: qualified_octet_members(q: q)) {
-          AsciiNonAscii { at: _, octet: _ } => SubordinateFileUnreadable { path: path, cause: concat(path, " holds a non-ASCII byte") }
-          AsciiDecoded { text: t } => parse_subordinate_file(path: path, exit_code: 0, stdout: t, stderr: stderr)
+    match extdeps.numeric.base16.base16_decode_lower(hex: digits) {
+      std.optional.Absent => SubordinateFileUnreadable { path: path, cause: concat(path, " od output is not a hex dump of whole bytes") }
+      std.optional.Present { value: q } =>
+        match std.encoding.ascii_decode_octets(octets: std.integer.qualified_octet_members(q: q)) {
+          std.encoding.AsciiNonAscii { at: _, octet: _ } => SubordinateFileUnreadable { path: path, cause: concat(path, " holds a non-ASCII byte") }
+          std.encoding.AsciiDecoded { text: t } => parse_subordinate_file(path: path, exit_code: 0, stdout: t, stderr: stderr)
         }
     }
   }
 }
 
-fn subordinate_ranges_for(rs: List<SubordinateRange>, account: NonEmptyStr) -> List<SubordinateRange> {
+fn subordinate_ranges_for(rs: std.types.List<SubordinateRange>, account: std.types.NonEmptyStr) -> std.types.List<SubordinateRange> {
   filter(rs, r => (r.account as String) == (account as String))
 }
 
@@ -102,7 +96,7 @@ fn subordinate_file_bytes(reading: SubordinateFileReading) -> String {
   }
 }
 
-fn subordinate_file_ranges(reading: SubordinateFileReading) -> List<SubordinateRange> {
+fn subordinate_file_ranges(reading: SubordinateFileReading) -> std.types.List<SubordinateRange> {
   match reading {
     SubordinateFileRead { bytes: _, ranges: rs } => rs
     SubordinateFileUnreadable { path: _, cause: _ } => []
@@ -113,7 +107,7 @@ fn subordinate_ranges_overlap(a: SubordinateRange, b: SubordinateRange) -> Bool 
   a.first < b.first + b.count && b.first < a.first + a.count
 }
 
-fn subordinate_collisions(rs: List<SubordinateRange>) -> List<String> {
+fn subordinate_collisions(rs: std.types.List<SubordinateRange>) -> std.types.List<String> {
   flat_map(rs, a =>
     filter(rs, b =>
       (a.account as String) < (b.account as String) && subordinate_ranges_overlap(a: a, b: b)
@@ -127,14 +121,14 @@ fn subordinate_range_text(r: SubordinateRange) -> String {
   join([r.account as String, ":", to_string(r.first), ":", to_string(r.count)], "")
 }
 
-fn subordinate_unread_rows(lines: List<String>, rs: List<SubordinateRange>) -> List<String> {
+fn subordinate_unread_rows(lines: std.types.List<String>, rs: std.types.List<SubordinateRange>) -> std.types.List<String> {
   filter(lines, l => !rs.any(r => subordinate_range_text(r: r) == l))
 }
 
-fn subordinate_rows_pairwise_disjoint(rs: List<SubordinateRange>) -> Bool {
+fn subordinate_rows_pairwise_disjoint(rs: std.types.List<SubordinateRange>) -> Bool {
   match rs.first() {
-    Absent => true
-    Present { value: a } =>
+    std.optional.Absent => true
+    std.optional.Present { value: a } =>
       !rs.skip(n: 1).any(b => subordinate_ranges_overlap(a: a, b: b))
         && subordinate_rows_pairwise_disjoint(rs: rs.skip(n: 1))
   }
@@ -149,7 +143,7 @@ fn subordinate_file_final_newline(reading: SubordinateFileReading) -> Bool {
   }
 }
 
-fn render_subordinate_file(reading: SubordinateFileReading, rs: List<SubordinateRange>) -> String {
+fn render_subordinate_file(reading: SubordinateFileReading, rs: std.types.List<SubordinateRange>) -> String {
   if length(rs) == 0 {
     ""
   } else if subordinate_file_final_newline(reading: reading) {
@@ -161,24 +155,24 @@ fn render_subordinate_file(reading: SubordinateFileReading, rs: List<Subordinate
 
 type SubordinateReconcile
   = SubordinateReconcileNone
-  | SubordinateReconcileGrant { account: NonEmptyStr, first: Int, count: Int }
+  | SubordinateReconcileGrant { account: std.types.NonEmptyStr, first: Int, count: Int }
   | SubordinateReconcileBlocked { reason: String }
 
 fn reconcile_subordinate_range(
   path: String,
   reading: SubordinateFileReading,
-  account: NonEmptyStr,
+  account: std.types.NonEmptyStr,
   want_first: Int,
   want_count: Int,
-  movable_accounts: List<NonEmptyStr>,
+  movable_accounts: std.types.List<std.types.NonEmptyStr>,
 ) -> SubordinateReconcile {
   match reading {
     SubordinateFileUnreadable { path: p, cause: c } =>
       SubordinateReconcileBlocked { reason: join(["cannot reconcile ", p, ": ", c], "") }
     SubordinateFileRead { path: _, bytes: _, ranges: rs } =>
       match reconcile_grant(rs: rs, account: account, want_first: want_first, want_count: want_count, movable_accounts: movable_accounts) {
-        Present { value: r } => r
-        Absent =>
+        std.optional.Present { value: r } => r
+        std.optional.Absent =>
           SubordinateReconcileBlocked {
             reason: join(["declared range ", to_string(want_first), "+", to_string(want_count), " for ", account as String,
                           " collides with an account that holds a container store; moving it would orphan that store, so ",
@@ -189,11 +183,11 @@ fn reconcile_subordinate_range(
 }
 
 fn reconcile_grant(
-  rs: List<SubordinateRange>,
-  account: NonEmptyStr,
+  rs: std.types.List<SubordinateRange>,
+  account: std.types.NonEmptyStr,
   want_first: Int,
   want_count: Int,
-  movable_accounts: List<NonEmptyStr>,
+  movable_accounts: std.types.List<std.types.NonEmptyStr>,
 ) -> SubordinateReconcile? {
   let mine = subordinate_ranges_for(rs: rs, account: account)
   let already_holds = mine.any(r => r.first == want_first && r.count == want_count)
@@ -202,37 +196,37 @@ fn reconcile_grant(
     subordinate_ranges_overlap(a: SubordinateRange { account: account, first: want_first, count: want_count }, b: o))
   let stuck = filter(clashes, o => !movable_accounts.any(m => (m as String) == (o.account as String)))
   if length(stuck) > 0 {
-    Absent
+    std.optional.Absent
   } else if already_holds {
-    Present { value: SubordinateReconcileNone }
+    std.optional.Present { value: SubordinateReconcileNone }
   } else {
-    Present { value: SubordinateReconcileGrant { account: account, first: want_first, count: want_count } }
+    std.optional.Present { value: SubordinateReconcileGrant { account: account, first: want_first, count: want_count } }
   }
 }
 
-fn subordinate_collision_report(rs: List<SubordinateRange>) -> String {
+fn subordinate_collision_report(rs: std.types.List<SubordinateRange>) -> String {
   let clashes = subordinate_collisions(rs: rs)
   if length(clashes) == 0 { "none" } else { join(["collisions: ", join(clashes, "; ")], "") }
 }
 
 type SubordinateStep
-  = SubordinateStepRemove { account: NonEmptyStr, first: Int, count: Int }
-  | SubordinateStepAdd { account: NonEmptyStr, first: Int, count: Int }
+  = SubordinateStepRemove { account: std.types.NonEmptyStr, first: Int, count: Int }
+  | SubordinateStepAdd { account: std.types.NonEmptyStr, first: Int, count: Int }
 
 type SubordinatePlan
-  = SubordinatePlanSteps { steps: List<SubordinateStep>, rows: List<SubordinateRange> }
+  = SubordinatePlanSteps { steps: std.types.List<SubordinateStep>, rows: std.types.List<SubordinateRange> }
   | SubordinatePlanRefused { reason: String }
 
 fn overlaps_survivors(
-  rs: List<SubordinateRange>,
-  account: NonEmptyStr,
+  rs: std.types.List<SubordinateRange>,
+  account: std.types.NonEmptyStr,
   want_first: Int,
   want_count: Int,
-  movable: List<SubordinateRange>,
+  movable: std.types.List<SubordinateRange>,
   first: Int,
   count: Int,
 ) -> Bool {
-  let proposed = SubordinateRange { account: "proposed" as NonEmptyStr, first: first, count: count }
+  let proposed = SubordinateRange { account: "proposed" as std.types.NonEmptyStr, first: first, count: count }
   let own_stale = filter(rs, r => (r.account as String) == (account as String) && !(r.first == want_first && r.count == want_count))
   let survivors = filter(rs, r =>
     !own_stale.any(s => (s.account as String) == (r.account as String) && s.first == r.first && s.count == r.count)
@@ -243,19 +237,19 @@ fn overlaps_survivors(
 }
 
 fn subordinate_rows_after_plan(
-  rs: List<SubordinateRange>,
-  account: NonEmptyStr,
+  rs: std.types.List<SubordinateRange>,
+  account: std.types.NonEmptyStr,
   want_first: Int,
   want_count: Int,
-  displaceable: NonEmptyStr,
-  stale: List<SubordinateRange>,
-  movable: List<SubordinateRange>,
+  displaceable: std.types.NonEmptyStr,
+  stale: std.types.List<SubordinateRange>,
+  movable: std.types.List<SubordinateRange>,
   displacee_regrant_first: Int,
   holds_exactly: Bool,
-) -> List<SubordinateRange> {
+) -> std.types.List<SubordinateRange> {
   let base = fold(
     rs,
-    init: [] as List<SubordinateRange>,
+    init: [] as std.types.List<SubordinateRange>,
     f: (acc, r) =>
       if (r.account as String) == (account as String) && stale.any(s => s.first == r.first && s.count == r.count) {
         acc
@@ -271,10 +265,10 @@ fn subordinate_rows_after_plan(
 fn plan_subordinate_file(
   path: String,
   reading: SubordinateFileReading,
-  account: NonEmptyStr,
+  account: std.types.NonEmptyStr,
   want_first: Int,
   want_count: Int,
-  displaceable: NonEmptyStr,
+  displaceable: std.types.NonEmptyStr,
   displaceable_store_free: Bool,
   displacee_regrant_first: Int,
 ) -> SubordinatePlan {
@@ -293,8 +287,8 @@ fn plan_subordinate_file(
         SubordinatePlanRefused {
           reason: join(["declared range ", to_string(want_first), "+", to_string(want_count), " for ", account as String,
                         " on ", p, " overlaps ", match immovable.first() {
-                          Absent => "another account" as NonEmptyStr
-                          Present { value: o } => o.account,
+                          std.optional.Absent => "another account" as std.types.NonEmptyStr
+                          std.optional.Present { value: o } => o.account,
                         }, ", which is not the declared-displaceable account; refusing to move it"], ""),
         }
       } else if length(movable) > 0 && displaceable_store_free == false {
@@ -320,7 +314,7 @@ fn plan_subordinate_file(
           displaceable: displaceable, stale: stale, movable: movable,
           displacee_regrant_first: displacee_regrant_first, holds_exactly: holds_exactly)
         if length(subordinate_unread_rows(
-              lines: filter(split(s: b, delimiter: "\n"), l => trim(s: l) != ""), rs: rs)) > 0 {
+              lines: filter(split(s: b, delimiter: "\n"), l => std.algebra.trim(s: l) != ""), rs: rs)) > 0 {
           SubordinatePlanRefused {
             reason: join([p, " holds a row whose text does not render back byte-identically; refusing to rewrite a file the model cannot reproduce"], ""),
           }

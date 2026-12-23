@@ -1,145 +1,73 @@
 module gunbc.compute.remote_build
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.delivery {
-  Delivery, Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable,
-  may_resend_non_idempotent, is_settled, is_open,
-  settled_by_answer, answered_running, proven_not_sent, uncertain,
-  settle_by_readback,
-}
-import std.measure {
-  Second, second,
-}
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import gunbc.instruments.claim_operand {
-  ClaimModulePackage, ClaimModuleUnnameable, claim_module_package,
-  ClaimOperand, ClaimOperandUnnameable, claim_identity_operand,
-}
-import std.retry_law {
-  RetryHint,
-}
-import product.host_identity { HostIdentity }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
-import extdeps.ssh.keys { SshPublicKey, Ed25519 }
-import extdeps.ssh.session { openssh_unresolved_hostname }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.typed_argv_exec { typed_argv_portable_argv_token }
-import gunbc.compute.work_request {
-  WorkOperation, CompileEntry, RunClaims,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
-  WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  CheckoutUnavailable, StoreUnavailable, BuildEnvironmentMoved, BuildEnvironmentUnreread, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
-  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused,
-  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_child, dashboard_instance_store_root, dashboard_execution_environment_for_toolchain,
-  DashboardExistingProviderState, dashboard_named_tmux_server, DashboardObserveOnly, DashboardExistingRepo,
-  DispatchStateInstanceOwned,
-  dispatch_worker_memory_ceiling, compute_build_memory_ceiling_default, belt_obligation_memory_max_default,
-  belt_reviewer_memory_max_default, belt_max_concurrent_default,
-  IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
-}
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring, restricted_compile_host_work, RestrictedCompileHostWork, RestrictedCompileHostMeasured, RestrictedCompileHostMeasuring, RestrictedCompileHostWorkUndeclared, restricted_compile_measuring_line }
-import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance, RemoteBuildHostRow }
-import gunbc.compute.remote_build_wire {
-  remote_build_word_opens_claim_module,
-  remote_build_retry_after_word, remote_build_capacity_retry_floor, remote_build_capacity_body,
-  remote_build_retry_hint_of_body,
-  remote_build_protocol_word, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully,
-  ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady,
-  remote_build_serve_exit_code, remote_build_serve_ending_word,
-  openssh_connection_failed_exit_code, remote_build_split_answer,
-  remote_build_ending_of_answer,
-  remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
-  remote_build_entry_admitted, remote_build_restricted_words_refusal,
-  remote_build_claims_word, remote_build_claims_operand_limit,
-}
-import product.fabric.work {
-  ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
-  RevocationStanding, RevocationAccepted,
-}
-import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot, isolation_profile_contains }
-import std.measure {
-  hardware_thread_count,
-}
-import extdeps.toolchain.types {
-  Architecture,
-}
-import gunbc.floor.floor_demand { gunbc_internal_fleet_trust_domain, linux_rust_toolchain_capability }
-import gunbc.fabric.fabric_executor_class {
-  ExecutorExecutionClass, ExecutionClassAdmission, ExecutionClassAdmitted,
-  ExecutionClassArchitectureRefused, ExecutionClassUnclassified,
-  admit_execution_class, execution_class_admission_wire, executor_execution_class_roster,
-}
 
 type RemoteBuildOperation
-  = RemoteCompileEntry { entry: FilePath }
-  | RemoteRunClaims { modules: List<RemoteClaimModule> }
+  = RemoteCompileEntry { entry: std.types.FilePath }
+  | RemoteRunClaims { modules: std.types.List<RemoteClaimModule> }
+  | RemoteRunDeclared { row: gunbc.compute.declared_operation_key.DeclaredOperationKey }
 
 type RemoteClaimModule {
-  entry: FilePath
-  functions: List<NonEmptyStr>
+  entry: std.types.FilePath
+  functions: std.types.List<std.types.NonEmptyStr>
 }
 
-fn remote_build_work_operations(op: RemoteBuildOperation) -> List<WorkOperation> {
+fn remote_build_work_operations(op: RemoteBuildOperation) -> std.types.List<gunbc.compute.work_request.WorkOperation> {
   match op {
-    RemoteCompileEntry { entry } => [CompileEntry { entry: entry }]
+    RemoteCompileEntry { entry } => [gunbc.compute.work_request.CompileEntry { entry: entry }]
     RemoteRunClaims { modules } => map(modules, m => remote_build_claim_module_operation(claim_module: m))
+    RemoteRunDeclared { row } => [gunbc.compute.work_request.RunDeclared { row: row }]
   }
 }
 
-fn remote_build_claim_module_operation(claim_module: RemoteClaimModule) -> WorkOperation {
-  RunClaims { entry: claim_module.entry, functions: join(map(claim_module.functions, name => name as String), ",") as NonEmptyStr, hermetic: true, window: none }
+fn remote_build_claim_module_operation(claim_module: RemoteClaimModule) -> gunbc.compute.work_request.WorkOperation {
+  gunbc.compute.work_request.RunClaims { entry: claim_module.entry, functions: join(map(claim_module.functions, name => name as String), ",") as std.types.NonEmptyStr, hermetic: true, window: none }
 }
 
-type RemoteBuildSourceRef sole_constructor { id: NonEmptyStr }
+type RemoteBuildSourceRef sole_constructor { id: std.types.NonEmptyStr }
 
-data remote_build_source_ref_namespace: NonEmptyStr = "refs/remote-build/"
+data remote_build_source_ref_namespace: std.types.NonEmptyStr = "refs/remote-build/"
 
 fn remote_build_source_ref(id: String) -> RemoteBuildSourceRef? {
-  if id.length() > 0 && typed_argv_portable_argv_token(token: id) && !id.contains("/") && id != "." && id != ".." {
-    Present { value: RemoteBuildSourceRef { id: id as NonEmptyStr } }
+  if id.length() > 0 && gunbc.typed_argv_exec.typed_argv_portable_argv_token(token: id) && !id.contains("/") && id != "." && id != ".." {
+    std.optional.Present { value: RemoteBuildSourceRef { id: id as std.types.NonEmptyStr } }
   } else {
     none
   }
 }
 
-fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
-  concat(remote_build_source_ref_namespace as String, r.id as String) as NonEmptyStr
+fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> std.types.NonEmptyStr {
+  concat(remote_build_source_ref_namespace as String, r.id as String) as std.types.NonEmptyStr
 }
 
-data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
+data remote_build_shared_os_isolation: product.fabric.isolation.IsolationProfile = product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.FreshWritableRoot] }
 
-fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
-  if word == (remote_build_isolation_shared_os_word as String) {
-    Present { value: remote_build_shared_os_isolation }
+data remote_work_isolation_bar: product.fabric.isolation.IsolationProfile = product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.FreshWritableRoot, product.fabric.isolation.DedicatedKernel] }
+
+fn remote_build_isolation_of_word(word: String) -> product.fabric.isolation.IsolationProfile? {
+  if word == (gunbc.compute.remote_build_wire.remote_build_isolation_shared_os_word as String) {
+    std.optional.Present { value: remote_build_shared_os_isolation }
   } else {
     none
   }
 }
 
-fn remote_build_isolation_profiles_equal(left: IsolationProfile, right: IsolationProfile) -> Bool {
+fn remote_build_isolation_profiles_equal(left: product.fabric.isolation.IsolationProfile, right: product.fabric.isolation.IsolationProfile) -> Bool {
   count(left.guarantees) == count(right.guarantees)
-    && all(left.guarantees, g => isolation_profile_contains(profile: right, wanted: g))
+    && all(left.guarantees, g => product.fabric.isolation.isolation_profile_contains(profile: right, wanted: g))
 }
 
-fn remote_build_isolation_word(profile: IsolationProfile) -> NonEmptyStr? {
+fn remote_build_isolation_word(profile: product.fabric.isolation.IsolationProfile) -> std.types.NonEmptyStr? {
   if remote_build_isolation_profiles_equal(left: profile, right: remote_build_shared_os_isolation) {
-    Present { value: remote_build_isolation_shared_os_word }
+    std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_isolation_shared_os_word }
   } else {
     none
   }
 }
 
 type RemoteBuildWork {
-  commit: GitObjectId
+  commit: extdeps.git.object_store.GitObjectId
   source: RemoteBuildSourceRef
-  isolation: IsolationProfile
+  isolation: product.fabric.isolation.IsolationProfile
   operation: RemoteBuildOperation
 }
 
@@ -147,61 +75,62 @@ type RemoteBuildRequest {
   snapshot: RemoteBuildRunSnapshot
   source: RemoteBuildSourceRef
   operation: RemoteBuildOperation
-  requirements: ExecutionRequirements
+  requirements: product.fabric.work.ExecutionRequirements
 }
 
 type RemoteBuildRunSnapshot {
-  worktree_commit: GitObjectId
-  tree: GitObjectId
-  parentless: GitObjectId
+  worktree_commit: extdeps.git.object_store.GitObjectId
+  tree: extdeps.git.object_store.GitObjectId
+  parentless: extdeps.git.object_store.GitObjectId
 }
 
-fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId) -> RemoteBuildWork {
+fn remote_build_request_work(r: RemoteBuildRequest, commit: extdeps.git.object_store.GitObjectId) -> RemoteBuildWork {
   RemoteBuildWork { commit: commit, source: r.source, isolation: r.requirements.isolation, operation: r.operation }
 }
 
-fn remote_build_execution_requirements(architecture: Architecture?) -> ExecutionRequirements {
+fn remote_build_execution_requirements(architecture: extdeps.toolchain.types.Architecture?) -> product.fabric.work.ExecutionRequirements {
   remote_build_execution_requirements_isolated(architecture: architecture, isolation: remote_build_shared_os_isolation)
 }
 
-fn remote_build_execution_requirements_isolated(architecture: Architecture?, isolation: IsolationProfile) -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: Shape {
-      hard: HardRequirements { threads: hardware_thread_count(count: 1) },
-      envelope: ResourceEnvelope {
-        cpu: Present { value: CpuRequirement { min_threads: hardware_thread_count(count: 1), architecture: architecture } },
+fn remote_build_execution_requirements_isolated(architecture: extdeps.toolchain.types.Architecture?, isolation: product.fabric.isolation.IsolationProfile) -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: product.fabric.work.Shape {
+      hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 1) },
+      envelope: product.fabric.envelope.ResourceEnvelope {
+        cpu: std.optional.Present { value: product.fabric.envelope.CpuRequirement { min_threads: std.measure.hardware_thread_count(count: 1), architecture: architecture } },
         gpu: none,
         memory: none,
         storage: none,
         network: none,
       },
     },
-    capabilities: linux_rust_toolchain_capability,
-    trust_domain: gunbc_internal_fleet_trust_domain,
+    capabilities: gunbc.floor.floor_demand.linux_rust_toolchain_capability,
+    trust_domain: gunbc.floor.floor_demand.gunbc_internal_fleet_trust_domain,
     isolation: isolation,
-    revocation: RevocationAccepted,
+    revocation: product.fabric.work.RevocationAccepted,
   }
 }
 
-fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
+fn remote_build_operation_words(op: RemoteBuildOperation) -> std.types.List<String> {
   match op {
-    RemoteCompileEntry { entry } => [remote_build_compile_word as String, entry as String]
+    RemoteCompileEntry { entry } => [gunbc.compute.remote_build_wire.remote_build_compile_word as String, entry as String]
     RemoteRunClaims { modules } =>
-      fold(modules, init: [remote_build_claims_word as String], f: fn(acc, m) { concat(acc, remote_build_claim_module_words(m: m)) })
+      fold(modules, init: [gunbc.compute.remote_build_wire.remote_build_claims_word as String], f: fn(acc, m) { concat(acc, remote_build_claim_module_words(m: m)) })
+    RemoteRunDeclared { row } => [gunbc.compute.remote_build_wire.remote_build_declared_word as String, gunbc.compute.declared_operation_key.declared_operation_word(key: row) as String]
   }
 }
 
-fn remote_build_claim_module_words(m: RemoteClaimModule) -> List<String> {
+fn remote_build_claim_module_words(m: RemoteClaimModule) -> std.types.List<String> {
   concat([m.entry as String], map(m.functions, name => name as String))
 }
 
-fn remote_build_request_words(r: RemoteBuildWork) -> List<String> {
+fn remote_build_request_words(r: RemoteBuildWork) -> std.types.List<String> {
   concat(
     [
-      remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String,
-      remote_build_delivery_bundle_word as String,
-      match remote_build_isolation_word(profile: r.isolation) { Present { value: w } => w as String  Absent => "" },
+      gunbc.compute.remote_build_wire.remote_build_protocol_word as String, extdeps.git.object_store.git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String,
+      gunbc.compute.remote_build_wire.remote_build_delivery_bundle_word as String,
+      match remote_build_isolation_word(profile: r.isolation) { std.optional.Present { value: w } => w as String  std.optional.Absent => "" },
     ],
     remote_build_operation_words(op: r.operation),
   )
@@ -222,6 +151,8 @@ type RemoteBuildRequestRefusal
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
+  | RequestDeclaredTakesOneRow { word_count: Int }
+  | RequestDeclaredRowUnknown { word: String }
   | RequestClaimsNameNoFunction { entry: String }
   | RequestClaimsEntryNotAClaimModule { entry: String, reason: String }
   | RequestClaimsFunctionUnnameable { entry: String, function: String, reason: String }
@@ -232,22 +163,22 @@ type RemoteBuildRequestDecode
   = RemoteBuildWorkDecoded { work: RemoteBuildWork }
   | RemoteBuildRequestRefused { cause: RemoteBuildRequestRefusal }
 
-fn remote_build_word_at(words: List<String>, i: Int) -> String {
+fn remote_build_word_at(words: std.types.List<String>, i: Int) -> String {
   match words |> skip(n: i) |> first {
-    Present { value: w } => w
-    Absent => ""
+    std.optional.Present { value: w } => w
+    std.optional.Absent => ""
   }
 }
 
-fn remote_build_first_unportable_word(words: List<String>) -> String? {
-  words |> filter(w => !typed_argv_portable_argv_token(token: w)) |> first
+fn remote_build_first_unportable_word(words: std.types.List<String>) -> String? {
+  words |> filter(w => !gunbc.typed_argv_exec.typed_argv_portable_argv_token(token: w)) |> first
 }
 
 fn remote_build_decode_request(text: String) -> RemoteBuildRequestDecode {
-  let words = split(s: trim(text), delimiter: " ")
+  let words = split(s: std.algebra.trim(text), delimiter: " ")
   match remote_build_first_unportable_word(words: words) {
-    Present { value: w } => RemoteBuildRequestRefused { cause: RequestWordNotPortable { word: w } }
-    Absent =>
+    std.optional.Present { value: w } => RemoteBuildRequestRefused { cause: RequestWordNotPortable { word: w } }
+    std.optional.Absent =>
       if count(words) < 7 {
         RemoteBuildRequestRefused { cause: RequestTooShort { word_count: count(words) } }
       } else {
@@ -256,27 +187,27 @@ fn remote_build_decode_request(text: String) -> RemoteBuildRequestDecode {
   }
 }
 
-fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
+fn remote_build_decode_words(words: std.types.List<String>) -> RemoteBuildRequestDecode {
   let protocol = remote_build_word_at(words: words, i: 0)
   let commit_text = remote_build_word_at(words: words, i: 1)
   let source_text = remote_build_word_at(words: words, i: 2)
   let delivery_text = remote_build_word_at(words: words, i: 3)
   let isolation_text = remote_build_word_at(words: words, i: 4)
-  if protocol != (remote_build_protocol_word as String) {
+  if protocol != (gunbc.compute.remote_build_wire.remote_build_protocol_word as String) {
     RemoteBuildRequestRefused { cause: RequestNotThisProtocol { first_word: protocol } }
   } else {
-    match git_object_id_from_untagged_hex(hex: commit_text) {
-      Absent => RemoteBuildRequestRefused { cause: RequestCommitNotAnObjectId { text: commit_text } }
-      Present { value: commit } =>
+    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: commit_text) {
+      std.optional.Absent => RemoteBuildRequestRefused { cause: RequestCommitNotAnObjectId { text: commit_text } }
+      std.optional.Present { value: commit } =>
         match remote_build_source_ref(id: source_text) {
-          Absent => RemoteBuildRequestRefused { cause: RequestSourceRefInvalid { text: source_text } }
-          Present { value: source } =>
-            if delivery_text != (remote_build_delivery_bundle_word as String) {
+          std.optional.Absent => RemoteBuildRequestRefused { cause: RequestSourceRefInvalid { text: source_text } }
+          std.optional.Present { value: source } =>
+            if delivery_text != (gunbc.compute.remote_build_wire.remote_build_delivery_bundle_word as String) {
               RemoteBuildRequestRefused { cause: RequestDeliveryUnknown { word: delivery_text } }
             } else {
                 match remote_build_isolation_of_word(word: isolation_text) {
-                  Absent => RemoteBuildRequestRefused { cause: RequestIsolationUnknown { word: isolation_text } }
-                  Present { value: isolation } =>
+                  std.optional.Absent => RemoteBuildRequestRefused { cause: RequestIsolationUnknown { word: isolation_text } }
+                  std.optional.Present { value: isolation } =>
                     match remote_build_decode_operation(words: words |> skip(n: 5)) {
                       RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
                       RemoteBuildOperationDecoded { operation } =>
@@ -293,19 +224,33 @@ type RemoteBuildOperationDecode
   = RemoteBuildOperationDecoded { operation: RemoteBuildOperation }
   | RemoteBuildOperationRefused { cause: RemoteBuildRequestRefusal }
 
-fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDecode {
+fn remote_build_decode_operation(words: std.types.List<String>) -> RemoteBuildOperationDecode {
   let verb = remote_build_word_at(words: words, i: 0)
   let entry = remote_build_word_at(words: words, i: 1)
-  if verb == (remote_build_claims_word as String) {
+  if verb == (gunbc.compute.remote_build_wire.remote_build_claims_word as String) {
     remote_build_decode_claims(operands: words |> skip(n: 1))
-  } else if verb != (remote_build_compile_word as String) {
+  } else if verb == (gunbc.compute.remote_build_wire.remote_build_declared_word as String) {
+    remote_build_decode_declared(words: words)
+  } else if verb != (gunbc.compute.remote_build_wire.remote_build_compile_word as String) {
     RemoteBuildOperationRefused { cause: RequestOperationUnknown { word: verb } }
-  } else if !remote_build_entry_admitted(entry: entry) {
+  } else if !gunbc.compute.remote_build_wire.remote_build_entry_admitted(entry: entry) {
     RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: entry } }
   } else if count(words) == 2 {
-    RemoteBuildOperationDecoded { operation: RemoteCompileEntry { entry: entry as FilePath } }
+    RemoteBuildOperationDecoded { operation: RemoteCompileEntry { entry: entry as std.types.FilePath } }
   } else {
     RemoteBuildOperationRefused { cause: RequestCompileTakesOneEntry { word_count: count(words) } }
+  }
+}
+
+fn remote_build_decode_declared(words: std.types.List<String>) -> RemoteBuildOperationDecode {
+  let word = remote_build_word_at(words: words, i: 1)
+  if count(words) != 2 {
+    RemoteBuildOperationRefused { cause: RequestDeclaredTakesOneRow { word_count: count(words) } }
+  } else {
+    match gunbc.compute.declared_operation_key.declared_operation_of_word(word: word) {
+      std.optional.Present { value: row } => RemoteBuildOperationDecoded { operation: RemoteRunDeclared { row: row } }
+      std.optional.Absent => RemoteBuildOperationRefused { cause: RequestDeclaredRowUnknown { word: word } }
+    }
   }
 }
 
@@ -316,54 +261,54 @@ type RemoteClaimWord {
 
 type RemoteClaimGrouping {
   entry: String
-  words: List<RemoteClaimWord>
+  words: std.types.List<RemoteClaimWord>
 }
 
-fn remote_build_decode_claims(operands: List<String>) -> RemoteBuildOperationDecode {
-  let entries = operands |> filter(w => remote_build_word_opens_claim_module(word: w))
+fn remote_build_decode_claims(operands: std.types.List<String>) -> RemoteBuildOperationDecode {
+  let entries = operands |> filter(w => gunbc.compute.remote_build_wire.remote_build_word_opens_claim_module(word: w))
   let tagged = (fold(operands, init: RemoteClaimGrouping { entry: "", words: [] }, f: fn(acc, w) {
-    if remote_build_word_opens_claim_module(word: w) {
+    if gunbc.compute.remote_build_wire.remote_build_word_opens_claim_module(word: w) {
       RemoteClaimGrouping { entry: w, words: acc.words }
     } else {
       RemoteClaimGrouping { entry: acc.entry, words: concat(acc.words, [RemoteClaimWord { entry: acc.entry, function: w }]) }
     }
   })).words
   let opening = remote_build_word_at(words: operands, i: 0)
-  if !remote_build_word_opens_claim_module(word: opening) {
+  if !gunbc.compute.remote_build_wire.remote_build_word_opens_claim_module(word: opening) {
     RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: opening } }
-  } else if count(operands) > remote_build_claims_operand_limit {
+  } else if count(operands) > gunbc.compute.remote_build_wire.remote_build_claims_operand_limit {
     RemoteBuildOperationRefused { cause: RequestClaimsOverLimit { operands: count(operands) } }
   } else {
-    match entries |> filter(e => !remote_build_entry_admitted(entry: e)) |> first {
-      Present { value: outside } => RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: outside } }
-      Absent =>
+    match entries |> filter(e => !gunbc.compute.remote_build_wire.remote_build_entry_admitted(entry: e)) |> first {
+      std.optional.Present { value: outside } => RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: outside } }
+      std.optional.Absent =>
         match entries |> filter(e => count(entries |> filter(x => x == e)) > 1) |> first {
-          Present { value: repeated } => RemoteBuildOperationRefused { cause: RequestClaimsDuplicate { entry: repeated, function: none } }
-          Absent => remote_build_decode_claim_modules(entries: entries, tagged: tagged)
+          std.optional.Present { value: repeated } => RemoteBuildOperationRefused { cause: RequestClaimsDuplicate { entry: repeated, function: none } }
+          std.optional.Absent => remote_build_decode_claim_modules(entries: entries, tagged: tagged)
         }
     }
   }
 }
 
-fn remote_build_claim_module_refusal(entry: String, tagged: List<RemoteClaimWord>) -> RemoteBuildRequestRefusal? {
+fn remote_build_claim_module_refusal(entry: String, tagged: std.types.List<RemoteClaimWord>) -> RemoteBuildRequestRefusal? {
   let functions = tagged |> filter(t => t.entry == entry) |> map(t => t.function)
-  match claim_module_package(entry: entry) {
-    ClaimModuleUnnameable { entry: _, reason } => Present { value: RequestClaimsEntryNotAClaimModule { entry: entry, reason: reason } }
-    ClaimModulePackage { package_path: _ } =>
+  match gunbc.instruments.claim_operand.claim_module_package(entry: entry) {
+    gunbc.instruments.claim_operand.ClaimModuleUnnameable { entry: _, reason } => std.optional.Present { value: RequestClaimsEntryNotAClaimModule { entry: entry, reason: reason } }
+    gunbc.instruments.claim_operand.ClaimModulePackage { package_path: _ } =>
       if count(functions) == 0 {
-        Present { value: RequestClaimsNameNoFunction { entry: entry } }
+        std.optional.Present { value: RequestClaimsNameNoFunction { entry: entry } }
       } else {
         match functions |> filter(name => count(functions |> filter(other => other == name)) > 1) |> first {
-          Present { value: repeated } => Present { value: RequestClaimsDuplicate { entry: entry, function: Present { value: repeated } } }
-          Absent => {
+          std.optional.Present { value: repeated } => std.optional.Present { value: RequestClaimsDuplicate { entry: entry, function: std.optional.Present { value: repeated } } }
+          std.optional.Absent => {
             let no_refusal: RemoteBuildRequestRefusal? = none
             fold(functions, init: no_refusal, f: fn(acc, name) {
               match acc {
-                Present { value: _ } => acc
-                Absent =>
-                  match claim_identity_operand(entry: entry, function: name) {
-                    ClaimOperand { label: _ } => no_refusal
-                    ClaimOperandUnnameable { entry: _, function: _, reason } => Present { value: RequestClaimsFunctionUnnameable { entry: entry, function: name, reason: reason } }
+                std.optional.Present { value: _ } => acc
+                std.optional.Absent =>
+                  match gunbc.instruments.claim_operand.claim_identity_operand(entry: entry, function: name) {
+                    gunbc.instruments.claim_operand.ClaimOperand { label: _ } => no_refusal
+                    gunbc.instruments.claim_operand.ClaimOperandUnnameable { entry: _, function: _, reason } => std.optional.Present { value: RequestClaimsFunctionUnnameable { entry: entry, function: name, reason: reason } }
                   }
               }
             })
@@ -373,89 +318,91 @@ fn remote_build_claim_module_refusal(entry: String, tagged: List<RemoteClaimWord
   }
 }
 
-fn remote_build_decode_claim_modules(entries: List<String>, tagged: List<RemoteClaimWord>) -> RemoteBuildOperationDecode {
+fn remote_build_decode_claim_modules(entries: std.types.List<String>, tagged: std.types.List<RemoteClaimWord>) -> RemoteBuildOperationDecode {
   let no_refusal: RemoteBuildRequestRefusal? = none
   let refusal = fold(entries, init: no_refusal, f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent => remote_build_claim_module_refusal(entry: e, tagged: tagged)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => remote_build_claim_module_refusal(entry: e, tagged: tagged)
     }
   })
   match refusal {
-    Present { value: cause } => RemoteBuildOperationRefused { cause: cause }
-    Absent =>
+    std.optional.Present { value: cause } => RemoteBuildOperationRefused { cause: cause }
+    std.optional.Absent =>
       RemoteBuildOperationDecoded { operation: RemoteRunClaims { modules: entries |> map(e => RemoteClaimModule {
-        entry: e as FilePath,
-        functions: tagged |> filter(t => t.entry == e) |> map(t => t.function as NonEmptyStr),
+        entry: e as std.types.FilePath,
+        functions: tagged |> filter(t => t.entry == e) |> map(t => t.function as std.types.NonEmptyStr),
       }) } }
   }
 }
 
 fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String {
   match cause {
-    RequestNotThisProtocol { first_word } => join(["not a ", remote_build_protocol_word as String, " request; first word: ", first_word], "")
+    RequestNotThisProtocol { first_word } => join(["not a ", gunbc.compute.remote_build_wire.remote_build_protocol_word as String, " request; first word: ", first_word], "")
     RequestWordNotPortable { word } => concat("a request word is outside the portable set [A-Za-z0-9._-/@:=]: ", word)
     RequestTooShort { word_count } => concat("a request needs at least seven words; saw ", to_string(value: word_count))
     RequestCommitNotAnObjectId { text } => concat("the commit word is not a git object id: ", text)
     RequestSourceRefInvalid { text } => concat("the source ref id is not one portable word without '/': ", text)
     RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle): ", word)
     RequestIsolationUnknown { word } => concat("unknown isolation (shared-os): ", word)
-    RequestOperationUnknown { word } => concat("unknown operation (compile or claims): ", word)
+    RequestOperationUnknown { word } => concat("unknown operation (compile, claims or declared): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
+    RequestDeclaredTakesOneRow { word_count } => concat("a declared operation names exactly one row; operation words: ", to_string(value: word_count))
+    RequestDeclaredRowUnknown { word } => concat("the declared operation is not a row: ", word)
     RequestClaimsNameNoFunction { entry } => concat("a claims request names no function of the module ", entry)
     RequestClaimsEntryNotAClaimModule { entry, reason } => join(["the claims module ", entry, " is not addressable on the claim route: ", reason], "")
     RequestClaimsFunctionUnnameable { entry, function, reason } => join(["the function ", function, " of ", entry, " has no claim label: ", reason], "")
     RequestClaimsDuplicate { entry, function } => match function {
-      Present { value: name } => join(["the function ", name, " is named twice for ", entry], "")
-      Absent => concat("the claims module is named twice: ", entry)
+      std.optional.Present { value: name } => join(["the function ", name, " is named twice for ", entry], "")
+      std.optional.Absent => concat("the claims module is named twice: ", entry)
     }
     RequestClaimsOverLimit { operands } => join([
-      "a claims request names at most ", to_string(value: remote_build_claims_operand_limit), " modules and functions together; saw ", to_string(value: operands),
+      "a claims request names at most ", to_string(value: gunbc.compute.remote_build_wire.remote_build_claims_operand_limit), " modules and functions together; saw ", to_string(value: operands),
     ], "")
   }
 }
 
 type RemoteBuildSourceAdmission
   = RemoteBuildSourceMatches
-  | RemoteBuildSourceMoved { requested: NonEmptyStr, fetched: NonEmptyStr }
+  | RemoteBuildSourceMoved { requested: std.types.NonEmptyStr, fetched: std.types.NonEmptyStr }
 
-fn remote_build_admit_fetched_source(work: RemoteBuildWork, fetched: GitObjectId) -> RemoteBuildSourceAdmission {
-  if git_object_id_eq(left: work.commit, right: fetched) {
+fn remote_build_admit_fetched_source(work: RemoteBuildWork, fetched: extdeps.git.object_store.GitObjectId) -> RemoteBuildSourceAdmission {
+  if extdeps.git.object_store.git_object_id_eq(left: work.commit, right: fetched) {
     RemoteBuildSourceMatches
   } else {
-    RemoteBuildSourceMoved { requested: git_object_id_wire_hex(oid: work.commit), fetched: git_object_id_wire_hex(oid: fetched) }
+    RemoteBuildSourceMoved { requested: extdeps.git.object_store.git_object_id_wire_hex(oid: work.commit), fetched: extdeps.git.object_store.git_object_id_wire_hex(oid: fetched) }
   }
 }
 
 
-fn remote_build_host_rows() -> List<RemoteBuildHostRow> {
-  remote_build_serving_hosts() |> map(h => RemoteBuildHostRow { instance: remote_build_serving_instance(host: h) })
+fn remote_build_host_rows() -> std.types.List<gunbc.compute.remote_build_serving_identity.RemoteBuildHostRow> {
+  gunbc.compute.remote_build_hosts.remote_build_serving_hosts() |> map(h => gunbc.compute.remote_build_serving_identity.RemoteBuildHostRow { instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h) })
 }
 
 type RemoteBuildCandidate {
-  host: HostIdentity
-  instance: HostDashboardInstance
+  host: product.host_identity.HostIdentity
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance
 }
 
 type RemoteBuildHostStanding
   = RemoteBuildHostAdmitted { candidate: RemoteBuildCandidate }
-  | RemoteBuildHostWithoutStore { host: HostIdentity, instance_id: String }
+  | RemoteBuildHostWithoutStore { host: product.host_identity.HostIdentity, instance_id: String }
 
-fn remote_build_host_standing(row: RemoteBuildHostRow) -> RemoteBuildHostStanding {
-  match dashboard_instance_store_root(instance: row.instance) {
-    Absent => RemoteBuildHostWithoutStore { host: row.instance.host_identity as HostIdentity, instance_id: row.instance.instance_id as String }
-    Present { value: _ } => RemoteBuildHostAdmitted { candidate: RemoteBuildCandidate { host: row.instance.host_identity as HostIdentity, instance: row.instance } }
+fn remote_build_host_standing(row: gunbc.compute.remote_build_serving_identity.RemoteBuildHostRow) -> RemoteBuildHostStanding {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_store_root(instance: row.instance) {
+    std.optional.Absent => RemoteBuildHostWithoutStore { host: row.instance.host_identity as product.host_identity.HostIdentity, instance_id: row.instance.instance_id as String }
+    std.optional.Present { value: _ } => RemoteBuildHostAdmitted { candidate: RemoteBuildCandidate { host: row.instance.host_identity as product.host_identity.HostIdentity, instance: row.instance } }
   }
 }
 
-fn remote_build_candidates() -> List<RemoteBuildCandidate> {
+fn remote_build_candidates() -> std.types.List<RemoteBuildCandidate> {
   remote_build_host_rows()
     |> map(row => remote_build_host_standing(row: row))
     |> flat_map(s => remote_build_admitted_candidates(standing: s))
 }
 
-fn remote_build_admitted_candidates(standing: RemoteBuildHostStanding) -> List<RemoteBuildCandidate> {
+fn remote_build_admitted_candidates(standing: RemoteBuildHostStanding) -> std.types.List<RemoteBuildCandidate> {
   match standing {
     RemoteBuildHostAdmitted { candidate } => [candidate]
     RemoteBuildHostWithoutStore { host: _, instance_id: _ } => []
@@ -463,39 +410,39 @@ fn remote_build_admitted_candidates(standing: RemoteBuildHostStanding) -> List<R
 }
 
 type RemoteBuildHostPin
-  = PinRostered { host: HostIdentity }
-  | PinMeasuring { host: HostIdentity }
-  | PinOffRoster { pin: String, roster: List<HostIdentity> }
+  = PinRostered { host: product.host_identity.HostIdentity }
+  | PinMeasuring { host: product.host_identity.HostIdentity }
+  | PinOffRoster { pin: String, roster: std.types.List<product.host_identity.HostIdentity> }
 
 fn remote_build_host_pin(text: String?) -> RemoteBuildHostPin? {
   match text {
-    Absent => none
-    Present { value: pinned } =>
-      let roster = remote_build_serving_hosts()
+    std.optional.Absent => none
+    std.optional.Present { value: pinned } =>
+      let roster = gunbc.compute.remote_build_hosts.remote_build_serving_hosts()
       match roster |> filter(h => h as String == pinned) |> first {
-        Present { value: admitted } => Present { value: PinRostered { host: admitted } }
-        Absent =>
-          match remote_build_restricted_compile_intended_hosts() |> filter(h => h as String == pinned && restricted_compile_host_admitted_measuring(host: h)) |> first {
-            Present { value: measuring } => Present { value: PinMeasuring { host: measuring } }
-            Absent => Present { value: PinOffRoster { pin: pinned, roster: roster } }
+        std.optional.Present { value: admitted } => std.optional.Present { value: PinRostered { host: admitted } }
+        std.optional.Absent =>
+          match gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts() |> filter(h => h as String == pinned && gunbc.compute.restricted_compile_time_rule.restricted_compile_host_admitted_measuring(host: h)) |> first {
+            std.optional.Present { value: measuring } => std.optional.Present { value: PinMeasuring { host: measuring } }
+            std.optional.Absent => std.optional.Present { value: PinOffRoster { pin: pinned, roster: roster } }
           }
       }
   }
 }
 
-fn remote_build_pinned_candidates(pin: RemoteBuildHostPin?) -> List<RemoteBuildCandidate> {
+fn remote_build_pinned_candidates(pin: RemoteBuildHostPin?) -> std.types.List<RemoteBuildCandidate> {
   let roster = remote_build_candidates()
   match pin {
-    Absent => roster
-    Present { value: PinRostered { host } } => roster |> filter(c => c.host == host)
-    Present { value: PinMeasuring { host } } => remote_build_measuring_candidates(host: host)
-    Present { value: PinOffRoster { pin: _, roster: _ } } => []
+    std.optional.Absent => roster
+    std.optional.Present { value: PinRostered { host } } => roster |> filter(c => c.host == host)
+    std.optional.Present { value: PinMeasuring { host } } => remote_build_measuring_candidates(host: host)
+    std.optional.Present { value: PinOffRoster { pin: _, roster: _ } } => []
   }
 }
 
-fn remote_build_measuring_candidates(host: HostIdentity) -> List<RemoteBuildCandidate> {
-  if restricted_compile_host_admitted_measuring(host: host) {
-    [RemoteBuildHostRow { instance: remote_build_serving_instance(host: host) }]
+fn remote_build_measuring_candidates(host: product.host_identity.HostIdentity) -> std.types.List<RemoteBuildCandidate> {
+  if gunbc.compute.restricted_compile_time_rule.restricted_compile_host_admitted_measuring(host: host) {
+    [gunbc.compute.remote_build_serving_identity.RemoteBuildHostRow { instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host) }]
       |> map(row => remote_build_host_standing(row: row))
       |> flat_map(s => remote_build_admitted_candidates(standing: s))
   } else {
@@ -503,7 +450,7 @@ fn remote_build_measuring_candidates(host: HostIdentity) -> List<RemoteBuildCand
   }
 }
 
-fn remote_build_pin_refusal(pin: String, roster: List<HostIdentity>) -> String {
+fn remote_build_pin_refusal(pin: String, roster: std.types.List<product.host_identity.HostIdentity>) -> String {
   let names = roster |> map(h => h as String) |> join(", ")
   join(["host pin \"", pin, "\" is not on the remote-build DISPATCH roster (", names,
         ") and is not an intended host in its measuring standing; a pinned host must be on the roster itself or measuring -- pinning never falls through to the whole roster"], "")
@@ -513,64 +460,66 @@ type RemoteBuildHostAnswer
   = HostServed { receipt: String }
   | HostWorkFailed { receipt: String }
   | HostWorkInFlight { receipt: String }
-  | HostCapacityFull { detail: String, retry: RetryHint }
+  | HostCapacityFull { detail: String, retry: std.retry_law.RetryHint }
   | HostCannotServe { detail: String }
   | HostUnreachable { detail: String }
   | HostUnknown { exit_code: Int, detail: String }
   | HostRefusedRequest { detail: String }
   | HostOutcomeUnknown { detail: String }
-  | HostLegOverran { deadline: Second }
-  | HostExecutionClassRefused { admission: ExecutionClassAdmission, detail: String }
+  | HostLegOverran { deadline: std.measure.Second }
+  | HostExecutionClassRefused { admission: gunbc.fabric.fabric_executor_class.ExecutionClassAdmission, detail: String }
   | HostRouteDoesNotServe { detail: String }
   | HostNameUnresolved { name: String, detail: String }
+  | HostLegDeadlineReached { detail: String }
 
 type RemoteBuildAttempt {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   answer: RemoteBuildHostAnswer
 }
 
 type RemoteBuildStep
   = RemoteBuildTryHost { candidate: RemoteBuildCandidate }
-  | RemoteBuildAnswered { host: HostIdentity, answer: RemoteBuildHostAnswer }
-  | RemoteBuildNoHostAvailable { attempts: List<RemoteBuildAttempt> }
+  | RemoteBuildAnswered { host: product.host_identity.HostIdentity, answer: RemoteBuildHostAnswer }
+  | RemoteBuildNoHostAvailable { attempts: std.types.List<RemoteBuildAttempt> }
 
-type RemoteBuildDelivery = Delivery<RemoteBuildHostAnswer, String>
+type RemoteBuildDelivery = std.delivery.Delivery<RemoteBuildHostAnswer, String>
 
 fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
   match a {
-    HostServed { receipt: _ } => settled_by_answer(answer: a)
-    HostWorkFailed { receipt: _ } => settled_by_answer(answer: a)
-    HostRefusedRequest { detail: _ } => settled_by_answer(answer: a)
-    HostWorkInFlight { receipt: _ } => answered_running(answer: a)
-    HostOutcomeUnknown { detail } => uncertain(cause: detail)
-    HostCapacityFull { detail: detail, retry: _ } => proven_not_sent(cause: detail)
-    HostCannotServe { detail: detail } => proven_not_sent(cause: detail)
-    HostUnreachable { detail: detail } => proven_not_sent(cause: detail)
-    HostUnknown { exit_code: _, detail: detail } => proven_not_sent(cause: detail)
-    HostLegOverran { deadline: _ } => proven_not_sent(cause: "the probe leg overran its wall clock")
-    HostExecutionClassRefused { admission: _, detail: detail } => proven_not_sent(cause: detail)
-    HostRouteDoesNotServe { detail: detail } => proven_not_sent(cause: detail)
-    HostNameUnresolved { name: _, detail: detail } => proven_not_sent(cause: detail)
+    HostServed { receipt: _ } => std.delivery.settled_by_answer(answer: a)
+    HostWorkFailed { receipt: _ } => std.delivery.settled_by_answer(answer: a)
+    HostRefusedRequest { detail: _ } => std.delivery.settled_by_answer(answer: a)
+    HostWorkInFlight { receipt: _ } => std.delivery.answered_running(answer: a)
+    HostOutcomeUnknown { detail } => std.delivery.uncertain(cause: detail)
+    HostCapacityFull { detail: detail, retry: _ } => std.delivery.proven_not_sent(cause: detail)
+    HostCannotServe { detail: detail } => std.delivery.proven_not_sent(cause: detail)
+    HostUnreachable { detail: detail } => std.delivery.proven_not_sent(cause: detail)
+    HostUnknown { exit_code: _, detail: detail } => std.delivery.proven_not_sent(cause: detail)
+    HostLegOverran { deadline: _ } => std.delivery.proven_not_sent(cause: "the probe leg overran its wall clock")
+    HostExecutionClassRefused { admission: _, detail: detail } => std.delivery.proven_not_sent(cause: detail)
+    HostRouteDoesNotServe { detail: detail } => std.delivery.proven_not_sent(cause: detail)
+    HostNameUnresolved { name: _, detail: detail } => std.delivery.proven_not_sent(cause: detail)
+    HostLegDeadlineReached { detail: _ } => std.delivery.settled_by_answer(answer: a)
   }
 }
 
 fn remote_build_answer_moves_on(a: RemoteBuildHostAnswer) -> Bool {
-  may_resend_non_idempotent(d: remote_build_delivery_of(a))
+  std.delivery.may_resend_non_idempotent(d: remote_build_delivery_of(a))
 }
 
-fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List<RemoteBuildAttempt>) -> RemoteBuildStep {
+fn remote_build_next_step(candidates: std.types.List<RemoteBuildCandidate>, attempts: std.types.List<RemoteBuildAttempt>) -> RemoteBuildStep {
   match attempts |> filter(a => !remote_build_answer_moves_on(a: a.answer)) |> first {
-    Present { value: settled } => RemoteBuildAnswered { host: settled.host, answer: settled.answer }
-    Absent =>
+    std.optional.Present { value: settled } => RemoteBuildAnswered { host: settled.host, answer: settled.answer }
+    std.optional.Absent =>
       match candidates |> skip(n: count(attempts)) |> first {
-        Present { value: c } => RemoteBuildTryHost { candidate: c }
-        Absent => RemoteBuildNoHostAvailable { attempts: attempts }
+        std.optional.Present { value: c } => RemoteBuildTryHost { candidate: c }
+        std.optional.Absent => RemoteBuildNoHostAvailable { attempts: attempts }
       }
   }
 }
 
 fn remote_build_reattach_opens(a: RemoteBuildHostAnswer) -> Bool {
-  is_open(d: remote_build_delivery_of(a))
+  std.delivery.is_open(d: remote_build_delivery_of(a))
 }
 
 type RemoteBuildReattachReading
@@ -583,21 +532,22 @@ type RemoteBuildReattachStep {
   open_next: RemoteBuildDelivery
 }
 
-fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHostAnswer, String> {
+fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> std.delivery.Readback<RemoteBuildHostAnswer, String> {
   match a {
-    HostServed { receipt: _ } => ObservedFinished { answer: a }
-    HostWorkFailed { receipt: _ } => ObservedFinished { answer: a }
-    HostRefusedRequest { detail } => ReadbackUnavailable { cause: detail }
-    HostCannotServe { detail } => ReadbackUnavailable { cause: detail }
-    HostWorkInFlight { receipt } => ObservedRunning { at: receipt }
-    HostOutcomeUnknown { detail } => ObservedRunning { at: detail }
-    HostUnreachable { detail } => ReadbackUnavailable { cause: detail }
-    HostUnknown { exit_code: _, detail } => ReadbackUnavailable { cause: detail }
-    HostLegOverran { deadline: _ } => ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
-    HostCapacityFull { detail, retry: _ } => ReadbackUnavailable { cause: concat(["a capacity answer reports the pool, not this identity's standing: ", detail]) }
-    HostExecutionClassRefused { admission: _, detail } => ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
-    HostRouteDoesNotServe { detail } => ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
-    HostNameUnresolved { name: _, detail } => ReadbackUnavailable { cause: concat(["the client could not resolve the host's name, so no leg reached it: ", detail]) }
+    HostServed { receipt: _ } => std.delivery.ObservedFinished { answer: a }
+    HostWorkFailed { receipt: _ } => std.delivery.ObservedFinished { answer: a }
+    HostRefusedRequest { detail } => std.delivery.ReadbackUnavailable { cause: detail }
+    HostCannotServe { detail } => std.delivery.ReadbackUnavailable { cause: detail }
+    HostWorkInFlight { receipt } => std.delivery.ObservedRunning { at: receipt }
+    HostOutcomeUnknown { detail } => std.delivery.ReadbackUnavailable { cause: concat(["the leg ended without the host's answer, so it observed nothing about this identity: ", detail]) }
+    HostUnreachable { detail } => std.delivery.ReadbackUnavailable { cause: detail }
+    HostUnknown { exit_code: _, detail } => std.delivery.ReadbackUnavailable { cause: detail }
+    HostLegOverran { deadline: _ } => std.delivery.ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
+    HostCapacityFull { detail, retry: _ } => std.delivery.ReadbackUnavailable { cause: concat(["a capacity answer reports the pool, not this identity's standing: ", detail]) }
+    HostExecutionClassRefused { admission: _, detail } => std.delivery.ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
+    HostRouteDoesNotServe { detail } => std.delivery.ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
+    HostNameUnresolved { name: _, detail } => std.delivery.ReadbackUnavailable { cause: concat(["the client could not resolve the host's name, so no leg reached it: ", detail]) }
+    HostLegDeadlineReached { detail: _ } => std.delivery.ObservedFinished { answer: a }
   }
 }
 
@@ -605,8 +555,8 @@ fn remote_build_reattach_reading(open: RemoteBuildDelivery, a: RemoteBuildHostAn
   match a {
     HostCapacityFull { detail: _, retry: _ } => RemoteBuildReattachStep { reading: ReattachBehindCapacity, open_next: open }
     _ => {
-      let after = settle_by_readback(d: open, rb: remote_build_readback_of(a))
-      if is_settled(d: after) {
+      let after = std.delivery.settle_by_readback(d: open, rb: remote_build_readback_of(a))
+      if std.delivery.is_settled(d: after) {
         RemoteBuildReattachStep { reading: ReattachSettled, open_next: after }
       } else {
         RemoteBuildReattachStep { reading: ReattachStillRunning, open_next: after }
@@ -616,94 +566,94 @@ fn remote_build_reattach_reading(open: RemoteBuildDelivery, a: RemoteBuildHostAn
 }
 
 fn remote_build_host_placement(
-  requirements: ExecutionRequirements,
-  classes: List<ExecutorExecutionClass>,
-  host: HostIdentity,
+  requirements: product.fabric.work.ExecutionRequirements,
+  classes: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorExecutionClass>,
+  host: product.host_identity.HostIdentity,
 ) -> Optional<RemoteBuildHostAnswer> {
-  let admission = admit_execution_class(requirements: requirements, roster: classes, host: host)
+  let admission = gunbc.fabric.fabric_executor_class.admit_execution_class(requirements: requirements, roster: classes, host: host)
   match admission {
-    ExecutionClassAdmitted { host: _, host_arch: _ } => Absent
+    gunbc.fabric.fabric_executor_class.ExecutionClassAdmitted { host: _, host_arch: _ } => std.optional.Absent
     _ =>
-      Present {
+      std.optional.Present {
         value: HostExecutionClassRefused {
           admission: admission,
-          detail: execution_class_admission_wire(admission: admission),
+          detail: gunbc.fabric.fabric_executor_class.execution_class_admission_wire(admission: admission),
         },
       }
   }
 }
 
-fn remote_build_host_route_placement(request: RemoteBuildRequest, host: HostIdentity) -> RemoteBuildHostAnswer? {
-  remote_build_host_route_placement_on(request: request, host: host, restricted: remote_build_host_is_restricted_compile(host: host), work: restricted_compile_host_work(host: host))
+fn remote_build_host_route_placement(request: RemoteBuildRequest, host: product.host_identity.HostIdentity) -> RemoteBuildHostAnswer? {
+  remote_build_host_route_placement_on(request: request, host: host, restricted: gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: host), work: gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: host))
 }
 
-fn remote_build_host_route_placement_on(request: RemoteBuildRequest, host: HostIdentity, restricted: Bool, work: RestrictedCompileHostWork) -> RemoteBuildHostAnswer? {
+fn remote_build_host_route_placement_on(request: RemoteBuildRequest, host: product.host_identity.HostIdentity, restricted: Bool, work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostWork) -> RemoteBuildHostAnswer? {
   if !restricted {
     none
   } else {
     match work {
-      RestrictedCompileHostMeasuring { host: h, architecture, read_obligation } => Present { value: HostRouteDoesNotServe { detail: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) } }
-      RestrictedCompileHostWorkUndeclared { host: _, reason } => Present { value: HostRouteDoesNotServe { detail: concat("the restricted compile time rule cannot time this host: ", reason) } }
-      RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => remote_build_host_route_words_placement(request: request)
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasuring { host: h, architecture, read_obligation } => std.optional.Present { value: HostRouteDoesNotServe { detail: gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) } }
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostWorkUndeclared { host: _, reason } => std.optional.Present { value: HostRouteDoesNotServe { detail: concat("the restricted compile time rule cannot time this host: ", reason) } }
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => remote_build_host_route_words_placement(request: request)
     }
   }
 }
 
-fn remote_build_pinned_route_placement(request: RemoteBuildRequest, host: HostIdentity, pin: RemoteBuildHostPin?) -> RemoteBuildHostAnswer? {
+fn remote_build_pinned_route_placement(request: RemoteBuildRequest, host: product.host_identity.HostIdentity, pin: RemoteBuildHostPin?) -> RemoteBuildHostAnswer? {
   match pin {
-    Present { value: PinMeasuring { host: measuring } } =>
-      if measuring == host && restricted_compile_host_admitted_measuring(host: host) { remote_build_host_route_words_placement(request: request) } else { remote_build_host_route_placement(request: request, host: host) }
+    std.optional.Present { value: PinMeasuring { host: measuring } } =>
+      if measuring == host && gunbc.compute.restricted_compile_time_rule.restricted_compile_host_admitted_measuring(host: host) { remote_build_host_route_words_placement(request: request) } else { remote_build_host_route_placement(request: request, host: host) }
     _ => remote_build_host_route_placement(request: request, host: host)
   }
 }
 
 fn remote_build_host_route_words_placement(request: RemoteBuildRequest) -> RemoteBuildHostAnswer? {
-  match remote_build_restricted_words_refusal(words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.worktree_commit))) {
-    Absent => none
-    Present { value: reason } => Present { value: HostRouteDoesNotServe { detail: concat("this host serves only the restricted compile request: ", reason) } }
+  match gunbc.compute.remote_build_wire.remote_build_restricted_words_refusal(words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.worktree_commit))) {
+    std.optional.Absent => none
+    std.optional.Present { value: reason } => std.optional.Present { value: HostRouteDoesNotServe { detail: concat("this host serves only the restricted compile request: ", reason) } }
   }
 }
 
 fn remote_build_admissible_hosts(
-  requirements: ExecutionRequirements,
-  classes: List<ExecutorExecutionClass>,
-  hosts: List<HostIdentity>,
-) -> List<HostIdentity> {
+  requirements: product.fabric.work.ExecutionRequirements,
+  classes: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorExecutionClass>,
+  hosts: std.types.List<product.host_identity.HostIdentity>,
+) -> std.types.List<product.host_identity.HostIdentity> {
   hosts |> filter(h => match remote_build_host_placement(requirements: requirements, classes: classes, host: h) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   })
 }
 
 fn remote_build_any_host_admits(
-  requirements: ExecutionRequirements,
-  classes: List<ExecutorExecutionClass>,
-  hosts: List<HostIdentity>,
+  requirements: product.fabric.work.ExecutionRequirements,
+  classes: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorExecutionClass>,
+  hosts: std.types.List<product.host_identity.HostIdentity>,
 ) -> Bool {
   count(remote_build_admissible_hosts(requirements: requirements, classes: classes, hosts: hosts)) > 0
 }
 
-data remote_build_ssh_privkey_secret: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "gunbc-remote-build-ssh-key" as NonEmptyStr,
+data remote_build_ssh_privkey_secret: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+  secret: "gunbc-remote-build-ssh-key" as std.types.NonEmptyStr,
   version: "pending",
-  hash_state: HashPending,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
 data remote_build_key_comment: String = "gunbc-remote-build"
 
-data remote_build_ssh_key: SshPublicKey = SshPublicKey {
-  algorithm: Ed25519,
+data remote_build_ssh_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAICKSfnSqPrsJkFqMLKfJ8UsxmrwpghUJD89PGp/tZWk1",
   comment: remote_build_key_comment,
 }
 
-data remote_build_ssh_key_fingerprint: NonEmptyStr = "SHA256:k67OfQZ5M/BbWBDP2QqAPPPpqs8xW21IA2VsgF81aW8"
+data remote_build_ssh_key_fingerprint: std.types.NonEmptyStr = "SHA256:k67OfQZ5M/BbWBDP2QqAPPPpqs8xW21IA2VsgF81aW8"
 
 type RemoteBuildClientKey {
-  label: NonEmptyStr
-  public_key: SshPublicKey
-  fingerprint: NonEmptyStr
+  label: std.types.NonEmptyStr
+  public_key: extdeps.ssh.keys.SshPublicKey
+  fingerprint: std.types.NonEmptyStr
 }
 
 data remote_build_client_key_operator: RemoteBuildClientKey = RemoteBuildClientKey {
@@ -714,53 +664,60 @@ data remote_build_client_key_operator: RemoteBuildClientKey = RemoteBuildClientK
 
 data remote_build_client_key_session: RemoteBuildClientKey = RemoteBuildClientKey {
   label: "session",
-  public_key: SshPublicKey {
-    algorithm: Ed25519,
+  public_key: extdeps.ssh.keys.SshPublicKey {
+    algorithm: extdeps.ssh.keys.Ed25519,
     material: "AAAAC3NzaC1lZDI1NTE5AAAAIPIuf7p1w+jsp+zluvCE/IOtG1rHrZW3iIsuhhqbwCzY",
     comment: "gunbc-remote-build-session",
   },
   fingerprint: "SHA256:/ufkCsksYwFQOdqvHgaKCYA1LrLuLtxyvB1iGbjO1Fo",
 }
 
-data remote_build_admitted_client_keys: List<RemoteBuildClientKey> = [
+data remote_build_admitted_client_keys: std.types.List<RemoteBuildClientKey> = [
   remote_build_client_key_operator,
   remote_build_client_key_session,
 ]
 
-data remote_build_admitted_public_keys: List<SshPublicKey> = map(remote_build_admitted_client_keys, k => k.public_key)
+data remote_build_admitted_public_keys: std.types.List<extdeps.ssh.keys.SshPublicKey> = map(remote_build_admitted_client_keys, k => k.public_key)
 
 
 
 type RemoteBuildProbe
   = ProbeReady
-  | ProbeCapacityFull { detail: String, retry: RetryHint }
+  | ProbeCapacityFull { detail: String, retry: std.retry_law.RetryHint }
   | ProbeUnreachable { detail: String }
   | ProbeCannotServe { detail: String }
   | ProbeUnrecognized { exit_code: Int, detail: String }
   | ProbeNameUnresolved { name: String, detail: String }
+  | ProbeWorkInFlight { receipt: String }
 
 fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildProbe {
-  let answer = remote_build_split_answer(stdout: stdout)
-  match remote_build_ending_of_answer(stdout: stdout) {
-    Present { value: ServeReady } =>
-      if exit_code == remote_build_serve_exit_code(e: ServeReady) {
+  let answer = gunbc.compute.remote_build_wire.remote_build_split_answer(stdout: stdout)
+  match gunbc.compute.remote_build_wire.remote_build_ending_of_answer(stdout: stdout) {
+    std.optional.Present { value: gunbc.compute.remote_build_wire.ServeReady } =>
+      if exit_code == gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeReady) {
         ProbeReady
       } else {
         ProbeCannotServe { detail: join(["the probe answered ready but exited ", to_string(value: exit_code), ": ", stderr], "") }
       }
-    Present { value: ServeHostFull } =>
-      if exit_code == remote_build_serve_exit_code(e: ServeHostFull) {
-        ProbeCapacityFull { detail: concat(answer.body, stderr), retry: remote_build_retry_hint_of_body(body: answer.body) }
+    std.optional.Present { value: gunbc.compute.remote_build_wire.ServeHostFull } =>
+      if exit_code == gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeHostFull) {
+        ProbeCapacityFull { detail: concat(answer.body, stderr), retry: gunbc.compute.remote_build_wire.remote_build_retry_hint_of_body(body: answer.body) }
       } else {
         ProbeCannotServe { detail: join(["the probe answered full but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
       }
-    Present { value: other } =>
-      ProbeCannotServe { detail: join(["the probe answered ", remote_build_serve_ending_word(e: other) as String, " (exit ", to_string(value: exit_code), "): ", answer.body, stderr], "") }
-    Absent =>
-      if exit_code == openssh_connection_failed_exit_code {
-        match openssh_unresolved_hostname(exit_code: exit_code, stderr: stderr) {
-          Present { value: name } => ProbeNameUnresolved { name: name, detail: remote_build_name_unresolved_text(name: name, stderr: stderr) }
-          Absent => ProbeUnreachable { detail: stderr }
+    std.optional.Present { value: gunbc.compute.remote_build_wire.ServeWorkInFlight } =>
+      if exit_code == gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeWorkInFlight) {
+        ProbeWorkInFlight { receipt: answer.body }
+      } else {
+        ProbeCannotServe { detail: join(["the probe answered in-flight but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
+      }
+    std.optional.Present { value: other } =>
+      ProbeCannotServe { detail: join(["the probe answered ", gunbc.compute.remote_build_wire.remote_build_serve_ending_word(e: other) as String, " (exit ", to_string(value: exit_code), "): ", answer.body, stderr], "") }
+    std.optional.Absent =>
+      if exit_code == gunbc.compute.remote_build_wire.openssh_connection_failed_exit_code {
+        match extdeps.ssh.session.openssh_unresolved_hostname(exit_code: exit_code, stderr: stderr) {
+          std.optional.Present { value: name } => ProbeNameUnresolved { name: name, detail: remote_build_name_unresolved_text(name: name, stderr: stderr) }
+          std.optional.Absent => ProbeUnreachable { detail: stderr }
         }
       } else if exit_code == 0 || exit_code == 1 || exit_code == 2 {
         ProbeCannotServe { detail: join(["the probe exited ", to_string(value: exit_code), " without a remote-build answer: ", stderr], "") }
@@ -776,85 +733,95 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
 fn remote_build_probe_answer(p: RemoteBuildProbe) -> RemoteBuildHostAnswer? {
   match p {
     ProbeReady => none
-    ProbeCapacityFull { detail, retry } => Present { value: HostCapacityFull { detail: detail, retry: retry } }
-    ProbeUnreachable { detail } => Present { value: HostUnreachable { detail: detail } }
-    ProbeUnrecognized { exit_code, detail } => Present { value: HostUnknown { exit_code: exit_code, detail: detail } }
-    ProbeNameUnresolved { name, detail } => Present { value: HostNameUnresolved { name: name, detail: detail } }
-    ProbeCannotServe { detail } => Present { value: HostCannotServe { detail: detail } }
+    ProbeCapacityFull { detail, retry } => std.optional.Present { value: HostCapacityFull { detail: detail, retry: retry } }
+    ProbeUnreachable { detail } => std.optional.Present { value: HostUnreachable { detail: detail } }
+    ProbeUnrecognized { exit_code, detail } => std.optional.Present { value: HostUnknown { exit_code: exit_code, detail: detail } }
+    ProbeNameUnresolved { name, detail } => std.optional.Present { value: HostNameUnresolved { name: name, detail: detail } }
+    ProbeCannotServe { detail } => std.optional.Present { value: HostCannotServe { detail: detail } }
+    ProbeWorkInFlight { receipt } => std.optional.Present { value: HostWorkInFlight { receipt: receipt } }
   }
 }
 
 fn remote_build_name_unresolved_text(name: String, stderr: String) -> String {
-  join(["the client could not resolve ", name, ", so ssh opened no connection and nothing was sent; the host is passed over, not the request: ", trim(s: stderr)], "")
+  join(["the client could not resolve ", name, ", so ssh opened no connection and nothing was sent; the host is passed over, not the request: ", std.algebra.trim(s: stderr)], "")
 }
 
 fn remote_build_answer_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildHostAnswer {
-  let answer = remote_build_split_answer(stdout: stdout)
-  match remote_build_ending_of_answer(stdout: stdout) {
-    Absent =>
-      match openssh_unresolved_hostname(exit_code: exit_code, stderr: stderr) {
-        Present { value: name } => HostNameUnresolved { name: name, detail: remote_build_name_unresolved_text(name: name, stderr: stderr) }
-        Absent => HostOutcomeUnknown { detail: join(["the request was sent and the serving command exited ", to_string(value: exit_code), " without a remote-build answer: ", stderr], "") }
+  let answer = gunbc.compute.remote_build_wire.remote_build_split_answer(stdout: stdout)
+  match gunbc.compute.remote_build_wire.remote_build_ending_of_answer(stdout: stdout) {
+    std.optional.Absent =>
+      match extdeps.ssh.session.openssh_unresolved_hostname(exit_code: exit_code, stderr: stderr) {
+        std.optional.Present { value: name } => HostNameUnresolved { name: name, detail: remote_build_name_unresolved_text(name: name, stderr: stderr) }
+        std.optional.Absent => HostOutcomeUnknown { detail: join(["the request was sent and the serving command exited ", to_string(value: exit_code), " without a remote-build answer: ", stderr], "") }
       }
-    Present { value: ending } =>
-      if remote_build_serve_exit_code(e: ending) != exit_code {
-        HostOutcomeUnknown { detail: join(["the serving command answered ", remote_build_serve_ending_word(e: ending) as String, " but the request exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
+    std.optional.Present { value: ending } =>
+      if gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending) != exit_code {
+        HostOutcomeUnknown { detail: join(["the serving command answered ", gunbc.compute.remote_build_wire.remote_build_serve_ending_word(e: ending) as String, " but the request exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
       } else {
         remote_build_answer_of_ending(ending: ending, body: answer.body, stderr: stderr)
       }
   }
 }
 
-fn remote_build_answer_of_ending(ending: RemoteBuildServeEnding, body: String, stderr: String) -> RemoteBuildHostAnswer {
+fn remote_build_answer_of_ending(ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding, body: String, stderr: String) -> RemoteBuildHostAnswer {
   match ending {
-    ServeServed => HostServed { receipt: body }
-    ServeWorkEndedUnsuccessfully => HostWorkFailed { receipt: body }
-    ServeRequestRefused => HostRefusedRequest { detail: concat(body, stderr) }
-    ServeHostFull => HostCapacityFull { detail: concat(body, stderr), retry: remote_build_retry_hint_of_body(body: body) }
-    ServeWorkInFlight => HostWorkInFlight { receipt: body }
-    ServeHostCannotServe => HostCannotServe { detail: concat(body, stderr) }
-    ServeReady => HostOutcomeUnknown { detail: "a work request was answered as a probe" }
+    gunbc.compute.remote_build_wire.ServeServed => HostServed { receipt: body }
+    gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully => HostWorkFailed { receipt: body }
+    gunbc.compute.remote_build_wire.ServeRequestRefused => HostRefusedRequest { detail: concat(body, stderr) }
+    gunbc.compute.remote_build_wire.ServeHostFull => HostCapacityFull { detail: concat(body, stderr), retry: gunbc.compute.remote_build_wire.remote_build_retry_hint_of_body(body: body) }
+    gunbc.compute.remote_build_wire.ServeWorkInFlight => HostWorkInFlight { receipt: body }
+    gunbc.compute.remote_build_wire.ServeHostCannotServe => HostCannotServe { detail: concat(body, stderr) }
+    gunbc.compute.remote_build_wire.ServeReady => HostOutcomeUnknown { detail: "a work request was answered as a probe" }
+    gunbc.compute.remote_build_wire.ServeLegDeadlineReached => HostLegDeadlineReached { detail: concat(body, stderr) }
   }
 }
 
 
-fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBuildServeEnding {
+fn remote_build_ending_of_refusal(cause: gunbc.compute.work_request.WorkInfrastructureRefusal) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding {
   match cause {
-    ProducerInFlight { lease_path: _ } => ServeWorkInFlight
-    HostComputeCapacityFull { wire: _ } => ServeHostFull
-    HostBelowMemoryFloor { requested: _, available: _ } => ServeHostFull
-    ComputeCapacityLedgerUnavailable { detail: _ } => ServeHostCannotServe
-    CheckoutUnavailable { detail: _ } => ServeHostCannotServe
-    StoreUnavailable { detail: _ } => ServeHostCannotServe
-    BuildEnvironmentMoved { before: _, after: _ } => ServeWorkEndedUnsuccessfully
-    BuildEnvironmentUnreread { reason: _ } => ServeWorkEndedUnsuccessfully
-    MaterializationStoreUndeclared { instance_id: _ } => ServeHostCannotServe
-    ToolchainUnobserved { detail: _ } => ServeHostCannotServe
-    ToolchainMismatchRefused { field: _, declared: _, observed: _ } => ServeHostCannotServe
-    SubjectUnresolved { detail: _ } => ServeHostCannotServe
-    ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => ServeRequestRefused
-    UnitLaunchRefused { cause: _ } => ServeHostCannotServe
-    SeatStopObservationUnrenderable { detail: _ } => ServeHostCannotServe
-    SeatLeaseUnrenderable { detail: _ } => ServeHostCannotServe
-    IsolationUnrealized { missing: _, reason: _ } => ServeHostCannotServe
-    IsolationRequirementDuplicated { guarantee: _ } => ServeRequestRefused
-    DedicatedKernelRefused { readback: _, detail: _ } => ServeHostCannotServe
-    ProviderClosedOnRestrictedHost { host: _ } => ServeHostCannotServe
-    DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
-    UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
-    UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully
-    UnitEndedWithoutResult { result: _, process_end: _ } => ServeWorkEndedUnsuccessfully
-    ClaimModuleNotRun { killed_entry: _ } => ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.ProducerInFlight { lease_path: _ } => gunbc.compute.remote_build_wire.ServeWorkInFlight
+    gunbc.compute.work_request.HostComputeCapacityFull { wire: _ } => gunbc.compute.remote_build_wire.ServeHostFull
+    gunbc.compute.work_request.HostBelowMemoryFloor { requested: _, available: _ } => gunbc.compute.remote_build_wire.ServeHostFull
+    gunbc.compute.work_request.ComputeCapacityLedgerUnavailable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.CheckoutUnavailable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.StoreUnavailable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.BuildEnvironmentMoved { before: _, after: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.BuildEnvironmentUnreread { reason: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.MaterializationStoreUndeclared { instance_id: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.ToolchainUnobserved { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.ToolchainMismatchRefused { field: _, declared: _, observed: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.SubjectUnresolved { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => gunbc.compute.remote_build_wire.ServeRequestRefused
+    gunbc.compute.work_request.UnitLaunchRefused { cause: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.SeatStopObservationUnrenderable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.SeatLeaseUnrenderable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.IsolationUnrealized { missing: _, reason: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.IsolationRequirementDuplicated { guarantee: _ } => gunbc.compute.remote_build_wire.ServeRequestRefused
+    gunbc.compute.work_request.DedicatedKernelRefused { readback: _, detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.ProviderClosedOnRestrictedHost { host: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.SubmittedSourcePredatesOutputPolicy { refusal: _ } => gunbc.compute.remote_build_wire.ServeRequestRefused
+    gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: _, ending: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: _, cause: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.UnitCommandRunnerEnded { runner_status: _, meaning: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.UnitEndedWithoutResult { result: _, process_end: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: _, reached: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.BuildServiceUnreachable { exit_code: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
+    gunbc.compute.work_request.ClaimModuleNotRun { killed_entry: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
   }
 }
 
-fn remote_build_ending_of_outcome(o: WorkOutcome) -> RemoteBuildServeEnding {
+fn remote_build_ending_of_outcome(o: gunbc.compute.work_request.WorkOutcome) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding {
   match o {
-    WorkSucceeded { identity: _, outputs: _, log_path: _ } => ServeServed
-    WorkFailed { identity: _, exit_code: _, log_path: _ } => ServeWorkEndedUnsuccessfully
-    WorkRefusedByInfrastructure { identity: _, cause } => remote_build_ending_of_refusal(cause: cause)
-    WorkCancelled { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
-    WorkOutputMismatch { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
-    WorkLeaseExpired { identity: _, stage: _, detail: _ } => ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.WorkSucceeded { identity: _, outputs: _, log_path: _ } => gunbc.compute.remote_build_wire.ServeServed
+    gunbc.compute.work_request.WorkFailed { identity: _, exit_code: _, log_path: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } => remote_build_ending_of_refusal(cause: cause)
+    gunbc.compute.work_request.WorkCancelled { identity: _, detail: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.WorkOutputMismatch { identity: _, detail: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
+    gunbc.compute.work_request.WorkLeaseExpired { identity: _, stage: _, detail: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
   }
 }

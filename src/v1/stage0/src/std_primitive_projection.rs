@@ -3,8 +3,7 @@
 
 use self::PrimitiveProjectionAnswer::*;
 use self::ProjectionFidelity::*;
-pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -23,7 +22,7 @@ pub fn primitive_identity_slug_prefix() -> String {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PrimitiveIdentity {
-    pub slug: NonEmptyStr,
+    pub slug: crate::std_types::NonEmptyStr,
 }
 
 pub fn primitive_identity_slug(name: String) -> Rc<PrimitiveIdentity> {
@@ -37,8 +36,8 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
         let slug = identity.slug.clone();
         v1_rt::substring(
             &slug,
-            crate::std_integer::nat_to_int(v1_rt::string_length(&primitive_identity_slug_prefix())),
-            crate::std_integer::nat_to_int(v1_rt::string_length(&slug)),
+            v1_rt::string_length(&primitive_identity_slug_prefix()),
+            v1_rt::string_length(&slug),
         )
     }
 }
@@ -48,10 +47,12 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
 pub enum ProjectionFidelity {
     HostRealizedSeam,
     ModeledProjection,
-    DivergentProjection { divergence: NonEmptyStr },
+    DivergentProjection {
+        divergence: crate::std_types::NonEmptyStr,
+    },
 }
 impl ProjectionFidelity {
-    pub fn divergence(&self) -> NonEmptyStr {
+    pub fn divergence(&self) -> crate::std_types::NonEmptyStr {
         match self {
             ProjectionFidelity::HostRealizedSeam => panic!("no divergence on unit variant"),
             ProjectionFidelity::ModeledProjection => panic!("no divergence on unit variant"),
@@ -65,7 +66,7 @@ impl ProjectionFidelity {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PrimitiveProjection {
     pub primitive: Rc<PrimitiveIdentity>,
-    pub declaration: Rc<DeclarationRef>,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
     pub fidelity: Rc<ProjectionFidelity>,
 }
 
@@ -78,7 +79,7 @@ pub enum PrimitiveProjectionAnswer {
     },
     DeclarationProjectsNoPrimitive,
     DeclarationPrimitiveUndisposed {
-        authored_symbol: NonEmptyStr,
+        authored_symbol: crate::std_types::NonEmptyStr,
     },
 }
 

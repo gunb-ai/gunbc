@@ -1,19 +1,11 @@
 module test.claim.generated_artifact_merge_driver_recipe
 
-import std.types { String }
-import gunbc.generated_artifact_merge_driver { expected_generated_artifact_merge_driver_sh }
-import gunbc.generated_artifact_merge_driver { generated_artifact_author_regen_command }
-import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_emit_dissolution_trigger }
-import gunbc.local_tidy_spec { generated_artifact_merge_driver_emit_scaffold }
-import std.dissolution { dissolution_description }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn emitted_driver_script() -> String {
-  expected_generated_artifact_merge_driver_sh(
-    regen_command: generated_artifact_author_regen_command
+  gunbc.generated_artifact_merge_driver.expected_generated_artifact_merge_driver_sh(
+    regen_command: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command
   )
 }
 
@@ -27,20 +19,231 @@ test fn author_regeneration_recipe_uses_the_verified_heal_command() -> Bool {
 test fn emitted_driver_has_no_empty_heal_case_arm() -> Bool {
   let script = emitted_driver_script()
   string_contains(s: script, pattern: "case \"$merged_path\" in") == false
-    && string_contains(s: script, pattern: generated_artifact_author_regen_command)
+    && string_contains(s: script, pattern: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command)
     && string_contains(s: script, pattern: "exit 1")
 }
 
 test fn emitted_driver_carries_a_bound_medium_disposition_with_a_capability_trigger() -> Bool {
-  match generated_artifact_merge_driver_emit_scaffold {
-    Scaffold { dissolves_to: to, bind: b } =>
-      match to { RealizationDispatch => true _ => false }
+  match gunbc.local_tidy_spec.generated_artifact_merge_driver_emit_scaffold {
+    std.disposition.Scaffold { dissolves_to: to, bind: b } =>
+      match to { std.disposition.RealizationDispatch => true _ => false }
         && b.module_path == "gunbc.generated_artifact_merge_driver"
         && b.decl_name == "expected_generated_artifact_merge_driver_sh"
     _ => false
   }
     && string_contains(
-         s: dissolution_description(condition: generated_artifact_merge_driver_emit_dissolution_trigger),
+         s: std.dissolution.dissolution_description(condition: gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_emit_dissolution_trigger),
          pattern: "no concat-built shell literal and no emit-time escaping arm"
        )
+}
+
+
+fn build_step_marker() -> String {
+  "2. build the MERGED binary"
+}
+
+fn regeneration_step_marker() -> String {
+  "3. regenerate the derived projections"
+}
+
+fn exact_build_invocation() -> String {
+  "cargo build --release --bin gunbc --target-dir target "
+}
+
+fn step_that_runs_gunbc_names_the_exact_checked_out_binary(step: String) -> Bool {
+  if string_contains(s: step, pattern: "gunbc run") {
+    string_contains(s: step, pattern: " target/release/gunbc run")
+      && !string_contains(s: step, pattern: "/target/release/gunbc run")
+  } else {
+    true
+  }
+}
+
+fn first_build_or_regeneration_marker(steps: List<String>) -> String {
+  fold(xs: steps, init: "", f: fn(acc, step) {
+    if acc == "" {
+      if string_contains(s: step, pattern: "cargo build") {
+        "build"
+      } else if string_contains(s: step, pattern: "gunbc run") {
+        "run"
+      } else {
+        acc
+      }
+    } else {
+      acc
+    }
+  })
+}
+
+fn some_step_contains(steps: List<String>, pattern: String) -> Bool {
+  fold(xs: steps, init: false, f: fn(acc, step) { acc || string_contains(s: step, pattern: pattern) })
+}
+
+fn some_step_ends_with(steps: List<String>, suffix: String) -> Bool {
+  fold(xs: steps, init: false, f: fn(acc, step) { acc || ends_with(s: step, suffix: suffix) })
+}
+
+fn every_step_holds(steps: List<String>, keeps: fn(String) -> Bool) -> Bool {
+  fold(xs: steps, init: true, f: fn(acc, step) { acc && keeps(step) })
+}
+
+fn claimed_regeneration_invocation() -> String {
+  " target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/generated_artifact_gate.dag --function main_wet"
+}
+
+fn claimed_regeneration_function() -> String {
+  " --function main_wet"
+}
+
+fn claimed_mirror_installation_invocation() -> String {
+  " target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_repair"
+}
+
+fn claimed_mirror_check_invocation() -> String {
+  " target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_check"
+}
+
+fn repair_recipe_is_ordered_and_exact(steps: List<String>) -> Bool {
+  first_build_or_regeneration_marker(steps: steps) == "build"
+    && some_step_contains(steps: steps, pattern: exact_build_invocation())
+    && some_step_contains(steps: steps, pattern: "--target-dir target-") == false
+    && every_step_holds(steps: steps, keeps: step_that_runs_gunbc_names_the_exact_checked_out_binary)
+    && some_step_ends_with(steps: steps, suffix: claimed_regeneration_invocation())
+    && some_step_ends_with(steps: steps, suffix: claimed_regeneration_function())
+    && some_step_ends_with(steps: steps, suffix: claimed_mirror_installation_invocation())
+    && some_step_ends_with(steps: steps, suffix: claimed_mirror_check_invocation())
+}
+
+fn first_step_containing(steps: List<String>, marker: String) -> String {
+  fold(xs: steps, init: "", f: fn(acc, step) {
+    if acc == "" {
+      if string_contains(s: step, pattern: marker) { step } else { acc }
+    } else {
+      acc
+    }
+  })
+}
+
+fn fixture_with_step_replaced(steps: List<String>, marker: String, replacement: String) -> List<String> {
+  fold(xs: steps, init: [], f: fn(acc, step) {
+    if string_contains(s: step, pattern: marker) {
+      concat(acc, [replacement])
+    } else {
+      concat(acc, [step])
+    }
+  })
+}
+
+fn fixture_with_regeneration_before_build(steps: List<String>) -> List<String> {
+  let build = first_step_containing(steps: steps, marker: build_step_marker())
+  let regen = first_step_containing(steps: steps, marker: regeneration_step_marker())
+  fold(xs: steps, init: [], f: fn(acc, step) {
+    if step == build {
+      concat(acc, [regen])
+    } else if step == regen {
+      concat(acc, [build])
+    } else {
+      concat(acc, [step])
+    }
+  })
+}
+
+fn real_build_step() -> String {
+  first_step_containing(steps: real_repair_steps(), marker: build_step_marker())
+}
+
+fn real_regeneration_step() -> String {
+  first_step_containing(steps: real_repair_steps(), marker: regeneration_step_marker())
+}
+
+fn mutated_build_step_target_other() -> String {
+  std.host_text.replace(s: real_build_step(), from: "--target-dir target ", to: "--target-dir target-other ")
+}
+
+fn mutated_regeneration_step_outside_the_checkout() -> String {
+  std.host_text.replace(s: real_regeneration_step(), from: ": target/release/gunbc run", to: ": ../old/target/release/gunbc run")
+}
+
+fn mutated_regeneration_step_single_artifact() -> String {
+  std.host_text.replace(
+    s: real_regeneration_step(),
+    from: "--function main_wet",
+    to: "--function main_wet_one --arg path=.githooks/generated-artifact-merge"
+  )
+}
+
+fn real_repair_steps() -> List<String> {
+  gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_repair_steps(regen_command: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command)
+}
+
+fn mutated_author_regen_command() -> String {
+  std.host_text.replace(
+    s: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command,
+    from: "--function main_wet",
+    to: "--function main_wet_one --arg path=.githooks/generated-artifact-merge"
+  )
+}
+
+fn steps_with_mutated_author_command() -> List<String> {
+  gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_repair_steps(regen_command: mutated_author_regen_command())
+}
+
+test fn repair_steps_build_into_the_checkout_and_invoke_only_the_checked_out_binary() -> Bool {
+  repair_recipe_is_ordered_and_exact(steps: real_repair_steps())
+    && string_contains(s: emitted_driver_script(), pattern: exact_build_invocation())
+    && string_contains(s: emitted_driver_script(), pattern: real_regeneration_step())
+    && ends_with(s: real_regeneration_step(), suffix: claimed_regeneration_function())
+    && ends_with(s: real_regeneration_step(), suffix: claimed_regeneration_invocation())
+    && ends_with(s: first_step_containing(steps: real_repair_steps(), marker: "   then install the converged mirrors"), suffix: claimed_mirror_installation_invocation())
+    && ends_with(s: first_step_containing(steps: real_repair_steps(), marker: "   To check without writing, run"), suffix: claimed_mirror_check_invocation())
+}
+
+test fn the_row_rejects_a_recipe_that_regenerates_before_building() -> Bool {
+  !repair_recipe_is_ordered_and_exact(steps: fixture_with_regeneration_before_build(steps: real_repair_steps()))
+}
+
+test fn the_row_rejects_a_recipe_that_builds_into_a_target_dir_other_than_target() -> Bool {
+  !repair_recipe_is_ordered_and_exact(
+    steps: fixture_with_step_replaced(
+      steps: real_repair_steps(),
+      marker: build_step_marker(),
+      replacement: mutated_build_step_target_other()
+    )
+  )
+}
+
+test fn the_row_rejects_a_recipe_that_invokes_a_binary_outside_the_checkout() -> Bool {
+  !repair_recipe_is_ordered_and_exact(
+    steps: fixture_with_step_replaced(
+      steps: real_repair_steps(),
+      marker: regeneration_step_marker(),
+      replacement: mutated_regeneration_step_outside_the_checkout()
+    )
+  )
+}
+
+test fn the_row_rejects_a_recipe_that_regenerates_one_artifact_under_another_function() -> Bool {
+  let mutant = mutated_regeneration_step_single_artifact()
+  real_repair_steps() != fixture_with_step_replaced(
+    steps: real_repair_steps(),
+    marker: regeneration_step_marker(),
+    replacement: mutant
+  )
+    && string_contains(s: mutant, pattern: " target/release/gunbc run")
+    && string_contains(s: mutant, pattern: "--function main_wet_one --arg path=.githooks/generated-artifact-merge")
+    && !repair_recipe_is_ordered_and_exact(
+      steps: fixture_with_step_replaced(
+        steps: real_repair_steps(),
+        marker: regeneration_step_marker(),
+        replacement: mutant
+      )
+    )
+}
+
+test fn the_row_rejects_a_recipe_whose_authority_command_regenerates_one_artifact() -> Bool {
+  let steps = steps_with_mutated_author_command()
+  real_repair_steps() != steps
+    && some_step_contains(steps: steps, pattern: "--function main_wet_one --arg path=.githooks/generated-artifact-merge")
+    && some_step_contains(steps: steps, pattern: " target/release/gunbc run")
+    && !repair_recipe_is_ordered_and_exact(steps: steps)
 }

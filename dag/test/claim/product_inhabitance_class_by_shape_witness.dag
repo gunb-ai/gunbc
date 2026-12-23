@@ -1,10 +1,7 @@
 module test.claim.product_inhabitance_class_by_shape_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data local_return_red_source: String = "module probe_product_return_red\ntype A { x: Int }\ntype B { y: Int }\nfn h(t: A) -> B { t }\n"
 data local_return_green_source: String = "module probe_product_return_green\ntype A { x: Int }\ntype B { y: Int }\nfn h(t: B) -> B { t }\n"
@@ -14,32 +11,32 @@ data local_argument_green_source: String = "module probe_product_argument_green\
 data imported_argument_red_source: String = "module v2.probe_product_argument_imported_red\nimport v2.compiler.inferred_tree { InferredTree, InferredFacts }\nfn needs(tree: InferredTree) -> Int { 0 }\nfn b(t: InferredFacts) -> Int { needs(tree: t) }\n"
 data imported_argument_green_source: String = "module v2.probe_product_argument_imported_green\nimport v2.compiler.inferred_tree { InferredTree, InferredFacts }\nfn needs(tree: InferredTree) -> Int { 0 }\nfn b(t: InferredTree) -> Int { needs(tree: t) }\n"
 
-test fn product_return_mismatch_refuses_as_type_mismatch() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_return_red_source)), selector: selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_return_red_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn product_return_mismatch_refuses_as_type_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: local_return_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: local_return_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn product_return_green_is_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_return_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn product_return_green_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: local_return_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_argument_red_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_argument_red_source)), selector: selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: local_argument_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: local_argument_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn product_argument_green_is_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_argument_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn product_argument_green_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: local_argument_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn imported_product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: imported_argument_red_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+test fn imported_product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: imported_argument_red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn imported_product_argument_green_is_clean() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: imported_argument_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn imported_product_argument_green_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: imported_argument_green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

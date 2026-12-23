@@ -1,50 +1,35 @@
 module test.claim.roadmap.replan_classifier_witness
 
-import std.types { Bool, String }
-import gunbc.roadmap.roadmap_event_log {
-  ReplanEscalation,
-  FromWorkerSubmission, FromSupervisorVerdict, FromGoalAudit, FromAttemptBudget, FromDisprovedPremise,
-  ReplanCriterionUnhandled, FrontierTriggerDisprovedPremiseIsASubmissionOutcome,
-  meets_replan_criterion, replan_criterion_meets, replan_criterion_is_frontier,
-}
-import gunbc.roadmap.roadmap_submission {
-  WorkerSubmission, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext,
-}
-import gunbc.roadmap.roadmap_supervisor { VerdictContinue, VerdictSteer, VerdictPlanDefect, VerdictStuck }
-import gunbc.roadmap.roadmap_review_role {
-  CriterionStanding, CriterionReviewEvidence, ReviewReceiptPresent, ReviewReceiptAbsent, criterion_standing,
-}
-import gunbc.worker_lifecycle { WorkerProcessAbsent, WorkerProcessExited }
 
-fn source_meets(escalation: ReplanEscalation) -> Bool {
-  replan_criterion_meets(criterion: meets_replan_criterion(source: escalation))
+fn source_meets(escalation: gunbc.roadmap.roadmap_event_log.ReplanEscalation) -> Bool {
+  gunbc.roadmap.roadmap_event_log.replan_criterion_meets(criterion: gunbc.roadmap.roadmap_event_log.meets_replan_criterion(source: escalation))
 }
 
-fn source_is_frontier(escalation: ReplanEscalation) -> Bool {
-  replan_criterion_is_frontier(criterion: meets_replan_criterion(source: escalation))
+fn source_is_frontier(escalation: gunbc.roadmap.roadmap_event_log.ReplanEscalation) -> Bool {
+  gunbc.roadmap.roadmap_event_log.replan_criterion_is_frontier(criterion: gunbc.roadmap.roadmap_event_log.meets_replan_criterion(source: escalation))
 }
 
-fn goal_audit_verdict_standing(verdict_text: String) -> CriterionStanding {
-  criterion_standing(e: CriterionReviewEvidence {
+fn goal_audit_verdict_standing(verdict_text: String) -> gunbc.roadmap.roadmap_review_role.CriterionStanding {
+  gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence {
     criterion_key: "goal-audit",
-    source: ReviewReceiptPresent { text: verdict_text },
-    process: WorkerProcessAbsent,
+    source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: verdict_text },
+    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
   })
 }
 
-fn goal_audit_crashed_standing() -> CriterionStanding {
-  criterion_standing(e: CriterionReviewEvidence {
+fn goal_audit_crashed_standing() -> gunbc.roadmap.roadmap_review_role.CriterionStanding {
+  gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence {
     criterion_key: "goal-audit",
-    source: ReviewReceiptAbsent,
-    process: WorkerProcessExited { exit_code: 218, last_command: "goal-audit" },
+    source: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent,
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 218, last_command: "goal-audit" },
   })
 }
 
-fn goal_audit_cannot_judge_standing() -> CriterionStanding {
-  criterion_standing(e: CriterionReviewEvidence {
+fn goal_audit_cannot_judge_standing() -> gunbc.roadmap.roadmap_review_role.CriterionStanding {
+  gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence {
     criterion_key: "goal-audit",
-    source: ReviewReceiptPresent { text: "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"cannot_judge\", \"reason\": \"cannot assess the goal from the diff\"}" },
-    process: WorkerProcessAbsent,
+    source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"cannot_judge\", \"reason\": \"cannot assess the goal from the diff\"}" },
+    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
   })
 }
 
@@ -52,28 +37,28 @@ data goal_audit_changes_requested_text: String = "{\"schema\": \"roadmap-review-
 data goal_audit_approve_text: String = "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"approve\", \"summary\": \"the acceptance command discharges the goal\"}"
 
 test fn plan_defect_verdict_meets_and_no_other_stop_verdict_does() -> Bool {
-  source_meets(FromSupervisorVerdict { verdict: VerdictPlanDefect { defect: "the boundary names the wrong carrier" } })
-    && !source_meets(FromSupervisorVerdict { verdict: VerdictStuck { cause: "the session cannot progress" } })
-    && !source_meets(FromSupervisorVerdict { verdict: VerdictContinue { basis: "keep going on stated evidence" } })
-    && !source_meets(FromSupervisorVerdict { verdict: VerdictSteer { direction: "try the other carrier" } })
+  source_meets(gunbc.roadmap.roadmap_event_log.FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.VerdictPlanDefect { defect: "the boundary names the wrong carrier" } })
+    && !source_meets(gunbc.roadmap.roadmap_event_log.FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.VerdictStuck { cause: "the session cannot progress" } })
+    && !source_meets(gunbc.roadmap.roadmap_event_log.FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.VerdictContinue { basis: "keep going on stated evidence" } })
+    && !source_meets(gunbc.roadmap.roadmap_event_log.FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.VerdictSteer { direction: "try the other carrier" } })
 }
 
 test fn worker_blocked_never_meets_whether_its_prose_blames_the_plan_or_the_host() -> Bool {
-  let plan_prose = WorkerSubmission {
-    readiness: SubmissionBlocked,
+  let plan_prose = gunbc.roadmap.roadmap_submission.WorkerSubmission {
+    readiness: gunbc.roadmap.roadmap_submission.SubmissionBlocked,
     explanation: "the plan's boundary is wrong and its premise is false",
     limitations: "cannot proceed as briefed",
   }
-  let infra_prose = WorkerSubmission {
-    readiness: SubmissionBlocked,
+  let infra_prose = gunbc.roadmap.roadmap_submission.WorkerSubmission {
+    readiness: gunbc.roadmap.roadmap_submission.SubmissionBlocked,
     explanation: "the build host is unreachable",
     limitations: "network down, infrastructure only",
   }
-  (!source_meets(FromWorkerSubmission { readiness: plan_prose.readiness }))
-    && (!source_meets(FromWorkerSubmission { readiness: infra_prose.readiness }))
-    && (!source_meets(FromWorkerSubmission { readiness: SubmissionNeedsContext }))
-    && (!source_meets(FromWorkerSubmission { readiness: SubmissionReady }))
-    && (source_meets(FromWorkerSubmission { readiness: plan_prose.readiness }) == source_meets(FromWorkerSubmission { readiness: infra_prose.readiness }))
+  (!source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: plan_prose.readiness }))
+    && (!source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: infra_prose.readiness }))
+    && (!source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionNeedsContext }))
+    && (!source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionReady }))
+    && (source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: plan_prose.readiness }) == source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: infra_prose.readiness }))
 }
 
 test fn goal_audit_admitted_finding_meets_and_an_absent_or_crashed_audit_never_does() -> Bool {
@@ -81,38 +66,38 @@ test fn goal_audit_admitted_finding_meets_and_an_absent_or_crashed_audit_never_d
   let approved = goal_audit_verdict_standing(verdict_text: goal_audit_approve_text)
   let crashed = goal_audit_crashed_standing()
   let undecidable = goal_audit_cannot_judge_standing()
-  source_meets(FromGoalAudit { standing: finding })
-    && (!source_meets(FromGoalAudit { standing: approved }))
-    && (!source_meets(FromGoalAudit { standing: crashed }))
-    && (source_meets(FromGoalAudit { standing: finding }) != source_meets(FromGoalAudit { standing: crashed }))
-    && (!source_meets(FromGoalAudit { standing: undecidable }))
+  source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: finding })
+    && (!source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: approved }))
+    && (!source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: crashed }))
+    && (source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: finding }) != source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: crashed }))
+    && (!source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: undecidable }))
 }
 
 test fn exhausted_retry_is_infrastructure_and_never_meets_unlike_a_plan_defect() -> Bool {
-  (!source_meets(FromAttemptBudget))
-    && source_meets(FromSupervisorVerdict { verdict: VerdictPlanDefect { defect: "the approach is unimplementable" } })
+  (!source_meets(gunbc.roadmap.roadmap_event_log.FromAttemptBudget))
+    && source_meets(gunbc.roadmap.roadmap_event_log.FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.VerdictPlanDefect { defect: "the approach is unimplementable" } })
 }
 
 test fn disproved_premise_is_a_declared_frontier_never_guessed_from_text() -> Bool {
-  let answered = meets_replan_criterion(source: FromDisprovedPremise)
+  let answered = gunbc.roadmap.roadmap_event_log.meets_replan_criterion(source: gunbc.roadmap.roadmap_event_log.FromDisprovedPremise)
   (match answered {
-    ReplanCriterionUnhandled { trigger: FrontierTriggerDisprovedPremiseIsASubmissionOutcome } => true
+    gunbc.roadmap.roadmap_event_log.ReplanCriterionUnhandled { trigger: gunbc.roadmap.roadmap_event_log.FrontierTriggerDisprovedPremiseIsASubmissionOutcome } => true
     _ => false
   })
-    && source_is_frontier(FromDisprovedPremise)
-    && !replan_criterion_meets(criterion: answered)
+    && source_is_frontier(gunbc.roadmap.roadmap_event_log.FromDisprovedPremise)
+    && !gunbc.roadmap.roadmap_event_log.replan_criterion_meets(criterion: answered)
 }
 
 test fn only_the_typed_plan_defect_and_the_goal_audit_finding_meet() -> Bool {
-  let plan_defect = source_meets(FromSupervisorVerdict { verdict: VerdictPlanDefect { defect: "wrong carrier" } })
-  let stuck = source_meets(FromSupervisorVerdict { verdict: VerdictStuck { cause: "cannot progress" } })
-  let blocked = source_meets(FromWorkerSubmission { readiness: SubmissionBlocked })
-  let needs_context = source_meets(FromWorkerSubmission { readiness: SubmissionNeedsContext })
-  let ready = source_meets(FromWorkerSubmission { readiness: SubmissionReady })
-  let exhausted = source_meets(FromAttemptBudget)
-  let audit_finding = source_meets(FromGoalAudit { standing: goal_audit_verdict_standing(verdict_text: goal_audit_changes_requested_text) })
-  let audit_approved = source_meets(FromGoalAudit { standing: goal_audit_verdict_standing(verdict_text: goal_audit_approve_text) })
-  let audit_crashed = source_meets(FromGoalAudit { standing: goal_audit_crashed_standing() })
+  let plan_defect = source_meets(gunbc.roadmap.roadmap_event_log.FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.VerdictPlanDefect { defect: "wrong carrier" } })
+  let stuck = source_meets(gunbc.roadmap.roadmap_event_log.FromSupervisorVerdict { verdict: gunbc.roadmap.roadmap_supervisor.VerdictStuck { cause: "cannot progress" } })
+  let blocked = source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionBlocked })
+  let needs_context = source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionNeedsContext })
+  let ready = source_meets(gunbc.roadmap.roadmap_event_log.FromWorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionReady })
+  let exhausted = source_meets(gunbc.roadmap.roadmap_event_log.FromAttemptBudget)
+  let audit_finding = source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: goal_audit_verdict_standing(verdict_text: goal_audit_changes_requested_text) })
+  let audit_approved = source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: goal_audit_verdict_standing(verdict_text: goal_audit_approve_text) })
+  let audit_crashed = source_meets(gunbc.roadmap.roadmap_event_log.FromGoalAudit { standing: goal_audit_crashed_standing() })
   (plan_defect && audit_finding)
     && !stuck
     && !blocked

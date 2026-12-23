@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.a_run_in_a_bounded_container_skips_the_user_work_slice_and_is_bounded_by_nothing
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
 
-data a_run_in_a_bounded_container_skips_the_user_work_slice_and_is_bounded_by_nothing: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_run_in_a_bounded_container_skips_the_user_work_slice_and_is_bounded_by_nothing" as NonEmptyStr,
+data a_run_in_a_bounded_container_skips_the_user_work_slice_and_is_bounded_by_nothing: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_run_in_a_bounded_container_skips_the_user_work_slice_and_is_bounded_by_nothing" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: NoRungStated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.NoRungStated },
 
   receipts: [
     "**every `gunbc run` inside a bounded container declines the bound it is supposed to install, and says so in one line nobody reads**. INVALID STATE: the first line of every run log is `user_work_scope: skip wrap into gunbc-user-work.slice (ExemptBoundedContainer:25769803776)`, and the process then runs UNWRAPPED. `src/v1/stage0/src/cli_run/user_work_scope.rs` carries the arm `UserWorkScopeStanding::ExemptBoundedContainer { bytes }`, and when the host reports a container memory cap the code treats that cap as the bound and skips the wrap entirely. The defect in that reasoning: a container cap bounds the SUM of everything inside the container and bounds no single member of it. Agent sessions on one host share one memory cgroup, and the rule of that host is that when the aggregate is exceeded the LARGEST task is killed -- which may be the runaway or may be whoever else happened to be large. So the exemption removes the per-workload bound precisely in the situation where workloads compete, and leaves one run free to consume the whole container.",

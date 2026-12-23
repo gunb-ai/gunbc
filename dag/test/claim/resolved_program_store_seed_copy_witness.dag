@@ -1,27 +1,26 @@
 module test.claim.resolved_program_store_seed_copy_witness
 
-import std.types { Bool, String }
-import std.measure { byte_size }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.materialization_store_budgets {
-  materialization_store_resolved_program_budget_policy, materialization_store_resolved_program_family_budget,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data resolved_program_entry_budget_bytes: Int = 4294967296
 
 data resolved_program_store_source_path: String = "src/v1/stage0/src/cli_run/resolved_program_store.rs"
 
 test fn the_seed_carries_the_modeled_entry_budget_verbatim() -> Bool {
-  let read = Filesystem.Read(path: resolved_program_store_source_path)
-  let seed_says = string_contains(
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: resolved_program_store_source_path)
+  let seed_says = std.algebra.string_contains(
     s: read.content,
     pattern: "const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;"
   )
-  let model_says = materialization_store_resolved_program_budget_policy
-    == byte_size(count: resolved_program_entry_budget_bytes)
+  let model_says = gunbc.materialization_store_budgets.materialization_store_resolved_program_budget_policy
+    == std.measure.byte_size(count: resolved_program_entry_budget_bytes)
   read.success && seed_says && model_says
+}
+
+test fn the_seed_reads_only_the_declared_store_and_service_names() -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: resolved_program_store_source_path)
+  read.success
+    && std.algebra.string_contains(s: read.content, pattern: join(["const STORE_LEAF: &str = \"", gunbc.resolved_program_store_root.resolved_program_store_leaf as String, "\";"], ""))
+    && std.algebra.string_contains(s: read.content, pattern: join(["const SERVICE_LEAF: &str = \"", gunbc.resolved_program_store_root.resolved_program_service_leaf as String, "\";"], ""))
 }

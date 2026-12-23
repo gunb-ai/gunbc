@@ -1,183 +1,141 @@
 module v2.test.claim.manual.validate_then_compile_public_terminal
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
 
-import std.decl_ref { decl_ref }
-import v2.compiler.compile {
-  CompileMode,
-  CompileLens,
-  CompileOutput,
-  Validated,
-  compile_lens_gate_rejected_diagnostic,
-  validate_then_compile,
-  CompileLensRoot,
-  TranslateResult,
-  TranslateTo
-}
-import v2.compiler.infer { InferredTree }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.std.compilers.lexing { VoidLexRules }
-import v2.test.claim.manual.infer_ground_add { fixture_add_resolved_tree }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  invariant_port_locus,
-  Rejected,
-  outcome_accepted,
-  outcome_rejected
-}
-import std.algebra { Empty, empty_map }
 
-import v2.std.node { Atom, Conj, Node, Symbol, TypeNode }
-import v2.std.verification {
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier1,
-  Unit,
-  CompilesClaim,
-  DiagnosticClaim,
-  EqualsClaim,
-  manual_claim_anchor
-}
-import v2.std.witness { Holds, Witness }
 
-data rust_target_model_stub: TargetModel = TargetModel {
-  primitive_realizations: PrimitiveRealizationsUnwired,
-  produced_decl_support: ProducedDeclUnwired,
-  bundle: Node {
-    kind: TypeNode { connective: Conj },
+data rust_target_model_stub: v2.std.compilers.target_model.TargetModel = v2.std.compilers.target_model.TargetModel {
+  primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+  produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+  bundle: v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 },
-  lex: VoidLexRules,
-  binding_spellings: empty_map(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
-  authority_source_text: Empty,
-  runtime_row: target_emit_host_runtime_row_unconfigured
+  lex: v2.std.compilers.lexing.VoidLexRules,
+  binding_spellings: std.algebra.empty_map(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
+  authority_source_text: std.algebra.Empty,
+  runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
 }
-fn claim_symbol_node(s: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: s } },
+fn claim_symbol_node(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn always_reject_lens_gate(_tree: InferredTree) -> Outcome<Witness<Node>> {
-  outcome_rejected(
-    compile_lens_gate_rejected_diagnostic(
-      at: invariant_port_locus(port: ^rejecting_lens_gate_at, invariant: ^rejecting_lens_gate_at)
+fn always_reject_lens_gate(_tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.std.diagnostic.outcome_rejected(
+    v2.compiler.compile.compile_lens_gate_rejected_diagnostic(
+      at: v2.std.diagnostic.invariant_port_locus(port: ^rejecting_lens_gate_at, invariant: ^rejecting_lens_gate_at)
     )
   )
 }
 
-data rejecting_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.test.claim.manual.validate_then_compile_public_terminal", decl_name: "always_reject_lens_gate"),
-  grain: CompileLensRoot,
+data rejecting_lens: v2.compiler.compile.CompileLens = v2.compiler.compile.CompileLens {
+  identity: std.decl_ref.decl_ref(module_path: "v2.test.claim.manual.validate_then_compile_public_terminal", decl_name: "always_reject_lens_gate"),
+  grain: v2.compiler.compile.CompileLensRoot,
   gate: always_reject_lens_gate
 }
 
-fn grounding_sanity_gate(tree: InferredTree) -> Outcome<Witness<Node>> {
-  outcome_accepted(Holds { value: tree.root })
+fn grounding_sanity_gate(tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
+  v2.std.diagnostic.outcome_accepted(v2.std.witness.Holds { value: tree.root })
 }
 
-data grounding_sanity_lens: CompileLens = CompileLens {
-  identity: decl_ref(module_path: "v2.test.claim.manual.validate_then_compile_public_terminal", decl_name: "grounding_sanity_gate"),
-  grain: CompileLensRoot,
+data grounding_sanity_lens: v2.compiler.compile.CompileLens = v2.compiler.compile.CompileLens {
+  identity: std.decl_ref.decl_ref(module_path: "v2.test.claim.manual.validate_then_compile_public_terminal", decl_name: "grounding_sanity_gate"),
+  grain: v2.compiler.compile.CompileLensRoot,
   gate: grounding_sanity_gate
 }
 
-fn anchor_validate_then_compile_empty_lenses() -> Outcome<Validated<CompileOutput>> {
-  validate_then_compile(
-    source: fixture_add_resolved_tree(),
+fn anchor_validate_then_compile_empty_lenses() -> v2.std.diagnostic.Outcome<v2.compiler.compile.Validated<v2.compiler.compile.CompileOutput>> {
+  v2.compiler.compile.validate_then_compile(
+    source: v2.test.claim.manual.infer_ground_add.fixture_add_resolved_tree(),
     lenses: [],
-    mode: TranslateTo { target: rust_target_model_stub }
+    mode: v2.compiler.compile.TranslateTo { target: rust_target_model_stub }
   )
 }
 
-fn anchor_validate_then_compile_rejecting_lens() -> Outcome<Validated<CompileOutput>> {
-  validate_then_compile(
-    source: fixture_add_resolved_tree(),
+fn anchor_validate_then_compile_rejecting_lens() -> v2.std.diagnostic.Outcome<v2.compiler.compile.Validated<v2.compiler.compile.CompileOutput>> {
+  v2.compiler.compile.validate_then_compile(
+    source: v2.test.claim.manual.infer_ground_add.fixture_add_resolved_tree(),
     lenses: [rejecting_lens],
-    mode: TranslateTo { target: rust_target_model_stub }
+    mode: v2.compiler.compile.TranslateTo { target: rust_target_model_stub }
   )
 }
 
 fn claim_empty_lenses_matches_compile_core_outcome(
-  actual: Outcome<Validated<CompileOutput>>
+  actual: v2.std.diagnostic.Outcome<v2.compiler.compile.Validated<v2.compiler.compile.CompileOutput>>
 ) -> Bool {
   match actual {
-    Rejected { diagnostics: r } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       r.head.reason != ^compile_lens_gate_rejected
-    Accepted { value: v, diagnostics: _ } => match v.value {
-      TranslateResult { source: _ } => true
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => match v.value {
+      v2.compiler.compile.TranslateResult { source: _ } => true
       EvalResult { value: _ } => false
     }
   }
 }
 
 fn claim_rejecting_lens_is_compile_lens_gate_rejected(
-  actual: Outcome<Validated<CompileOutput>>
+  actual: v2.std.diagnostic.Outcome<v2.compiler.compile.Validated<v2.compiler.compile.CompileOutput>>
 ) -> Bool {
   match actual {
-    Rejected { diagnostics: r } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       r.head.reason == ^compile_lens_gate_rejected
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-data claim_validate_then_compile_module_compiles: TestClaim = CompilesClaim {
+data claim_validate_then_compile_module_compiles: v2.std.verification.TestClaim = v2.std.verification.CompilesClaim {
   label: "manual/validate_then_compile: validate_then_compile public terminal module compiles",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
   input: claim_symbol_node(s: ^claim_validate_then_compile_module),
   expected_value: claim_symbol_node(s: ^claim_validate_then_compile_module),
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-data claim_empty_lenses_skips_gate: TestClaim = EqualsClaim {
+data claim_empty_lenses_skips_gate: v2.std.verification.TestClaim = v2.std.verification.EqualsClaim {
   label: "manual/validate_then_compile: empty lens list does not compile_lens_gate_reject (infer/compile-core Rejected OK)",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
   lhs: claim_symbol_node(s: ^claim_validate_then_compile_module),
   rhs: claim_validate_then_compile_skips_gate_passes(),
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-fn claim_validate_then_compile_skips_gate_passes() -> Node {
+fn claim_validate_then_compile_skips_gate_passes() -> v2.std.node.Node {
   if claim_empty_lenses_matches_compile_core_outcome(
     actual: anchor_validate_then_compile_empty_lenses()
   ) {
     claim_symbol_node(s: ^claim_validate_then_compile_module)
   } else {
-    Node {
-      kind: TypeNode { connective: Conj },
+    v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
   }
 }
 
-data claim_rejecting_lens_blocks_before_compile: TestClaim = EqualsClaim {
+data claim_rejecting_lens_blocks_before_compile: v2.std.verification.TestClaim = v2.std.verification.EqualsClaim {
   label: "manual/validate_then_compile: required lens Rejected blocks before compile-core",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
   lhs: claim_symbol_node(s: ^claim_validate_then_compile_module),
   rhs: claim_rejecting_lens_blocks_passes(),
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-fn claim_rejecting_lens_blocks_passes() -> Node {
+fn claim_rejecting_lens_blocks_passes() -> v2.std.node.Node {
   if claim_rejecting_lens_is_compile_lens_gate_rejected(
     actual: anchor_validate_then_compile_rejecting_lens()
   ) {
     claim_symbol_node(s: ^claim_validate_then_compile_module)
   } else {
-    Node {
-      kind: TypeNode { connective: Conj },
+    v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
   }
 }

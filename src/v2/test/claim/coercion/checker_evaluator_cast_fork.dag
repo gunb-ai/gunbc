@@ -1,51 +1,7 @@
 module v2.test.claim.coercion.checker_evaluator_cast_fork
 
-import v2.compiler.eval {
-  eval,
-  eval_accept_runtime_value_with_facts,
-  inputs_root_only
-}
-import v2.compiler.infer { infer, inferred_facts_resolved_type_optional, inferred_facts_witness_for_node }
-import v2.std.witness { Holds, Violates }
-import v2.std.integer { integer_int_type_node }
-import v2.compiler.inferred_tree { DerivedGrounding, GroundingNoValue, GroundingNotDerived, InferredTree }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.std.diagnostic {
-  Accepted,
-  NodeLocus,
-  Outcome,
-  Rejected,
-  bind_outcome,
-  diagnostics_fatal,
-  diagnostics_fatal_reason
-}
-import v2.std.node {
-  Atom,
-  Node,
-  Symbol,
-  TypeNode,
-  node_equal_ignoring_provenance,
-  node_subtree_nodes,
-  positional_child_target_nodes,
-  symbol_lexeme
-}
-import v2.std.runtime {
-  RuntimeUnit,
-  RuntimeUnitValue,
-  RuntimeValue,
-  runtime_value_resolved_type
-}
-import v2.std.text { String }
-import v2.std.type_binder { cast_target_optional, refinement_declaration_of_node }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
-import std.algebra { list_at_optional, list_find_first }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present, optional_absent }
-import std.process { ExitFailure, ExitSuccess, ProcessExit }
-import std.types { Bool, List }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data cecf_header: String = "module p\n\nfn cecf_in_range(x: Int) -> Bool { true }\n\nfn cecf_above_low(x: Int) -> Bool { true }\n\ntype Port = Int where cecf_in_range\n\ntype Mode = Int where cecf_above_low\n\nfn cecf_chan(x: Port) -> Port { x }\n\n"
 
@@ -69,72 +25,72 @@ data cecf_kernel_dataref_source: String = concat(
   "data cecf_src: Int = 1\n\ndata cecf_target: Int = cecf_src as Int\n"
 )
 
-fn cecf_check(src: String) -> Outcome<InferredTree> {
-  bind_outcome(o: tpb_assemble(src: src), f: fn(r) { infer_and_discharge(tree: r) })
+fn cecf_check(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: src), f: fn(r) { v2.compiler.refinement_discharge.infer_and_discharge(tree: r) })
 }
 
-fn cecf_check_refusal(src: String) -> Optional<Symbol> {
+fn cecf_check_refusal(src: String) -> std.optional.Optional<v2.std.node.Symbol> {
   match cecf_check(src: src) {
-    Accepted { value: _, diagnostics: _ } => Absent
-    Rejected { diagnostics: d } => Present { value: diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
   }
 }
 
-fn cecf_node_has_cast_target(n: Node) -> Bool {
-  match cast_target_optional(n: n) {
-    Present { value: _ } => true
-    Absent => false
+fn cecf_node_has_cast_target(n: v2.std.node.Node) -> Bool {
+  match v2.std.type_binder.cast_target_optional(n: n) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn cecf_cast_node(t: InferredTree) -> Optional<Node> {
-  list_find_first(
-    xs: node_subtree_nodes(root: t.root),
+fn cecf_cast_node(t: v2.compiler.inferred_tree.InferredTree) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_find_first(
+    xs: v2.std.node.node_subtree_nodes(root: t.root),
     predicate: fn(n) { cecf_node_has_cast_target(n: n) }
   )
 }
 
-fn cecf_cast_operand(n: Node) -> Optional<Node> {
-  list_at_optional(xs: positional_child_target_nodes(node: n), index: 1)
+fn cecf_cast_operand(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 1)
 }
 
-fn cecf_eval_node(t: InferredTree, n: Node) -> Outcome<RuntimeValue> {
-  eval(
+fn cecf_eval_node(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.eval(
     tree: t,
-    interpretation: v2_evaluator_interpretation(),
-    inputs: inputs_root_only(root: n)
+    interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+    inputs: v2.compiler.eval.inputs_root_only(root: n)
   )
 }
 
-fn cecf_eval_admits(t: InferredTree, n: Node) -> Bool {
+fn cecf_eval_admits(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
   match cecf_eval_node(t: t, n: n) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cecf_eval_refusal(t: InferredTree, n: Node) -> Optional<Symbol> {
+fn cecf_eval_refusal(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match cecf_eval_node(t: t, n: n) {
-    Accepted { value: _, diagnostics: _ } => Absent
-    Rejected { diagnostics: d } => Present { value: diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
   }
 }
 
 type CecfProbeReading
   = PairAdmitted
-  | CastRefused { cast_reason: Optional<Symbol> }
-  | OperandRefused { operand_reason: Optional<Symbol> }
-  | NotRunnable { why: Symbol }
+  | CastRefused { cast_reason: std.optional.Optional<v2.std.node.Symbol> }
+  | OperandRefused { operand_reason: std.optional.Optional<v2.std.node.Symbol> }
+  | NotRunnable { why: v2.std.node.Symbol }
 
 fn cecf_read_probe(src: String) -> CecfProbeReading {
   match cecf_check(src: src) {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cecf_cast_node(t: t) {
-        Absent => NotRunnable { why: ^cecf_no_cast_node }
-        Present { value: cast } =>
+        std.optional.Absent => NotRunnable { why: ^cecf_no_cast_node }
+        std.optional.Present { value: cast } =>
           match cecf_cast_operand(n: cast) {
-            Absent => NotRunnable { why: ^cecf_cast_operand_absent }
-            Present { value: operand } =>
+            std.optional.Absent => NotRunnable { why: ^cecf_cast_operand_absent }
+            std.optional.Present { value: operand } =>
               if !cecf_eval_admits(t: t, n: operand) {
                 OperandRefused { operand_reason: cecf_eval_refusal(t: t, n: operand) }
               } else if cecf_eval_admits(t: t, n: cast) {
@@ -144,7 +100,7 @@ fn cecf_read_probe(src: String) -> CecfProbeReading {
               }
           }
       }
-    Rejected { diagnostics: _ } => NotRunnable { why: ^cecf_check_refused }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => NotRunnable { why: ^cecf_check_refused }
   }
 }
 
@@ -160,12 +116,12 @@ fn cecf_is_pair_admitted(r: CecfProbeReading) -> Bool {
 fn cecf_is_realized_type_refusal(r: CecfProbeReading) -> Bool {
   match r {
     CastRefused { cast_reason: reason } => match reason {
-      Present { value: sym } => sym == ^eval_rejected_resolved_type_mismatch
-      Absent => false
+      std.optional.Present { value: sym } => sym == ^eval_rejected_resolved_type_mismatch
+      std.optional.Absent => false
     }
     OperandRefused { operand_reason: reason } => match reason {
-      Present { value: sym } => sym == ^eval_rejected_resolved_type_mismatch
-      Absent => false
+      std.optional.Present { value: sym } => sym == ^eval_rejected_resolved_type_mismatch
+      std.optional.Absent => false
     }
     _ => false
   }
@@ -214,46 +170,46 @@ test fn cecf_widening_cast_is_admitted_by_the_checker_and_the_evaluator() -> Boo
 
 test fn cecf_the_control_probes_reach_the_evaluator_at_all() -> Bool {
   match cecf_check(src: cecf_identity_source) {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cecf_cast_node(t: t) {
-        Absent => false
-        Present { value: cast } =>
+        std.optional.Absent => false
+        std.optional.Present { value: cast } =>
           match cecf_cast_operand(n: cast) {
-            Absent => false
-            Present { value: operand } => cecf_eval_admits(t: t, n: operand)
+            std.optional.Absent => false
+            std.optional.Present { value: operand } => cecf_eval_admits(t: t, n: operand)
           }
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn cecf_the_gate_admits_a_value_whose_type_is_the_refinements_declared_carrier() -> Bool {
-  cecf_gate_verdict(src: cecf_identity_source, value_type: integer_int_type_node()) == "admitted"
+  cecf_gate_verdict(src: cecf_identity_source, value_type: v2.std.integer.integer_int_type_node()) == "admitted"
 }
 
 test fn cecf_the_gate_refuses_a_value_of_a_different_refinement_over_the_same_carrier() -> Bool {
   match cecf_mode_target_node() {
-    Absent => false
-    Present { value: mode_node } =>
+    std.optional.Absent => false
+    std.optional.Present { value: mode_node } =>
       cecf_gate_verdict(src: cecf_identity_source, value_type: mode_node) == "refused"
   }
 }
 
 test fn cecf_class_probes_refuse_at_the_checker_for_one_named_reason() -> Bool {
   match cecf_check_refusal(src: cecf_literal_source) {
-    Absent => false
-    Present { value: literal_reason } => match cecf_check_refusal(src: cecf_crossref_source) {
-      Absent => false
-      Present { value: crossref_reason } => literal_reason == crossref_reason
+    std.optional.Absent => false
+    std.optional.Present { value: literal_reason } => match cecf_check_refusal(src: cecf_crossref_source) {
+      std.optional.Absent => false
+      std.optional.Present { value: crossref_reason } => literal_reason == crossref_reason
     }
   }
 }
 
-fn cecf_refinement_shape(n: Node) -> String {
-  match refinement_declaration_of_node(decl: n) {
-    Absent => "ref=n"
-    Present { value: d } =>
-      if node_equal_ignoring_provenance(a: d.carrier, b: integer_int_type_node()) {
+fn cecf_refinement_shape(n: v2.std.node.Node) -> String {
+  match v2.std.type_binder.refinement_declaration_of_node(decl: n) {
+    std.optional.Absent => "ref=n"
+    std.optional.Present { value: d } =>
+      if v2.std.node.node_equal_ignoring_provenance(a: d.carrier, b: v2.std.integer.integer_int_type_node()) {
         "ref=y,carrier_int=y"
       } else {
         "ref=y,carrier_int=n"
@@ -263,93 +219,93 @@ fn cecf_refinement_shape(n: Node) -> String {
 
 fn cecf_declared_shape(src: String) -> String {
   match cecf_check(src: src) {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cecf_cast_node(t: t) {
-        Absent => "no_cast"
-        Present { value: c } =>
-          match cast_target_optional(n: c) {
-            Absent => "no_target"
-            Present { value: target } => cecf_refinement_shape(n: target)
+        std.optional.Absent => "no_cast"
+        std.optional.Present { value: c } =>
+          match v2.std.type_binder.cast_target_optional(n: c) {
+            std.optional.Absent => "no_target"
+            std.optional.Present { value: target } => cecf_refinement_shape(n: target)
           }
       }
-    Rejected { diagnostics: _ } => "check_rejected"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "check_rejected"
   }
 }
 
 fn cecf_operand_declared_shape(src: String) -> String {
   match cecf_check(src: src) {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cecf_cast_node(t: t) {
-        Absent => "no_cast"
-        Present { value: c } =>
+        std.optional.Absent => "no_cast"
+        std.optional.Present { value: c } =>
           match cecf_cast_operand(n: c) {
-            Absent => "no_operand"
-            Present { value: o } =>
-              match inferred_facts_witness_for_node(tree: t, node: o) {
-                Violates { diagnostic: _ } => "no_facts"
-                Holds { value: f } =>
-                  match inferred_facts_resolved_type_optional(facts: f) {
-                    Absent => "no_declared_type"
-                    Present { value: n } => cecf_refinement_shape(n: n)
+            std.optional.Absent => "no_operand"
+            std.optional.Present { value: o } =>
+              match v2.compiler.infer.inferred_facts_witness_for_node(tree: t, node: o) {
+                v2.std.witness.Violates { diagnostic: _ } => "no_facts"
+                v2.std.witness.Holds { value: f } =>
+                  match v2.compiler.infer.inferred_facts_resolved_type_optional(facts: f) {
+                    std.optional.Absent => "no_declared_type"
+                    std.optional.Present { value: n } => cecf_refinement_shape(n: n)
                   }
               }
           }
       }
-    Rejected { diagnostics: _ } => "check_rejected"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "check_rejected"
   }
 }
 
 fn cecf_realized_value_shape(src: String) -> String {
   match cecf_check(src: src) {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cecf_cast_node(t: t) {
-        Absent => "no_cast"
-        Present { value: c } =>
+        std.optional.Absent => "no_cast"
+        std.optional.Present { value: c } =>
           match cecf_cast_operand(n: c) {
-            Absent => "no_operand"
-            Present { value: o } =>
+            std.optional.Absent => "no_operand"
+            std.optional.Present { value: o } =>
               match cecf_eval_node(t: t, n: o) {
-                Accepted { value: v, diagnostics: _ } => cecf_refinement_shape(n: runtime_value_resolved_type(value: v))
-                Rejected { diagnostics: _ } => "operand_not_evaluated"
+                v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => cecf_refinement_shape(n: v2.std.runtime.runtime_value_resolved_type(value: v))
+                v2.std.diagnostic.Rejected { diagnostics: _ } => "operand_not_evaluated"
               }
           }
       }
-    Rejected { diagnostics: _ } => "check_rejected"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "check_rejected"
   }
 }
 
-fn cecf_facts_tag(t: InferredTree, n: Node) -> String {
-  match inferred_facts_witness_for_node(tree: t, node: n) {
-    Violates { diagnostic: _ } => "no_facts"
-    Holds { value: f } =>
+fn cecf_facts_tag(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> String {
+  match v2.compiler.infer.inferred_facts_witness_for_node(tree: t, node: n) {
+    v2.std.witness.Violates { diagnostic: _ } => "no_facts"
+    v2.std.witness.Holds { value: f } =>
       match f.grounding {
-        DerivedGrounding { grounding: _ } => "derived"
-        GroundingNotDerived { node: _, site: _ } => "not_derived"
-        GroundingNoValue { node: _ } => "no_value"
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => "derived"
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => "not_derived"
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => "no_value"
       }
   }
 }
 
-fn cecf_refusal_reason(t: InferredTree, n: Node) -> String {
+fn cecf_refusal_reason(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> String {
   match cecf_eval_node(t: t, n: n) {
-    Accepted { value: _, diagnostics: _ } => "admitted"
-    Rejected { diagnostics: ds } => symbol_lexeme(sym: diagnostics_fatal_reason(d: ds))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "admitted"
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: ds))
   }
 }
 
-fn cecf_refusal_node(t: InferredTree, n: Node, cast: Node) -> String {
+fn cecf_refusal_node(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node, cast: v2.std.node.Node) -> String {
   match cecf_eval_node(t: t, n: n) {
-    Accepted { value: _, diagnostics: _ } => "admitted"
-    Rejected { diagnostics: ds } =>
-      match diagnostics_fatal(d: ds).at {
-        NodeLocus { anchor: a } =>
-          if node_equal_ignoring_provenance(a: a.at.node, b: n) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "admitted"
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      match v2.std.diagnostic.diagnostics_fatal(d: ds).at {
+        v2.std.diagnostic.NodeLocus { anchor: a } =>
+          if v2.std.node.node_equal_ignoring_provenance(a: a.at.node, b: n) {
             "at=operand_root"
-          } else if node_equal_ignoring_provenance(a: a.at.node, b: cast) {
+          } else if v2.std.node.node_equal_ignoring_provenance(a: a.at.node, b: cast) {
             "at=cast_root"
           } else {
             match a.at.node.kind {
-              TypeNode { connective: Atom { identity: s } } => "other:" + symbol_lexeme(sym: s)
+              v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => "other:" + v2.std.node.symbol_lexeme(sym: s)
               _ => "other:not_an_atom"
             }
           }
@@ -360,20 +316,20 @@ fn cecf_refusal_node(t: InferredTree, n: Node, cast: Node) -> String {
 
 fn cecf_deep_census(src: String) -> String {
   match cecf_check(src: src) {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cecf_cast_node(t: t) {
-        Absent => "no_cast"
-        Present { value: cast } =>
+        std.optional.Absent => "no_cast"
+        std.optional.Present { value: cast } =>
           match cecf_cast_operand(n: cast) {
-            Absent => "no_operand"
-            Present { value: operand } =>
+            std.optional.Absent => "no_operand"
+            std.optional.Present { value: operand } =>
               "castfacts=" + cecf_facts_tag(t: t, n: cast) +
                 ",opdfacts=" + cecf_facts_tag(t: t, n: operand) +
                 ",opreason=" + cecf_refusal_reason(t: t, n: operand) +
                 ",refnode=" + cecf_refusal_node(t: t, n: operand, cast: cast)
           }
       }
-    Rejected { diagnostics: _ } => "check_rejected"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "check_rejected"
   }
 }
 
@@ -382,93 +338,93 @@ fn cecf_tag_yes_no(admitted: Bool) -> String {
 }
 
 fn cecf_pre_admits(src: String) -> Bool {
-  match bind_outcome(o: tpb_assemble(src: src), f: fn(r) { infer(tree: r) }) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.std.diagnostic.bind_outcome(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: src), f: fn(r) { v2.compiler.infer.infer(tree: r) }) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cecf_value_typed_as(n: Node) -> RuntimeValue {
-  RuntimeUnit {
-    value: RuntimeUnitValue {
+fn cecf_value_typed_as(n: v2.std.node.Node) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeUnit {
+    value: v2.std.runtime.RuntimeUnitValue {
       unit_type: n
     }
   }
 }
 
-fn cecf_mode_target_node() -> Optional<Node> {
+fn cecf_mode_target_node() -> std.optional.Optional<v2.std.node.Node> {
   match cecf_check(src: cecf_mode_call_source) {
-    Accepted { value: t, diagnostics: _ } => match cecf_cast_node(t: t) {
-      Absent => optional_absent()
-      Present { value: cast } => cast_target_optional(n: cast)
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => match cecf_cast_node(t: t) {
+      std.optional.Absent => std.optional.optional_absent()
+      std.optional.Present { value: cast } => v2.std.type_binder.cast_target_optional(n: cast)
     }
-    Rejected { diagnostics: _ } => optional_absent()
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
 fn cecf_gate_foreign_verdict() -> String {
   match cecf_mode_target_node() {
-    Absent => "mode_absent"
-    Present { value: mode_node } =>
+    std.optional.Absent => "mode_absent"
+    std.optional.Present { value: mode_node } =>
       cecf_gate_verdict(src: cecf_identity_source, value_type: mode_node)
   }
 }
 
-fn cecf_gate_verdict(src: String, value_type: Node) -> String {
+fn cecf_gate_verdict(src: String, value_type: v2.std.node.Node) -> String {
   match cecf_check(src: src) {
-    Accepted { value: t, diagnostics: _ } => match cecf_cast_node(t: t) {
-      Absent => "no_cast"
-      Present { value: cast } => match inferred_facts_witness_for_node(tree: t, node: cast) {
-        Violates { diagnostic: _ } => "no_facts"
-        Holds { value: facts } =>
-          match eval_accept_runtime_value_with_facts(
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => match cecf_cast_node(t: t) {
+      std.optional.Absent => "no_cast"
+      std.optional.Present { value: cast } => match v2.compiler.infer.inferred_facts_witness_for_node(tree: t, node: cast) {
+        v2.std.witness.Violates { diagnostic: _ } => "no_facts"
+        v2.std.witness.Holds { value: facts } =>
+          match v2.compiler.eval.eval_accept_runtime_value_with_facts(
             node: cast,
             facts: facts,
             value: cecf_value_typed_as(n: value_type)
           ) {
-            Accepted { value: _, diagnostics: _ } => "admitted"
-            Rejected { diagnostics: _ } => "refused"
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "admitted"
+            v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
           }
       }
     }
-    Rejected { diagnostics: _ } => "checker_refused"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "checker_refused"
   }
 }
 
 fn cecf_check_reason_tag(src: String) -> String {
   match cecf_check(src: src) {
-    Accepted { value: _, diagnostics: _ } => "-"
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "-"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
   }
 }
 
-fn cecf_eval_reason_tag(t: InferredTree, n: Node) -> String {
+fn cecf_eval_reason_tag(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> String {
   match cecf_eval_node(t: t, n: n) {
-    Accepted { value: _, diagnostics: _ } => "-"
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "-"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
   }
 }
 
 fn cecf_census_row(tag: String, src: String) -> String {
   let head = tag + ":pre=" + cecf_tag_yes_no(admitted: cecf_pre_admits(src: src)) + ",chk="
   match cecf_check(src: src) {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match cecf_cast_node(t: t) {
-        Absent => head + "y,cast=n"
-        Present { value: cast } =>
+        std.optional.Absent => head + "y,cast=n"
+        std.optional.Present { value: cast } =>
           match cecf_cast_operand(n: cast) {
-            Absent => head + "y,cast=y,opd=n"
-            Present { value: operand } =>
+            std.optional.Absent => head + "y,cast=y,opd=n"
+            std.optional.Present { value: operand } =>
               head + "y,cast=y,opd=y,eop=" + cecf_tag_yes_no(admitted: cecf_eval_admits(t: t, n: operand)) +
                 ",eca=" + cecf_tag_yes_no(admitted: cecf_eval_admits(t: t, n: cast)) +
                 ",er=" + cecf_eval_reason_tag(t: t, n: cast)
           }
       }
-    Rejected { diagnostics: _ } => head + "n,cr=" + cecf_check_reason_tag(src: src)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => head + "n,cr=" + cecf_check_reason_tag(src: src)
   }
 }
 
-test fn cecf_verdict_census() -> ProcessExit {
+test fn cecf_verdict_census() -> std.process.ProcessExit {
   let rows = cecf_census_row(tag: "lit", src: cecf_literal_source) +
     " | " + cecf_census_row(tag: "xref", src: cecf_crossref_source) +
     " | " + cecf_census_row(tag: "ident", src: cecf_identity_source) +
@@ -483,7 +439,7 @@ test fn cecf_verdict_census() -> ProcessExit {
     " | widen_opdecl:" + cecf_operand_declared_shape(src: cecf_widening_source) +
     " | ident_deep:" + cecf_deep_census(src: cecf_identity_source) +
     " | widen_deep:" + cecf_deep_census(src: cecf_widening_source) +
-    " | gate_carrier:" + cecf_gate_verdict(src: cecf_identity_source, value_type: integer_int_type_node()) +
+    " | gate_carrier:" + cecf_gate_verdict(src: cecf_identity_source, value_type: v2.std.integer.integer_int_type_node()) +
     " | gate_foreign:" + cecf_gate_foreign_verdict()
   let ident = cecf_read_probe(src: cecf_identity_source)
   let widen = cecf_read_probe(src: cecf_widening_source)
@@ -498,11 +454,11 @@ test fn cecf_verdict_census() -> ProcessExit {
     !cecf_is_realized_type_refusal(r: widen) &&
     !cecf_is_realized_type_refusal(r: lit) && !cecf_is_realized_type_refusal(r: xref) &&
     !cecf_is_realized_type_refusal(r: kern_lit) && !cecf_is_realized_type_refusal(r: kern_ref) &&
-    cecf_gate_verdict(src: cecf_identity_source, value_type: integer_int_type_node()) == "admitted" &&
+    cecf_gate_verdict(src: cecf_identity_source, value_type: v2.std.integer.integer_int_type_node()) == "admitted" &&
     cecf_gate_foreign_verdict() == "refused"
   if clean {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: concat("CECF-CENSUS ", rows) }
+    std.process.ExitFailure { code: 1, reason: concat("CECF-CENSUS ", rows) }
   }
 }

@@ -1,94 +1,73 @@
 module test.probe.roadmap_dispatch_claim_premise_probe
 
-import std.types { Bool, Int, String, NonEmptyStr, FilePath }
-import std.algebra { string_contains }
-import extdeps.shell
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope }
-import gunbc.roadmap.roadmap_event_carrier {
-  roadmap_event_carrier_layout_for_instance, roadmap_events_read, EventsRead, EventsReadRefused, CarrierClosed,
-}
-import gunbc.roadmap.roadmap_attempt_request_record {
-  AttemptRequestBinding, RequestAutonomous, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
-  AttemptRequestBindingCommit, RequestBindingCommitted, RequestBindingCommitRefused,
-  attempt_request_binding_read_for_instance,
-}
-import gunbc.roadmap.roadmap_attempt_request_binding {
-  LaunchAutonomous, attempt_request_binding_commit_for_instance,
-}
-import gunbc.roadmap.roadmap_result_returned {
-  result_return_precheck, ResultReturnPrecheck, ResultPrecheckSettled, ResultPrecheckOwed, ResultReturnOutcome,
-  ResultReturnNoRequest,
-}
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, attempt_state_directory_text }
-import test.claim.roadmap.roadmap_event_carrier_fixture {
-  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
-  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
-  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
-}
-import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn item() -> RoadmapNodeId { "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId }
+fn item() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "emitter-produces-main-rs" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId }
+
+fn item_identity() -> gunbc.planning.piece.MintedIdentity {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: item()) {
+    Present { value: identity } => identity
+    Absent => gunbc.planning.piece.minted(s: "rn_unminted_emitter-produces-main-rs")
+  }
+}
 
 fn attempt_key() -> String { "9f3c1a7e5b2d8046" }
 
 type ProbeRun { judged: Bool, torn_down: Bool }
 
-fn with_scenario(template: String, body: fn(HostDashboardInstance) -> Bool) -> ProbeRun {
-  match roadmap_event_carrier_run_scoped(
-    template: template as NonEmptyStr,
+fn with_scenario(template: String, body: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool) -> ProbeRun {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: template as std.types.NonEmptyStr,
     body: fn(scratch) { judgement(body: body, scratch: scratch) }) {
-    RoadmapCarrierScopedMintRefused { detail: d } => {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = claim("the scratch carrier could not be minted: " + d, false)
       ProbeRun { judged: false, torn_down: true }
     }
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
       ProbeRun { judged: judged, torn_down: torn_down }
   }
 }
 
-fn judgement(body: fn(HostDashboardInstance) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
-  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
-  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
-    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+fn judgement(body: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } =>
       claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
-    RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } => body(provisioned)
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } => body(provisioned)
   }
 }
 
 type LogSnapshot = Observed { events: Int } | Unreadable { step: String, reason: String }
 
-fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
-  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: item()) {
-    CarrierClosed { result: EventsRead { node: _, envelopes: envelopes }, close: _ } =>
+fn read_log(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> LogSnapshot {
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance), identity: item_identity()) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes: envelopes }, close: _ } =>
       Observed { events: count(envelopes) }
-    CarrierClosed { result: EventsReadRefused { node: _, step: step, reason: reason }, close: _ } =>
+    gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step: step, reason: reason }, close: _ } =>
       Unreadable { step: step, reason: reason }
   }
 }
 
 test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_sees() -> Bool {
   let run = with_scenario("/tmp/gunbc_dispatch_claim_premise_probe.XXXXXX", fn(instance) {
-    let _made = shell.Mkdir.Parents(
-      path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
-    match attempt_request_binding_commit_for_instance(
-      instance: instance, node_id: item(), attempt_key: attempt_key(), request: LaunchAutonomous,
+    let _made = extdeps.shell.shell.Mkdir.Parents(
+      path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: attempt_key(), directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot) as std.types.FilePath)
+    match gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_commit_for_instance(
+      instance: instance, node_id: item(), identity: item_identity(), attempt_key: attempt_key(), request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous,
     ) {
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the launch refused at " + step + ": " + detail + " -- the probe cannot judge a dispatch that did not run", false)
-      RequestBindingCommitted { binding } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding } =>
         claim("THE ATTEMPT WAS STARTED AND RECORDED AS UNCLAIMED (" + binding_words(binding: binding)
               + "): no claim was opened for work that ran",
-             match binding { RequestAutonomous => true _ => false })
-          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
-               RequestBindingRead { binding: read_back } =>
+             match binding { gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => true _ => false })
+          && match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: read_back } =>
                  claim("the attempt's durable record is readable, so the settlement below reads a real record, not an absence",
-                      match read_back { RequestAutonomous => true _ => false })
-               RequestBindingAbsent => claim("the launch committed nothing durable -- the probe's premise is wrong", false)
-               RequestBindingUnreadable { reason: reason } =>
+                      match read_back { gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => true _ => false })
+               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => claim("the launch committed nothing durable -- the probe's premise is wrong", false)
+               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: reason } =>
                  claim("the durable record cannot be read (" + reason + ") -- the probe's premise is wrong", false)
              }
           && match read_log(instance: instance) {
@@ -99,21 +78,21 @@ test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_se
                Unreadable { step: step, reason: reason } =>
                  claim("the log could not be read (" + step + ": " + reason + ") -- an unreadable ledger is not the finding", false)
              }
-          && match result_return_precheck(
-                 node_id: item() as String,
+          && match gunbc.roadmap.roadmap_result_returned.result_return_precheck(
+                 identity: item_identity(),
                  attempt_key: attempt_key(),
-                 binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()),
+                 binding: gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()),
                  envelopes: [],
                ) {
-               ResultPrecheckSettled { outcome } => match outcome {
-                 ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason } =>
+               gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome } => match outcome {
+                 gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason } =>
                    claim("THE SETTLEMENT CALLED THE SILENCE AN OUTCOME (" + reason + "): the result of work that ran was "
                          + "returned to no one, as " + node_id + " attempt " + key,
-                        node_id == (item() as String) && key == attempt_key()
-                          && string_contains(s: reason, pattern: "no request"))
+                        node_id == (item_identity() as String) && key == attempt_key()
+                          && std.algebra.string_contains(s: reason, pattern: "no request"))
                  _ => claim("the settlement said something else: " + outcome_words(outcome: outcome), false)
                }
-               ResultPrecheckOwed { binding: owed } =>
+               gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: owed } =>
                  claim("the settlement OWED a result under " + (owed.claim as String)
                        + " -- that is the changed behaviour, which belongs on the branch, not at main", false)
              }
@@ -122,16 +101,16 @@ test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_se
   run.judged && run.torn_down
 }
 
-fn binding_words(binding: AttemptRequestBinding) -> String {
+fn binding_words(binding: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBinding) -> String {
   match binding {
-    RequestAutonomous => "autonomous: no request, no claim"
+    gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => "autonomous: no request, no claim"
     _ => "some other binding"
   }
 }
 
-fn outcome_words(outcome: ResultReturnOutcome) -> String {
+fn outcome_words(outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnOutcome) -> String {
   match outcome {
-    ResultReturnNoRequest { node_id: _, attempt_key: _, reason } => join(["ResultReturnNoRequest(", reason, ")"], "")
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: _, attempt_key: _, reason } => join(["ResultReturnNoRequest(", reason, ")"], "")
     _ => "another settlement"
   }
 }

@@ -1,64 +1,52 @@
 module gunbc.roadmap.roadmap_effort_estimate
 
-import std.types { String, Int, Bool, List }
-import std.optional { Optional, Present, Absent, optional_absent, optional_present }
-import std.list { distinct_by_key }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid }
 
-import gunbc.roadmap.roadmap_decomposition {
-  decomposition_for, stages_leaf_days, stages_leaf_count, Priced, DayEstimateAbsent, Unpriced, Counted, Uncounted,
-}
-import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_between, date_text }
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import gunbc.design_ruling { estimate_overrun_factor_is_twice_the_plan_2026_12_11 }
 
 type EffortEstimate {
-  subject: RoadmapNodeId
-  made_on: Iso8601CivilDate
-  start: Iso8601CivilDate
-  done: Iso8601CivilDate
-  done_pessimistic: Iso8601CivilDate
+  subject: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  made_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  start: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  done: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  done_pessimistic: extdeps.units.iso8601_calendar.Iso8601CivilDate
   basis: String
 }
 
-fn d(y: Int, m: Int, day: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: y, month: m, day: day } }
+fn d(y: Int, m: Int, day: Int) -> extdeps.units.iso8601_calendar.Iso8601CivilDate { extdeps.units.iso8601_calendar.Iso8601CivilDate { year: y, month: m, day: day } }
 
-fn estimate(subject: String, made: Iso8601CivilDate, start: Iso8601CivilDate, done: Iso8601CivilDate, pessimistic: Iso8601CivilDate, basis: String) -> EffortEstimate {
-  EffortEstimate { subject: nid(s: subject), made_on: made, start: start, done: done, done_pessimistic: pessimistic, basis: basis }
+fn estimate(subject: String, made: extdeps.units.iso8601_calendar.Iso8601CivilDate, start: extdeps.units.iso8601_calendar.Iso8601CivilDate, done: extdeps.units.iso8601_calendar.Iso8601CivilDate, pessimistic: extdeps.units.iso8601_calendar.Iso8601CivilDate, basis: String) -> EffortEstimate {
+  EffortEstimate { subject: gunbc.roadmap.roadmap_authority.nid(s: subject), made_on: made, start: start, done: done, done_pessimistic: pessimistic, basis: basis }
 }
 
-data roadmap_effort_estimates: List<EffortEstimate> = []
+data roadmap_effort_estimates: std.types.List<EffortEstimate> = []
 
-fn date_le(a: Iso8601CivilDate, b: Iso8601CivilDate) -> Bool {
+fn date_le(a: extdeps.units.iso8601_calendar.Iso8601CivilDate, b: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> Bool {
   a.year < b.year || (a.year == b.year && (a.month < b.month || (a.month == b.month && a.day <= b.day)))
 }
 
 fn estimate_has_node(e: EffortEstimate) -> Bool {
-  count(filter(declared_roadmap_nodes(), n => n.node == e.subject)) == 1
+  count(filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => n.node == e.subject)) == 1
 }
 
-fn estimates_all_have_nodes(rows: List<EffortEstimate>) -> Bool {
+fn estimates_all_have_nodes(rows: std.types.List<EffortEstimate>) -> Bool {
   all(rows, e => estimate_has_node(e: e))
 }
 
-fn estimates_are_ordered(rows: List<EffortEstimate>) -> Bool {
+fn estimates_are_ordered(rows: std.types.List<EffortEstimate>) -> Bool {
   all(rows, e => date_le(a: e.made_on, b: e.start) && date_le(a: e.start, b: e.done) && date_le(a: e.done, b: e.done_pessimistic))
 }
 
-fn estimates_for(rows: List<EffortEstimate>, subject: RoadmapNodeId) -> List<EffortEstimate> {
+fn estimates_for(rows: std.types.List<EffortEstimate>, subject: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.types.List<EffortEstimate> {
   filter(rows, e => e.subject == subject)
 }
 
-fn latest_estimate(rows: List<EffortEstimate>, subject: RoadmapNodeId) -> Optional<EffortEstimate> {
-  fold(estimates_for(rows: rows, subject: subject), init: optional_absent(), f: fn(acc, e) { optional_present(value: e) })
+fn latest_estimate(rows: std.types.List<EffortEstimate>, subject: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.optional.Optional<EffortEstimate> {
+  fold(estimates_for(rows: rows, subject: subject), init: std.optional.optional_absent(), f: fn(acc, e) { std.optional.optional_present(value: e) })
 }
 
-fn overdue(rows: List<EffortEstimate>, subject: RoadmapNodeId, today: Iso8601CivilDate, accepted: Bool) -> Bool {
+fn overdue(rows: std.types.List<EffortEstimate>, subject: gunbc.roadmap.roadmap_model.RoadmapNodeId, today: extdeps.units.iso8601_calendar.Iso8601CivilDate, accepted: Bool) -> Bool {
   match latest_estimate(rows: rows, subject: subject) {
-    Present { value: e } => !accepted && date_le(a: e.done, b: today) && !(e.done.year == today.year && e.done.month == today.month && e.done.day == today.day)
-    Absent => false
+    std.optional.Present { value: e } => !accepted && date_le(a: e.done, b: today) && !(e.done.year == today.year && e.done.month == today.month && e.done.day == today.day)
+    std.optional.Absent => false
   }
 }
 
@@ -78,20 +66,20 @@ fn size_label(s: EstimateSize) -> String {
 type EstimateForm = SizedEstimate { size: EstimateSize } | DaysEstimate { working_days: Int }
 
 type RoadmapEstimateRow {
-  subject: RoadmapNodeIdentity
-  made: Iso8601CivilDate
+  subject: gunbc.planning.piece.MintedIdentity
+  made: extdeps.units.iso8601_calendar.Iso8601CivilDate
   value: EstimateForm
   basis: String
 }
 
-fn estimate_row(subject: RoadmapNodeIdentity, made: Iso8601CivilDate, value: EstimateForm, basis: String) -> RoadmapEstimateRow {
+fn estimate_row(subject: gunbc.planning.piece.MintedIdentity, made: extdeps.units.iso8601_calendar.Iso8601CivilDate, value: EstimateForm, basis: String) -> RoadmapEstimateRow {
   RoadmapEstimateRow { subject: subject, made: made, value: value, basis: basis }
 }
 
 type EstimateRevocation {
-  subject: RoadmapNodeIdentity
-  made: Iso8601CivilDate
-  withdraws_made: Iso8601CivilDate
+  subject: gunbc.planning.piece.MintedIdentity
+  made: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  withdraws_made: extdeps.units.iso8601_calendar.Iso8601CivilDate
   reason: String
 }
 
@@ -99,15 +87,15 @@ type EstimateEntry
   = EstimateRecorded { row: RoadmapEstimateRow }
   | EstimateRevoked { revocation: EstimateRevocation }
 
-fn estimate_revoked(subject: RoadmapNodeIdentity, made: Iso8601CivilDate, withdraws_made: Iso8601CivilDate, reason: String) -> EstimateEntry {
+fn estimate_revoked(subject: gunbc.planning.piece.MintedIdentity, made: extdeps.units.iso8601_calendar.Iso8601CivilDate, withdraws_made: extdeps.units.iso8601_calendar.Iso8601CivilDate, reason: String) -> EstimateEntry {
   EstimateRevoked { revocation: EstimateRevocation { subject: subject, made: made, withdraws_made: withdraws_made, reason: reason } }
 }
 
 fn estimate_recorded(row: RoadmapEstimateRow) -> EstimateEntry { EstimateRecorded { row: row } }
 
-data roadmap_estimate_entries: List<EstimateEntry> = []
+data roadmap_estimate_entries: std.types.List<EstimateEntry> = []
 
-fn date_precedes(a: Iso8601CivilDate, b: Iso8601CivilDate) -> Bool {
+fn date_precedes(a: extdeps.units.iso8601_calendar.Iso8601CivilDate, b: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> Bool {
   date_le(a: a, b: b) && !date_le(a: b, b: a)
 }
 
@@ -118,7 +106,7 @@ type SizeBand {
 }
 
 type EstimateTable {
-  bands: List<SizeBand>
+  bands: std.types.List<SizeBand>
   basis: String
   recalibration: String
 }
@@ -136,10 +124,10 @@ data estimate_table: EstimateTable = EstimateTable {
   recalibration: "realized durations from gunbc.roadmap.roadmap_leaf_realized_duration: a band whose realized days fall outside its range moves the range, and a realized duration at or above the top band's high moves the ceiling"
 }
 
-fn estimate_band(t: EstimateTable, s: EstimateSize) -> Optional<SizeBand> {
+fn estimate_band(t: EstimateTable, s: EstimateSize) -> std.optional.Optional<SizeBand> {
   match filter(t.bands, b => b.size == s) {
-    Empty => optional_absent()
-    Cons { head: b, tail: _ } => optional_present(value: b)
+    Empty => std.optional.optional_absent()
+    Cons { head: b, tail: _ } => std.optional.optional_present(value: b)
   }
 }
 
@@ -147,28 +135,28 @@ fn band_scheduled_days(b: SizeBand) -> Int {
   (b.low + b.high + 1) / 2
 }
 
-fn days_to_size(t: EstimateTable, days: Int) -> Optional<EstimateSize> {
+fn days_to_size(t: EstimateTable, days: Int) -> std.optional.Optional<EstimateSize> {
   match filter(t.bands, b => days >= b.low && days <= b.high) {
-    Empty => optional_absent()
-    Cons { head: b, tail: _ } => optional_present(value: b.size)
+    Empty => std.optional.optional_absent()
+    Cons { head: b, tail: _ } => std.optional.optional_present(value: b.size)
   }
 }
 
-fn estimate_form_days(t: EstimateTable, v: EstimateForm) -> Optional<Int> {
+fn estimate_form_days(t: EstimateTable, v: EstimateForm) -> std.optional.Optional<Int> {
   match v {
-    DaysEstimate { working_days } => if working_days >= 1 { optional_present(value: working_days) } else { optional_absent() }
+    DaysEstimate { working_days } => if working_days >= 1 { std.optional.optional_present(value: working_days) } else { std.optional.optional_absent() }
     SizedEstimate { size } => match estimate_band(t: t, s: size) {
-      Absent => optional_absent()
-      Present { value: b } => optional_present(value: band_scheduled_days(b: b))
+      std.optional.Absent => std.optional.optional_absent()
+      std.optional.Present { value: b } => std.optional.optional_present(value: band_scheduled_days(b: b))
     }
   }
 }
 
-fn estimate_form_range(t: EstimateTable, v: EstimateForm) -> Optional<SizeBand> {
+fn estimate_form_range(t: EstimateTable, v: EstimateForm) -> std.optional.Optional<SizeBand> {
   match v {
     DaysEstimate { working_days } => match days_to_size(t: t, days: working_days) {
-      Present { value: s } => estimate_band(t: t, s: s)
-      Absent => optional_absent()
+      std.optional.Present { value: s } => estimate_band(t: t, s: s)
+      std.optional.Absent => std.optional.optional_absent()
     }
     SizedEstimate { size } => estimate_band(t: t, s: size)
   }
@@ -179,11 +167,11 @@ fn estimate_table_partitions_the_line(t: EstimateTable) -> Bool {
     && partition_is_contiguous(bands: t.bands)
 }
 
-fn partition_is_contiguous(bands: List<SizeBand>) -> Bool {
-  let walked = fold(bands, init: optional_present(value: 0), f: fn(acc, b) {
+fn partition_is_contiguous(bands: std.types.List<SizeBand>) -> Bool {
+  let walked = fold(bands, init: std.optional.optional_present(value: 0), f: fn(acc, b) {
     match acc {
-      Absent => optional_absent()
-      Present { value: prev_high } => if b.low == prev_high + 1 { optional_present(value: b.high) } else { optional_absent() }
+      std.optional.Absent => std.optional.optional_absent()
+      std.optional.Present { value: prev_high } => if b.low == prev_high + 1 { std.optional.optional_present(value: b.high) } else { std.optional.optional_absent() }
     }
   })
   let starts_at_one = match bands {
@@ -191,35 +179,35 @@ fn partition_is_contiguous(bands: List<SizeBand>) -> Bool {
     Cons { head: b, tail: _ } => b.low == 1
   }
   match walked {
-    Absent => false
-    Present { value: _ } => starts_at_one
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => starts_at_one
   }
 }
 
 fn estimate_ceiling() -> Int {
   match estimate_band(t: estimate_table, s: SizeXxl) {
-    Present { value: b } => b.high
-    Absent => 0
+    std.optional.Present { value: b } => b.high
+    std.optional.Absent => 0
   }
 }
 
 fn size_round_trips(t: EstimateTable, s: EstimateSize) -> Bool {
   match estimate_form_days(t: t, v: sized_estimate(size: s)) {
-    Present { value: days } => match days_to_size(t: t, days: days) {
-      Present { value: back } => back == s
-      Absent => false
+    std.optional.Present { value: days } => match days_to_size(t: t, days: days) {
+      std.optional.Present { value: back } => back == s
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn days_round_trip_inside_band(t: EstimateTable, days: Int) -> Bool {
   match days_to_size(t: t, days: days) {
-    Present { value: s } => match estimate_band(t: t, s: s) {
-      Present { value: b } => days >= b.low && days <= b.high
-      Absent => false
+    std.optional.Present { value: s } => match estimate_band(t: t, s: s) {
+      std.optional.Present { value: b } => days >= b.low && days <= b.high
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -227,7 +215,7 @@ fn sized_estimate(size: EstimateSize) -> EstimateForm { SizedEstimate { size: si
 
 fn days_estimate(working_days: Int) -> EstimateForm { DaysEstimate { working_days: working_days } }
 
-data dated_rows_closed_on: Iso8601CivilDate = d(y: 2026, m: 11, day: 19)
+data dated_rows_closed_on: extdeps.units.iso8601_calendar.Iso8601CivilDate = d(y: 2026, m: 11, day: 19)
 
 fn dated_rows_are_closed_to_the_ruling() -> Bool {
   all(roadmap_effort_estimates, e => date_le(a: e.made_on, b: dated_rows_closed_on))
@@ -240,13 +228,13 @@ type OverrunFactor {
 
 data estimate_overrun_policy: OverrunFactor = OverrunFactor { numerator: 2, denominator: 1 }
 
-type OverrunPolicyStanding = CitedFromRuling { ruling: DeclarationRef }
+type OverrunPolicyStanding = CitedFromRuling { ruling: std.decl_ref.DeclarationRef }
 
 data estimate_overrun_policy_standing: OverrunPolicyStanding = CitedFromRuling {
-  ruling: estimate_overrun_factor_is_twice_the_plan_2026_12_11.reference,
+  ruling: gunbc.design_ruling.estimate_overrun_factor_is_twice_the_plan_2026_12_11.reference,
 }
 
-fn estimate_overrun_policy_ruling_reference() -> DeclarationRef {
+fn estimate_overrun_policy_ruling_reference() -> std.decl_ref.DeclarationRef {
   match estimate_overrun_policy_standing {
     CitedFromRuling { ruling: ruling } => ruling
   }
@@ -254,7 +242,7 @@ fn estimate_overrun_policy_ruling_reference() -> DeclarationRef {
 
 fn estimate_overrun_policy_standing_text() -> String {
   join(
-    ["cited-from-ruling: ", declaration_ref_display_key(estimate_overrun_policy_ruling_reference())],
+    ["cited-from-ruling: ", std.decl_ref.declaration_ref_display_key(estimate_overrun_policy_ruling_reference())],
     "",
   )
 }
@@ -281,7 +269,7 @@ fn overrun_dimension_word(dimension: OverrunDimension) -> String {
 
 type UnmeasuredCause
   = NoClockStartRecorded
-  | ClockStartsAfterTheRead { on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  | ClockStartsAfterTheRead { on: extdeps.units.iso8601_calendar.Iso8601CivilDate, read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | ClaimHistoryUnreadable { cause: ClaimBlindness }
   | AttemptsCarryNoTypedCountYet
 
@@ -289,7 +277,7 @@ fn unmeasured_cause_word(cause: UnmeasuredCause) -> String {
   match cause {
     NoClockStartRecorded => "nothing was ever claimed and no merged pull request names the node"
     ClockStartsAfterTheRead { on: on, read_on: read_on } =>
-      join(["the clock starts ", date_text(on), " which is after the read ", date_text(read_on)], "")
+      join(["the clock starts ", gunbc.roadmap.roadmap_schedule_calendar.date_text(on), " which is after the read ", gunbc.roadmap.roadmap_schedule_calendar.date_text(read_on)], "")
     ClaimHistoryUnreadable { cause: cause } =>
       join(["the claim history could not be read, so no start is proven: ", claim_blindness_word(cause: cause)], "")
     AttemptsCarryNoTypedCountYet => "no typed carrier holds a node's attempt count yet"
@@ -324,15 +312,15 @@ fn dimension_reading_crosses(reading: DimensionReading, factor: OverrunFactor) -
   }
 }
 
-fn any_dimension_crosses(readings: List<DimensionReading>, factor: OverrunFactor) -> Bool {
+fn any_dimension_crosses(readings: std.types.List<DimensionReading>, factor: OverrunFactor) -> Bool {
   any(readings, r => dimension_reading_crosses(reading: r, factor: factor))
 }
 
-fn crossed_dimensions(readings: List<DimensionReading>, factor: OverrunFactor) -> List<OverrunDimension> {
+fn crossed_dimensions(readings: std.types.List<DimensionReading>, factor: OverrunFactor) -> std.types.List<OverrunDimension> {
   map(filter(readings, r => dimension_reading_crosses(reading: r, factor: factor)), r => dimension_of(reading: r))
 }
 
-fn unmeasured_dimensions(readings: List<DimensionReading>) -> List<OverrunDimension> {
+fn unmeasured_dimensions(readings: std.types.List<DimensionReading>) -> std.types.List<OverrunDimension> {
   map(
     filter(readings, r => match r {
       DimensionMeasured { dimension: _, planned: _, measured: _, standing: _ } => false
@@ -372,21 +360,21 @@ type PlanRead
   = PricedPlan { plan: PlannedPricing }
   | UnpricedPlan { cause: UnestimatedCause }
 
-fn planned_estimate(node: RoadmapNodeId) -> PlanRead {
-  let rows = decomposition_for(node: node)
+fn planned_estimate(node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> PlanRead {
+  let rows = gunbc.roadmap.roadmap_decomposition.decomposition_for(node: node)
   if count(rows) == 0 {
     UnpricedPlan { cause: NoDecompositionDeclared }
   } else if count(rows) > 1 {
     UnpricedPlan { cause: DecompositionAmbiguous { rows: count(rows) } }
   } else {
     match rows.first() {
-      Absent => UnpricedPlan { cause: NoDecompositionDeclared }
-      Present { value: declared } => match stages_leaf_days(stages: declared.stages) {
-        DayEstimateAbsent => UnpricedPlan { cause: PlanPricesNoNumber }
-        Unpriced { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
-        Priced { days: days } => match stages_leaf_count(stages: declared.stages) {
-          Uncounted { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
-          Counted { members: members } =>
+      std.optional.Absent => UnpricedPlan { cause: NoDecompositionDeclared }
+      std.optional.Present { value: declared } => match gunbc.roadmap.roadmap_decomposition.stages_leaf_days(stages: declared.stages) {
+        gunbc.roadmap.roadmap_decomposition.DayEstimateAbsent => UnpricedPlan { cause: PlanPricesNoNumber }
+        gunbc.roadmap.roadmap_decomposition.Unpriced { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
+        gunbc.roadmap.roadmap_decomposition.Priced { days: days } => match gunbc.roadmap.roadmap_decomposition.stages_leaf_count(stages: declared.stages) {
+          gunbc.roadmap.roadmap_decomposition.Uncounted { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
+          gunbc.roadmap.roadmap_decomposition.Counted { members: members } =>
             if days <= 0 && members <= 0 {
               UnpricedPlan { cause: PlanPricesNoNumber }
             } else {
@@ -399,15 +387,15 @@ fn planned_estimate(node: RoadmapNodeId) -> PlanRead {
 }
 
 type MergedPullRequestNamingNode {
-  node: RoadmapNodeId
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
   pr_number: Int
   url: String
-  merged_on: Iso8601CivilDate
+  merged_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
 }
 
-fn merged_pr_naming(node: String, pr_number: Int, merged_on: Iso8601CivilDate) -> MergedPullRequestNamingNode {
+fn merged_pr_naming(node: String, pr_number: Int, merged_on: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> MergedPullRequestNamingNode {
   MergedPullRequestNamingNode {
-    node: nid(s: node),
+    node: gunbc.roadmap.roadmap_authority.nid(s: node),
     pr_number: pr_number,
     url: join(["https://github.com/gunb-ai/gunbc/pull/", to_string(value: pr_number)], ""),
     merged_on: merged_on,
@@ -415,7 +403,7 @@ fn merged_pr_naming(node: String, pr_number: Int, merged_on: Iso8601CivilDate) -
 }
 
 type ClaimHistory
-  = ClaimsObserved { first_claim_on: Iso8601CivilDate }
+  = ClaimsObserved { first_claim_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | NoClaimsEstablished { established_by: String }
   | ClaimHistoryUnavailable { cause: ClaimBlindness }
 
@@ -430,7 +418,7 @@ fn claim_blindness_word(cause: ClaimBlindness) -> String {
 
 fn claim_history_word(history: ClaimHistory) -> String {
   match history {
-    ClaimsObserved { first_claim_on: on } => join(["claimed on ", date_text(on)], "")
+    ClaimsObserved { first_claim_on: on } => join(["claimed on ", gunbc.roadmap.roadmap_schedule_calendar.date_text(on)], "")
     NoClaimsEstablished { established_by: by } => join(["never claimed; ", by], "")
     ClaimHistoryUnavailable { cause: cause } =>
       join(["claim history unavailable: ", claim_blindness_word(cause: cause)], "")
@@ -440,8 +428,8 @@ fn claim_history_word(history: ClaimHistory) -> String {
 type EvidenceStanding = PopulationEstablished | PopulationIncomplete { shortfall: PopulationShortfall }
 
 type PopulationShortfall
-  = WindowEndsBeforeTheMeasurementDate { through: Iso8601CivilDate, as_of: Iso8601CivilDate }
-  | WindowStartsAfterTheNodeBegan { window_from: Iso8601CivilDate, on: Iso8601CivilDate }
+  = WindowEndsBeforeTheMeasurementDate { through: extdeps.units.iso8601_calendar.Iso8601CivilDate, as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | WindowStartsAfterTheNodeBegan { window_from: extdeps.units.iso8601_calendar.Iso8601CivilDate, on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | CensusBoundaryUnestablished { cause: String }
 
 fn population_shortfall_word(shortfall: PopulationShortfall) -> String {
@@ -449,16 +437,16 @@ fn population_shortfall_word(shortfall: PopulationShortfall) -> String {
     WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } =>
       join(
         [
-          "the merged-pull-request window reaches only ", date_text(through),
-          ", short of the measurement date ", date_text(as_of),
+          "the merged-pull-request window reaches only ", gunbc.roadmap.roadmap_schedule_calendar.date_text(through),
+          ", short of the measurement date ", gunbc.roadmap.roadmap_schedule_calendar.date_text(as_of),
         ],
         "",
       )
     WindowStartsAfterTheNodeBegan { window_from: window_from, on: on } =>
       join(
         [
-          "the merged-pull-request window opens ", date_text(window_from),
-          ", after the node began on ", date_text(on),
+          "the merged-pull-request window opens ", gunbc.roadmap.roadmap_schedule_calendar.date_text(window_from),
+          ", after the node began on ", gunbc.roadmap.roadmap_schedule_calendar.date_text(on),
           ", so pull requests merged in between were never observed",
         ],
         "",
@@ -480,28 +468,28 @@ fn standing_is_established(standing: EvidenceStanding) -> Bool {
 type CoverageStanding = CoverageEstablished | CensusBoundaryUnknown { cause: String }
 
 type NodeOverrunReading {
-  node: RoadmapNodeId
-  window_from: Iso8601CivilDate
-  window_through: Iso8601CivilDate
-  read_on: Iso8601CivilDate
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  window_from: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  window_through: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
   basis: String
   coverage: CoverageStanding
   claims: ClaimHistory
-  merged_prs: List<MergedPullRequestNamingNode>
+  merged_prs: std.types.List<MergedPullRequestNamingNode>
 }
 
 fn node_overrun_reading(
   node: String,
-  window_from: Iso8601CivilDate,
-  window_through: Iso8601CivilDate,
-  read_on: Iso8601CivilDate,
+  window_from: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  window_through: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
   basis: String,
   coverage: CoverageStanding,
   claims: ClaimHistory,
-  merged_prs: List<MergedPullRequestNamingNode>,
+  merged_prs: std.types.List<MergedPullRequestNamingNode>,
 ) -> NodeOverrunReading {
   NodeOverrunReading {
-    node: nid(s: node),
+    node: gunbc.roadmap.roadmap_authority.nid(s: node),
     window_from: window_from,
     window_through: window_through,
     read_on: read_on,
@@ -513,24 +501,24 @@ fn node_overrun_reading(
 }
 
 type ReadingRefusal
-  = WindowReversed { window_from: Iso8601CivilDate, window_through: Iso8601CivilDate }
-  | WindowEndsAfterTheRead { through: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  = WindowReversed { window_from: extdeps.units.iso8601_calendar.Iso8601CivilDate, window_through: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | WindowEndsAfterTheRead { through: extdeps.units.iso8601_calendar.Iso8601CivilDate, read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | BasisNotStated
   | DuplicateMergedPullRequest { pr_number: Int }
-  | MergedPullRequestRowNamesAnotherNode { pr_number: Int, row_node: RoadmapNodeId }
+  | MergedPullRequestRowNamesAnotherNode { pr_number: Int, row_node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
   | MergedPullRequestNumberIsNotPositive { pr_number: Int }
   | MergedPullRequestLinkDoesNotMatchNumber { pr_number: Int, url: String }
-  | MergedPullRequestMergedBeforeTheWindow { pr_number: Int, merged_on: Iso8601CivilDate, window_from: Iso8601CivilDate }
-  | MergedPullRequestMergedAfterTheWindow { pr_number: Int, merged_on: Iso8601CivilDate, window_through: Iso8601CivilDate }
-  | MergedPullRequestMergedAfterTheRead { pr_number: Int, merged_on: Iso8601CivilDate, read_on: Iso8601CivilDate }
-  | ClaimDatedAfterTheRead { on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  | MergedPullRequestMergedBeforeTheWindow { pr_number: Int, merged_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, window_from: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | MergedPullRequestMergedAfterTheWindow { pr_number: Int, merged_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, window_through: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | MergedPullRequestMergedAfterTheRead { pr_number: Int, merged_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | ClaimDatedAfterTheRead { on: extdeps.units.iso8601_calendar.Iso8601CivilDate, read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
 
 fn reading_refusal_word(refusal: ReadingRefusal) -> String {
   match refusal {
     WindowReversed { window_from: window_from, window_through: window_through } =>
-      join(["the window ends ", date_text(window_through), " before it starts ", date_text(window_from)], "")
+      join(["the window ends ", gunbc.roadmap.roadmap_schedule_calendar.date_text(window_through), " before it starts ", gunbc.roadmap.roadmap_schedule_calendar.date_text(window_from)], "")
     WindowEndsAfterTheRead { through: through, read_on: read_on } =>
-      join(["the window ends ", date_text(through), " after the day it was read ", date_text(read_on)], "")
+      join(["the window ends ", gunbc.roadmap.roadmap_schedule_calendar.date_text(through), " after the day it was read ", gunbc.roadmap.roadmap_schedule_calendar.date_text(read_on)], "")
     BasisNotStated => "the reading states no basis"
     DuplicateMergedPullRequest { pr_number: pr_number } =>
       join(["pull request #", to_string(value: pr_number), " is counted more than once"], "")
@@ -541,94 +529,94 @@ fn reading_refusal_word(refusal: ReadingRefusal) -> String {
     MergedPullRequestLinkDoesNotMatchNumber { pr_number: pr_number, url: url } =>
       join(["pull request #", to_string(value: pr_number), " carries a link that is not its own: ", url], "")
     MergedPullRequestMergedBeforeTheWindow { pr_number: pr_number, merged_on: merged_on, window_from: window_from } =>
-      join(["pull request #", to_string(value: pr_number), " merged ", date_text(merged_on), " before the window opens ", date_text(window_from)], "")
+      join(["pull request #", to_string(value: pr_number), " merged ", gunbc.roadmap.roadmap_schedule_calendar.date_text(merged_on), " before the window opens ", gunbc.roadmap.roadmap_schedule_calendar.date_text(window_from)], "")
     MergedPullRequestMergedAfterTheWindow { pr_number: pr_number, merged_on: merged_on, window_through: window_through } =>
-      join(["pull request #", to_string(value: pr_number), " merged ", date_text(merged_on), " after the window closes ", date_text(window_through)], "")
+      join(["pull request #", to_string(value: pr_number), " merged ", gunbc.roadmap.roadmap_schedule_calendar.date_text(merged_on), " after the window closes ", gunbc.roadmap.roadmap_schedule_calendar.date_text(window_through)], "")
     MergedPullRequestMergedAfterTheRead { pr_number: pr_number, merged_on: merged_on, read_on: read_on } =>
-      join(["pull request #", to_string(value: pr_number), " merged ", date_text(merged_on), " after the read ", date_text(read_on)], "")
+      join(["pull request #", to_string(value: pr_number), " merged ", gunbc.roadmap.roadmap_schedule_calendar.date_text(merged_on), " after the read ", gunbc.roadmap.roadmap_schedule_calendar.date_text(read_on)], "")
     ClaimDatedAfterTheRead { on: on, read_on: read_on } =>
-      join(["the claim is dated ", date_text(on), ", after the read ", date_text(read_on)], "")
+      join(["the claim is dated ", gunbc.roadmap.roadmap_schedule_calendar.date_text(on), ", after the read ", gunbc.roadmap.roadmap_schedule_calendar.date_text(read_on)], "")
   }
 }
 
 fn merged_pr_row_refusal(
   row: MergedPullRequestNamingNode,
   reading: NodeOverrunReading,
-) -> Optional<ReadingRefusal> {
+) -> std.optional.Optional<ReadingRefusal> {
   if row.node != reading.node {
-    optional_present(value: MergedPullRequestRowNamesAnotherNode { pr_number: row.pr_number, row_node: row.node })
+    std.optional.optional_present(value: MergedPullRequestRowNamesAnotherNode { pr_number: row.pr_number, row_node: row.node })
   } else if row.pr_number <= 0 {
-    optional_present(value: MergedPullRequestNumberIsNotPositive { pr_number: row.pr_number })
+    std.optional.optional_present(value: MergedPullRequestNumberIsNotPositive { pr_number: row.pr_number })
   } else if row.url != join(["https://github.com/gunb-ai/gunbc/pull/", to_string(value: row.pr_number)], "") {
-    optional_present(value: MergedPullRequestLinkDoesNotMatchNumber { pr_number: row.pr_number, url: row.url })
+    std.optional.optional_present(value: MergedPullRequestLinkDoesNotMatchNumber { pr_number: row.pr_number, url: row.url })
   } else if !date_le(a: reading.window_from, b: row.merged_on) {
-    optional_present(value: MergedPullRequestMergedBeforeTheWindow {
+    std.optional.optional_present(value: MergedPullRequestMergedBeforeTheWindow {
       pr_number: row.pr_number, merged_on: row.merged_on, window_from: reading.window_from
     })
   } else if !date_le(a: row.merged_on, b: reading.window_through) {
-    optional_present(value: MergedPullRequestMergedAfterTheWindow {
+    std.optional.optional_present(value: MergedPullRequestMergedAfterTheWindow {
       pr_number: row.pr_number, merged_on: row.merged_on, window_through: reading.window_through
     })
   } else if !date_le(a: row.merged_on, b: reading.read_on) {
-    optional_present(value: MergedPullRequestMergedAfterTheRead {
+    std.optional.optional_present(value: MergedPullRequestMergedAfterTheRead {
       pr_number: row.pr_number, merged_on: row.merged_on, read_on: reading.read_on
     })
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn merged_pr_row_refusal_step(rows: List<MergedPullRequestNamingNode>, reading: NodeOverrunReading) -> Optional<ReadingRefusal> {
+fn merged_pr_row_refusal_step(rows: std.types.List<MergedPullRequestNamingNode>, reading: NodeOverrunReading) -> std.optional.Optional<ReadingRefusal> {
   match rows.first() {
-    Absent => optional_absent()
-    Present { value: hd } => match merged_pr_row_refusal(row: hd, reading: reading) {
-      Present { value: refusal } => optional_present(value: refusal)
-      Absent => merged_pr_row_refusal_step(rows: rows.skip(n: 1), reading: reading)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: hd } => match merged_pr_row_refusal(row: hd, reading: reading) {
+      std.optional.Present { value: refusal } => std.optional.optional_present(value: refusal)
+      std.optional.Absent => merged_pr_row_refusal_step(rows: rows.skip(n: 1), reading: reading)
     }
   }
 }
 
-fn merged_pr_appears_more_than_once(prs: List<MergedPullRequestNamingNode>, number: Int) -> Bool {
+fn merged_pr_appears_more_than_once(prs: std.types.List<MergedPullRequestNamingNode>, number: Int) -> Bool {
   count(filter(prs, r => r.pr_number == number)) > 1
 }
 
-fn duplicate_merged_pr_refusal(prs: List<MergedPullRequestNamingNode>) -> Optional<ReadingRefusal> {
+fn duplicate_merged_pr_refusal(prs: std.types.List<MergedPullRequestNamingNode>) -> std.optional.Optional<ReadingRefusal> {
   match prs.first() {
-    Absent => optional_absent()
-    Present { value: hd } => if merged_pr_appears_more_than_once(prs: prs, number: hd.pr_number) {
-      optional_present(value: DuplicateMergedPullRequest { pr_number: hd.pr_number })
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: hd } => if merged_pr_appears_more_than_once(prs: prs, number: hd.pr_number) {
+      std.optional.optional_present(value: DuplicateMergedPullRequest { pr_number: hd.pr_number })
     } else {
       duplicate_merged_pr_refusal(prs: prs.skip(n: 1))
     }
   }
 }
 
-fn claim_dating_refusal(reading: NodeOverrunReading) -> Optional<ReadingRefusal> {
+fn claim_dating_refusal(reading: NodeOverrunReading) -> std.optional.Optional<ReadingRefusal> {
   match reading.claims {
     ClaimsObserved { first_claim_on: on } =>
       if date_le(a: on, b: reading.read_on) {
-        optional_absent()
+        std.optional.optional_absent()
       } else {
-        optional_present(value: ClaimDatedAfterTheRead { on: on, read_on: reading.read_on })
+        std.optional.optional_present(value: ClaimDatedAfterTheRead { on: on, read_on: reading.read_on })
       }
-    NoClaimsEstablished { established_by: _ } => optional_absent()
-    ClaimHistoryUnavailable { cause: _ } => optional_absent()
+    NoClaimsEstablished { established_by: _ } => std.optional.optional_absent()
+    ClaimHistoryUnavailable { cause: _ } => std.optional.optional_absent()
   }
 }
 
-fn node_overrun_reading_refusal(reading: NodeOverrunReading) -> Optional<ReadingRefusal> {
+fn node_overrun_reading_refusal(reading: NodeOverrunReading) -> std.optional.Optional<ReadingRefusal> {
   if !date_le(a: reading.window_from, b: reading.window_through) {
-    optional_present(value: WindowReversed { window_from: reading.window_from, window_through: reading.window_through })
+    std.optional.optional_present(value: WindowReversed { window_from: reading.window_from, window_through: reading.window_through })
   } else if !date_le(a: reading.window_through, b: reading.read_on) {
-    optional_present(value: WindowEndsAfterTheRead { through: reading.window_through, read_on: reading.read_on })
+    std.optional.optional_present(value: WindowEndsAfterTheRead { through: reading.window_through, read_on: reading.read_on })
   } else if reading.basis == "" {
-    optional_present(value: BasisNotStated)
+    std.optional.optional_present(value: BasisNotStated)
   } else {
     match merged_pr_row_refusal_step(rows: reading.merged_prs, reading: reading) {
-      Present { value: refusal } => optional_present(value: refusal)
-      Absent => match duplicate_merged_pr_refusal(prs: reading.merged_prs) {
-        Present { value: refusal } => optional_present(value: refusal)
-        Absent => claim_dating_refusal(reading: reading)
+      std.optional.Present { value: refusal } => std.optional.optional_present(value: refusal)
+      std.optional.Absent => match duplicate_merged_pr_refusal(prs: reading.merged_prs) {
+        std.optional.Present { value: refusal } => std.optional.optional_present(value: refusal)
+        std.optional.Absent => claim_dating_refusal(reading: reading)
       }
     }
   }
@@ -636,41 +624,41 @@ fn node_overrun_reading_refusal(reading: NodeOverrunReading) -> Optional<Reading
 
 fn node_overrun_reading_holds(reading: NodeOverrunReading) -> Bool {
   match node_overrun_reading_refusal(reading: reading) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 type OverrunClock
-  = ClockFromFirstClaim { on: Iso8601CivilDate }
-  | ClockFromFirstMergedPullRequest { on: Iso8601CivilDate }
+  = ClockFromFirstClaim { on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | ClockFromFirstMergedPullRequest { on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
   | NoOverrunClock
 
-fn earlier_of(best: Optional<Iso8601CivilDate>, other: Iso8601CivilDate) -> Optional<Iso8601CivilDate> {
+fn earlier_of(best: std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate>, other: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate> {
   match best {
-    Absent => optional_present(value: other)
-    Present { value: held } => if date_le(a: other, b: held) { optional_present(value: other) } else { optional_present(value: held) }
+    std.optional.Absent => std.optional.optional_present(value: other)
+    std.optional.Present { value: held } => if date_le(a: other, b: held) { std.optional.optional_present(value: other) } else { std.optional.optional_present(value: held) }
   }
 }
 
-fn earliest_merged_from(prs: List<MergedPullRequestNamingNode>, best: Optional<Iso8601CivilDate>) -> Optional<Iso8601CivilDate> {
+fn earliest_merged_from(prs: std.types.List<MergedPullRequestNamingNode>, best: std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate>) -> std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate> {
   match prs.first() {
-    Absent => best
-    Present { value: hd } => earliest_merged_from(prs: prs.skip(n: 1), best: earlier_of(best: best, other: hd.merged_on))
+    std.optional.Absent => best
+    std.optional.Present { value: hd } => earliest_merged_from(prs: prs.skip(n: 1), best: earlier_of(best: best, other: hd.merged_on))
   }
 }
 
-fn earliest_merged_on(prs: List<MergedPullRequestNamingNode>) -> Optional<Iso8601CivilDate> {
+fn earliest_merged_on(prs: std.types.List<MergedPullRequestNamingNode>) -> std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate> {
   match prs.first() {
-    Absent => optional_absent()
-    Present { value: hd } => earliest_merged_from(prs: prs.skip(n: 1), best: optional_present(value: hd.merged_on))
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: hd } => earliest_merged_from(prs: prs.skip(n: 1), best: std.optional.optional_present(value: hd.merged_on))
   }
 }
 
 fn clock_from_first_merged(reading: NodeOverrunReading) -> OverrunClock {
   match earliest_merged_on(prs: reading.merged_prs) {
-    Absent => NoOverrunClock
-    Present { value: on } => ClockFromFirstMergedPullRequest { on: on }
+    std.optional.Absent => NoOverrunClock
+    std.optional.Present { value: on } => ClockFromFirstMergedPullRequest { on: on }
   }
 }
 
@@ -682,38 +670,38 @@ fn overrun_clock(reading: NodeOverrunReading) -> OverrunClock {
   }
 }
 
-fn population_start(reading: NodeOverrunReading) -> Optional<Iso8601CivilDate> {
+fn population_start(reading: NodeOverrunReading) -> std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate> {
   match reading.claims {
-    ClaimsObserved { first_claim_on: on } => optional_present(value: on)
-    NoClaimsEstablished { established_by: _ } => optional_absent()
-    ClaimHistoryUnavailable { cause: _ } => optional_absent()
+    ClaimsObserved { first_claim_on: on } => std.optional.optional_present(value: on)
+    NoClaimsEstablished { established_by: _ } => std.optional.optional_absent()
+    ClaimHistoryUnavailable { cause: _ } => std.optional.optional_absent()
   }
 }
 
 fn merged_prs_within_horizon(
-  prs: List<MergedPullRequestNamingNode>,
-  as_of: Iso8601CivilDate,
-) -> List<MergedPullRequestNamingNode> {
+  prs: std.types.List<MergedPullRequestNamingNode>,
+  as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> std.types.List<MergedPullRequestNamingNode> {
   filter(prs, r => date_le(a: r.merged_on, b: as_of))
 }
 
-fn census_boundary_gap(reading: NodeOverrunReading) -> Optional<String> {
+fn census_boundary_gap(reading: NodeOverrunReading) -> std.optional.Optional<String> {
   match reading.coverage {
-    CoverageEstablished => optional_absent()
-    CensusBoundaryUnknown { cause: cause } => optional_present(value: cause)
+    CoverageEstablished => std.optional.optional_absent()
+    CensusBoundaryUnknown { cause: cause } => std.optional.optional_present(value: cause)
   }
 }
 
 fn census_standing(reading: NodeOverrunReading) -> EvidenceStanding {
   match census_boundary_gap(reading: reading) {
-    Absent => PopulationEstablished
-    Present { value: cause } => PopulationIncomplete { shortfall: CensusBoundaryUnestablished { cause: cause } }
+    std.optional.Absent => PopulationEstablished
+    std.optional.Present { value: cause } => PopulationIncomplete { shortfall: CensusBoundaryUnestablished { cause: cause } }
   }
 }
 
 fn merged_population_standing(
   reading: NodeOverrunReading,
-  as_of: Iso8601CivilDate,
+  as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate,
 ) -> EvidenceStanding {
   if !date_le(a: as_of, b: reading.window_through) {
     PopulationIncomplete {
@@ -723,8 +711,8 @@ fn merged_population_standing(
     match census_standing(reading: reading) {
       PopulationIncomplete { shortfall: shortfall } => PopulationIncomplete { shortfall: shortfall }
       PopulationEstablished => match population_start(reading: reading) {
-        Absent => PopulationEstablished
-        Present { value: on } => if date_le(a: reading.window_from, b: on) {
+        std.optional.Absent => PopulationEstablished
+        std.optional.Present { value: on } => if date_le(a: reading.window_from, b: on) {
           PopulationEstablished
         } else {
           PopulationIncomplete {
@@ -737,24 +725,24 @@ fn merged_population_standing(
 }
 
 fn elapsed_reading_at(
-  start: Iso8601CivilDate,
+  start: extdeps.units.iso8601_calendar.Iso8601CivilDate,
   plan: PlannedPricing,
-  as_of: Iso8601CivilDate,
+  as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate,
   standing: EvidenceStanding,
 ) -> DimensionReading {
-  if days_between(from: start, to: as_of) < 0 {
+  if gunbc.roadmap.roadmap_schedule_calendar.days_between(from: start, to: as_of) < 0 {
     DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClockStartsAfterTheRead { on: start, read_on: as_of } }
   } else {
     DimensionMeasured {
       dimension: ElapsedWorkingDays,
       planned: plan.working_days,
-      measured: working_days_between(start: start, finish: as_of),
+      measured: gunbc.roadmap.roadmap_schedule_calendar.working_days_between(start: start, finish: as_of),
       standing: standing,
     }
   }
 }
 
-fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> DimensionReading {
+fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> DimensionReading {
   match reading.claims {
     ClaimHistoryUnavailable { cause: cause } =>
       DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClaimHistoryUnreadable { cause: cause } }
@@ -774,7 +762,7 @@ fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso
 fn merged_pr_reading(
   plan: PlannedPricing,
   reading: NodeOverrunReading,
-  as_of: Iso8601CivilDate,
+  as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate,
 ) -> DimensionReading {
   DimensionMeasured {
     dimension: MergedPullRequestsNamingNode,
@@ -795,7 +783,7 @@ fn is_attempts_frontier(reading: DimensionReading) -> Bool {
   }
 }
 
-fn overrun_readings(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> List<DimensionReading> {
+fn overrun_readings(plan: PlannedPricing, reading: NodeOverrunReading, as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> std.types.List<DimensionReading> {
   concat(
     [
       elapsed_reading(plan: plan, reading: reading, as_of: as_of),
@@ -818,45 +806,45 @@ fn dimension_withholds_within(reading: DimensionReading) -> Bool {
   }
 }
 
-fn withheld_dimensions(readings: List<DimensionReading>) -> List<OverrunDimension> {
+fn withheld_dimensions(readings: std.types.List<DimensionReading>) -> std.types.List<OverrunDimension> {
   map(filter(readings, r => dimension_withholds_within(reading: r)), r => dimension_of(reading: r))
 }
 
-fn reading_shortfall(reading: DimensionReading) -> Optional<PopulationShortfall> {
+fn reading_shortfall(reading: DimensionReading) -> std.optional.Optional<PopulationShortfall> {
   match reading {
     DimensionMeasured { dimension: _, planned: _, measured: _, standing: PopulationIncomplete { shortfall: shortfall } } =>
-      optional_present(value: shortfall)
-    _ => optional_absent()
+      std.optional.optional_present(value: shortfall)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn population_shortfall_step(readings: List<DimensionReading>) -> List<PopulationShortfall> {
+fn population_shortfall_step(readings: std.types.List<DimensionReading>) -> std.types.List<PopulationShortfall> {
   match readings.first() {
-    Absent => []
-    Present { value: hd } => match reading_shortfall(reading: hd) {
-      Absent => population_shortfall_step(readings: readings.skip(n: 1))
-      Present { value: shortfall } => concat([shortfall], population_shortfall_step(readings: readings.skip(n: 1)))
+    std.optional.Absent => []
+    std.optional.Present { value: hd } => match reading_shortfall(reading: hd) {
+      std.optional.Absent => population_shortfall_step(readings: readings.skip(n: 1))
+      std.optional.Present { value: shortfall } => concat([shortfall], population_shortfall_step(readings: readings.skip(n: 1)))
     }
   }
 }
 
-fn population_shortfalls(readings: List<DimensionReading>) -> List<PopulationShortfall> {
+fn population_shortfalls(readings: std.types.List<DimensionReading>) -> std.types.List<PopulationShortfall> {
   population_shortfall_step(readings: readings)
 }
 
 type EstimateOverrun
-  = ReadingRefused { node: RoadmapNodeId, refusal: ReadingRefusal }
-  | Unestimated { node: RoadmapNodeId, cause: UnestimatedCause }
+  = ReadingRefused { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, refusal: ReadingRefusal }
+  | Unestimated { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, cause: UnestimatedCause }
   | EvidenceInsufficient {
-      node: RoadmapNodeId,
+      node: gunbc.roadmap.roadmap_model.RoadmapNodeId,
       plan: PlannedPricing,
       factor: OverrunFactor,
-      readings: List<DimensionReading>,
-      withheld: List<OverrunDimension>,
-      shortfalls: List<PopulationShortfall>,
+      readings: std.types.List<DimensionReading>,
+      withheld: std.types.List<OverrunDimension>,
+      shortfalls: std.types.List<PopulationShortfall>,
     }
-  | WithinEstimate { node: RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: List<DimensionReading> }
-  | OverrunsEstimate { node: RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: List<DimensionReading> }
+  | WithinEstimate { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: std.types.List<DimensionReading> }
+  | OverrunsEstimate { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: std.types.List<DimensionReading> }
 
 fn overrun_is_refused(verdict: EstimateOverrun) -> Bool {
   match verdict { ReadingRefused { node: _, refusal: _ } => true  _ => false }
@@ -880,21 +868,21 @@ fn overrun_is_overrun(verdict: EstimateOverrun) -> Bool {
 
 fn overrun_owes_replan(verdict: EstimateOverrun) -> Bool { overrun_is_overrun(verdict: verdict) }
 
-fn overrun_unestimated_cause(verdict: EstimateOverrun) -> Optional<UnestimatedCause> {
+fn overrun_unestimated_cause(verdict: EstimateOverrun) -> std.optional.Optional<UnestimatedCause> {
   match verdict {
-    Unestimated { node: _, cause: cause } => optional_present(value: cause)
-    _ => optional_absent()
+    Unestimated { node: _, cause: cause } => std.optional.optional_present(value: cause)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn overrun_refusal(verdict: EstimateOverrun) -> Optional<ReadingRefusal> {
+fn overrun_refusal(verdict: EstimateOverrun) -> std.optional.Optional<ReadingRefusal> {
   match verdict {
-    ReadingRefused { node: _, refusal: refusal } => optional_present(value: refusal)
-    _ => optional_absent()
+    ReadingRefused { node: _, refusal: refusal } => std.optional.optional_present(value: refusal)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn overrun_withheld_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
+fn overrun_withheld_dimensions(verdict: EstimateOverrun) -> std.types.List<OverrunDimension> {
   match verdict {
     ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
@@ -904,7 +892,7 @@ fn overrun_withheld_dimensions(verdict: EstimateOverrun) -> List<OverrunDimensio
   }
 }
 
-fn overrun_population_shortfalls(verdict: EstimateOverrun) -> List<PopulationShortfall> {
+fn overrun_population_shortfalls(verdict: EstimateOverrun) -> std.types.List<PopulationShortfall> {
   match verdict {
     ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
@@ -914,18 +902,18 @@ fn overrun_population_shortfalls(verdict: EstimateOverrun) -> List<PopulationSho
   }
 }
 
-fn overrun_factor_read_at(verdict: EstimateOverrun) -> Optional<OverrunFactor> {
+fn overrun_factor_read_at(verdict: EstimateOverrun) -> std.optional.Optional<OverrunFactor> {
   match verdict {
-    ReadingRefused { node: _, refusal: _ } => optional_absent()
-    Unestimated { node: _, cause: _ } => optional_absent()
+    ReadingRefused { node: _, refusal: _ } => std.optional.optional_absent()
+    Unestimated { node: _, cause: _ } => std.optional.optional_absent()
     EvidenceInsufficient { node: _, plan: _, factor: factor, readings: _, withheld: _, shortfalls: _ } =>
-      optional_present(value: factor)
-    WithinEstimate { node: _, plan: _, factor: factor, readings: _ } => optional_present(value: factor)
-    OverrunsEstimate { node: _, plan: _, factor: factor, readings: _ } => optional_present(value: factor)
+      std.optional.optional_present(value: factor)
+    WithinEstimate { node: _, plan: _, factor: factor, readings: _ } => std.optional.optional_present(value: factor)
+    OverrunsEstimate { node: _, plan: _, factor: factor, readings: _ } => std.optional.optional_present(value: factor)
   }
 }
 
-fn overrun_verdict_readings(verdict: EstimateOverrun) -> List<DimensionReading> {
+fn overrun_verdict_readings(verdict: EstimateOverrun) -> std.types.List<DimensionReading> {
   match verdict {
     ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
@@ -935,7 +923,7 @@ fn overrun_verdict_readings(verdict: EstimateOverrun) -> List<DimensionReading> 
   }
 }
 
-fn overrun_crossed_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
+fn overrun_crossed_dimensions(verdict: EstimateOverrun) -> std.types.List<OverrunDimension> {
   match verdict {
     ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
@@ -946,7 +934,7 @@ fn overrun_crossed_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension
   }
 }
 
-fn overrun_unmeasured_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
+fn overrun_unmeasured_dimensions(verdict: EstimateOverrun) -> std.types.List<OverrunDimension> {
   match verdict {
     ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
@@ -957,14 +945,14 @@ fn overrun_unmeasured_dimensions(verdict: EstimateOverrun) -> List<OverrunDimens
   }
 }
 
-fn overrun_plan(verdict: EstimateOverrun) -> Optional<PlannedPricing> {
+fn overrun_plan(verdict: EstimateOverrun) -> std.optional.Optional<PlannedPricing> {
   match verdict {
-    ReadingRefused { node: _, refusal: _ } => optional_absent()
-    Unestimated { node: _, cause: _ } => optional_absent()
+    ReadingRefused { node: _, refusal: _ } => std.optional.optional_absent()
+    Unestimated { node: _, cause: _ } => std.optional.optional_absent()
     EvidenceInsufficient { node: _, plan: plan, factor: _, readings: _, withheld: _, shortfalls: _ } =>
-      optional_present(value: plan)
-    WithinEstimate { node: _, plan: plan, factor: _, readings: _ } => optional_present(value: plan)
-    OverrunsEstimate { node: _, plan: plan, factor: _, readings: _ } => optional_present(value: plan)
+      std.optional.optional_present(value: plan)
+    WithinEstimate { node: _, plan: plan, factor: _, readings: _ } => std.optional.optional_present(value: plan)
+    OverrunsEstimate { node: _, plan: plan, factor: _, readings: _ } => std.optional.optional_present(value: plan)
   }
 }
 
@@ -977,10 +965,10 @@ fn dimension_answer(verdict: EstimateOverrun, dimension: OverrunDimension) -> Di
   dimension_answer_step(rest: overrun_verdict_readings(verdict: verdict), dimension: dimension)
 }
 
-fn dimension_answer_step(rest: List<DimensionReading>, dimension: OverrunDimension) -> DimensionAnswer {
+fn dimension_answer_step(rest: std.types.List<DimensionReading>, dimension: OverrunDimension) -> DimensionAnswer {
   match rest.first() {
-    Absent => AnswerAbsent
-    Present { value: hd } => if dimension_of(reading: hd) == dimension {
+    std.optional.Absent => AnswerAbsent
+    std.optional.Present { value: hd } => if dimension_of(reading: hd) == dimension {
       match hd {
         DimensionMeasured { dimension: _, planned: planned, measured: measured, standing: standing } =>
           AnswerMeasured { planned: planned, measured: measured, standing: standing }
@@ -992,10 +980,10 @@ fn dimension_answer_step(rest: List<DimensionReading>, dimension: OverrunDimensi
   }
 }
 
-fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> EstimateOverrun {
+fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> EstimateOverrun {
   match node_overrun_reading_refusal(reading: reading) {
-    Present { value: refusal } => ReadingRefused { node: reading.node, refusal: refusal }
-    Absent => {
+    std.optional.Present { value: refusal } => ReadingRefused { node: reading.node, refusal: refusal }
+    std.optional.Absent => {
       if !overrun_factor_holds(factor: factor) {
         Unestimated { node: reading.node, cause: PolicyFactorMalformed { factor: factor } }
       } else {
@@ -1025,7 +1013,7 @@ fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of
   }
 }
 
-fn estimate_overrun(reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> EstimateOverrun {
+fn estimate_overrun(reading: NodeOverrunReading, as_of: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> EstimateOverrun {
   estimate_overrun_at(factor: estimate_overrun_policy_read(), reading: reading, as_of: as_of)
 }
 

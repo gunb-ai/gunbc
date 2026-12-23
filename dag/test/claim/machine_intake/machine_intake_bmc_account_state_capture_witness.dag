@@ -1,39 +1,18 @@
 module test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.content_hash { content_hash_of_value }
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.machine_intake.bmc_secure {
-  BmcSuppliedResponse, BreakGlassUnmaterializable,
-  BmcRedfishAccountCensusReading, BmcRedfishCensusServed, BmcRedfishAccountCensusEntry,
-}
-import gunbc.machine_intake.bmc_account_state_capture {
-  BmcAccountStateCaptures, BmcAccountStateCaptureOutcome, CapturedTransportAssembled, CapturedTransportUndecodable,
-  UserAccessRowsUndecodable, AccountsCollectionUndecodableWhileServed, CensusNamesDisagreeWithCollection,
-  ServedCensusClaimedWithoutSurface, RedfishSurfaceUndecodable, assemble_account_state_transport,
-}
-import gunbc.machine_intake.bmc_account_state_parsers {
-  redfish_service_root_verdict_from_body, ServiceRootServed, ServiceRootNotServed, ServiceRootUnrecognized,
-}
-import extdeps.bmc.ipmi_channel {
-  IpmiChannelCensusMember, IpmiLanBadPasswordThresholdRead, IpmiLanBadPasswordThresholdNotAvailable,
-  IpmiMedium8023Lan, ipmi_lan_channel_member,
-}
-import extdeps.bmc.redfish { RedfishAccountServiceLockoutPropertiesRead }
-import extdeps.network.ipv4 { ipv4_address }
 
-fn committed(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse {
-  BmcSuppliedResponse {
+fn committed(read: std.types.NonEmptyStr, response: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
+  gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
     read: read,
     response: response,
-    evidence: EvidenceRef { label: read, digest: content_hash_of_value(value: response) },
+    evidence: gunbc.machine_intake.receipt.EvidenceRef { label: read, digest: std.content_hash.content_hash_of_value(value: response) },
   }
 }
 
-fn members() -> List<IpmiChannelCensusMember> {
-  [ipmi_lan_channel_member(
-    channel: 1, medium: IpmiMedium8023Lan,
-    address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248),
+fn members() -> std.types.List<extdeps.bmc.ipmi_channel.IpmiChannelCensusMember> {
+  [extdeps.bmc.ipmi_channel.ipmi_lan_channel_member(
+    channel: 1, medium: extdeps.bmc.ipmi_channel.IpmiMedium8023Lan,
+    address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248),
   )]
 }
 
@@ -44,12 +23,12 @@ data account_service_capture: String = "{\"AccountLockoutThreshold\":3,\"Account
 data lan_config_capture: String = "Set in Progress         : Set Complete\nAuth Type Support       : NONE MD2 MD5 PASSWORD \nIP Address Source       : DHCP Address\nIP Address              : 192.168.1.252\nMAC Address             : ac:1f:6b:e3:f5:7b\n802.1q VLAN ID          : Disabled\nBad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 300\nUser Lockout Interval   : 300\n"
 data surface_capture: String = "{\"@odata.id\":\"/redfish/v1/\",\"@odata.type\":\"#ServiceRoot.v1_15_0.ServiceRoot\",\"Id\":\"RootService\",\"Name\":\"OpenBMC\",\"RedfishVersion\":\"1.17.0\",\"Links\":{\"Sessions\":{\"@odata.id\":\"/redfish/v1/SessionService/Sessions\"}}}"
 
-fn root_census() -> BmcRedfishAccountCensusReading {
-  BmcRedfishCensusServed { accounts: [BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
+fn root_census() -> gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusReading {
+  gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: [gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
 }
 
-fn faithful_captures() -> BmcAccountStateCaptures {
-  BmcAccountStateCaptures {
+fn faithful_captures() -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
+  gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: 1,
     channel_members: members(),
     redfish_census: root_census(),
@@ -61,7 +40,7 @@ fn faithful_captures() -> BmcAccountStateCaptures {
   }
 }
 
-fn assembled(captures: BmcAccountStateCaptures) -> BmcAccountStateCaptureOutcome
+fn assembled(captures: gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures) -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptureOutcome
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "the_assembled_transport_decodes_each_field_from_its_committed_bytes"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_lan_capture_without_a_threshold_line_assembles_not_available_not_a_fabricated_read"),
@@ -77,31 +56,31 @@ fn assembled(captures: BmcAccountStateCaptures) -> BmcAccountStateCaptureOutcome
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_plaintext_service_root_body_refuses_never_an_unfounded_surface"),
   ]
 {
-  assemble_account_state_transport(captures: captures)
+  gunbc.machine_intake.bmc_account_state_capture.assemble_account_state_transport(captures: captures)
 }
 
 test fn the_assembled_transport_decodes_each_field_from_its_committed_bytes() -> Bool {
   match assembled(captures: faithful_captures()) {
-    CapturedTransportUndecodable { cause: _ } => false
-    CapturedTransportAssembled { transport: t } =>
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } =>
       t.managed_accepted
         && t.redfish_surface_served
         && t.census.user_access.length() >= 1
         && t.census.members.length() >= 1
         && match t.lan_threshold {
-          IpmiLanBadPasswordThresholdRead { channel: _, served: _ } => true
+          extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead { channel: _, served: _ } => true
           _ => false
         }
         && match t.account_service {
-          RedfishAccountServiceLockoutPropertiesRead { served: _ } => true
+          extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => true
           _ => false
         }
         && match t.redfish_census {
-          BmcRedfishCensusServed { accounts: a } => a.length() == 1
+          gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: a } => a.length() == 1
           _ => false
         }
         && match t.break_glass {
-          BreakGlassUnmaterializable { detail: _ } => true
+          gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: _ } => true
           _ => false
         }
   }
@@ -109,7 +88,7 @@ test fn the_assembled_transport_decodes_each_field_from_its_committed_bytes() ->
 
 test fn a_lan_capture_without_a_threshold_line_assembles_not_available_not_a_fabricated_read() -> Bool {
   let c = faithful_captures()
-  let bare = BmcAccountStateCaptures {
+  let bare = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: c.census_answer,
     redfish_accounts_answer: c.redfish_accounts_answer, redfish_surface_answer: c.redfish_surface_answer,
@@ -117,9 +96,9 @@ test fn a_lan_capture_without_a_threshold_line_assembles_not_available_not_a_fab
     lan_config_answer: committed("ipmi-get-lan-config", "Set In Progress         : Set Complete\nAuth Type Support       : MD5\n"),
   }
   match assembled(captures: bare) {
-    CapturedTransportUndecodable { cause: _ } => false
-    CapturedTransportAssembled { transport: t } => match t.lan_threshold {
-      IpmiLanBadPasswordThresholdNotAvailable { channel: _ } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.lan_threshold {
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdNotAvailable { channel: _ } => true
       _ => false
     }
   }
@@ -127,7 +106,7 @@ test fn a_lan_capture_without_a_threshold_line_assembles_not_available_not_a_fab
 
 test fn an_authentication_refused_census_read_assembles_managed_accepted_false() -> Bool {
   let c = faithful_captures()
-  let refused = BmcAccountStateCaptures {
+  let refused = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: committed("ipmi-user-list", "Error (0): RAKP 2 HMAC is invalid"),
     redfish_accounts_answer: c.redfish_accounts_answer,
@@ -135,15 +114,15 @@ test fn an_authentication_refused_census_read_assembles_managed_accepted_false()
     lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: refused) {
-    CapturedTransportUndecodable { cause: _ } => false
-    CapturedTransportAssembled { transport: t } =>
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } =>
       !t.managed_accepted && t.census.user_access.length() == 0 && t.census.members.length() >= 1
   }
 }
 
 test fn an_unestablished_session_census_read_refuses_never_a_defaulted_managed_rejection() -> Bool {
   let c = faithful_captures()
-  let down = BmcAccountStateCaptures {
+  let down = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: committed("ipmi-user-list", "Error: Unable to establish IPMI v2 / RMCP+ session"),
     redfish_accounts_answer: c.redfish_accounts_answer,
@@ -151,14 +130,14 @@ test fn an_unestablished_session_census_read_refuses_never_a_defaulted_managed_r
     lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: down) {
-    CapturedTransportUndecodable { cause: UserAccessRowsUndecodable { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
 }
 
 test fn an_empty_census_answer_refuses_never_a_defaulted_managed_acceptance() -> Bool {
   let c = faithful_captures()
-  let empty = BmcAccountStateCaptures {
+  let empty = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: committed("ipmi-user-list", "   "),
     redfish_accounts_answer: c.redfish_accounts_answer,
@@ -166,14 +145,14 @@ test fn an_empty_census_answer_refuses_never_a_defaulted_managed_acceptance() ->
     lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: empty) {
-    CapturedTransportUndecodable { cause: UserAccessRowsUndecodable { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
 }
 
 test fn a_served_redfish_with_an_unreadable_accounts_body_refuses_never_a_fabricated_census() -> Bool {
   let c = faithful_captures()
-  let broken = BmcAccountStateCaptures {
+  let broken = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: c.census_answer,
     redfish_accounts_answer: committed("redfish-accounts", "500 Internal Server Error"),
@@ -181,31 +160,31 @@ test fn a_served_redfish_with_an_unreadable_accounts_body_refuses_never_a_fabric
     lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: broken) {
-    CapturedTransportUndecodable { cause: AccountsCollectionUndecodableWhileServed { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.AccountsCollectionUndecodableWhileServed { detail: _ } } => true
     _ => false
   }
 }
 
 test fn a_census_entry_the_collection_does_not_list_refuses() -> Bool {
   let c = faithful_captures()
-  let stranger = BmcRedfishCensusServed { accounts: [BmcRedfishAccountCensusEntry { name: "intruder", enabled: true, is_managed_account: true }] }
-  let broken = BmcAccountStateCaptures {
+  let stranger = gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: [gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry { name: "intruder", enabled: true, is_managed_account: true }] }
+  let broken = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: stranger,
     census_answer: c.census_answer,
     redfish_accounts_answer: c.redfish_accounts_answer, redfish_surface_answer: c.redfish_surface_answer,
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: broken) {
-    CapturedTransportUndecodable { cause: CensusNamesDisagreeWithCollection { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.CensusNamesDisagreeWithCollection { detail: _ } } => true
     _ => false
   }
 }
 
 test fn no_break_glass_answer_assembles_unmaterializable_never_a_substituted_reference() -> Bool {
   match assembled(captures: faithful_captures()) {
-    CapturedTransportUndecodable { cause: _ } => false
-    CapturedTransportAssembled { transport: t } => match t.break_glass {
-      BreakGlassUnmaterializable { detail: _ } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: _ } => true
       _ => false
     }
   }
@@ -213,21 +192,21 @@ test fn no_break_glass_answer_assembles_unmaterializable_never_a_substituted_ref
 
 test fn a_malformed_getaccess_table_refuses_user_access_rows_never_a_defaulted_census() -> Bool {
   let c = faithful_captures()
-  let broken = BmcAccountStateCaptures {
+  let broken = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: committed("ipmi-get-user-access", "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   admin            false   false      false      SUPERVISOR\n"),
     redfish_accounts_answer: c.redfish_accounts_answer, redfish_surface_answer: c.redfish_surface_answer,
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: broken) {
-    CapturedTransportUndecodable { cause: UserAccessRowsUndecodable { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
 }
 
 test fn a_served_census_over_a_non_redfish_surface_refuses_never_an_unfounded_census() -> Bool {
   let c = faithful_captures()
-  let broken = BmcAccountStateCaptures {
+  let broken = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: c.census_answer,
     redfish_accounts_answer: c.redfish_accounts_answer,
@@ -235,14 +214,14 @@ test fn a_served_census_over_a_non_redfish_surface_refuses_never_an_unfounded_ce
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: broken) {
-    CapturedTransportUndecodable { cause: ServedCensusClaimedWithoutSurface { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.ServedCensusClaimedWithoutSurface { detail: _ } } => true
     _ => false
   }
 }
 
 test fn a_garbage_census_read_refuses_never_an_accepted_guess() -> Bool {
   let c = faithful_captures()
-  let broken = BmcAccountStateCaptures {
+  let broken = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: committed("ipmi-user-list", "check-password: ok token invoked lookup successful"),
     redfish_accounts_answer: c.redfish_accounts_answer,
@@ -250,14 +229,14 @@ test fn a_garbage_census_read_refuses_never_an_accepted_guess() -> Bool {
     lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: broken) {
-    CapturedTransportUndecodable { cause: UserAccessRowsUndecodable { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
 }
 
 test fn a_plaintext_service_root_body_refuses_never_an_unfounded_surface() -> Bool {
   let c = faithful_captures()
-  let broken = BmcAccountStateCaptures {
+  let broken = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
     census_answer: c.census_answer,
     redfish_accounts_answer: c.redfish_accounts_answer,
@@ -265,20 +244,20 @@ test fn a_plaintext_service_root_body_refuses_never_an_unfounded_surface() -> Bo
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
   match assembled(captures: broken) {
-    CapturedTransportUndecodable { cause: RedfishSurfaceUndecodable { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.RedfishSurfaceUndecodable { detail: _ } } => true
     _ => false
   }
 }
 
 test fn the_service_root_is_decoded_structurally_not_by_keyword() -> Bool {
-  match redfish_service_root_verdict_from_body(body: surface_capture) {
-    ServiceRootServed =>
-      match redfish_service_root_verdict_from_body(body: "{\"error\":{\"code\":\"Base.1.19.GeneralError\",\"message\":\"Redfish service disabled\"}}") {
-        ServiceRootNotServed { detail: _ } =>
-          match redfish_service_root_verdict_from_body(body: "<!DOCTYPE html><html><body>404 Not Found</body></html>") {
-            ServiceRootUnrecognized { detail: _ } =>
-              match redfish_service_root_verdict_from_body(body: "{\"error\":{\"code\":\"A\"},\"error\":{\"code\":\"B\"}}") {
-                ServiceRootUnrecognized { detail: _ } => true
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_service_root_verdict_from_body(body: surface_capture) {
+    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootServed =>
+      match gunbc.machine_intake.bmc_account_state_parsers.redfish_service_root_verdict_from_body(body: "{\"error\":{\"code\":\"Base.1.19.GeneralError\",\"message\":\"Redfish service disabled\"}}") {
+        gunbc.machine_intake.bmc_account_state_parsers.ServiceRootNotServed { detail: _ } =>
+          match gunbc.machine_intake.bmc_account_state_parsers.redfish_service_root_verdict_from_body(body: "<!DOCTYPE html><html><body>404 Not Found</body></html>") {
+            gunbc.machine_intake.bmc_account_state_parsers.ServiceRootUnrecognized { detail: _ } =>
+              match gunbc.machine_intake.bmc_account_state_parsers.redfish_service_root_verdict_from_body(body: "{\"error\":{\"code\":\"A\"},\"error\":{\"code\":\"B\"}}") {
+                gunbc.machine_intake.bmc_account_state_parsers.ServiceRootUnrecognized { detail: _ } => true
                 _ => false
               }
             _ => false

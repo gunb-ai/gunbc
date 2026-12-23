@@ -1,148 +1,120 @@
 module v2.test.claim.native_route_member_termination
 
-import v2.workflow.native_route_member_termination {
-  native_route_member_termination,
-  native_route_termination_under_qualification,
-}
-import gunbc.target_invocation {
-  InvocationTermination,
-  InvocationObservationHeld, InvocationObservationDidNotHold,
-  InvocationSubjectUnreached, InvocationRefused,
-}
-import v2.compiler.native_test_vocabulary { NativeRouteMemberRow, NativeRouteTestIdentity }
-import v2.compiler.native_test_vocabulary {
-  NativeTestVerdict, NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther,
-  NativeTestStagePrepare, NativeTestStageEval,
-  native_test_refused_located,
-}
-import v2.std.diagnostic { Locus, Textual, WholeFile }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool, List }
-import std.optional { optional_absent }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn identity_of(module: String, declaration: String) -> NativeRouteTestIdentity {
-  NativeRouteTestIdentity { module: module, declaration: declaration }
+fn identity_of(module: String, declaration: String) -> v2.compiler.native_test_vocabulary.NativeRouteTestIdentity {
+  v2.compiler.native_test_vocabulary.NativeRouteTestIdentity { module: module, declaration: declaration }
 }
 
-fn row_with(module: String, declaration: String, verdict: NativeTestVerdict) -> NativeRouteMemberRow {
-  NativeRouteMemberRow { identity: identity_of(module: module, declaration: declaration), verdict: verdict, module_frontier: optional_absent() }
+fn row_with(module: String, declaration: String, verdict: v2.compiler.native_test_vocabulary.NativeTestVerdict) -> v2.compiler.native_test_vocabulary.NativeRouteMemberRow {
+  v2.compiler.native_test_vocabulary.NativeRouteMemberRow { identity: identity_of(module: module, declaration: declaration), verdict: verdict, module_frontier: std.optional.optional_absent() }
 }
 
-fn refused_at_prepare() -> NativeTestVerdict {
-  native_test_refused_located(
-    stage: NativeTestStagePrepare {},
+fn refused_at_prepare() -> v2.compiler.native_test_vocabulary.NativeTestVerdict {
+  v2.compiler.native_test_vocabulary.native_test_refused_located(
+    stage: v2.compiler.native_test_vocabulary.NativeTestStagePrepare {},
     reason: ^resolve_ambiguous_on_global_bare,
-    at: Textual { file: "src/v2/test/algebra_laws/field_patch_monoid.dag", extent: WholeFile {} }
+    at: v2.std.diagnostic.Textual { file: "src/v2/test/algebra_laws/field_patch_monoid.dag", extent: v2.std.diagnostic.WholeFile {} }
   )
 }
 
-fn refused_at_eval() -> NativeTestVerdict {
-  native_test_refused_located(
-    stage: NativeTestStageEval {},
+fn refused_at_eval() -> v2.compiler.native_test_vocabulary.NativeTestVerdict {
+  v2.compiler.native_test_vocabulary.native_test_refused_located(
+    stage: v2.compiler.native_test_vocabulary.NativeTestStageEval {},
     reason: ^native_test_entry_declaration_not_found,
-    at: Textual { file: "src/v2/test/parse/expression_bodied_fn_decl_parse_test.dag", extent: WholeFile {} }
+    at: v2.std.diagnostic.Textual { file: "src/v2/test/parse/expression_bodied_fn_decl_parse_test.dag", extent: v2.std.diagnostic.WholeFile {} }
   )
-}
-
-fn termination_name(t: InvocationTermination) -> String {
-  match t {
-    InvocationObservationHeld => "held"
-    InvocationObservationDidNotHold => "did_not_hold"
-    InvocationSubjectUnreached => "subject_unreached"
-    InvocationRefused => "refused"
-  }
 }
 
 test fn a_wholly_refused_population_is_subject_unreached() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
     row_with(module: "v2.test.claim.parse", declaration: "a", verdict: refused_at_prepare()),
     row_with(module: "v2.test.claim.parse", declaration: "b", verdict: refused_at_eval()),
   ], universe: 2, file_refusals: 0)) == "subject_unreached"
 }
 
 test fn an_empty_selection_is_unreached_not_held() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [], universe: 0, file_refusals: 0)) == "subject_unreached"
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [], universe: 0, file_refusals: 0)) == "subject_unreached"
 }
 
 test fn a_wholly_passing_population_is_held() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
-    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: NativeTestPassed {}),
-    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: NativeTestPassed {}),
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
+    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: v2.compiler.native_test_vocabulary.NativeTestPassed {}),
+    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: v2.compiler.native_test_vocabulary.NativeTestPassed {}),
   ], universe: 2, file_refusals: 0)) == "held"
 }
 
 test fn one_returned_false_makes_the_selection_not_hold() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
-    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: NativeTestPassed {}),
-    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: NativeTestReturnedFalse {}),
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
+    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: v2.compiler.native_test_vocabulary.NativeTestPassed {}),
+    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: v2.compiler.native_test_vocabulary.NativeTestReturnedFalse {}),
   ], universe: 2, file_refusals: 0)) == "did_not_hold"
 }
 
 test fn a_definite_failure_outranks_an_unobserved_sibling() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
     row_with(module: "v2.test.claim.parse", declaration: "a", verdict: refused_at_prepare()),
-    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: NativeTestReturnedFalse {}),
+    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: v2.compiler.native_test_vocabulary.NativeTestReturnedFalse {}),
   ], universe: 2, file_refusals: 0)) == "did_not_hold"
 }
 
 test fn one_unobserved_member_stops_a_passing_population_holding() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
-    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: NativeTestPassed {}),
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
+    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: v2.compiler.native_test_vocabulary.NativeTestPassed {}),
     row_with(module: "v2.test.claim.parse", declaration: "b", verdict: refused_at_prepare()),
   ], universe: 2, file_refusals: 0)) == "subject_unreached"
 }
 
 test fn returned_other_is_a_failure_rather_than_an_absence() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
-    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: NativeTestReturnedOther {}),
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
+    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: v2.compiler.native_test_vocabulary.NativeTestReturnedOther {}),
   ], universe: 1, file_refusals: 0)) == "did_not_hold"
 }
 
 test fn an_omitted_identity_stops_a_passing_population_holding() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
-    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: NativeTestPassed {}),
-    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: NativeTestPassed {}),
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
+    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: v2.compiler.native_test_vocabulary.NativeTestPassed {}),
+    row_with(module: "v2.test.claim.parse", declaration: "b", verdict: v2.compiler.native_test_vocabulary.NativeTestPassed {}),
   ], universe: 3, file_refusals: 0)) == "subject_unreached"
 }
 
 test fn a_file_refusal_stops_a_matching_population_holding() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
-    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: NativeTestPassed {}),
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
+    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: v2.compiler.native_test_vocabulary.NativeTestPassed {}),
   ], universe: 1, file_refusals: 259)) == "subject_unreached"
 }
 
 test fn a_definite_failure_outranks_an_incomplete_population() -> Bool {
-  termination_name(t: native_route_member_termination(rows: [
-    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: NativeTestReturnedFalse {}),
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_member_termination(rows: [
+    row_with(module: "v2.test.claim.parse", declaration: "a", verdict: v2.compiler.native_test_vocabulary.NativeTestReturnedFalse {}),
   ], universe: 9, file_refusals: 7)) == "did_not_hold"
 }
 
 test fn a_refused_qualification_cannot_yield_a_pass() -> Bool {
-  termination_name(t: native_route_termination_under_qualification(
-    members: InvocationObservationHeld {},
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_termination_under_qualification(
+    members: gunbc.invocation_termination.InvocationObservationHeld {},
     lane_qualified: false
   )) == "subject_unreached"
 }
 
 test fn a_qualified_route_passes_the_member_standing_through() -> Bool {
-  termination_name(t: native_route_termination_under_qualification(
-    members: InvocationObservationHeld {},
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_termination_under_qualification(
+    members: gunbc.invocation_termination.InvocationObservationHeld {},
     lane_qualified: true
   )) == "held"
 }
 
 test fn a_refused_qualification_does_not_demote_a_definite_failure() -> Bool {
-  termination_name(t: native_route_termination_under_qualification(
-    members: InvocationObservationDidNotHold {},
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_termination_under_qualification(
+    members: gunbc.invocation_termination.InvocationObservationDidNotHold {},
     lane_qualified: false
   )) == "did_not_hold"
 }
 
 test fn a_refused_qualification_does_not_invent_a_failure() -> Bool {
-  termination_name(t: native_route_termination_under_qualification(
-    members: InvocationSubjectUnreached {},
+  gunbc.invocation_termination.invocation_termination_word(t: v2.workflow.native_route_member_termination.native_route_termination_under_qualification(
+    members: gunbc.invocation_termination.InvocationSubjectUnreached {},
     lane_qualified: false
   )) == "subject_unreached"
 }

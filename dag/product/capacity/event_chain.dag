@@ -1,17 +1,14 @@
 module product.capacity.event_chain
 
-import std.types { String, Bool, Int, NonEmptyStr, List, Map, EpochSecs, brand }
-import std.nat { Nat }
-import std.algebra { empty_map, map_insert, map_lookup, map_contains_key, list_push }
 
-type PartitionId = NonEmptyStr where brand("PartitionId")
-type EventId = NonEmptyStr where brand("EventId")
+type PartitionId = std.types.NonEmptyStr where brand("PartitionId")
+type EventId = std.types.NonEmptyStr where brand("EventId")
 
 type ChainEvent<P> {
   partition: PartitionId
   parent: EventId?
-  recorded_at: EpochSecs
-  actor: NonEmptyStr
+  recorded_at: std.types.EpochSecs
+  actor: std.types.NonEmptyStr
   payload: P
 }
 
@@ -43,10 +40,10 @@ fn event_parent_expectation<P>(e: ChainEvent<P>) -> HeadExpectation {
 }
 
 type AppendDecision
-  = AppendAdmitted { new_head: EventId, generation: Nat }
+  = AppendAdmitted { new_head: EventId, generation: std.nat.Nat }
   | AppendStale { expected: HeadExpectation, observed: HeadExpectation }
 
-fn decide_append(expected: HeadExpectation, observed: HeadExpectation, new_head: EventId, generation_before: Nat) -> AppendDecision {
+fn decide_append(expected: HeadExpectation, observed: HeadExpectation, new_head: EventId, generation_before: std.nat.Nat) -> AppendDecision {
   if head_expectation_eq(a: expected, b: observed) {
     AppendAdmitted { new_head: new_head, generation: generation_before + 1 }
   } else {
@@ -54,37 +51,54 @@ fn decide_append(expected: HeadExpectation, observed: HeadExpectation, new_head:
   }
 }
 
-fn chain_envelope_index<P>(envs: List<ChainEnvelope<P>>) -> Map<String, ChainEnvelope<P>> {
-  fold(envs, init: empty_map(), f: (index, e) =>
-    if map_contains_key(m: index, key: e.id as String) { index } else { map_insert(m: index, key: e.id as String, value: e) })
+fn chain_envelope_index<P>(envs: std.types.List<ChainEnvelope<P>>) -> std.types.Map<String, ChainEnvelope<P>> {
+  fold(envs, init: std.algebra.empty_map(), f: (index, e) =>
+    if std.algebra.map_contains_key(m: index, key: e.id as String) { index } else { std.algebra.map_insert(m: index, key: e.id as String, value: e) })
 }
 
 type ChainWalk<P>
-  = ChainWalked { oldest_first: List<ChainEnvelope<P>> }
-  | ChainIncomplete { missing: EventId, newest_first_so_far: List<ChainEnvelope<P>> }
+  = ChainWalked { oldest_first: std.types.List<ChainEnvelope<P>> }
+  | ChainIncomplete { missing: EventId, newest_first_so_far: std.types.List<ChainEnvelope<P>> }
   | ChainBudgetExhausted { at: EventId }
 
-fn chain_walk_from<P>(index: Map<String, ChainEnvelope<P>>, current: HeadExpectation, newest_first: List<ChainEnvelope<P>>, steps: Nat, budget: Nat) -> ChainWalk<P> {
+fn chain_walk_from<P>(index: std.types.Map<String, ChainEnvelope<P>>, current: HeadExpectation, base: EventId?, newest_first: std.types.List<ChainEnvelope<P>>, steps: std.nat.Nat, budget: std.nat.Nat) -> ChainWalk<P> {
   match current {
-    HeadAbsent => ChainWalked { oldest_first: reverse(newest_first) }
+    HeadAbsent =>
+      match base {
+        Absent => ChainWalked { oldest_first: reverse(newest_first) }
+        Present { value: b } => ChainIncomplete { missing: b, newest_first_so_far: newest_first }
+      }
     HeadAt { id: h } =>
-      if steps >= budget {
+      if chain_walk_reached_base(at: h, base: base) {
+        ChainWalked { oldest_first: reverse(newest_first) }
+      } else if steps >= budget {
         ChainBudgetExhausted { at: h }
       } else {
-        match map_lookup(m: index, key: h as String) {
+        match std.algebra.map_lookup(m: index, key: h as String) {
           Absent => ChainIncomplete { missing: h, newest_first_so_far: newest_first }
           Present { value: env } =>
-            chain_walk_from(index: index, current: event_parent_expectation(e: env.event), newest_first: list_push(xs: newest_first, item: env), steps: steps + 1, budget: budget)
+            chain_walk_from(index: index, current: event_parent_expectation(e: env.event), base: base, newest_first: std.algebra.list_push(xs: newest_first, item: env), steps: steps + 1, budget: budget)
         }
       }
   }
 }
 
-fn chain_from_head<P>(envs: List<ChainEnvelope<P>>, head: HeadExpectation, budget: Nat) -> ChainWalk<P> {
-  chain_walk_from(index: chain_envelope_index(envs: envs), current: head, newest_first: [], steps: 0, budget: budget)
+fn chain_walk_reached_base(at: EventId, base: EventId?) -> Bool {
+  match base {
+    Absent => false
+    Present { value: b } => (b as String) == (at as String)
+  }
 }
 
-fn chain_generation<P>(walk: ChainWalk<P>) -> Nat? {
+fn chain_from_head<P>(envs: std.types.List<ChainEnvelope<P>>, head: HeadExpectation, budget: std.nat.Nat) -> ChainWalk<P> {
+  chain_from_head_over_base(envs: envs, head: head, base: none, budget: budget)
+}
+
+fn chain_from_head_over_base<P>(envs: std.types.List<ChainEnvelope<P>>, head: HeadExpectation, base: EventId?, budget: std.nat.Nat) -> ChainWalk<P> {
+  chain_walk_from(index: chain_envelope_index(envs: envs), current: head, base: base, newest_first: [], steps: 0, budget: budget)
+}
+
+fn chain_generation<P>(walk: ChainWalk<P>) -> std.nat.Nat? {
   match walk {
     ChainWalked { oldest_first: xs } => Present { value: length(xs) }
     ChainIncomplete { missing: _, newest_first_so_far: _ } => none

@@ -1,41 +1,21 @@
 module test.claim.source_annotation_attachment_witness
 
-import std.types { Bool, Int, List, SourceSpan, String }
-import std.occurrence_identity { OccurrenceId }
-import std.source_annotation {
-  AnnotationGap,
-  AnnotationPlacement,
-  AnnotationRegion,
-  AnnotationScope,
-  ErasedSourceRegion,
-  FileScope,
-  KeyedAnnotationRow,
-  LeadingAfterLineIndent,
-  NormalizedAnnotationCapture,
-  OccurrenceScope,
-  SourceAnnotationDebt,
-  SourceAnnotationGraph,
-  TrailingAfterSemanticToken,
-  attach_annotations,
-  keyed_annotation_rows_agree,
-  source_annotation_graph_rows
+
+fn span(start: Int, end: Int) -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "probe.dag", start: start, end: end }
 }
 
-fn span(start: Int, end: Int) -> SourceSpan {
-  SourceSpan { file: "probe.dag", start: start, end: end }
+fn occ(n: Int) -> std.source_annotation.AnnotationScope {
+  std.source_annotation.OccurrenceScope { occurrence: std.occurrence_identity.OccurrenceId { value: n } }
 }
 
-fn occ(n: Int) -> AnnotationScope {
-  OccurrenceScope { occurrence: OccurrenceId { value: n } }
+fn region(n: Int, start: Int, end: Int, parent: std.source_annotation.AnnotationScope) -> std.source_annotation.AnnotationRegion {
+  std.source_annotation.AnnotationRegion { scope: occ(n: n), extent: span(start: start, end: end), parent: parent }
 }
 
-fn region(n: Int, start: Int, end: Int, parent: AnnotationScope) -> AnnotationRegion {
-  AnnotationRegion { scope: occ(n: n), extent: span(start: start, end: end), parent: parent }
-}
-
-fn regions() -> List<AnnotationRegion> {
+fn regions() -> std.types.List<std.source_annotation.AnnotationRegion> {
   [
-    region(n: 1, start: 50, end: 900, parent: FileScope),
+    region(n: 1, start: 50, end: 900, parent: std.source_annotation.FileScope),
     region(n: 7, start: 100, end: 400, parent: occ(n: 1)),
     region(n: 8, start: 130, end: 400, parent: occ(n: 7)),
     region(n: 11, start: 140, end: 160, parent: occ(n: 8)),
@@ -47,8 +27,8 @@ fn regions() -> List<AnnotationRegion> {
   ]
 }
 
-fn capture(text: String, start: Int, end: Int, placement: AnnotationPlacement, after_blank: Bool, after_annotation: Bool) -> NormalizedAnnotationCapture {
-  NormalizedAnnotationCapture {
+fn capture(text: String, start: Int, end: Int, placement: std.source_annotation.AnnotationPlacement, after_blank: Bool, after_annotation: Bool) -> std.source_annotation.NormalizedAnnotationCapture {
+  std.source_annotation.NormalizedAnnotationCapture {
     text: text,
     origin: span(start: start, end: end),
     placement: placement,
@@ -57,22 +37,22 @@ fn capture(text: String, start: Int, end: Int, placement: AnnotationPlacement, a
   }
 }
 
-fn leading(text: String, start: Int, end: Int) -> NormalizedAnnotationCapture {
-  capture(text: text, start: start, end: end, placement: LeadingAfterLineIndent, after_blank: true, after_annotation: false)
+fn leading(text: String, start: Int, end: Int) -> std.source_annotation.NormalizedAnnotationCapture {
+  capture(text: text, start: start, end: end, placement: std.source_annotation.LeadingAfterLineIndent, after_blank: true, after_annotation: false)
 }
 
-fn gap(scope: AnnotationScope, before: AnnotationScope?, after: AnnotationScope?) -> AnnotationGap {
-  AnnotationGap { scope: scope, before: before, after: after }
+fn gap(scope: std.source_annotation.AnnotationScope, before: std.source_annotation.AnnotationScope?, after: std.source_annotation.AnnotationScope?) -> std.source_annotation.AnnotationGap {
+  std.source_annotation.AnnotationGap { scope: scope, before: before, after: after }
 }
 
-fn gap_of(c: NormalizedAnnotationCapture, rs: List<AnnotationRegion>) -> AnnotationGap? {
-  match source_annotation_graph_rows(graph: attach_annotations(captures: [c], regions: rs)) |> first {
+fn gap_of(c: std.source_annotation.NormalizedAnnotationCapture, rs: std.types.List<std.source_annotation.AnnotationRegion>) -> std.source_annotation.AnnotationGap? {
+  match std.source_annotation.source_annotation_graph_rows(graph: std.source_annotation.attach_annotations(captures: [c], regions: rs)) |> first {
     Present { value: row } => Present { value: row.gap }
     Absent => none
   }
 }
 
-fn lands(c: NormalizedAnnotationCapture, expected: AnnotationGap) -> Bool {
+fn lands(c: std.source_annotation.NormalizedAnnotationCapture, expected: std.source_annotation.AnnotationGap) -> Bool {
   match gap_of(c: c, rs: regions()) {
     Present { value: g } => g == expected
     Absent => false
@@ -88,7 +68,7 @@ test fn w_a_comment_inside_a_body_lands_between_its_statements() -> Bool {
 }
 
 test fn w_without_the_containing_body_the_same_comment_would_land_on_g() -> Bool {
-  let outer_only = [region(n: 1, start: 50, end: 900, parent: FileScope), region(n: 9, start: 500, end: 700, parent: occ(n: 1))]
+  let outer_only = [region(n: 1, start: 50, end: 900, parent: std.source_annotation.FileScope), region(n: 9, start: 500, end: 700, parent: occ(n: 1))]
   match gap_of(c: leading(text: "inside f", start: 200, end: 220), rs: outer_only) {
     Present { value: g } => g == gap(scope: occ(n: 1), before: none, after: Present { value: occ(n: 9) })
     Absent => false
@@ -101,7 +81,7 @@ test fn w_a_comment_between_arguments_lands_between_them_in_the_call() -> Bool {
 
 test fn w_a_trailing_comment_lands_after_the_code_it_follows() -> Bool {
   lands(
-    c: capture(text: "trailing", start: 160, end: 175, placement: TrailingAfterSemanticToken, after_blank: false, after_annotation: false),
+    c: capture(text: "trailing", start: 160, end: 175, placement: std.source_annotation.TrailingAfterSemanticToken, after_blank: false, after_annotation: false),
     expected: gap(scope: occ(n: 8), before: Present { value: occ(n: 11) }, after: Present { value: occ(n: 13) })
   )
 }
@@ -111,18 +91,18 @@ test fn w_a_comment_before_a_closing_brace_has_no_following_neighbour() -> Bool 
 }
 
 test fn w_a_comment_above_the_module_header_lands_in_file_scope() -> Bool {
-  lands(c: leading(text: "banner", start: 0, end: 20), expected: gap(scope: FileScope, before: none, after: Present { value: occ(n: 1) }))
+  lands(c: leading(text: "banner", start: 0, end: 20), expected: gap(scope: std.source_annotation.FileScope, before: none, after: Present { value: occ(n: 1) }))
 }
 
 test fn w_a_comment_after_the_module_lands_in_file_scope() -> Bool {
-  lands(c: leading(text: "epilogue", start: 950, end: 960), expected: gap(scope: FileScope, before: Present { value: occ(n: 1) }, after: none))
+  lands(c: leading(text: "epilogue", start: 950, end: 960), expected: gap(scope: std.source_annotation.FileScope, before: Present { value: occ(n: 1) }, after: none))
 }
 
 test fn w_a_comment_inside_an_erased_region_lands_in_it() -> Bool {
-  let paren = ErasedSourceRegion { extent: span(start: 305, end: 320) }
+  let paren = std.source_annotation.ErasedSourceRegion { extent: span(start: 305, end: 320) }
   let rs = [
-    region(n: 1, start: 50, end: 900, parent: FileScope),
-    AnnotationRegion { scope: paren, extent: span(start: 305, end: 320), parent: occ(n: 1) },
+    region(n: 1, start: 50, end: 900, parent: std.source_annotation.FileScope),
+    std.source_annotation.AnnotationRegion { scope: paren, extent: span(start: 305, end: 320), parent: occ(n: 1) },
     region(n: 14, start: 310, end: 315, parent: paren),
   ]
   match gap_of(c: leading(text: "in parens", start: 306, end: 309), rs: rs) {
@@ -132,32 +112,32 @@ test fn w_a_comment_inside_an_erased_region_lands_in_it() -> Bool {
 }
 
 test fn w_adjacent_lines_in_one_gap_merge_into_one_block() -> Bool {
-  let graph = attach_annotations(
-    captures: [leading(text: "one", start: 60, end: 65), capture(text: "two", start: 66, end: 71, placement: LeadingAfterLineIndent, after_blank: false, after_annotation: true)],
+  let graph = std.source_annotation.attach_annotations(
+    captures: [leading(text: "one", start: 60, end: 65), capture(text: "two", start: 66, end: 71, placement: std.source_annotation.LeadingAfterLineIndent, after_blank: false, after_annotation: true)],
     regions: regions()
   )
-  match source_annotation_graph_rows(graph: graph) |> first {
-    Present { value: row } => (source_annotation_graph_rows(graph: graph) |> count) == 1 && row.text == "one\ntwo"
+  match std.source_annotation.source_annotation_graph_rows(graph: graph) |> first {
+    Present { value: row } => (std.source_annotation.source_annotation_graph_rows(graph: graph) |> count) == 1 && row.text == "one\ntwo"
     Absent => false
   }
 }
 
 test fn w_a_blank_line_splits_one_gap_into_two_blocks() -> Bool {
-  let graph = attach_annotations(
+  let graph = std.source_annotation.attach_annotations(
     captures: [leading(text: "one", start: 60, end: 65), leading(text: "two", start: 70, end: 75)],
     regions: regions()
   )
-  (source_annotation_graph_rows(graph: graph) |> count) == 2
+  (std.source_annotation.source_annotation_graph_rows(graph: graph) |> count) == 2
 }
 
-fn supplied(scope: AnnotationScope) -> Bool {
+fn supplied(scope: std.source_annotation.AnnotationScope) -> Bool {
   match scope {
-    FileScope => true
+    std.source_annotation.FileScope => true
     _ => regions() |> any(r => r.scope == scope)
   }
 }
 
-fn supplied_optional(scope: AnnotationScope?) -> Bool {
+fn supplied_optional(scope: std.source_annotation.AnnotationScope?) -> Bool {
   match scope {
     Present { value: s } => supplied(scope: s)
     Absent => true
@@ -165,7 +145,7 @@ fn supplied_optional(scope: AnnotationScope?) -> Bool {
 }
 
 test fn w_attachment_refers_to_supplied_regions_and_mints_none() -> Bool {
-  let graph = attach_annotations(
+  let graph = std.source_annotation.attach_annotations(
     captures: [
       leading(text: "banner", start: 0, end: 20),
       leading(text: "about f", start: 80, end: 95),
@@ -175,24 +155,24 @@ test fn w_attachment_refers_to_supplied_regions_and_mints_none() -> Bool {
     ],
     regions: regions()
   )
-  let rows = source_annotation_graph_rows(graph: graph)
+  let rows = std.source_annotation.source_annotation_graph_rows(graph: graph)
   (rows |> count) == 5
     && (rows |> all(row => supplied(scope: row.gap.scope) && supplied_optional(scope: row.gap.before) && supplied_optional(scope: row.gap.after)))
 }
 
 test fn w_no_captures_yields_an_empty_graph() -> Bool {
-  (source_annotation_graph_rows(graph: attach_annotations(captures: [], regions: regions())) |> count) == 0
+  (std.source_annotation.source_annotation_graph_rows(graph: std.source_annotation.attach_annotations(captures: [], regions: regions())) |> count) == 0
 }
 
-fn keyed(scope: String, before: String?, after: String?, text: String) -> KeyedAnnotationRow {
-  KeyedAnnotationRow { scope_key: scope, before_key: before, after_key: after, text: text }
+fn keyed(scope: String, before: String?, after: String?, text: String) -> std.source_annotation.KeyedAnnotationRow {
+  std.source_annotation.KeyedAnnotationRow { scope_key: scope, before_key: before, after_key: after, text: text }
 }
 
 test fn w_keyed_rows_agree_only_on_the_same_gap_and_text() -> Bool {
   let left = [keyed(scope: "/0:m/0:f", before: Present { value: "/0:m/0:f/0:a" }, after: none, text: "x")]
   let same = [keyed(scope: "/0:m/0:f", before: Present { value: "/0:m/0:f/0:a" }, after: none, text: "x")]
   let other_neighbour = [keyed(scope: "/0:m/0:f", before: Present { value: "/0:m/0:f/0:b" }, after: none, text: "x")]
-  keyed_annotation_rows_agree(left: left, right: same)
-    && !keyed_annotation_rows_agree(left: left, right: other_neighbour)
-    && !keyed_annotation_rows_agree(left: left, right: [])
+  std.source_annotation.keyed_annotation_rows_agree(left: left, right: same)
+    && !std.source_annotation.keyed_annotation_rows_agree(left: left, right: other_neighbour)
+    && !std.source_annotation.keyed_annotation_rows_agree(left: left, right: [])
 }

@@ -1,8 +1,5 @@
 module std.operation_argv
 
-import std.types { brand, String, List, Bool }
-import std.algebra { length, list_map, collection_concat_shape, collection_join_shape }
-import std.template { Template }
 
 data operation_argv_expression_residue_note: String = "Materialization binds operation inputs and reads closed string declarations and their string fields. An operation input shadows a declaration with the same name. A call or a field whose value requires general evaluation produces a located ArgvExpressionUnsupported refusal. The executable position requires a literal. The interpreter's service invocation path evaluates argv with its full evaluator."
 
@@ -20,7 +17,7 @@ type OperationInputName = String where brand("OperationInputName")
 
 type OperationInputValue
   = InputText { text: String }
-  | InputTextList { items: List<String> }
+  | InputTextList { items: std.types.List<String> }
 
 type OperationInputBinding {
   name: OperationInputName
@@ -29,12 +26,12 @@ type OperationInputBinding {
 
 type BoundOperationInvocation {
   at: OperationRef
-  bindings: List<OperationInputBinding>
+  bindings: std.types.List<OperationInputBinding>
 }
 
 fn bind_operation_invocation(
   at: OperationRef,
-  bindings: List<OperationInputBinding>
+  bindings: std.types.List<OperationInputBinding>
 ) -> BoundOperationInvocation {
   BoundOperationInvocation {
     at: at,
@@ -71,21 +68,21 @@ fn argv_refusal_cause_grain(cause: ArgvRefusalCause) -> ArgvRefusalGrain {
   }
 }
 
-type ArgvTemplate = Template<OperationInputName>
+type ArgvTemplate = std.template.Template<OperationInputName>
 
 type ArgvMaterialization
-  = ArgvMaterialized { argv: List<String> }
+  = ArgvMaterialized { argv: std.types.List<String> }
   | ArgvMaterializationRefused { at: OperationRef, cause: ArgvRefusalCause }
 
-fn shell_materialize_operation_argv(path: String, service: String, operation: String, binds: List<OperationInputBinding>) -> ArgvMaterialization {
+fn shell_materialize_operation_argv(path: String, service: String, operation: String, binds: std.types.List<OperationInputBinding>) -> ArgvMaterialization {
   shell_materialize_operation_argv(path, service, operation, binds)
 }
 
 type ShellTransportOperationRow {
   at: OperationRef
-  declared_inputs: List<OperationInputName>
-  argv_input_refs: List<OperationInputName>
-  executable_input_refs: List<OperationInputName>
+  declared_inputs: std.types.List<OperationInputName>
+  argv_input_refs: std.types.List<OperationInputName>
+  executable_input_refs: std.types.List<OperationInputName>
 }
 
 fn operation_argv_bind_text(name: String, text: String) -> OperationInputBinding {
@@ -95,7 +92,7 @@ fn operation_argv_bind_text(name: String, text: String) -> OperationInputBinding
   }
 }
 
-fn operation_argv_bind_text_list(name: String, items: List<String>) -> OperationInputBinding {
+fn operation_argv_bind_text_list(name: String, items: std.types.List<String>) -> OperationInputBinding {
   OperationInputBinding {
     name: name as OperationInputName,
     value: InputTextList { items: items }
@@ -135,7 +132,7 @@ fn operation_argv_row_classify(row: ShellTransportOperationRow, m: ArgvMateriali
     ArgvRowMaterialized => ArgvRowMaterialized
     ArgvRowExpressionResidue => ArgvRowExpressionResidue
     ArgvRowExecutablePositionRefused =>
-      if length(xs: row.executable_input_refs) == 0 { ArgvRowExecutableClosedUnevaluated } else { ArgvRowExecutablePositionRefused }
+      if std.algebra.length(xs: row.executable_input_refs) == 0 { ArgvRowExecutableClosedUnevaluated } else { ArgvRowExecutablePositionRefused }
     ArgvRowExecutableClosedUnevaluated => ArgvRowExecutableClosedUnevaluated
     ArgvRowOtherRefusal => ArgvRowOtherRefusal
   }
@@ -167,7 +164,7 @@ fn operation_argv_refusal_label(m: ArgvMaterialization) -> String {
   }
 }
 
-fn operation_argv_tokens_or_refusal_label(m: ArgvMaterialization) -> List<String> {
+fn operation_argv_tokens_or_refusal_label(m: ArgvMaterialization) -> std.types.List<String> {
   match m {
     ArgvMaterialized { argv: a } => a
     ArgvMaterializationRefused { at: _, cause: _ } => [operation_argv_refusal_label(m: m)]
@@ -178,8 +175,8 @@ fn operation_argv_row_binding_for_input(name: OperationInputName) -> OperationIn
   operation_argv_bind_text(name: name as String, text: concat("bound-", name as String))
 }
 
-fn operation_argv_row_bindings(row: ShellTransportOperationRow) -> List<OperationInputBinding> {
-  list_map(
+fn operation_argv_row_bindings(row: ShellTransportOperationRow) -> std.types.List<OperationInputBinding> {
+  std.algebra.list_map(
     xs: row.declared_inputs,
     f: fn(n) { operation_argv_row_binding_for_input(name: n) }
   )

@@ -28,8 +28,6 @@ pub enum TargetProducer {
     EmittedCrateWorkspace,
     /// `gunbc.target_binding` `TypedGraphExclusiveBytesProducer`: the typed-graph exclusive-bytes instrument.
     TypedGraphExclusiveBytes,
-    /// `gunbc.target_binding` `TypedGraphExclusiveBytesFloorSubjectProducer`: the same instrument as the floor reads it.
-    TypedGraphExclusiveBytesFloorSubject,
     /// `gunbc.target_binding` `SelfHostBehavioralEquivalenceProducer`: emitted-versus-interpreted behavioural equivalence.
     SelfHostBehavioralEquivalence,
     /// `gunbc.target_binding` `SelfHostFrontierProducer`: the self-host frontier walk.
@@ -52,6 +50,8 @@ pub enum TargetProducer {
         entry: &'static str,
         function: &'static str,
     },
+    /// `gunbc.target_binding` `DeclaredOperationProducer { row }`: a declared operation row (gunbc.compute.declared_operation_key), realized as RunDeclared on a remote-build serving host; the row word is carried so a second declared row is a registry row, never another variant. No local-provider entry admits a declared row yet, so a request that runs here refuses typed.
+    DeclaredOperation { row: &'static str },
 }
 
 // THE CLAIM ROUTE'S LINE VOCABULARY, rendered from gunbc.target_invocation. The host WRITES
@@ -88,6 +88,7 @@ pub fn claim_route_universe() -> TargetPattern {
     TargetPattern::SubtreeTargets(vec!["test".to_string(), "claim".to_string()])
 }
 
+#[rustfmt::skip]
 pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
     vec![
         (
@@ -124,13 +125,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "typed-graph-exclusive-bytes".to_string(),
             },
             TargetProducer::TypedGraphExclusiveBytes,
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "typed-graph-exclusive-bytes-floor-subject".to_string(),
-            },
-            TargetProducer::TypedGraphExclusiveBytesFloorSubject,
         ),
         (
             Label {
@@ -738,6 +732,15 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             },
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/serving_benchmark_run.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "clippy".to_string(),
+            },
+            TargetProducer::DeclaredOperation {
+                row: "clippy",
             },
         ),
     ]

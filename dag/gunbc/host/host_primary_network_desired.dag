@@ -1,32 +1,37 @@
 module gunbc.host.host_primary_network_desired
 
-import std.types { List }
-import std.nat { Nat }
-import std.optional { Present }
-import std.measure { ByteSize }
-import product.host_identity { HostIdentity }
-import extdeps.network.mac { Eui48Address }
-import extdeps.netplan.netplan { NetplanRenderer }
-import gunbc.host.host_primary_network_observed { OperatorHandNetworkChange, srv1_primary_network_receipt_2026_10_25, srv1_hand_move_to_1g }
 
-type PrimaryAddressing = PrimaryDhcp4 { route_metric: Nat? }
+type PrimaryAddressing = PrimaryDhcp4 { route_metric: std.nat.Nat? }
+
+type PrimaryAttachment
+  = PrimaryOnRecordedLan
+  | PrimaryBehindSiteRouter { site: gunbc.fleet.site_router_site.SiteRouterSite }
 
 type HostPrimaryNetworkDesired {
-  host: HostIdentity
-  nic: Eui48Address
-  renderer: NetplanRenderer
+  host: product.host_identity.HostIdentity
+  nic: extdeps.network.mac.Eui48Address
+  renderer: extdeps.netplan.netplan.NetplanRenderer
   addressing: PrimaryAddressing
-  mtu: ByteSize
-  adopted: OperatorHandNetworkChange
+  mtu: std.measure.ByteSize
+  attachment: PrimaryAttachment
 }
 
 data srv1_primary_network_desired: HostPrimaryNetworkDesired = HostPrimaryNetworkDesired {
-  host: srv1_primary_network_receipt_2026_10_25.host,
-  nic: srv1_primary_network_receipt_2026_10_25.lease.holder,
-  renderer: srv1_primary_network_receipt_2026_10_25.renderer,
-  addressing: PrimaryDhcp4 { route_metric: Present { value: srv1_primary_network_receipt_2026_10_25.lease.route_metric } },
-  mtu: srv1_primary_network_receipt_2026_10_25.mtu,
-  adopted: srv1_hand_move_to_1g,
+  host: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.host,
+  nic: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.lease.holder,
+  renderer: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.renderer,
+  addressing: PrimaryDhcp4 { route_metric: std.optional.Present { value: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.lease.route_metric } },
+  mtu: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.mtu,
+  attachment: PrimaryOnRecordedLan,
 }
 
-data host_primary_network_rows: List<HostPrimaryNetworkDesired> = [srv1_primary_network_desired]
+data dan_primary_network_desired: HostPrimaryNetworkDesired = HostPrimaryNetworkDesired {
+  host: gunbc.host.host_primary_network_observed.dan_primary_network_receipt_2026_12_19.host,
+  nic: gunbc.host.host_primary_network_observed.dan_primary_network_receipt_2026_12_19.lease.holder,
+  renderer: gunbc.host.host_primary_network_observed.dan_primary_network_receipt_2026_12_19.renderer,
+  addressing: PrimaryDhcp4 { route_metric: none },
+  mtu: gunbc.host.host_primary_network_observed.dan_primary_network_receipt_2026_12_19.mtu,
+  attachment: PrimaryBehindSiteRouter { site: gunbc.fleet.site_router_site.site_router_01 },
+}
+
+data host_primary_network_rows: std.types.List<HostPrimaryNetworkDesired> = [srv1_primary_network_desired, dan_primary_network_desired]

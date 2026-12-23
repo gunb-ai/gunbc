@@ -1,22 +1,11 @@
 module gunbc.compute.test_run
 
-import std.types { String, Int, List }
-import std.algebra { trim }
-import extdeps.tools.env { env_absolute_program, env_prefixed_args }
-import extdeps.git { git_temporary_index_env_binding }
-import extdeps.gunbc
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_bool }
-import gunbc.compute.work_provider_local
-import gunbc.compute.test_selection {
-  ClaimCandidate, classify_claim_candidate,
-  WitnessStanding, WitnessPlanned, WitnessDeclined, home_policy_decline_text,
-}
 
 type SnapshotResolution
   = SnapshotResolved { commit: String }
   | SnapshotRefused { step: String, detail: String }
 
-fn test_exec(git: String, workdir: String, args: List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+fn test_exec(git: String, workdir: String, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
   gunbc.compute.work_provider_local.compute_exec(program: git, workdir: workdir, args: args)
 }
 
@@ -24,12 +13,12 @@ type SnapshotPrivateIndex
   = SnapshotIndexReady { directory: String, index: String }
   | SnapshotIndexRefused { step: String, detail: String }
 
-fn snapshot_tool(workdir: String, args: List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
-  gunbc.compute.work_provider_local.compute_exec(program: env_absolute_program().invocation as String, workdir: workdir, args: args)
+fn snapshot_tool(workdir: String, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+  gunbc.compute.work_provider_local.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: workdir, args: args)
 }
 
-fn snapshot_git_in_index(git: String, worktree: String, index: String, args: List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
-  snapshot_tool(workdir: worktree, args: env_prefixed_args(bindings: [git_temporary_index_env_binding(index_path: index)], command_argv: concat([git], args)))
+fn snapshot_git_in_index(git: String, worktree: String, index: String, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+  snapshot_tool(workdir: worktree, args: extdeps.tools.env.env_prefixed_args(bindings: [extdeps.git.git_temporary_index_env_binding(index_path: index)], command_argv: concat([git], args)))
 }
 
 fn snapshot_exec_detail(exit_code: Int, stderr: String) -> String {
@@ -43,15 +32,15 @@ fn snapshot_private_index(git: String, worktree: String) -> SnapshotPrivateIndex
       match test_exec(git: git, workdir: worktree, args: ["rev-parse", "--path-format=absolute", "--git-path", "index"]) {
         gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "git rev-parse --git-path index", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
         gunbc.compute.work_provider_local.ComputeExecOk { stdout: own_index, stderr: _ } =>
-          match snapshot_tool(workdir: worktree, args: ["mktemp", "-d", concat(trim(s: git_dir), "/gunbc-snapshot-index.XXXXXXXX")]) {
+          match snapshot_tool(workdir: worktree, args: ["mktemp", "-d", concat(std.algebra.trim(s: git_dir), "/gunbc-snapshot-index.XXXXXXXX")]) {
             gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "mktemp -d", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
             gunbc.compute.work_provider_local.ComputeExecOk { stdout: made, stderr: _ } => {
-              let directory = trim(s: made)
+              let directory = std.algebra.trim(s: made)
               let index = concat(directory, "/index")
-              match snapshot_tool(workdir: worktree, args: ["cp", "-p", "--", trim(s: own_index), index]) {
+              match snapshot_tool(workdir: worktree, args: ["cp", "-p", "--", std.algebra.trim(s: own_index), index]) {
                 gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
                 gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
-                  match snapshot_tool(workdir: worktree, args: ["test", "-e", trim(s: own_index)]) {
+                  match snapshot_tool(workdir: worktree, args: ["test", "-e", std.algebra.trim(s: own_index)]) {
                     gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
                     gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => {
                       let left = match snapshot_tool(workdir: worktree, args: ["rm", "-rf", "--", directory]) {
@@ -75,10 +64,10 @@ fn snapshot_in_private_index(git: String, worktree: String, index: String) -> Sn
       match snapshot_git_in_index(git: git, worktree: worktree, index: index, args: ["write-tree"]) {
         gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git write-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
         gunbc.compute.work_provider_local.ComputeExecOk { stdout: tree, stderr: _ } =>
-          match test_exec(git: git, workdir: worktree, args: snapshot_commit_tree_args(tree: trim(s: tree), message: "gunbc compute snapshot of the attempt worktree")) {
+          match test_exec(git: git, workdir: worktree, args: snapshot_commit_tree_args(tree: std.algebra.trim(s: tree), message: "gunbc compute snapshot of the attempt worktree")) {
             gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git commit-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
             gunbc.compute.work_provider_local.ComputeExecOk { stdout: commit, stderr: _ } =>
-              if trim(s: commit) == "" { SnapshotRefused { step: "git commit-tree", detail: "printed no commit id" } } else { SnapshotResolved { commit: trim(s: commit) } }
+              if std.algebra.trim(s: commit) == "" { SnapshotRefused { step: "git commit-tree", detail: "printed no commit id" } } else { SnapshotResolved { commit: std.algebra.trim(s: commit) } }
           }
       }
   }
@@ -87,7 +76,7 @@ fn snapshot_in_private_index(git: String, worktree: String, index: String) -> Sn
 data compute_snapshot_author_name: String = "gunbc compute snapshot"
 data compute_snapshot_author_email: String = "snapshot@compute.gunbc.invalid"
 
-fn snapshot_commit_tree_args(tree: String, message: String) -> List<String> {
+fn snapshot_commit_tree_args(tree: String, message: String) -> std.types.List<String> {
   ["-c", join(["user.name=", compute_snapshot_author_name], ""), "-c", join(["user.email=", compute_snapshot_author_email], ""), "commit-tree", tree, "-p", "HEAD", "-m", message]
 }
 
@@ -105,13 +94,13 @@ fn snapshot_worktree(git: String, worktree: String) -> SnapshotResolution {
 }
 
 type TreeListing
-  = TreeListed { paths: List<String> }
+  = TreeListed { paths: std.types.List<String> }
   | TreeListingRefused { detail: String }
 
 fn list_tree(git: String, worktree: String, commit: String) -> TreeListing {
   match test_exec(git: git, workdir: worktree, args: ["ls-tree", "-r", "--name-only", commit]) {
     gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => TreeListingRefused { detail: join(["git ls-tree exited ", to_string(value: exit_code), ": ", stderr], "") }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => TreeListed { paths: filter(stdout.split(sep: "\n"), p => trim(s: p) != "") }
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => TreeListed { paths: filter(stdout.split(sep: "\n"), p => std.algebra.trim(s: p) != "") }
   }
 }
 
@@ -123,24 +112,24 @@ fn show_file(git: String, worktree: String, commit: String, path: String) -> Str
 }
 
 type CandidateReading
-  = CandidatesRead { candidates: List<ClaimCandidate> }
+  = CandidatesRead { candidates: std.types.List<gunbc.compute.test_selection.ClaimCandidate> }
   | CandidateUnreadable { path: String }
 
-fn read_claim_candidates(git: String, worktree: String, commit: String, paths: List<String>) -> CandidateReading {
-  let none_yet: List<ClaimCandidate> = []
+fn read_claim_candidates(git: String, worktree: String, commit: String, paths: std.types.List<String>) -> CandidateReading {
+  let none_yet: std.types.List<gunbc.compute.test_selection.ClaimCandidate> = []
   fold(paths, init: CandidatesRead { candidates: none_yet }, f: (acc, path) => match acc {
     CandidateUnreadable { path: p } => CandidateUnreadable { path: p }
     CandidatesRead { candidates } => match show_file(git: git, worktree: worktree, commit: commit, path: path) {
       Absent => CandidateUnreadable { path: path }
-      Present { value: content } => CandidatesRead { candidates: append(candidates, items: [classify_claim_candidate(path: path, content: content)]) }
+      Present { value: content } => CandidatesRead { candidates: append(candidates, items: [gunbc.compute.test_selection.classify_claim_candidate(path: path, content: content)]) }
     }
   })
 }
 
-fn standing_json(s: WitnessStanding) -> JsonValue {
+fn standing_json(s: gunbc.compute.test_selection.WitnessStanding) -> extdeps.languages.json.emit.JsonValue {
   match s {
-    WitnessPlanned { function } => json_object(members: [json_kv(key: "function", value: json_string(s: function)), json_kv(key: "planned", value: json_bool(b: true))])
-    WitnessDeclined { function, policy } => json_object(members: [json_kv(key: "function", value: json_string(s: function)), json_kv(key: "declined", value: json_string(s: home_policy_decline_text(d: policy)))])
+    gunbc.compute.test_selection.WitnessPlanned { function } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: function)), extdeps.languages.json.emit.json_kv(key: "planned", value: extdeps.languages.json.emit.json_bool(b: true))])
+    gunbc.compute.test_selection.WitnessDeclined { function, policy } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: function)), extdeps.languages.json.emit.json_kv(key: "declined", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.test_selection.home_policy_decline_text(d: policy)))])
   }
 }
 

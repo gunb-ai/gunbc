@@ -1,59 +1,12 @@
 module gunbc.roadmap.roadmap_attempt_metering
 
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptAuditEvents, AttemptDirectoryRoot, AttemptReviewEvents, AttemptWorkerEvents, attempt_state_directory_text, attempt_log_member_text }
-import std.types { Bool, Int, List, NonEmptyStr, String, EpochSecs }
-import std.algebra { trim, length }
-import std.types { path_segment_is_safe }
-import std.content_hash { content_hash_tagged_structural, content_hash_atom }
-import std.measure { Second, second, second_count, TokenCount, token_count, token_count_value }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Present, Absent }
-import extdeps.languages.json.emit {
-  JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, JsonKeyValue,
-  json_kv, json_int, json_string, json_object, json_array, serialize_json,
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  parse_json_document, json_object_unique_member,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate, FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused, filesystem_file_observation, filesystem_listing_observation, filesystem_read_outcome,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, filesystem_listing_entry_names,
-  FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized, filesystem_create_new,
-}
-import gunbc.harness.harness_wire { IntRead, IntAbsent, IntDuplicated, IntNotAnObject, IntNotANumber, IntNotAnInteger, harness_member_int, harness_int_read_gap }
-import gunbc.harness.harness_throughput {
-  RoundObservation, UsageRowIsOurs, UsageRowIsAnotherEvent, UsageRowUnreadable, RoundReadOk, RoundReadUnclocked, RoundReadGap,
-  throughput_is_usage_row, round_observation_of,
-}
-import gunbc.roadmap.roadmap_provider_events {
-  ProviderNotStarted, ProviderStarting, ProviderAwaitingSeat, ProviderRunning, ProviderCompleted, ProviderFailed,
-  ProviderBudgetSpent, ProviderEventsRefused, provider_execution_state, parse_codex_jsonl,
-}
-import product.capacity.event_chain {
-  PartitionId, ChainEnvelope, ChainWalk, ChainWalked, ChainIncomplete, ChainBudgetExhausted,
-}
-import product.capacity.pool_events {
-  PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved,
-}
-import gunbc.fabric.fabric_event_log {
-  PartitionReadOk, PartitionReadRefused, event_log_read_partition, event_log_read_budget, event_log_refusal_wire,
-}
-import gunbc.fabric.fabric_event_log_host { HostStoreResolved, HostStoreRefused, event_log_store_for_host, now_epoch_seconds }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.harness.harness_seat_pointer {
-  HarnessSeatPointer, HarnessSeatPointerDecoded, HarnessSeatPointerUndecodable, harness_seat_pointer_decode,
-  harness_seat_pointer_path, harness_seat_pointer_reference_names_owner,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_attempt_identity, dispatch_reviewer_attempt_identity, dispatch_auditor_attempt_identity }
+
 
 type MeteredRole
   = MeteredWorker
-  | MeteredReviewer { criterion_key: NonEmptyStr, head: NonEmptyStr }
-  | MeteredAuditor { head: NonEmptyStr }
+  | MeteredReviewer { criterion_key: std.types.NonEmptyStr, head: std.types.NonEmptyStr }
+  | MeteredAuditor { head: std.types.NonEmptyStr }
 
 fn metered_role_wire(role: MeteredRole) -> String {
   match role {
@@ -67,22 +20,22 @@ fn metered_role_eq(a: MeteredRole, b: MeteredRole) -> Bool {
   metered_role_wire(role: a) == metered_role_wire(role: b)
 }
 
-fn metered_role_json(role: MeteredRole) -> JsonValue {
+fn metered_role_json(role: MeteredRole) -> extdeps.languages.json.emit.JsonValue {
   match role {
-    MeteredWorker => json_object(members: [json_kv(key: "kind", value: json_string(s: "worker"))])
-    MeteredReviewer { criterion_key: c, head: h } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "reviewer")),
-      json_kv(key: "criterion_key", value: json_string(s: c as String)),
-      json_kv(key: "head", value: json_string(s: h as String)),
+    MeteredWorker => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "worker"))])
+    MeteredReviewer { criterion_key: c, head: h } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "reviewer")),
+      extdeps.languages.json.emit.json_kv(key: "criterion_key", value: extdeps.languages.json.emit.json_string(s: c as String)),
+      extdeps.languages.json.emit.json_kv(key: "head", value: extdeps.languages.json.emit.json_string(s: h as String)),
     ])
-    MeteredAuditor { head: h } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "auditor")),
-      json_kv(key: "head", value: json_string(s: h as String)),
+    MeteredAuditor { head: h } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "auditor")),
+      extdeps.languages.json.emit.json_kv(key: "head", value: extdeps.languages.json.emit.json_string(s: h as String)),
     ])
   }
 }
 
-fn metered_role_decode(v: JsonValue) -> RowDecode<MeteredRole> {
+fn metered_role_decode(v: extdeps.languages.json.emit.JsonValue) -> RowDecode<MeteredRole> {
   match metering_member_text(doc: v, key: "kind") {
     MemberTextGap { cause: c } => RowUndecodable { cause: join(["a role ", c], "") }
     MemberText { value: kind } =>
@@ -94,13 +47,13 @@ fn metered_role_decode(v: JsonValue) -> RowDecode<MeteredRole> {
           MemberText { value: ck } =>
             match metering_member_text(doc: v, key: "head") {
               MemberTextGap { cause: c } => RowUndecodable { cause: join(["a reviewer role ", c], "") }
-              MemberText { value: h } => RowDecoded { row: MeteredReviewer { criterion_key: ck as NonEmptyStr, head: h as NonEmptyStr } }
+              MemberText { value: h } => RowDecoded { row: MeteredReviewer { criterion_key: ck as std.types.NonEmptyStr, head: h as std.types.NonEmptyStr } }
             }
         }
       } else if kind == "auditor" {
         match metering_member_text(doc: v, key: "head") {
           MemberTextGap { cause: c } => RowUndecodable { cause: join(["an auditor role ", c], "") }
-          MemberText { value: h } => RowDecoded { row: MeteredAuditor { head: h as NonEmptyStr } }
+          MemberText { value: h } => RowDecoded { row: MeteredAuditor { head: h as std.types.NonEmptyStr } }
         }
       } else {
         RowUndecodable { cause: join(["unknown role kind ", kind], "") }
@@ -108,67 +61,67 @@ fn metered_role_decode(v: JsonValue) -> RowDecode<MeteredRole> {
   }
 }
 
-fn metered_role_events_path(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> String {
+fn metered_role_events_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, role: MeteredRole) -> String {
   match role {
-    MeteredWorker => attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptWorkerEvents)
+    MeteredWorker => gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents)
     MeteredReviewer { criterion_key: c, head: h } =>
-      attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptReviewEvents { criterion_key: c as String, head_sha: h as String })
+      gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptReviewEvents { criterion_key: c as String, head_sha: h as String })
     MeteredAuditor { head: h } =>
-      attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptAuditEvents { head_sha: h as String })
+      gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptAuditEvents { head_sha: h as String })
   }
 }
 
-fn metered_role_seat_owner(node_id: String, attempt_key: String, role: MeteredRole) -> String {
+fn metered_role_seat_owner(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, role: MeteredRole) -> String {
   match role {
-    MeteredWorker => dispatch_worker_attempt_identity(node_id: node_id, attempt_key: attempt_key)
-    MeteredReviewer { criterion_key: c, head: h } => dispatch_reviewer_attempt_identity(node_id: node_id, attempt_key: attempt_key, criterion_key: c as String, head_sha: h as String)
-    MeteredAuditor { head: h } => dispatch_auditor_attempt_identity(node_id: node_id, attempt_key: attempt_key, head_sha: h as String)
+    MeteredWorker => gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_attempt_identity(node_id: node_id, attempt_key: attempt_key)
+    MeteredReviewer { criterion_key: c, head: h } => gunbc.roadmap.roadmap_dispatch_actuator.dispatch_reviewer_attempt_identity(node_id: node_id, attempt_key: attempt_key, criterion_key: c as String, head_sha: h as String)
+    MeteredAuditor { head: h } => gunbc.roadmap.roadmap_dispatch_actuator.dispatch_auditor_attempt_identity(node_id: node_id, attempt_key: attempt_key, head_sha: h as String)
   }
 }
 
 type RoleTokens
-  = TokensObserved { rounds: Int, input_tokens: TokenCount, output_tokens: TokenCount, terminal: Bool }
+  = TokensObserved { rounds: Int, input_tokens: std.measure.TokenCount, output_tokens: std.measure.TokenCount, terminal: Bool }
   | TokensStreamAbsent
   | TokensRefused { cause: String }
 
 type StrictLine
-  = StrictLineRow { input_tokens: TokenCount, output_tokens: TokenCount }
+  = StrictLineRow { input_tokens: std.measure.TokenCount, output_tokens: std.measure.TokenCount }
   | StrictLineSkipped
   | StrictLineRefused { cause: String }
 
-fn metering_event_type(doc: JsonValue) -> String {
-  match json_object_unique_member(v: doc, key: "type") {
-    JsonMemberFound { value: v } =>
+fn metering_event_type(doc: extdeps.languages.json.emit.JsonValue) -> String {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "type") {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: t } => t
-        JsonNull => ""
-        JsonBool { value: _ } => ""
-        JsonNumber { lexeme: _ } => ""
-        JsonArray { elements: _ } => ""
-        JsonObject { members: _ } => ""
+        extdeps.languages.json.emit.JsonString { value: t } => t
+        extdeps.languages.json.emit.JsonNull => ""
+        extdeps.languages.json.emit.JsonBool { value: _ } => ""
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => ""
+        extdeps.languages.json.emit.JsonArray { elements: _ } => ""
+        extdeps.languages.json.emit.JsonObject { members: _ } => ""
       }
-    JsonMemberAbsent => ""
-    JsonMemberDuplicated { count: _ } => ""
-    JsonMemberNotAnObject => ""
+    extdeps.languages.json.parse.JsonMemberAbsent => ""
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ""
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ""
   }
 }
 
 fn metering_round_row(input_tokens: Int, output_tokens: Int) -> StrictLine {
-  match checked_int_to_nat(n: input_tokens) {
-    Absent => StrictLineRefused { cause: "a round.usage row carries a negative input_tokens" }
-    Present { value: i } =>
-      match checked_int_to_nat(n: output_tokens) {
-        Absent => StrictLineRefused { cause: "a round.usage row carries a negative output_tokens" }
-        Present { value: o } => StrictLineRow { input_tokens: token_count(count: i), output_tokens: token_count(count: o) }
+  match std.checked_arithmetic.checked_int_to_nat(n: input_tokens) {
+    std.optional.Absent => StrictLineRefused { cause: "a round.usage row carries a negative input_tokens" }
+    std.optional.Present { value: i } =>
+      match std.checked_arithmetic.checked_int_to_nat(n: output_tokens) {
+        std.optional.Absent => StrictLineRefused { cause: "a round.usage row carries a negative output_tokens" }
+        std.optional.Present { value: o } => StrictLineRow { input_tokens: std.measure.token_count(count: i), output_tokens: std.measure.token_count(count: o) }
       }
   }
 }
 
-fn token_count_sum(a: TokenCount, b: TokenCount) -> TokenCount {
-  token_count(count: token_count_value(t: a) + token_count_value(t: b))
+fn token_count_sum(a: std.measure.TokenCount, b: std.measure.TokenCount) -> std.measure.TokenCount {
+  std.measure.token_count(count: std.measure.token_count_value(t: a) + std.measure.token_count_value(t: b))
 }
 
-fn metering_unclocked_row(doc: JsonValue) -> StrictLine {
+fn metering_unclocked_row(doc: extdeps.languages.json.emit.JsonValue) -> StrictLine {
   match metering_member_int(doc: doc, key: "input_tokens") {
     MemberIntGap { cause: c } => StrictLineRefused { cause: c }
     MemberInt { value: i } =>
@@ -180,23 +133,23 @@ fn metering_unclocked_row(doc: JsonValue) -> StrictLine {
 }
 
 fn metering_strict_line(line: String) -> StrictLine {
-  if trim(line) == "" {
+  if std.algebra.trim(line) == "" {
     StrictLineSkipped
   } else {
-    match parse_json_document(s: line) {
-      JsonDocumentUnreadable { gap: _ } => StrictLineRefused { cause: "an events line is not a JSON document; a truncated or corrupt row cannot be excluded from a complete token total" }
-      JsonDocumentParsed { value: doc } =>
+    match extdeps.languages.json.parse.parse_json_document(s: line) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => StrictLineRefused { cause: "an events line is not a JSON document; a truncated or corrupt row cannot be excluded from a complete token total" }
+      extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
         if metering_event_type(doc: doc) == "round.usage_unavailable" {
           StrictLineRefused { cause: "the harness recorded a round whose usage was unavailable" }
         } else {
-          match throughput_is_usage_row(doc: doc) {
-            UsageRowIsAnotherEvent => StrictLineSkipped
-            UsageRowUnreadable { cause: c } => StrictLineRefused { cause: c }
-            UsageRowIsOurs =>
-              match round_observation_of(doc: doc) {
-                RoundReadOk { round: r } => metering_round_row(input_tokens: r.input_tokens, output_tokens: r.output_tokens)
-                RoundReadUnclocked => metering_unclocked_row(doc: doc)
-                RoundReadGap { cause: c } => StrictLineRefused { cause: c }
+          match gunbc.harness.harness_throughput.throughput_is_usage_row(doc: doc) {
+            gunbc.harness.harness_throughput.UsageRowIsAnotherEvent => StrictLineSkipped
+            gunbc.harness.harness_throughput.UsageRowUnreadable { cause: c } => StrictLineRefused { cause: c }
+            gunbc.harness.harness_throughput.UsageRowIsOurs =>
+              match gunbc.harness.harness_throughput.round_observation_of(doc: doc) {
+                gunbc.harness.harness_throughput.RoundReadOk { round: r } => metering_round_row(input_tokens: r.input_tokens, output_tokens: r.output_tokens)
+                gunbc.harness.harness_throughput.RoundReadUnclocked => metering_unclocked_row(doc: doc)
+                gunbc.harness.harness_throughput.RoundReadGap { cause: c } => StrictLineRefused { cause: c }
               }
           }
         }
@@ -205,41 +158,41 @@ fn metering_strict_line(line: String) -> StrictLine {
 }
 
 fn metering_role_terminal(body: String) -> Bool {
-  match provider_execution_state(parsed: parse_codex_jsonl(text: body)) {
-    ProviderCompleted { activity: _ } => true
-    ProviderFailed { activity: _, detail: _ } => true
-    ProviderBudgetSpent { activity: _, detail: _ } => true
-    ProviderNotStarted => false
-    ProviderStarting { activity: _ } => false
-    ProviderAwaitingSeat { detail: _ } => false
-    ProviderRunning { activity: _ } => false
-    ProviderEventsRefused { activity: _, detail: _ } => false
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: body)) {
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => true
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail: _ } => true
+    gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: _, detail: _ } => true
+    gunbc.roadmap.roadmap_provider_events.ProviderNotStarted => false
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail: _ } => false
   }
 }
 
 type RoundTokens {
-  input_tokens: TokenCount
-  output_tokens: TokenCount
+  input_tokens: std.measure.TokenCount
+  output_tokens: std.measure.TokenCount
 }
 
 fn role_tokens_from_events(body: String) -> RoleTokens {
   let reads = map(split(s: body, delimiter: "\n"), l => metering_strict_line(line: l))
   match fold(reads, init: none, f: (acc, r) =>
     match acc {
-      Present { value: c } => Present { value: c }
-      Absent => match r { StrictLineRefused { cause: c } => Present { value: c } StrictLineRow { input_tokens: _, output_tokens: _ } => none StrictLineSkipped => none }
+      std.optional.Present { value: c } => (std.optional.Present { value: c })
+      std.optional.Absent => match r { StrictLineRefused { cause: c } => (std.optional.Present { value: c }) StrictLineRow { input_tokens: _, output_tokens: _ } => none StrictLineSkipped => none }
     }) {
-    Present { value: c } => TokensRefused { cause: c }
-    Absent => {
+    std.optional.Present { value: c } => TokensRefused { cause: c }
+    std.optional.Absent => {
       let rows = flat_map(reads, r => match r {
         StrictLineRow { input_tokens: i, output_tokens: o } => [RoundTokens { input_tokens: i, output_tokens: o }]
-        StrictLineSkipped => [] as List<RoundTokens>
-        StrictLineRefused { cause: _ } => [] as List<RoundTokens>
+        StrictLineSkipped => [] as std.types.List<RoundTokens>
+        StrictLineRefused { cause: _ } => [] as std.types.List<RoundTokens>
       })
       TokensObserved {
-        rounds: length(xs: rows),
-        input_tokens: fold(rows, init: token_count(count: 0), f: (acc, r) => token_count_sum(a: acc, b: r.input_tokens)),
-        output_tokens: fold(rows, init: token_count(count: 0), f: (acc, r) => token_count_sum(a: acc, b: r.output_tokens)),
+        rounds: std.algebra.length(xs: rows),
+        input_tokens: fold(rows, init: std.measure.token_count(count: 0), f: (acc, r) => token_count_sum(a: acc, b: r.input_tokens)),
+        output_tokens: fold(rows, init: std.measure.token_count(count: 0), f: (acc, r) => token_count_sum(a: acc, b: r.output_tokens)),
         terminal: metering_role_terminal(body: body),
       }
     }
@@ -247,44 +200,44 @@ fn role_tokens_from_events(body: String) -> RoleTokens {
 }
 
 type SeatHeld
-  = SeatReleased { pointer: HarnessSeatPointer, granted_at: EpochSecs, released_at: EpochSecs }
-  | SeatStillHeld { pointer: HarnessSeatPointer, granted_at: EpochSecs }
+  = SeatReleased { pointer: gunbc.harness.harness_seat_pointer.HarnessSeatPointer, granted_at: std.types.EpochSecs, released_at: std.types.EpochSecs }
+  | SeatStillHeld { pointer: gunbc.harness.harness_seat_pointer.HarnessSeatPointer, granted_at: std.types.EpochSecs }
   | SeatPointerAbsent
   | SeatRefused { cause: String }
 
 type SeatInstants {
-  acquired: List<EpochSecs>
-  released: List<EpochSecs>
+  acquired: std.types.List<std.types.EpochSecs>
+  released: std.types.List<std.types.EpochSecs>
   wrong_amount: Bool
 }
 
-fn seat_pointer_owned_by(pointer: HarnessSeatPointer, owner: String) -> String? {
+fn seat_pointer_owned_by(pointer: gunbc.harness.harness_seat_pointer.HarnessSeatPointer, owner: String) -> String? {
   if (pointer.owner as String) != owner {
-    Present { value: join(["the seat pointer names owner ", pointer.owner as String, ", not this launch's ", owner], "") }
-  } else if !harness_seat_pointer_reference_names_owner(pointer: pointer) {
-    Present { value: join(["the seat reference ", pointer.reference as String, " was not minted for its owner ", owner], "") }
+    std.optional.Present { value: join(["the seat pointer names owner ", pointer.owner as String, ", not this launch's ", owner], "") }
+  } else if !gunbc.harness.harness_seat_pointer.harness_seat_pointer_reference_names_owner(pointer: pointer) {
+    std.optional.Present { value: join(["the seat reference ", pointer.reference as String, " was not minted for its owner ", owner], "") }
   } else {
     none
   }
 }
 
-fn seat_held_from_events(pointer: HarnessSeatPointer, oldest_first: List<ChainEnvelope<PoolEvent>>) -> SeatHeld {
+fn seat_held_from_events(pointer: gunbc.harness.harness_seat_pointer.HarnessSeatPointer, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>>) -> SeatHeld {
   let seat_ref = pointer.reference as String
-  let s = fold(oldest_first, init: SeatInstants { acquired: [] as List<EpochSecs>, released: [] as List<EpochSecs>, wrong_amount: false }, f: (acc, env) =>
+  let s = fold(oldest_first, init: SeatInstants { acquired: [] as std.types.List<std.types.EpochSecs>, released: [] as std.types.List<std.types.EpochSecs>, wrong_amount: false }, f: (acc, env) =>
     match env.event.payload {
-      PoolAcquired { reference: r, amount: a, term_seconds: _ } =>
+      product.capacity.pool_events.PoolAcquired { reference: r, amount: a, term_seconds: _ } =>
         if (r as String) == seat_ref {
           SeatInstants { acquired: concat(acc.acquired, [env.event.recorded_at]), released: acc.released, wrong_amount: acc.wrong_amount || a != 1 }
         } else { acc }
-      PoolReleased { reference: r, reason: _ } =>
+      product.capacity.pool_events.PoolReleased { reference: r, reason: _ } =>
         if (r as String) == seat_ref { SeatInstants { acquired: acc.acquired, released: concat(acc.released, [env.event.recorded_at]), wrong_amount: acc.wrong_amount } } else { acc }
-      PoolSettled { reference: _, actual: _ } => acc
-      PoolLapsed => acc
-      PoolUpstreamObserved { remaining: _, term_seconds: _ } => acc
-      PoolResetObserved { reset_at: _ } => acc
+      product.capacity.pool_events.PoolSettled { reference: _, actual: _ } => acc
+      product.capacity.pool_events.PoolLapsed => acc
+      product.capacity.pool_events.PoolUpstreamObserved { remaining: _, term_seconds: _ } => acc
+      product.capacity.pool_events.PoolResetObserved { reset_at: _ } => acc
     })
-  let na = length(xs: s.acquired)
-  let nr = length(xs: s.released)
+  let na = std.algebra.length(xs: s.acquired)
+  let nr = std.algebra.length(xs: s.released)
   if na == 0 {
     SeatRefused { cause: join(["the ledger carries no acquisition for seat ", seat_ref], "") }
   } else if na > 1 {
@@ -308,22 +261,22 @@ fn seat_held_from_events(pointer: HarnessSeatPointer, oldest_first: List<ChainEn
   }
 }
 
-fn seat_held_from_walk(pointer: HarnessSeatPointer, walk: ChainWalk<PoolEvent>) -> SeatHeld {
+fn seat_held_from_walk(pointer: gunbc.harness.harness_seat_pointer.HarnessSeatPointer, walk: product.capacity.event_chain.ChainWalk<product.capacity.pool_events.PoolEvent>) -> SeatHeld {
   match walk {
-    ChainWalked { oldest_first: es } => seat_held_from_events(pointer: pointer, oldest_first: es)
-    ChainIncomplete { missing: m, newest_first_so_far: _ } =>
+    product.capacity.event_chain.ChainWalked { oldest_first: es } => seat_held_from_events(pointer: pointer, oldest_first: es)
+    product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } =>
       SeatRefused { cause: join(["the seat partition chain is incomplete at ", m as String], "") }
-    ChainBudgetExhausted { at: a } =>
+    product.capacity.event_chain.ChainBudgetExhausted { at: a } =>
       SeatRefused { cause: join(["the seat partition chain exceeded its read budget at ", a as String], "") }
   }
 }
 
-fn seat_held_seconds(seat: SeatHeld) -> Second? {
+fn seat_held_seconds(seat: SeatHeld) -> std.measure.Second? {
   match seat {
     SeatReleased { pointer: _, granted_at: g, released_at: r } =>
-      match checked_int_to_nat(n: r - g) {
-        Present { value: n } => Present { value: second(count: n) }
-        Absent => none
+      match std.checked_arithmetic.checked_int_to_nat(n: r - g) {
+        std.optional.Present { value: n } => std.optional.Present { value: std.measure.second(count: n) }
+        std.optional.Absent => none
       }
     SeatStillHeld { pointer: _, granted_at: _ } => none
     SeatPointerAbsent => none
@@ -331,19 +284,19 @@ fn seat_held_seconds(seat: SeatHeld) -> Second? {
   }
 }
 
-fn seat_reference(seat: SeatHeld) -> List<String> {
+fn seat_reference(seat: SeatHeld) -> std.types.List<String> {
   match seat {
     SeatReleased { pointer: p, granted_at: _, released_at: _ } => [p.reference as String]
     SeatStillHeld { pointer: p, granted_at: _ } => [p.reference as String]
-    SeatPointerAbsent => [] as List<String>
-    SeatRefused { cause: _ } => [] as List<String>
+    SeatPointerAbsent => [] as std.types.List<String>
+    SeatRefused { cause: _ } => [] as std.types.List<String>
   }
 }
 
 type ComputeUsage
-  = ComputeNotAttributable { reason: NonEmptyStr }
+  = ComputeNotAttributable { reason: std.types.NonEmptyStr }
 
-data compute_not_attributable_reason: NonEmptyStr = "no record links this attempt to compute work identities; gunbc.compute outcome records are keyed by work identity only" as NonEmptyStr
+data compute_not_attributable_reason: std.types.NonEmptyStr = "no record links this attempt to compute work identities; gunbc.compute outcome records are keyed by work identity only" as std.types.NonEmptyStr
 
 type MeteringStanding = MeteringStandingFinal | MeteringStandingProvisional
 
@@ -354,11 +307,11 @@ type MeteredRoleUsage {
 }
 
 type AttemptMeteringRecord {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
-  metered_at: EpochSecs
+  metered_at: std.types.EpochSecs
   sealed_roster: String?
-  roles: List<MeteredRoleUsage>
+  roles: std.types.List<MeteredRoleUsage>
   compute: ComputeUsage
 }
 
@@ -377,21 +330,21 @@ fn metered_role_usage_final(u: MeteredRoleUsage) -> Bool {
 
 fn metering_standing_of(record: AttemptMeteringRecord, seal: String?) -> MeteringStanding {
   match seal {
-    Absent => MeteringStandingProvisional
-    Present { value: d } =>
+    std.optional.Absent => MeteringStandingProvisional
+    std.optional.Present { value: d } =>
       match record.sealed_roster {
-        Present { value: bound } =>
-          if bound == d && length(xs: record.roles) > 0 && all(record.roles, u => metered_role_usage_final(u: u)) {
+        std.optional.Present { value: bound } =>
+          if bound == d && std.algebra.length(xs: record.roles) > 0 && all(record.roles, u => metered_role_usage_final(u: u)) {
             MeteringStandingFinal
           } else {
             MeteringStandingProvisional
           }
-        Absent => MeteringStandingProvisional
+        std.optional.Absent => MeteringStandingProvisional
       }
   }
 }
 
-fn metering_wire_repeats(wires: List<String>) -> Bool {
+fn metering_wire_repeats(wires: std.types.List<String>) -> Bool {
   any(wires, w => count(filter(wires, x => x == w)) > 1)
 }
 
@@ -405,31 +358,31 @@ fn metering_row_owner_gap(record: AttemptMeteringRecord, u: MeteredRoleUsage) ->
   }
 }
 
-fn metering_record_inadmissible(record: AttemptMeteringRecord, roster: List<MeteredRole>, seal: String?) -> String? {
+fn metering_record_inadmissible(record: AttemptMeteringRecord, roster: std.types.List<MeteredRole>, seal: String?) -> String? {
   let wires = map(record.roles, u => metered_role_wire(role: u.role))
   let roster_wires = map(roster, r => metered_role_wire(role: r))
   let refs = flat_map(record.roles, u => seat_reference(seat: u.seat))
-  let owner_gaps = flat_map(record.roles, u => match metering_row_owner_gap(record: record, u: u) { Present { value: c } => [join([metered_role_wire(role: u.role), ": ", c], "")] Absent => [] as List<String> })
-  if length(xs: record.roles) == 0 {
-    Present { value: "the record meters no launch; the worker is always launched" }
+  let owner_gaps = flat_map(record.roles, u => match metering_row_owner_gap(record: record, u: u) { std.optional.Present { value: c } => [join([metered_role_wire(role: u.role), ": ", c], "")] std.optional.Absent => [] as std.types.List<String> })
+  if std.algebra.length(xs: record.roles) == 0 {
+    std.optional.Present { value: "the record meters no launch; the worker is always launched" }
   } else if metering_wire_repeats(wires: wires) {
-    Present { value: "a launch appears more than once in the record" }
+    std.optional.Present { value: "a launch appears more than once in the record" }
   } else if any(roster_wires, w => !any(wires, x => x == w)) {
-    Present { value: "a launch in the attempt's roster has no row in the record" }
+    std.optional.Present { value: "a launch in the attempt's roster has no row in the record" }
   } else if any(wires, w => !any(roster_wires, x => x == w)) {
-    Present { value: "the record carries a row for a launch the roster does not name" }
+    std.optional.Present { value: "the record carries a row for a launch the roster does not name" }
   } else if metering_wire_repeats(wires: refs) {
-    Present { value: "one seat reference is attributed to more than one launch" }
+    std.optional.Present { value: "one seat reference is attributed to more than one launch" }
   } else {
     match owner_gaps.first() {
-      Present { value: c } => Present { value: c }
-      Absent =>
+      std.optional.Present { value: c } => std.optional.Present { value: c }
+      std.optional.Absent =>
         match record.sealed_roster {
-          Absent => none
-          Present { value: bound } =>
+          std.optional.Absent => none
+          std.optional.Present { value: bound } =>
             match seal {
-              Present { value: d } => if bound == d { none } else { Present { value: "the record binds a roster seal other than the attempt's" } }
-              Absent => Present { value: "the record binds a roster seal the attempt does not carry" }
+              std.optional.Present { value: d } => if bound == d { none } else { std.optional.Present { value: "the record binds a roster seal other than the attempt's" } }
+              std.optional.Absent => std.optional.Present { value: "the record binds a roster seal the attempt does not carry" }
             }
         }
     }
@@ -437,18 +390,18 @@ fn metering_record_inadmissible(record: AttemptMeteringRecord, roster: List<Mete
 }
 
 type MeteringTokenTotal
-  = MeteringTokensObserved { value: TokenCount }
+  = MeteringTokensObserved { value: std.measure.TokenCount }
   | MeteringTokensIncomplete { cause: String }
 
 type MeteringSeatTimeTotal
-  = MeteringSeatTimeObserved { held: Second }
+  = MeteringSeatTimeObserved { held: std.measure.Second }
   | MeteringSeatTimeIncomplete { cause: String }
 
 fn metering_token_total(record: AttemptMeteringRecord, output: Bool) -> MeteringTokenTotal {
-  if length(xs: record.roles) == 0 {
+  if std.algebra.length(xs: record.roles) == 0 {
     MeteringTokensIncomplete { cause: "the record meters no launch" }
   } else {
-    fold(record.roles, init: MeteringTokensObserved { value: token_count(count: 0) }, f: (acc, u) =>
+    fold(record.roles, init: MeteringTokensObserved { value: std.measure.token_count(count: 0) }, f: (acc, u) =>
       match acc {
         MeteringTokensIncomplete { cause: _ } => acc
         MeteringTokensObserved { value: v } =>
@@ -474,16 +427,16 @@ fn metering_seat_gap(u: MeteredRoleUsage) -> String {
 }
 
 fn metering_seat_time_total(record: AttemptMeteringRecord) -> MeteringSeatTimeTotal {
-  if length(xs: record.roles) == 0 {
+  if std.algebra.length(xs: record.roles) == 0 {
     MeteringSeatTimeIncomplete { cause: "the record meters no launch" }
   } else {
-    fold(record.roles, init: MeteringSeatTimeObserved { held: second(count: 0) }, f: (acc, u) =>
+    fold(record.roles, init: MeteringSeatTimeObserved { held: std.measure.second(count: 0) }, f: (acc, u) =>
       match acc {
         MeteringSeatTimeIncomplete { cause: _ } => acc
         MeteringSeatTimeObserved { held: v } =>
           match seat_held_seconds(seat: u.seat) {
-            Present { value: h } => MeteringSeatTimeObserved { held: second(count: second_count(s: v) + second_count(s: h)) }
-            Absent => MeteringSeatTimeIncomplete { cause: join([metered_role_wire(role: u.role), ": ", metering_seat_gap(u: u)], "") }
+            std.optional.Present { value: h } => MeteringSeatTimeObserved { held: std.measure.second(count: std.measure.second_count(s: v) + std.measure.second_count(s: h)) }
+            std.optional.Absent => MeteringSeatTimeIncomplete { cause: join([metered_role_wire(role: u.role), ": ", metering_seat_gap(u: u)], "") }
           }
       })
   }
@@ -493,72 +446,72 @@ data attempt_metering_schema: String = "gunbc-attempt-metering/v4"
 data attempt_metering_basename: String = "metering.json"
 data attempt_metering_roster_schema: String = "gunbc-attempt-metering-roster/v2"
 
-fn role_tokens_json(t: RoleTokens) -> JsonValue {
+fn role_tokens_json(t: RoleTokens) -> extdeps.languages.json.emit.JsonValue {
   match t {
-    TokensObserved { rounds: n, input_tokens: i, output_tokens: o, terminal: term } => json_object(members: [
-      json_kv(key: "state", value: json_string(s: "observed")),
-      json_kv(key: "rounds", value: json_int(n: n)),
-      json_kv(key: "input_tokens", value: json_int(n: token_count_value(t: i))),
-      json_kv(key: "output_tokens", value: json_int(n: token_count_value(t: o))),
-      json_kv(key: "terminal", value: json_string(s: if term { "yes" } else { "no" })),
+    TokensObserved { rounds: n, input_tokens: i, output_tokens: o, terminal: term } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "observed")),
+      extdeps.languages.json.emit.json_kv(key: "rounds", value: extdeps.languages.json.emit.json_int(n: n)),
+      extdeps.languages.json.emit.json_kv(key: "input_tokens", value: extdeps.languages.json.emit.json_int(n: std.measure.token_count_value(t: i))),
+      extdeps.languages.json.emit.json_kv(key: "output_tokens", value: extdeps.languages.json.emit.json_int(n: std.measure.token_count_value(t: o))),
+      extdeps.languages.json.emit.json_kv(key: "terminal", value: extdeps.languages.json.emit.json_string(s: if term { "yes" } else { "no" })),
     ])
-    TokensStreamAbsent => json_object(members: [json_kv(key: "state", value: json_string(s: "absent"))])
-    TokensRefused { cause: c } => json_object(members: [
-      json_kv(key: "state", value: json_string(s: "refused")),
-      json_kv(key: "cause", value: json_string(s: c)),
+    TokensStreamAbsent => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "absent"))])
+    TokensRefused { cause: c } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "refused")),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: c)),
     ])
   }
 }
 
-fn seat_pointer_members(p: HarnessSeatPointer) -> List<JsonKeyValue> {
+fn seat_pointer_members(p: gunbc.harness.harness_seat_pointer.HarnessSeatPointer) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "partition", value: json_string(s: p.partition as String)),
-    json_kv(key: "reference", value: json_string(s: p.reference as String)),
-    json_kv(key: "owner", value: json_string(s: p.owner as String)),
+    extdeps.languages.json.emit.json_kv(key: "partition", value: extdeps.languages.json.emit.json_string(s: p.partition as String)),
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: p.reference as String)),
+    extdeps.languages.json.emit.json_kv(key: "owner", value: extdeps.languages.json.emit.json_string(s: p.owner as String)),
   ]
 }
 
-fn seat_held_json(s: SeatHeld) -> JsonValue {
+fn seat_held_json(s: SeatHeld) -> extdeps.languages.json.emit.JsonValue {
   match s {
-    SeatReleased { pointer: p, granted_at: g, released_at: r } => json_object(members: concat([
-      json_kv(key: "state", value: json_string(s: "released")),
-      json_kv(key: "granted_at", value: json_int(n: g)),
-      json_kv(key: "released_at", value: json_int(n: r)),
+    SeatReleased { pointer: p, granted_at: g, released_at: r } => extdeps.languages.json.emit.json_object(members: concat([
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "released")),
+      extdeps.languages.json.emit.json_kv(key: "granted_at", value: extdeps.languages.json.emit.json_int(n: g)),
+      extdeps.languages.json.emit.json_kv(key: "released_at", value: extdeps.languages.json.emit.json_int(n: r)),
     ], seat_pointer_members(p: p)))
-    SeatStillHeld { pointer: p, granted_at: g } => json_object(members: concat([
-      json_kv(key: "state", value: json_string(s: "held")),
-      json_kv(key: "granted_at", value: json_int(n: g)),
+    SeatStillHeld { pointer: p, granted_at: g } => extdeps.languages.json.emit.json_object(members: concat([
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "held")),
+      extdeps.languages.json.emit.json_kv(key: "granted_at", value: extdeps.languages.json.emit.json_int(n: g)),
     ], seat_pointer_members(p: p)))
-    SeatPointerAbsent => json_object(members: [json_kv(key: "state", value: json_string(s: "pointer-absent"))])
-    SeatRefused { cause: c } => json_object(members: [
-      json_kv(key: "state", value: json_string(s: "refused")),
-      json_kv(key: "cause", value: json_string(s: c)),
+    SeatPointerAbsent => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "pointer-absent"))])
+    SeatRefused { cause: c } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "refused")),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: c)),
     ])
   }
 }
 
-fn compute_usage_json(c: ComputeUsage) -> JsonValue {
+fn compute_usage_json(c: ComputeUsage) -> extdeps.languages.json.emit.JsonValue {
   match c {
-    ComputeNotAttributable { reason: r } => json_object(members: [
-      json_kv(key: "state", value: json_string(s: "not-attributable")),
-      json_kv(key: "reason", value: json_string(s: r as String)),
+    ComputeNotAttributable { reason: r } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "not-attributable")),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: r as String)),
     ])
   }
 }
 
 fn attempt_metering_json(record: AttemptMeteringRecord) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: attempt_metering_schema)),
-    json_kv(key: "node_id", value: json_string(s: record.node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: record.attempt_key)),
-    json_kv(key: "metered_at", value: json_int(n: record.metered_at)),
-    json_kv(key: "sealed_roster", value: match record.sealed_roster { Present { value: d } => json_string(s: d) Absent => JsonNull }),
-    json_kv(key: "roles", value: json_array(elements: map(record.roles, u => json_object(members: [
-      json_kv(key: "role", value: metered_role_json(role: u.role)),
-      json_kv(key: "tokens", value: role_tokens_json(t: u.tokens)),
-      json_kv(key: "seat", value: seat_held_json(s: u.seat)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: attempt_metering_schema)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: record.node_id)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: record.attempt_key)),
+    extdeps.languages.json.emit.json_kv(key: "metered_at", value: extdeps.languages.json.emit.json_int(n: record.metered_at)),
+    extdeps.languages.json.emit.json_kv(key: "sealed_roster", value: match record.sealed_roster { std.optional.Present { value: d } => extdeps.languages.json.emit.json_string(s: d) std.optional.Absent => extdeps.languages.json.emit.JsonNull }),
+    extdeps.languages.json.emit.json_kv(key: "roles", value: extdeps.languages.json.emit.json_array(elements: map(record.roles, u => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "role", value: metered_role_json(role: u.role)),
+      extdeps.languages.json.emit.json_kv(key: "tokens", value: role_tokens_json(t: u.tokens)),
+      extdeps.languages.json.emit.json_kv(key: "seat", value: seat_held_json(s: u.seat)),
     ])))),
-    json_kv(key: "compute", value: compute_usage_json(c: record.compute)),
+    extdeps.languages.json.emit.json_kv(key: "compute", value: compute_usage_json(c: record.compute)),
   ]))
 }
 
@@ -566,20 +519,34 @@ type MemberTextRead
   = MemberText { value: String }
   | MemberTextGap { cause: String }
 
-fn metering_member_text(doc: JsonValue, key: String) -> MemberTextRead {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
-      match v {
-        JsonString { value: s } => if trim(s) == "" { MemberTextGap { cause: join(["'", key, "' is empty"], "") } } else { MemberText { value: s } }
-        JsonNull => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
-        JsonBool { value: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
-        JsonNumber { lexeme: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
-        JsonArray { elements: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
-        JsonObject { members: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
+fn metering_subject_text(doc: extdeps.languages.json.emit.JsonValue) -> MemberTextRead {
+  match metering_member_text(doc: doc, key: "node_id") {
+    MemberTextGap { cause } => MemberTextGap { cause: cause }
+    MemberText { value } => {
+      let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: value)
+      match subject {
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: _ } => MemberText { value: value }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => MemberTextGap { cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: "'node_id'") }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => MemberTextGap { cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: "'node_id'") }
       }
-    JsonMemberAbsent => MemberTextGap { cause: join(["'", key, "' is missing"], "") }
-    JsonMemberDuplicated { count: _ } => MemberTextGap { cause: join(["'", key, "' is duplicated"], "") }
-    JsonMemberNotAnObject => MemberTextGap { cause: "is not a JSON object" }
+    }
+  }
+}
+
+fn metering_member_text(doc: extdeps.languages.json.emit.JsonValue, key: String) -> MemberTextRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
+      match v {
+        extdeps.languages.json.emit.JsonString { value: s } => if std.algebra.trim(s) == "" { MemberTextGap { cause: join(["'", key, "' is empty"], "") } } else { MemberText { value: s } }
+        extdeps.languages.json.emit.JsonNull => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
+        extdeps.languages.json.emit.JsonBool { value: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => MemberTextGap { cause: join(["'", key, "' is not a string"], "") }
+      }
+    extdeps.languages.json.parse.JsonMemberAbsent => MemberTextGap { cause: join(["'", key, "' is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => MemberTextGap { cause: join(["'", key, "' is duplicated"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => MemberTextGap { cause: "is not a JSON object" }
   }
 }
 
@@ -587,45 +554,45 @@ type MemberIntRead
   = MemberInt { value: Int }
   | MemberIntGap { cause: String }
 
-fn metering_member_int(doc: JsonValue, key: String) -> MemberIntRead {
-  match harness_member_int(doc: doc, key: key) {
-    IntRead { value: n } => MemberInt { value: n }
-    IntAbsent => MemberIntGap { cause: harness_int_read_gap(key: key, read: IntAbsent) }
-    IntDuplicated => MemberIntGap { cause: harness_int_read_gap(key: key, read: IntDuplicated) }
-    IntNotAnObject => MemberIntGap { cause: harness_int_read_gap(key: key, read: IntNotAnObject) }
-    IntNotANumber => MemberIntGap { cause: harness_int_read_gap(key: key, read: IntNotANumber) }
-    IntNotAnInteger { lexeme: lx } => MemberIntGap { cause: harness_int_read_gap(key: key, read: IntNotAnInteger { lexeme: lx }) }
+fn metering_member_int(doc: extdeps.languages.json.emit.JsonValue, key: String) -> MemberIntRead {
+  match gunbc.harness.harness_wire.harness_member_int(doc: doc, key: key) {
+    gunbc.harness.harness_wire.IntRead { value: n } => MemberInt { value: n }
+    gunbc.harness.harness_wire.IntAbsent => MemberIntGap { cause: gunbc.harness.harness_wire.harness_int_read_gap(key: key, read: gunbc.harness.harness_wire.IntAbsent) }
+    gunbc.harness.harness_wire.IntDuplicated => MemberIntGap { cause: gunbc.harness.harness_wire.harness_int_read_gap(key: key, read: gunbc.harness.harness_wire.IntDuplicated) }
+    gunbc.harness.harness_wire.IntNotAnObject => MemberIntGap { cause: gunbc.harness.harness_wire.harness_int_read_gap(key: key, read: gunbc.harness.harness_wire.IntNotAnObject) }
+    gunbc.harness.harness_wire.IntNotANumber => MemberIntGap { cause: gunbc.harness.harness_wire.harness_int_read_gap(key: key, read: gunbc.harness.harness_wire.IntNotANumber) }
+    gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx } => MemberIntGap { cause: gunbc.harness.harness_wire.harness_int_read_gap(key: key, read: gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx }) }
   }
 }
 
 type MemberValueRead
-  = MemberValue { value: JsonValue }
+  = MemberValue { value: extdeps.languages.json.emit.JsonValue }
   | MemberValueGap { cause: String }
 
-fn metering_member_value(doc: JsonValue, key: String) -> MemberValueRead {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } => MemberValue { value: v }
-    JsonMemberAbsent => MemberValueGap { cause: join(["'", key, "' is missing"], "") }
-    JsonMemberDuplicated { count: _ } => MemberValueGap { cause: join(["'", key, "' is duplicated"], "") }
-    JsonMemberNotAnObject => MemberValueGap { cause: "is not a JSON object" }
+fn metering_member_value(doc: extdeps.languages.json.emit.JsonValue, key: String) -> MemberValueRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } => MemberValue { value: v }
+    extdeps.languages.json.parse.JsonMemberAbsent => MemberValueGap { cause: join(["'", key, "' is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => MemberValueGap { cause: join(["'", key, "' is duplicated"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => MemberValueGap { cause: "is not a JSON object" }
   }
 }
 
 type MemberArrayRead
-  = MemberArray { elements: List<JsonValue> }
+  = MemberArray { elements: std.types.List<extdeps.languages.json.emit.JsonValue> }
   | MemberArrayGap { cause: String }
 
-fn metering_member_array(doc: JsonValue, key: String) -> MemberArrayRead {
+fn metering_member_array(doc: extdeps.languages.json.emit.JsonValue, key: String) -> MemberArrayRead {
   match metering_member_value(doc: doc, key: key) {
     MemberValueGap { cause: c } => MemberArrayGap { cause: c }
     MemberValue { value: v } =>
       match v {
-        JsonArray { elements: es } => MemberArray { elements: es }
-        JsonNull => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
-        JsonBool { value: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
-        JsonNumber { lexeme: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
-        JsonString { value: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
-        JsonObject { members: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: es } => MemberArray { elements: es }
+        extdeps.languages.json.emit.JsonNull => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
+        extdeps.languages.json.emit.JsonBool { value: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => MemberArrayGap { cause: join(["'", key, "' is not an array"], "") }
       }
   }
 }
@@ -634,19 +601,19 @@ type RowDecode<T>
   = RowDecoded { row: T }
   | RowUndecodable { cause: String }
 
-fn rows_decode<T>(elements: List<JsonValue>, decode: fn(JsonValue) -> RowDecode<T>) -> RowDecode<List<T>> {
+fn rows_decode<T>(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, decode: fn(extdeps.languages.json.emit.JsonValue) -> RowDecode<T>) -> RowDecode<std.types.List<T>> {
   let decoded = map(elements, e => decode(e))
   match fold(decoded, init: none, f: (acc, d) =>
     match acc {
-      Present { value: c } => Present { value: c }
-      Absent => match d { RowUndecodable { cause: c } => Present { value: c } RowDecoded { row: _ } => none }
+      std.optional.Present { value: c } => (std.optional.Present { value: c })
+      std.optional.Absent => match d { RowUndecodable { cause: c } => (std.optional.Present { value: c }) RowDecoded { row: _ } => none }
     }) {
-    Present { value: c } => RowUndecodable { cause: c }
-    Absent => RowDecoded { row: flat_map(decoded, d => match d { RowDecoded { row: x } => [x] RowUndecodable { cause: _ } => [] as List<T> }) }
+    std.optional.Present { value: c } => RowUndecodable { cause: c }
+    std.optional.Absent => RowDecoded { row: flat_map(decoded, d => match d { RowDecoded { row: x } => [x] RowUndecodable { cause: _ } => [] as std.types.List<T> }) }
   }
 }
 
-fn role_tokens_decode(v: JsonValue) -> RowDecode<RoleTokens> {
+fn role_tokens_decode(v: extdeps.languages.json.emit.JsonValue) -> RowDecode<RoleTokens> {
   match metering_member_text(doc: v, key: "state") {
     MemberTextGap { cause: c } => RowUndecodable { cause: join(["a token row ", c], "") }
     MemberText { value: st } =>
@@ -690,7 +657,7 @@ fn role_tokens_decode(v: JsonValue) -> RowDecode<RoleTokens> {
   }
 }
 
-fn seat_pointer_members_decode(v: JsonValue) -> RowDecode<HarnessSeatPointer> {
+fn seat_pointer_members_decode(v: extdeps.languages.json.emit.JsonValue) -> RowDecode<gunbc.harness.harness_seat_pointer.HarnessSeatPointer> {
   match metering_member_text(doc: v, key: "partition") {
     MemberTextGap { cause: c } => RowUndecodable { cause: join(["a seat row ", c], "") }
     MemberText { value: p } =>
@@ -700,13 +667,13 @@ fn seat_pointer_members_decode(v: JsonValue) -> RowDecode<HarnessSeatPointer> {
           match metering_member_text(doc: v, key: "owner") {
             MemberTextGap { cause: c } => RowUndecodable { cause: join(["a seat row ", c], "") }
             MemberText { value: o } =>
-              RowDecoded { row: HarnessSeatPointer { partition: p as NonEmptyStr as PartitionId, reference: r as NonEmptyStr, owner: o as NonEmptyStr } }
+              RowDecoded { row: gunbc.harness.harness_seat_pointer.HarnessSeatPointer { partition: p as std.types.NonEmptyStr as product.capacity.event_chain.PartitionId, reference: r as std.types.NonEmptyStr, owner: o as std.types.NonEmptyStr } }
           }
       }
   }
 }
 
-fn seat_held_decode(v: JsonValue) -> RowDecode<SeatHeld> {
+fn seat_held_decode(v: extdeps.languages.json.emit.JsonValue) -> RowDecode<SeatHeld> {
   match metering_member_text(doc: v, key: "state") {
     MemberTextGap { cause: c } => RowUndecodable { cause: join(["a seat row ", c], "") }
     MemberText { value: st } =>
@@ -745,7 +712,7 @@ fn seat_held_decode(v: JsonValue) -> RowDecode<SeatHeld> {
   }
 }
 
-fn metered_role_usage_decode(v: JsonValue) -> RowDecode<MeteredRoleUsage> {
+fn metered_role_usage_decode(v: extdeps.languages.json.emit.JsonValue) -> RowDecode<MeteredRoleUsage> {
   match metering_member_value(doc: v, key: "role") {
     MemberValueGap { cause: c } => RowUndecodable { cause: join(["a launch row ", c], "") }
     MemberValue { value: rv } =>
@@ -772,7 +739,7 @@ fn metered_role_usage_decode(v: JsonValue) -> RowDecode<MeteredRoleUsage> {
   }
 }
 
-fn compute_usage_decode(doc: JsonValue) -> RowDecode<ComputeUsage> {
+fn compute_usage_decode(doc: extdeps.languages.json.emit.JsonValue) -> RowDecode<ComputeUsage> {
   match metering_member_value(doc: doc, key: "compute") {
     MemberValueGap { cause: c } => RowUndecodable { cause: join(["the metering record ", c], "") }
     MemberValue { value: v } =>
@@ -782,7 +749,7 @@ fn compute_usage_decode(doc: JsonValue) -> RowDecode<ComputeUsage> {
           if st == "not-attributable" {
             match metering_member_text(doc: v, key: "reason") {
               MemberTextGap { cause: c } => RowUndecodable { cause: join(["the compute row ", c], "") }
-              MemberText { value: r } => RowDecoded { row: ComputeNotAttributable { reason: r as NonEmptyStr } }
+              MemberText { value: r } => RowDecoded { row: ComputeNotAttributable { reason: r as std.types.NonEmptyStr } }
             }
           } else {
             RowUndecodable { cause: join(["unknown compute state ", st], "") }
@@ -791,28 +758,28 @@ fn compute_usage_decode(doc: JsonValue) -> RowDecode<ComputeUsage> {
   }
 }
 
-fn metering_sealed_roster_decode(v: JsonValue) -> RowDecode<String?> {
+fn metering_sealed_roster_decode(v: extdeps.languages.json.emit.JsonValue) -> RowDecode<String?> {
   match v {
-    JsonNull => RowDecoded { row: none }
-    JsonString { value: d } => if trim(d) == "" { RowUndecodable { cause: "the record's sealed_roster is empty" } } else { RowDecoded { row: Present { value: d } } }
-    JsonBool { value: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
-    JsonNumber { lexeme: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
-    JsonArray { elements: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
-    JsonObject { members: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
+    extdeps.languages.json.emit.JsonNull => RowDecoded { row: none }
+    extdeps.languages.json.emit.JsonString { value: d } => if std.algebra.trim(d) == "" { RowUndecodable { cause: "the record's sealed_roster is empty" } } else { RowDecoded { row: std.optional.Present { value: d } } }
+    extdeps.languages.json.emit.JsonBool { value: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
+    extdeps.languages.json.emit.JsonObject { members: _ } => RowUndecodable { cause: "the record's sealed_roster is neither null nor a digest" }
   }
 }
 
 fn attempt_metering_decode(raw: String) -> RowDecode<AttemptMeteringRecord> {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: "the metering record is not a JSON document" }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: "the metering record is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match metering_member_text(doc: doc, key: "schema") {
         MemberTextGap { cause: c } => RowUndecodable { cause: join(["the metering record ", c], "") }
         MemberText { value: schema } =>
           if schema != attempt_metering_schema {
             RowUndecodable { cause: join(["unknown metering schema ", schema], "") }
           } else {
-            match metering_member_text(doc: doc, key: "node_id") {
+            match metering_subject_text(doc: doc) {
               MemberTextGap { cause: c } => RowUndecodable { cause: join(["the metering record ", c], "") }
               MemberText { value: node } =>
                 match metering_member_text(doc: doc, key: "attempt_key") {
@@ -857,7 +824,7 @@ data metering_launch_entry_prefix: String = "metering-launch."
 data metering_roster_closing_basename: String = "metering-roster-closing"
 data metering_roster_seal_basename: String = "metering-roster-sealed.json"
 
-fn metering_length_prefixed(parts: List<String>) -> String {
+fn metering_length_prefixed(parts: std.types.List<String>) -> String {
   join(map(parts, p => join([to_string(string_length(s: p)), ".", p], "")), ".")
 }
 
@@ -873,44 +840,44 @@ fn metering_launch_entry_name(role: MeteredRole) -> String {
   join([metering_launch_entry_prefix, metered_role_key(role: role), ".json"], "")
 }
 
-fn metering_roster_entry_json(node_id: String, attempt_key: String, role: MeteredRole) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: attempt_metering_roster_schema)),
-    json_kv(key: "node_id", value: json_string(s: node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
-    json_kv(key: "launch", value: metered_role_json(role: role)),
+fn metering_roster_entry_json(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, role: MeteredRole) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: attempt_metering_roster_schema)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: node_id)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
+    extdeps.languages.json.emit.json_kv(key: "launch", value: metered_role_json(role: role)),
   ]))
 }
 
-fn metering_attempt_member_check(doc: JsonValue, node_id: String, attempt_key: String, what: String) -> String? {
-  match metering_member_text(doc: doc, key: "node_id") {
-    MemberTextGap { cause: c } => Present { value: join([what, " ", c], "") }
+fn metering_attempt_member_check(doc: extdeps.languages.json.emit.JsonValue, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, what: String) -> String? {
+  match metering_subject_text(doc: doc) {
+    MemberTextGap { cause: c } => std.optional.Present { value: join([what, " ", c], "") }
     MemberText { value: n } =>
       match metering_member_text(doc: doc, key: "attempt_key") {
-        MemberTextGap { cause: c } => Present { value: join([what, " ", c], "") }
+        MemberTextGap { cause: c } => std.optional.Present { value: join([what, " ", c], "") }
         MemberText { value: k } =>
-          if n != node_id || k != attempt_key { Present { value: join([what, " names ", n, "-a", k], "") } } else { none }
+          if n != node_id || k != attempt_key { std.optional.Present { value: join([what, " names ", n, "-a", k], "") } } else { none }
       }
   }
 }
 
-fn metering_schema_check(doc: JsonValue, schema: String, what: String) -> String? {
+fn metering_schema_check(doc: extdeps.languages.json.emit.JsonValue, schema: String, what: String) -> String? {
   match metering_member_text(doc: doc, key: "schema") {
-    MemberTextGap { cause: c } => Present { value: join([what, " ", c], "") }
-    MemberText { value: s } => if s != schema { Present { value: join(["unknown ", what, " schema ", s], "") } } else { none }
+    MemberTextGap { cause: c } => std.optional.Present { value: join([what, " ", c], "") }
+    MemberText { value: s } => if s != schema { std.optional.Present { value: join(["unknown ", what, " schema ", s], "") } } else { none }
   }
 }
 
-fn metering_roster_entry_decode(node_id: String, attempt_key: String, name: String, raw: String) -> RowDecode<MeteredRole> {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: join(["the roster entry ", name, " is not a JSON document"], "") }
-    JsonDocumentParsed { value: doc } =>
+fn metering_roster_entry_decode(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, name: String, raw: String) -> RowDecode<MeteredRole> {
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: join(["the roster entry ", name, " is not a JSON document"], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match metering_schema_check(doc: doc, schema: attempt_metering_roster_schema, what: "roster entry") {
-        Present { value: c } => RowUndecodable { cause: c }
-        Absent =>
+        std.optional.Present { value: c } => RowUndecodable { cause: c }
+        std.optional.Absent =>
           match metering_attempt_member_check(doc: doc, node_id: node_id, attempt_key: attempt_key, what: join(["the roster entry ", name], "")) {
-            Present { value: c } => RowUndecodable { cause: c }
-            Absent =>
+            std.optional.Present { value: c } => RowUndecodable { cause: c }
+            std.optional.Absent =>
               match metering_member_value(doc: doc, key: "launch") {
                 MemberValueGap { cause: c } => RowUndecodable { cause: join(["the roster entry ", name, " ", c], "") }
                 MemberValue { value: v } =>
@@ -934,58 +901,58 @@ type RosterEntryText {
   content: String
 }
 
-fn metering_roster_from_entries(node_id: String, attempt_key: String, entries: List<RosterEntryText>) -> MeteringRoster {
+fn metering_roster_from_entries(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, entries: std.types.List<RosterEntryText>) -> MeteringRoster {
   let decoded = map(entries, e => metering_roster_entry_decode(node_id: node_id, attempt_key: attempt_key, name: e.name, raw: e.content))
   match fold(decoded, init: none, f: (acc, d) =>
     match acc {
-      Present { value: c } => Present { value: c }
-      Absent => match d { RowUndecodable { cause: c } => Present { value: c } RowDecoded { row: _ } => none }
+      std.optional.Present { value: c } => (std.optional.Present { value: c })
+      std.optional.Absent => match d { RowUndecodable { cause: c } => (std.optional.Present { value: c }) RowDecoded { row: _ } => none }
     }) {
-    Present { value: c } => RosterRefused { cause: c }
-    Absent => RosterOpen { launches: concat([MeteredWorker], flat_map(decoded, d => match d { RowDecoded { row: r } => [r] RowUndecodable { cause: _ } => [] as List<MeteredRole> })) }
+    std.optional.Present { value: c } => RosterRefused { cause: c }
+    std.optional.Absent => RosterOpen { launches: concat([MeteredWorker], flat_map(decoded, d => match d { RowDecoded { row: r } => [r] RowUndecodable { cause: _ } => [] as std.types.List<MeteredRole> })) }
   }
 }
 
-fn metering_roster_digest(launches: List<MeteredRole>) -> String {
-  content_hash_tagged_structural(
-    tag: "gunbc-attempt-metering-roster" as NonEmptyStr,
-    payload: content_hash_atom(value: join(concat(["roster"], map(launches, r => metered_role_wire(role: r))), "\n") as NonEmptyStr),
+fn metering_roster_digest(launches: std.types.List<MeteredRole>) -> String {
+  std.content_hash.content_hash_tagged_structural(
+    tag: "gunbc-attempt-metering-roster" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: join(concat(["roster"], map(launches, r => metered_role_wire(role: r))), "\n") as std.types.NonEmptyStr),
   ).digest as String
 }
 
-fn metering_roster_seal_json(node_id: String, attempt_key: String, launches: List<MeteredRole>) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: attempt_metering_roster_schema)),
-    json_kv(key: "node_id", value: json_string(s: node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
-    json_kv(key: "launches", value: json_array(elements: map(launches, r => metered_role_json(role: r)))),
-    json_kv(key: "digest", value: json_string(s: metering_roster_digest(launches: launches))),
+fn metering_roster_seal_json(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, launches: std.types.List<MeteredRole>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: attempt_metering_roster_schema)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: node_id)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
+    extdeps.languages.json.emit.json_kv(key: "launches", value: extdeps.languages.json.emit.json_array(elements: map(launches, r => metered_role_json(role: r)))),
+    extdeps.languages.json.emit.json_kv(key: "digest", value: extdeps.languages.json.emit.json_string(s: metering_roster_digest(launches: launches))),
   ]))
 }
 
 type MeteringRoster
-  = RosterOpen { launches: List<MeteredRole> }
-  | RosterSealed { launches: List<MeteredRole>, digest: String }
+  = RosterOpen { launches: std.types.List<MeteredRole> }
+  | RosterSealed { launches: std.types.List<MeteredRole>, digest: String }
   | RosterRefused { cause: String }
 
-fn metering_roster_launches(roster: MeteringRoster) -> List<MeteredRole> {
+fn metering_roster_launches(roster: MeteringRoster) -> std.types.List<MeteredRole> {
   match roster {
     RosterOpen { launches: ls } => ls
     RosterSealed { launches: ls, digest: _ } => ls
-    RosterRefused { cause: _ } => [] as List<MeteredRole>
+    RosterRefused { cause: _ } => [] as std.types.List<MeteredRole>
   }
 }
 
-fn metering_roster_seal_decode(node_id: String, attempt_key: String, raw: String) -> MeteringRoster {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: _ } => RosterRefused { cause: "the roster seal is not a JSON document" }
-    JsonDocumentParsed { value: doc } =>
+fn metering_roster_seal_decode(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, raw: String) -> MeteringRoster {
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RosterRefused { cause: "the roster seal is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match metering_schema_check(doc: doc, schema: attempt_metering_roster_schema, what: "roster seal") {
-        Present { value: c } => RosterRefused { cause: c }
-        Absent =>
+        std.optional.Present { value: c } => RosterRefused { cause: c }
+        std.optional.Absent =>
           match metering_attempt_member_check(doc: doc, node_id: node_id, attempt_key: attempt_key, what: "the roster seal") {
-            Present { value: c } => RosterRefused { cause: c }
-            Absent =>
+            std.optional.Present { value: c } => RosterRefused { cause: c }
+            std.optional.Absent =>
               match metering_member_array(doc: doc, key: "launches") {
                 MemberArrayGap { cause: c } => RosterRefused { cause: c }
                 MemberArray { elements: es } =>
@@ -1019,42 +986,42 @@ type OptionalFileRead
 
 fn metering_read_file(path: String) -> OptionalFileRead {
   let parts = split(s: path, delimiter: "/")
-  let dir = join(take(parts, length(xs: parts) - 1), "/")
+  let dir = join(take(parts, std.algebra.length(xs: parts) - 1), "/")
   let name = fold(parts, init: "", f: (_a, x) => x)
-  let listing = Filesystem.List(path: dir)
-  let read = Filesystem.Read(path: path)
-  match filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
     name: name,
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   ) {
-    FilesystemFileAbsent(_) => OptionalFileAbsent
-    FilesystemFileRead { path: _, content: c } => OptionalFileContent { content: c }
-    FilesystemFileIndeterminate { cause: c } => OptionalFileRefused { cause: c }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => OptionalFileRefused { cause: c }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => OptionalFileRefused { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => OptionalFileAbsent
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: c } => OptionalFileContent { content: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => OptionalFileRefused { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => OptionalFileRefused { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => OptionalFileRefused { cause: c }
   }
 }
 
 type MeteringListing
-  = MeteringListed { names: List<String> }
+  = MeteringListed { names: std.types.List<String> }
   | MeteringListingRefused { cause: String }
 
 fn metering_list(dir: String) -> MeteringListing {
-  let listing = Filesystem.List(path: dir)
-  match filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectoryListed(l) => MeteringListed { names: filesystem_listing_entry_names(listing: l) }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => MeteringListingRefused { cause: join(["the directory could not be listed: ", e], "") }
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => MeteringListingRefused { cause: c }
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(l) => MeteringListed { names: extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: l) }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => MeteringListingRefused { cause: join(["the directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => MeteringListingRefused { cause: c }
   }
 }
 
-fn metering_attempt_dir(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> String {
-  attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryRoot)
+fn metering_attempt_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
 }
 
-fn metering_open_roster_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
+fn metering_open_roster_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> MeteringRoster {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match metering_list(dir: dir) {
     MeteringListingRefused { cause: c } => RosterRefused { cause: c }
@@ -1063,21 +1030,21 @@ fn metering_open_roster_for_attempt(instance: HostDashboardInstance, node_id: Ro
       let reads = map(entry_names, n => RosterEntryRead { name: n, read: metering_read_file(path: join([dir, "/", n], "")) })
       match fold(reads, init: none, f: (acc, r) =>
         match acc {
-          Present { value: c } => Present { value: c }
-          Absent =>
+          std.optional.Present { value: c } => (std.optional.Present { value: c })
+          std.optional.Absent =>
             match r.read {
               OptionalFileContent { content: _ } => none
-              OptionalFileAbsent => Present { value: join(["the roster entry ", r.name, " vanished while it was read"], "") }
-              OptionalFileRefused { cause: c } => Present { value: c }
+              OptionalFileAbsent => (std.optional.Present { value: join(["the roster entry ", r.name, " vanished while it was read"], "") })
+              OptionalFileRefused { cause: c } => (std.optional.Present { value: c })
             }
         }) {
-        Present { value: c } => RosterRefused { cause: c }
-        Absent =>
-          metering_roster_from_entries(node_id: node_id as String, attempt_key: attempt_key, entries: flat_map(reads, r =>
+        std.optional.Present { value: c } => RosterRefused { cause: c }
+        std.optional.Absent =>
+          metering_roster_from_entries(node_id: node_id, attempt_key: attempt_key, entries: flat_map(reads, r =>
             match r.read {
               OptionalFileContent { content: c } => [RosterEntryText { name: r.name, content: c }]
-              OptionalFileAbsent => [] as List<RosterEntryText>
-              OptionalFileRefused { cause: _ } => [] as List<RosterEntryText>
+              OptionalFileAbsent => [] as std.types.List<RosterEntryText>
+              OptionalFileRefused { cause: _ } => [] as std.types.List<RosterEntryText>
             }))
       }
     }
@@ -1089,10 +1056,10 @@ type RosterEntryRead {
   read: OptionalFileRead
 }
 
-fn metering_roster_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
+fn metering_roster_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> MeteringRoster {
   match metering_read_file(path: join([metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key), "/", metering_roster_seal_basename], "")) {
     OptionalFileRefused { cause: c } => RosterRefused { cause: c }
-    OptionalFileContent { content: raw } => metering_roster_seal_decode(node_id: node_id as String, attempt_key: attempt_key, raw: raw)
+    OptionalFileContent { content: raw } => metering_roster_seal_decode(node_id: node_id, attempt_key: attempt_key, raw: raw)
     OptionalFileAbsent => metering_open_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key)
   }
 }
@@ -1109,58 +1076,58 @@ fn metering_admission_after_entry(closing: OptionalFileRead) -> MeteringRosterAd
   }
 }
 
-fn metering_roster_admit(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> MeteringRosterAdmission {
+fn metering_roster_admit(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, role: MeteredRole) -> MeteringRosterAdmission {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   let name = metering_launch_entry_name(role: role)
-  if !path_segment_is_safe(raw: name) {
+  if !std.types.path_segment_is_safe(raw: name) {
     RosterAdmissionRefused { cause: join(["the launch key ", name, " is not a safe file name"], "") }
   } else {
-    let content = metering_roster_entry_json(node_id: node_id as String, attempt_key: attempt_key, role: role)
-    let w = Filesystem.WriteCreateNew(path: join([dir, "/", name], ""), content: content)
-    let committed = match filesystem_create_new(path: join([dir, "/", name], ""), success: w.success, error: w.error, error_kind: w.error_kind) {
-      FilesystemCreated { path: _ } => none
-      FilesystemCreateTargetOccupied { path: p } =>
+    let content = metering_roster_entry_json(node_id: node_id, attempt_key: attempt_key, role: role)
+    let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/", name], ""), content: content)
+    let committed = match extdeps.filesystem.filesystem_io.filesystem_create_new(path: join([dir, "/", name], ""), success: w.success, error: w.error, error_kind: w.error_kind) {
+      extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => none
+      extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: p } =>
         match metering_read_file(path: p) {
           OptionalFileContent { content: existing } =>
-            match metering_roster_entry_decode(node_id: node_id as String, attempt_key: attempt_key, name: name, raw: existing) {
+            match metering_roster_entry_decode(node_id: node_id, attempt_key: attempt_key, name: name, raw: existing) {
               RowDecoded { row: _ } => none
-              RowUndecodable { cause: c } => Present { value: c }
+              RowUndecodable { cause: c } => std.optional.Present { value: c }
             }
-          OptionalFileAbsent => Present { value: "the roster entry was occupied and then absent" }
-          OptionalFileRefused { cause: c } => Present { value: c }
+          OptionalFileAbsent => std.optional.Present { value: "the roster entry was occupied and then absent" }
+          OptionalFileRefused { cause: c } => std.optional.Present { value: c }
         }
-      FilesystemCreateRefused { path: _, kind: _, error: e } => Present { value: join(["the roster entry could not be written: ", e], "") }
-      FilesystemCreateKindUnrecognized { path: _, observed: _, error: e } => Present { value: join(["the roster entry could not be written: ", e], "") }
+      extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: e } => std.optional.Present { value: join(["the roster entry could not be written: ", e], "") }
+      extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error: e } => std.optional.Present { value: join(["the roster entry could not be written: ", e], "") }
     }
     match committed {
-      Present { value: c } => RosterAdmissionRefused { cause: c }
-      Absent => metering_admission_after_entry(closing: metering_read_file(path: join([dir, "/", metering_roster_closing_basename], "")))
+      std.optional.Present { value: c } => RosterAdmissionRefused { cause: c }
+      std.optional.Absent => metering_admission_after_entry(closing: metering_read_file(path: join([dir, "/", metering_roster_closing_basename], "")))
     }
   }
 }
 
 fn metering_create_only(path: String, content: String) -> String? {
-  let w = Filesystem.WriteCreateNew(path: path, content: content)
-  match filesystem_create_new(path: path, success: w.success, error: w.error, error_kind: w.error_kind) {
-    FilesystemCreated { path: _ } => none
-    FilesystemCreateTargetOccupied { path: _ } => none
-    FilesystemCreateRefused { path: _, kind: _, error: e } => Present { value: e }
-    FilesystemCreateKindUnrecognized { path: _, observed: _, error: e } => Present { value: e }
+  let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: content)
+  match extdeps.filesystem.filesystem_io.filesystem_create_new(path: path, success: w.success, error: w.error, error_kind: w.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => none
+    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => none
+    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: e } => std.optional.Present { value: e }
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error: e } => std.optional.Present { value: e }
   }
 }
 
-fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
+fn metering_roster_seal(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> MeteringRoster {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match metering_create_only(path: join([dir, "/", metering_roster_closing_basename], ""), content: "closed: the attempt left the workflow ledger") {
-    Present { value: e } => RosterRefused { cause: join(["the roster closing marker could not be written: ", e], "") }
-    Absent =>
+    std.optional.Present { value: e } => RosterRefused { cause: join(["the roster closing marker could not be written: ", e], "") }
+    std.optional.Absent =>
       match metering_open_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
         RosterRefused { cause: c } => RosterRefused { cause: c }
         RosterSealed { launches: _, digest: _ } => RosterRefused { cause: "unreachable: an open listing returned a seal" }
         RosterOpen { launches: ls } =>
-          match metering_create_only(path: join([dir, "/", metering_roster_seal_basename], ""), content: metering_roster_seal_json(node_id: node_id as String, attempt_key: attempt_key, launches: ls)) {
-            Present { value: e } => RosterRefused { cause: join(["the roster seal could not be written: ", e], "") }
-            Absent => metering_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key)
+          match metering_create_only(path: join([dir, "/", metering_roster_seal_basename], ""), content: metering_roster_seal_json(node_id: node_id, attempt_key: attempt_key, launches: ls)) {
+            std.optional.Present { value: e } => RosterRefused { cause: join(["the roster seal could not be written: ", e], "") }
+            std.optional.Absent => metering_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key)
           }
       }
   }
@@ -1168,28 +1135,28 @@ fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeId,
 
 data metering_attempt_index_prefix: String = "metering-attempt."
 
-fn metering_attempt_index_name(node_id: String, attempt_key: String) -> String {
-  join([metering_attempt_index_prefix, metering_length_prefixed(parts: [node_id, attempt_key]), ".json"], "")
+fn metering_attempt_index_name(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  join([metering_attempt_index_prefix, metering_length_prefixed(parts: [node_id as String, attempt_key]), ".json"], "")
 }
 
-fn metering_attempt_index_json(node_id: String, attempt_key: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: attempt_metering_roster_schema)),
-    json_kv(key: "node_id", value: json_string(s: node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
+fn metering_attempt_index_json(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: attempt_metering_roster_schema)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: node_id)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
   ]))
 }
 
 type MeteredAttempt {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
 }
 
 fn metering_attempt_index_decode(name: String, raw: String) -> RowDecode<MeteredAttempt> {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: join(["the attempt index entry ", name, " is not a JSON document"], "") }
-    JsonDocumentParsed { value: doc } =>
-      match metering_member_text(doc: doc, key: "node_id") {
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: join(["the attempt index entry ", name, " is not a JSON document"], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match metering_subject_text(doc: doc) {
         MemberTextGap { cause: c } => RowUndecodable { cause: join(["the attempt index entry ", name, " ", c], "") }
         MemberText { value: n } =>
           match metering_member_text(doc: doc, key: "attempt_key") {
@@ -1205,19 +1172,19 @@ fn metering_attempt_index_decode(name: String, raw: String) -> RowDecode<Metered
   }
 }
 
-fn metering_attempt_index_admit(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> String? {
+fn metering_attempt_index_admit(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String? {
   metering_create_only(
-    path: join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", metering_attempt_index_name(node_id: node_id, attempt_key: attempt_key)], ""),
+    path: join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", metering_attempt_index_name(node_id: node_id, attempt_key: attempt_key)], ""),
     content: metering_attempt_index_json(node_id: node_id, attempt_key: attempt_key),
   )
 }
 
 type MeteredAttempts
-  = MeteredAttemptsObserved { attempts: List<MeteredAttempt> }
+  = MeteredAttemptsObserved { attempts: std.types.List<MeteredAttempt> }
   | MeteredAttemptsRefused { cause: String }
 
-fn metering_attempt_index(instance: HostDashboardInstance) -> MeteredAttempts {
-  let root = dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
+fn metering_attempt_index(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> MeteredAttempts {
+  let root = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
   match metering_list(dir: root) {
     MeteringListingRefused { cause: c } => MeteredAttemptsRefused { cause: c }
     MeteringListed { names: names } => {
@@ -1229,11 +1196,11 @@ fn metering_attempt_index(instance: HostDashboardInstance) -> MeteredAttempts {
         })
       match fold(decoded, init: none, f: (acc, d) =>
         match acc {
-          Present { value: c } => Present { value: c }
-          Absent => match d { RowUndecodable { cause: c } => Present { value: c } RowDecoded { row: _ } => none }
+          std.optional.Present { value: c } => (std.optional.Present { value: c })
+          std.optional.Absent => match d { RowUndecodable { cause: c } => (std.optional.Present { value: c }) RowDecoded { row: _ } => none }
         }) {
-        Present { value: c } => MeteredAttemptsRefused { cause: c }
-        Absent => MeteredAttemptsObserved { attempts: flat_map(decoded, d => match d { RowDecoded { row: a } => [a] RowUndecodable { cause: _ } => [] as List<MeteredAttempt> }) }
+        std.optional.Present { value: c } => MeteredAttemptsRefused { cause: c }
+        std.optional.Absent => MeteredAttemptsObserved { attempts: flat_map(decoded, d => match d { RowDecoded { row: a } => [a] RowUndecodable { cause: _ } => [] as std.types.List<MeteredAttempt> }) }
       }
     }
   }
@@ -1245,19 +1212,19 @@ type AttemptMeteringObservation
   | MeteringNotYetWritten
   | MeteringRefused { cause: String }
 
-fn attempt_metering_path_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> String {
+fn attempt_metering_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
   join([metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key), "/", attempt_metering_basename], "")
 }
 
-fn metering_observe_from_text(node_id: String, attempt_key: String, roster: MeteringRoster, raw: String) -> AttemptMeteringObservation {
+fn metering_observe_from_text(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, roster: MeteringRoster, raw: String) -> AttemptMeteringObservation {
   match roster {
     RosterRefused { cause: c } => MeteringRefused { cause: join(["the launch roster is unreadable: ", c], "") }
     RosterOpen { launches: _ } => metering_observe_against(node_id: node_id, attempt_key: attempt_key, launches: metering_roster_launches(roster: roster), seal: none, raw: raw)
-    RosterSealed { launches: ls, digest: d } => metering_observe_against(node_id: node_id, attempt_key: attempt_key, launches: ls, seal: Present { value: d }, raw: raw)
+    RosterSealed { launches: ls, digest: d } => metering_observe_against(node_id: node_id, attempt_key: attempt_key, launches: ls, seal: std.optional.Present { value: d }, raw: raw)
   }
 }
 
-fn metering_observe_against(node_id: String, attempt_key: String, launches: List<MeteredRole>, seal: String?, raw: String) -> AttemptMeteringObservation {
+fn metering_observe_against(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, launches: std.types.List<MeteredRole>, seal: String?, raw: String) -> AttemptMeteringObservation {
   match attempt_metering_decode(raw: raw) {
     RowUndecodable { cause: c } => MeteringRefused { cause: c }
     RowDecoded { row: r } =>
@@ -1265,8 +1232,8 @@ fn metering_observe_against(node_id: String, attempt_key: String, launches: List
         MeteringRefused { cause: join(["the metering record at this attempt's path names ", r.node_id, "-a", r.attempt_key], "") }
       } else {
         match metering_record_inadmissible(record: r, roster: launches, seal: seal) {
-          Present { value: c } => MeteringRefused { cause: c }
-          Absent =>
+          std.optional.Present { value: c } => MeteringRefused { cause: c }
+          std.optional.Absent =>
             match metering_standing_of(record: r, seal: seal) {
               MeteringStandingFinal => MeteringObserved { record: r }
               MeteringStandingProvisional => MeteringProvisional { record: r }
@@ -1276,16 +1243,16 @@ fn metering_observe_against(node_id: String, attempt_key: String, launches: List
   }
 }
 
-fn metering_observe_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptMeteringObservation {
+fn metering_observe_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> AttemptMeteringObservation {
   match metering_read_file(path: attempt_metering_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)) {
     OptionalFileAbsent => MeteringNotYetWritten
     OptionalFileRefused { cause: c } => MeteringRefused { cause: c }
     OptionalFileContent { content: raw } =>
-      metering_observe_from_text(node_id: node_id as String, attempt_key: attempt_key, roster: metering_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key), raw: raw)
+      metering_observe_from_text(node_id: node_id, attempt_key: attempt_key, roster: metering_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key), raw: raw)
   }
 }
 
-fn metering_launch_tokens(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> RoleTokens {
+fn metering_launch_tokens(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, role: MeteredRole) -> RoleTokens {
   match metering_read_file(path: metered_role_events_path(instance: instance, node_id: node_id, attempt_key: attempt_key, role: role)) {
     OptionalFileAbsent => TokensStreamAbsent
     OptionalFileRefused { cause: c } => TokensRefused { cause: c }
@@ -1293,23 +1260,23 @@ fn metering_launch_tokens(instance: HostDashboardInstance, node_id: RoadmapNodeI
   }
 }
 
-fn metering_launch_seat(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> SeatHeld {
-  match metering_read_file(path: harness_seat_pointer_path(events_path: metered_role_events_path(instance: instance, node_id: node_id, attempt_key: attempt_key, role: role))) {
+fn metering_launch_seat(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, role: MeteredRole) -> SeatHeld {
+  match metering_read_file(path: gunbc.harness.harness_seat_pointer.harness_seat_pointer_path(events_path: metered_role_events_path(instance: instance, node_id: node_id, attempt_key: attempt_key, role: role))) {
     OptionalFileAbsent => SeatPointerAbsent
     OptionalFileRefused { cause: c } => SeatRefused { cause: c }
     OptionalFileContent { content: raw } =>
-      match harness_seat_pointer_decode(raw: raw) {
-        HarnessSeatPointerUndecodable { cause: c } => SeatRefused { cause: c }
-        HarnessSeatPointerDecoded { pointer: p } =>
-          match seat_pointer_owned_by(pointer: p, owner: metered_role_seat_owner(node_id: node_id as String, attempt_key: attempt_key, role: role)) {
-            Present { value: c } => SeatRefused { cause: c }
-            Absent =>
-              match event_log_store_for_host(short_hostname: instance.host_identity as String) {
-                HostStoreRefused { detail: d } => SeatRefused { cause: d }
-                HostStoreResolved { store: store, executor: _ } =>
-                  match event_log_read_partition(store: store, partition: p.partition, budget: event_log_read_budget()) {
-                    PartitionReadRefused { cause: c } => SeatRefused { cause: event_log_refusal_wire(cause: c) }
-                    PartitionReadOk { head: _, walk: w } => seat_held_from_walk(pointer: p, walk: w)
+      match gunbc.harness.harness_seat_pointer.harness_seat_pointer_decode(raw: raw) {
+        gunbc.harness.harness_seat_pointer.HarnessSeatPointerUndecodable { cause: c } => SeatRefused { cause: c }
+        gunbc.harness.harness_seat_pointer.HarnessSeatPointerDecoded { pointer: p } =>
+          match seat_pointer_owned_by(pointer: p, owner: metered_role_seat_owner(node_id: node_id, attempt_key: attempt_key, role: role)) {
+            std.optional.Present { value: c } => SeatRefused { cause: c }
+            std.optional.Absent =>
+              match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: instance.host_identity as String) {
+                gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => SeatRefused { cause: d }
+                gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+                  match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: p.partition, budget: gunbc.fabric.fabric_event_log.event_log_read_budget()) {
+                    gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => SeatRefused { cause: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) }
+                    gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: w } => seat_held_from_walk(pointer: p, walk: w)
                   }
               }
           }
@@ -1317,7 +1284,7 @@ fn metering_launch_seat(instance: HostDashboardInstance, node_id: RoadmapNodeId,
   }
 }
 
-fn metering_record_from_usage(node_id: String, attempt_key: String, metered_at: EpochSecs, sealed_roster: String?, roles: List<MeteredRoleUsage>) -> AttemptMeteringRecord {
+fn metering_record_from_usage(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, metered_at: std.types.EpochSecs, sealed_roster: String?, roles: std.types.List<MeteredRoleUsage>) -> AttemptMeteringRecord {
   AttemptMeteringRecord {
     node_id: node_id,
     attempt_key: attempt_key,
@@ -1334,12 +1301,12 @@ type MeteringPersist
   | MeteringNotDue
   | MeteringPersistRefused { cause: String }
 
-fn metering_persist_record(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, launches: List<MeteredRole>, seal: String?) -> MeteringPersist {
-  match now_epoch_seconds() {
-    Absent => MeteringPersistRefused { cause: "the clock could not be read as epoch seconds" }
-    Present { value: now } => {
+fn metering_persist_record(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, launches: std.types.List<MeteredRole>, seal: String?) -> MeteringPersist {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => MeteringPersistRefused { cause: "the clock could not be read as epoch seconds" }
+    std.optional.Present { value: now } => {
       let record = metering_record_from_usage(
-        node_id: node_id as String,
+        node_id: node_id,
         attempt_key: attempt_key,
         metered_at: now,
         sealed_roster: seal,
@@ -1350,10 +1317,10 @@ fn metering_persist_record(instance: HostDashboardInstance, node_id: RoadmapNode
         }),
       )
       match metering_record_inadmissible(record: record, roster: launches, seal: seal) {
-        Present { value: c } => MeteringPersistRefused { cause: c }
-        Absent => {
+        std.optional.Present { value: c } => MeteringPersistRefused { cause: c }
+        std.optional.Absent => {
           let path = attempt_metering_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
-          let written = Filesystem.Write(path: path, content: attempt_metering_json(record: record))
+          let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: attempt_metering_json(record: record))
           if written.success { MeteringPersisted { path: path, standing: metering_standing_of(record: record, seal: seal) } } else { MeteringPersistRefused { cause: written.error } }
         }
       }
@@ -1361,8 +1328,8 @@ fn metering_persist_record(instance: HostDashboardInstance, node_id: RoadmapNode
   }
 }
 
-fn metering_persist_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, departed: Bool) -> MeteringPersist {
-  if trim(attempt_key) == "" {
+fn metering_persist_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, departed: Bool) -> MeteringPersist {
+  if std.algebra.trim(attempt_key) == "" {
     MeteringPersistRefused { cause: "the attempt carries no key, so no attempt-state path names it" }
   } else {
     match metering_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
@@ -1374,7 +1341,7 @@ fn metering_persist_for_attempt(instance: HostDashboardInstance, node_id: Roadma
   }
 }
 
-fn metering_persist_current(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, departed: Bool) -> MeteringPersist {
+fn metering_persist_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, departed: Bool) -> MeteringPersist {
   let roster = if departed {
     metering_roster_seal(instance: instance, node_id: node_id, attempt_key: attempt_key)
   } else {
@@ -1383,6 +1350,6 @@ fn metering_persist_current(instance: HostDashboardInstance, node_id: RoadmapNod
   match roster {
     RosterRefused { cause: c } => MeteringPersistRefused { cause: join(["the launch roster is unreadable: ", c], "") }
     RosterOpen { launches: ls } => metering_persist_record(instance: instance, node_id: node_id, attempt_key: attempt_key, launches: ls, seal: none)
-    RosterSealed { launches: ls, digest: d } => metering_persist_record(instance: instance, node_id: node_id, attempt_key: attempt_key, launches: ls, seal: Present { value: d })
+    RosterSealed { launches: ls, digest: d } => metering_persist_record(instance: instance, node_id: node_id, attempt_key: attempt_key, launches: ls, seal: std.optional.Present { value: d })
   }
 }

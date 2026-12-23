@@ -1,65 +1,36 @@
 module v2.test.claim.manual.body_lowering_match
 
-import v2.compiler.body_lowering_fold {
-  body_lower_match_arms_optional,
-  body_lower_try_match_from_captured,
-  body_lower_unwrap_captured,
-  body_lower_wire_match_arm_capture
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_language_model,
-  parse_subtree_find_production_captured
-}
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.algebra { Empty, length }
-import std.optional {
-  Absent,
-  Optional,
-  Present
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node {
-  ComputationNode,
-  Conj,
-  Match,
-  Node,
-  TypeNode,
-  node_synthetic
-}
 
 data body_lowering_match_source: String = "module m\n\nfn classical_not(a: Int) -> Int {\n  match a {\n    true => false,\n    false => true\n  }\n}\n"
 
 data body_lowering_match_swapped_source: String = "module m\n\nfn classical_not(a: Int) -> Int {\n  match a {\n    true => true,\n    false => false\n  }\n}\n"
 
-fn body_lowering_find_match_expr(root: Node) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: root) {
-    Present { value: emitted } =>
+fn body_lowering_find_match_expr(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: emitted } =>
       match emitted == ^dag_surface_match_expr {
-        true => Present { value: root }
+        true => std.optional.Present { value: root }
         false =>
-          fold(root.children, init: Absent, f: fn(acc, e) {
+          fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
             match acc {
-              Present { value: _ } => acc
-              Absent => body_lowering_find_match_expr(root: e.target)
+              std.optional.Present { value: _ } => acc
+              std.optional.Absent => body_lowering_find_match_expr(root: e.target)
             }
           })
       }
-    Absent =>
-      fold(root.children, init: Absent, f: fn(acc, e) {
+    std.optional.Absent =>
+      fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent => body_lowering_find_match_expr(root: e.target)
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => body_lowering_find_match_expr(root: e.target)
         }
       })
   }
 }
 
-fn body_lowering_tree_has_match_behavior(root: Node) -> Bool {
+fn body_lowering_tree_has_match_behavior(root: v2.std.node.Node) -> Bool {
   match root.kind {
-    ComputationNode { behavior: Match } => true
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => true
     _ =>
       fold(root.children, init: false, f: fn(found, e) {
         if found {
@@ -71,40 +42,40 @@ fn body_lowering_tree_has_match_behavior(root: Node) -> Bool {
   }
 }
 
-fn body_lowering_parsed_tree(source: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: source, file: ^body_lowering_match_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: artifact, diagnostics: _ } => Present { value: artifact.tree }
+fn body_lowering_parsed_tree(source: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source, file: ^body_lowering_match_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.Present { value: artifact.tree }
       }
   }
 }
 
 test fn body_lowering_match_lowers_to_match() -> Bool {
   match body_lowering_parsed_tree(source: body_lowering_match_source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match body_lowering_find_match_expr(root: tree) {
-        Absent => false
-        Present { value: shell } =>
-          match body_lower_unwrap_captured(shell: shell) {
-            Present { value: captured } =>
-              match body_lower_try_match_from_captured(captured: captured) {
-                Rejected { diagnostics: _ } => false
-                Accepted { value: lowered_opt, diagnostics: _ } =>
+        std.optional.Absent => false
+        std.optional.Present { value: shell } =>
+          match v2.compiler.body_lowering_fold.body_lower_unwrap_captured(shell: shell) {
+            std.optional.Present { value: captured } =>
+              match v2.compiler.body_lowering_fold.body_lower_try_match_from_captured(captured: captured) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                v2.std.diagnostic.Accepted { value: lowered_opt, diagnostics: _ } =>
                   match lowered_opt {
-                    Present { value: lowered } =>
+                    std.optional.Present { value: lowered } =>
                       match lowered.kind {
-                        ComputationNode { behavior: Match } => true
+                        v2.std.node.ComputationNode { behavior: v2.std.node.Match } => true
                         _ => false
                       }
-                    Absent => false
+                    std.optional.Absent => false
                   }
               }
-            Absent => false
+            std.optional.Absent => false
           }
       }
   }
@@ -112,22 +83,22 @@ test fn body_lowering_match_lowers_to_match() -> Bool {
 
 test fn body_lowering_normalize_accepts_match_module() -> Bool {
   match body_lowering_parsed_tree(source: body_lowering_match_source) {
-    Absent => false
-    Present { value: tree } =>
-      match normalize(parse_tree: tree) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
 
 test fn body_lowering_normalized_module_has_match() -> Bool {
   match body_lowering_parsed_tree(source: body_lowering_match_source) {
-    Absent => false
-    Present { value: tree } =>
-      match normalize(parse_tree: tree) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: normalized, diagnostics: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
           body_lowering_tree_has_match_behavior(root: normalized.root)
       }
   }
@@ -135,33 +106,33 @@ test fn body_lowering_normalized_module_has_match() -> Bool {
 
 test fn body_lowering_match_swapped_arms_normalize_accepts() -> Bool {
   match body_lowering_parsed_tree(source: body_lowering_match_swapped_source) {
-    Absent => false
-    Present { value: tree } =>
-      match normalize(parse_tree: tree) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
 
 test fn body_lowering_match_arms_found() -> Bool {
   match body_lowering_parsed_tree(source: body_lowering_match_source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match body_lowering_find_match_expr(root: tree) {
-        Absent => false
-        Present { value: shell } =>
-          match body_lower_unwrap_captured(shell: shell) {
-            Present { value: captured } =>
-              match body_lower_match_arms_optional(captured: captured) {
-                Rejected { diagnostics: _ } => false
-                Accepted { value: arms_opt, diagnostics: _ } =>
+        std.optional.Absent => false
+        std.optional.Present { value: shell } =>
+          match v2.compiler.body_lowering_fold.body_lower_unwrap_captured(shell: shell) {
+            std.optional.Present { value: captured } =>
+              match v2.compiler.body_lowering_fold.body_lower_match_arms_optional(captured: captured) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                v2.std.diagnostic.Accepted { value: arms_opt, diagnostics: _ } =>
                   match arms_opt {
-                    Present { value: arms } => length(xs: arms) > 0
-                    Absent => false
+                    std.optional.Present { value: arms } => std.algebra.length(xs: arms) > 0
+                    std.optional.Absent => false
                   }
               }
-            Absent => false
+            std.optional.Absent => false
           }
       }
   }
@@ -169,38 +140,38 @@ test fn body_lowering_match_arms_found() -> Bool {
 
 test fn body_lowering_match_first_arm_wires() -> Bool {
   match body_lowering_parsed_tree(source: body_lowering_match_source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match body_lowering_find_match_expr(root: tree) {
-        Absent => false
-        Present { value: shell } =>
-          match body_lower_unwrap_captured(shell: shell) {
-            Present { value: captured } =>
-              match parse_subtree_find_production_captured(
+        std.optional.Absent => false
+        std.optional.Present { value: shell } =>
+          match v2.compiler.body_lowering_fold.body_lower_unwrap_captured(shell: shell) {
+            std.optional.Present { value: captured } =>
+              match v2.extdeps.languages.dag.parse_subtree_find_production_captured(
                 root: captured,
                 emitted: ^dag_surface_match_arm
               ) {
                 ParseSubtreeFound { captured: arm } =>
-                  match body_lower_wire_match_arm_capture(arm_capture: arm) {
-                    Accepted { value: _, diagnostics: _ } => true
-                    Rejected { diagnostics: _ } => false
+                  match v2.compiler.body_lowering_fold.body_lower_wire_match_arm_capture(arm_capture: arm) {
+                    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+                    v2.std.diagnostic.Rejected { diagnostics: _ } => false
                   }
                 ParseSubtreeAbsent => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
       }
   }
 }
 
 test fn body_lowering_match_unnavigable_arm_refuses() -> Bool {
-  let unnavigable_arm = node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: Empty
+  let unnavigable_arm = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: std.algebra.Empty
   )
-  match body_lower_wire_match_arm_capture(arm_capture: unnavigable_arm) {
-    Rejected { diagnostics: d } =>
+  match v2.compiler.body_lowering_fold.body_lower_wire_match_arm_capture(arm_capture: unnavigable_arm) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       d.head.reason == ^body_lowering_reason_match_arm_navigation_refused
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }

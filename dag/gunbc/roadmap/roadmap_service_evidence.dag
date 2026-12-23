@@ -1,46 +1,12 @@
 module gunbc.roadmap.roadmap_service_evidence
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_observe_at }
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import extdeps.filesystem.filesystem_io {
-  FilesystemFileObservation, FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, serialize_json, json_object, json_kv, json_string, json_int, json_array }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field, json_field_string, json_field_int, FieldRead, FieldAbsent, FieldMalformed }
-import std.content_hash { content_hash_of_value, lower_hex_40 }
-import std.materialization_provider { wire_content_hash_to_hex }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 
-import std.measure { Kibibyte, kibibyte, kibibyte_count, Second, second, second_count, TokenCount, token_count, token_count_value }
-import gunbc.roadmap.roadmap_session_placement {
-  SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable,
-  SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionPlacementRecord,
-  session_placement_observe_for_attempt,
-  session_current_worker_ordinal,
-}
-import gunbc.roadmap.roadmap_attempt_metering {
-  AttemptMeteringObservation, AttemptMeteringRecord, MeteringObserved, MeteringProvisional, MeteringNotYetWritten, MeteringRefused,
-  MeteringTokensObserved, MeteringTokensIncomplete, MeteringSeatTimeObserved, MeteringSeatTimeIncomplete,
-  metering_token_total, metering_seat_time_total, metering_observe_for_attempt,
-}
-import gunbc.roadmap.roadmap_result_returned {
-  ResultReturnedObservation, ResultReturnedObserved, ResultNotReturned, ResultNotOwed, ResultReturnedUnobserved,
-  result_returned_observe_for_attempt,
-}
-import gunbc.roadmap.roadmap_event_carrier { CarrierClosed, CarrierSnapshotClose, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed }
-import gunbc.roadmap.roadmap_event_log { AttemptResultOutcome, attempt_result_outcome_word, attempt_result_outcome_members, attempt_result_outcome_decode }
-import gunbc.roadmap.roadmap_launch_admission {
-  attempt_launch_record_of_json, AttemptLaunchBound, AttemptLaunchUnbound, AttemptLaunchUnreadable,
-  launch_identity_node_id_text, launch_identity_instance_text, launch_identity_revision_hex,
-}
 
 type AttemptBinding {
-  instance_id: NonEmptyStr
-  node_id: NonEmptyStr
-  attempt_key: NonEmptyStr
-  revision_hex: NonEmptyStr
+  instance_id: std.types.NonEmptyStr
+  node_id: std.types.NonEmptyStr
+  attempt_key: std.types.NonEmptyStr
+  revision_hex: std.types.NonEmptyStr
 }
 
 type AttemptBindingOutcome
@@ -48,45 +14,45 @@ type AttemptBindingOutcome
   | AttemptUnlaunched
   | AttemptBindingRefused { reason: String }
 
-fn file_refusal(o: FilesystemFileObservation, what: String) -> String? {
+fn file_refusal(o: extdeps.filesystem.filesystem_io.FilesystemFileObservation, what: String) -> String? {
   match o {
-    FilesystemFileRead { path: _, content: _ } => none
-    FilesystemFileAbsent(_) => Present { value: join([what, " is absent"], "") }
-    FilesystemFileIndeterminate { cause } => Present { value: join([what, ": ", cause], "") }
-    FilesystemFileObservationsDisagree { path: _, cause } => Present { value: join([what, ": ", cause], "") }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause } => Present { value: join([what, ": ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => none
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => Present { value: join([what, " is absent"], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => Present { value: join([what, ": ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => Present { value: join([what, ": ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => Present { value: join([what, ": ", cause], "") }
   }
 }
 
-fn file_content(o: FilesystemFileObservation) -> String {
+fn file_content(o: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> String {
   match o {
-    FilesystemFileRead { path: _, content } => content
-    FilesystemFileAbsent(_) => ""
-    FilesystemFileIndeterminate { cause: _ } => ""
-    FilesystemFileObservationsDisagree { path: _, cause: _ } => ""
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => content
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => ""
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => ""
   }
 }
 
-fn launch_is_absent(o: FilesystemFileObservation) -> Bool {
+fn launch_is_absent(o: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> Bool {
   match o {
-    FilesystemFileAbsent(_) => true
-    FilesystemFileRead { path: _, content: _ } => false
-    FilesystemFileIndeterminate { cause: _ } => false
-    FilesystemFileObservationsDisagree { path: _, cause: _ } => false
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => true
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => false
   }
 }
 
-fn names_attempt(recorded: NonEmptyStr, attempt_key: String) -> Bool {
+fn names_attempt(recorded: std.types.NonEmptyStr, attempt_key: String) -> Bool {
   (recorded as String) == attempt_key
 }
 
 fn service_evidence_bind_attempt(
   instance_id: String,
-  node_id: String,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
-  launch: FilesystemFileObservation,
+  launch: extdeps.filesystem.filesystem_io.FilesystemFileObservation,
 ) -> AttemptBindingOutcome {
   if instance_id == "" { AttemptBindingRefused { reason: "instance_id is empty" } }
   else if node_id == "" { AttemptBindingRefused { reason: "node_id is empty" } }
@@ -96,25 +62,25 @@ fn service_evidence_bind_attempt(
     match file_refusal(o: launch, what: "the attempt's launch record") {
       Present { value: why } => AttemptBindingRefused { reason: why }
       Absent =>
-        match parse_json_document(s: file_content(o: launch)) {
-          JsonDocumentUnreadable { gap: _ } => AttemptBindingRefused { reason: "the attempt's launch record is not a JSON document" }
-          JsonDocumentParsed { value: doc } =>
-            match attempt_launch_record_of_json(doc: doc) {
-              AttemptLaunchUnreadable { reason } => AttemptBindingRefused { reason: reason }
-              AttemptLaunchUnbound { identity: _ } => AttemptBindingRefused { reason: "the attempt's launch record carries no attempt key, so it cannot be bound to this attempt" }
-              AttemptLaunchBound { identity, attempt_key: recorded } =>
-                if launch_identity_node_id_text(id: identity) != node_id {
-                  AttemptBindingRefused { reason: join(["the launch record at this attempt's path names node ", launch_identity_node_id_text(id: identity)], "") }
-                } else if launch_identity_instance_text(id: identity) != instance_id {
-                  AttemptBindingRefused { reason: join(["the launch record at this attempt's path names instance ", launch_identity_instance_text(id: identity)], "") }
+        match extdeps.languages.json.parse.parse_json_document(s: file_content(o: launch)) {
+          extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => AttemptBindingRefused { reason: "the attempt's launch record is not a JSON document" }
+          extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+            match gunbc.roadmap.roadmap_launch_admission.attempt_launch_record_of_json(doc: doc) {
+              gunbc.roadmap.roadmap_launch_admission.AttemptLaunchUnreadable { reason } => AttemptBindingRefused { reason: reason }
+              gunbc.roadmap.roadmap_launch_admission.AttemptLaunchUnbound { identity: _ } => AttemptBindingRefused { reason: "the attempt's launch record carries no attempt key, so it cannot be bound to this attempt" }
+              gunbc.roadmap.roadmap_launch_admission.AttemptLaunchBound { identity, attempt_key: recorded } =>
+                if gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: identity) != node_id {
+                  AttemptBindingRefused { reason: join(["the launch record at this attempt's path names node ", gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: identity)], "") }
+                } else if gunbc.roadmap.roadmap_launch_admission.launch_identity_instance_text(id: identity) != instance_id {
+                  AttemptBindingRefused { reason: join(["the launch record at this attempt's path names instance ", gunbc.roadmap.roadmap_launch_admission.launch_identity_instance_text(id: identity)], "") }
                 } else if !names_attempt(recorded: recorded, attempt_key: attempt_key) {
                   AttemptBindingRefused { reason: join(["the launch record at this attempt's path names attempt ", recorded as String], "") }
                 } else {
                   AttemptBound { binding: AttemptBinding {
-                    instance_id: instance_id as NonEmptyStr,
-                    node_id: node_id as NonEmptyStr,
-                    attempt_key: attempt_key as NonEmptyStr,
-                    revision_hex: launch_identity_revision_hex(id: identity) as NonEmptyStr,
+                    instance_id: instance_id as std.types.NonEmptyStr,
+                    node_id: node_id as std.types.NonEmptyStr,
+                    attempt_key: attempt_key as std.types.NonEmptyStr,
+                    revision_hex: gunbc.roadmap.roadmap_launch_admission.launch_identity_revision_hex(id: identity) as std.types.NonEmptyStr,
                   } }
                 }
             }
@@ -138,11 +104,11 @@ fn service_evidence_reader_wire(r: ServiceEvidenceReader) -> String {
   }
 }
 
-type SessionPlacementInput = SessionPlacementRead { observation: SessionPlacementObservation }
+type SessionPlacementInput = SessionPlacementRead { observation: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation }
 
-type MeteringInput = MeteringRead { observation: AttemptMeteringObservation }
+type MeteringInput = MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.AttemptMeteringObservation }
 
-type ResultReturnedInput = ResultReturnedRead { observation: ResultReturnedObservation, close: CarrierSnapshotClose }
+type ResultReturnedInput = ResultReturnedRead { observation: gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation, close: gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose }
 
 type ServiceEvidenceInputs {
   session_placement: SessionPlacementInput
@@ -165,18 +131,18 @@ fn reader_pending_pr(r: PendingServiceReader) -> Int {
   }
 }
 
-fn service_evidence_inputs_for_attempt(instance: HostDashboardInstance, binding: AttemptBinding) -> ServiceEvidenceInputs {
+fn service_evidence_inputs_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, binding: AttemptBinding) -> ServiceEvidenceInputs {
   ServiceEvidenceInputs {
-    session_placement: SessionPlacementRead { observation: match session_current_worker_ordinal(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String) {
-      Absent => SessionPlacementUnreadable { unit: "unknown (the held worker census could not be read)", detail: "the attempt's held worker census could not be read; its placement is reported unreadable rather than under a guessed ordinal" }
-      Present { value: ord } => session_placement_observe_for_attempt(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String, ordinal: ord)
+    session_placement: SessionPlacementRead { observation: match gunbc.roadmap.roadmap_session_placement.session_current_worker_ordinal(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String) {
+      Absent => gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: "unknown (the held worker census could not be read)", detail: "the attempt's held worker census could not be read; its placement is reported unreadable rather than under a guessed ordinal" }
+      Present { value: ord } => gunbc.roadmap.roadmap_session_placement.session_placement_observe_for_attempt(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String, ordinal: ord)
     } },
-    metering: MeteringRead { observation: metering_observe_for_attempt(instance: instance, node_id: binding.node_id as RoadmapNodeId, attempt_key: binding.attempt_key as String) },
-    result_returned: result_returned_input(read: result_returned_observe_for_attempt(instance: instance, node_id: binding.node_id as String, attempt_key: binding.attempt_key as String)),
+    metering: MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.metering_observe_for_attempt(instance: instance, node_id: binding.node_id as gunbc.planning.piece.MintedIdentity, attempt_key: binding.attempt_key as String) },
+    result_returned: result_returned_input(read: gunbc.roadmap.roadmap_result_returned.result_returned_observe_for_attempt(instance: instance, node_id: binding.node_id, attempt_key: binding.attempt_key as String)),
   }
 }
 
-fn result_returned_input(read: CarrierClosed<ResultReturnedObservation>) -> ResultReturnedInput {
+fn result_returned_input(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation>) -> ResultReturnedInput {
   ResultReturnedRead { observation: read.result, close: read.close }
 }
 
@@ -188,9 +154,9 @@ type ServiceEvidenceReceipt {
 type ServiceEvidenceReading<T>
   = EvidenceObserved { value: T }
   | EvidenceRecordAbsent
-  | EvidenceNotOwed { reason: NonEmptyStr }
-  | EvidencePending { reason: NonEmptyStr }
-  | EvidenceRefused { reason: NonEmptyStr }
+  | EvidenceNotOwed { reason: std.types.NonEmptyStr }
+  | EvidencePending { reason: std.types.NonEmptyStr }
+  | EvidenceRefused { reason: std.types.NonEmptyStr }
 
 type ServiceEvidenceOwed
   = OwedToPendingReader { reader: PendingServiceReader }
@@ -204,8 +170,8 @@ fn owed_to(owner_node: String) -> ServiceEvidenceOwed {
   OwedToUnbuiltProducer { owner_node: owner_node }
 }
 
-fn refusal_reason(reason: String) -> NonEmptyStr {
-  if reason == "" { "the reader refused without a reason" as NonEmptyStr } else { reason as NonEmptyStr }
+fn refusal_reason(reason: String) -> std.types.NonEmptyStr {
+  if reason == "" { "the reader refused without a reason" as std.types.NonEmptyStr } else { reason as std.types.NonEmptyStr }
 }
 
 type PlacementObserved {
@@ -219,24 +185,24 @@ type WorkloadClassObserved {
 }
 
 type SessionGrantOfAttempt
-  = GrantOfAttempt { record: SessionPlacementRecord }
+  = GrantOfAttempt { record: gunbc.roadmap.roadmap_session_placement.SessionPlacementRecord }
   | GrantNotYetWritten
-  | GrantRefused { reason: NonEmptyStr }
+  | GrantRefused { reason: std.types.NonEmptyStr }
 
 fn session_grant_of_attempt(i: SessionPlacementInput, binding: AttemptBinding) -> SessionGrantOfAttempt {
   match i {
     SessionPlacementRead { observation } =>
       match observation {
-        SessionPlacementAbsent { unit: _ } => GrantNotYetWritten
-        SessionPlacementUnreadable { unit: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session placement is unreadable: ", detail], "")) }
-        SessionPlacementForeign { unit: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session placement is not this attempt's: ", detail], "")) }
-        SessionPlacementUnnameable { detail } => GrantRefused { reason: refusal_reason(reason: join(["the session placement unit cannot be named: ", detail], "")) }
-        SessionPlacementObserved { slot: _, grant, returned: _ } =>
+        gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: _ } => GrantNotYetWritten
+        gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session placement is unreadable: ", detail], "")) }
+        gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session placement is not this attempt's: ", detail], "")) }
+        gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail } => GrantRefused { reason: refusal_reason(reason: join(["the session placement unit cannot be named: ", detail], "")) }
+        gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant, returned: _ } =>
           match grant {
-            SessionGrantNotRecorded { path: _ } => GrantNotYetWritten
-            SessionGrantUnreadable { path: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session grant record is unreadable: ", detail], "")) }
-            SessionGrantForeign { path: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session grant record is not this attempt's: ", detail], "")) }
-            SessionGrantRecorded { record } =>
+            gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: _ } => GrantNotYetWritten
+            gunbc.roadmap.roadmap_session_placement.SessionGrantUnreadable { path: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session grant record is unreadable: ", detail], "")) }
+            gunbc.roadmap.roadmap_session_placement.SessionGrantForeign { path: _, detail } => GrantRefused { reason: refusal_reason(reason: join(["the session grant record is not this attempt's: ", detail], "")) }
+            gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record } =>
               if record.node_id != (binding.node_id as String) || record.attempt_key != (binding.attempt_key as String) {
                 GrantRefused { reason: refusal_reason(reason: join(["the session grant record names ", record.node_id, " attempt ", record.attempt_key, ", not the bound attempt"], "")) }
               } else {
@@ -263,7 +229,7 @@ fn workload_class_reading(g: SessionGrantOfAttempt) -> ServiceEvidenceReading<Wo
   }
 }
 
-fn resource_request_reading(g: SessionGrantOfAttempt) -> ServiceEvidenceReading<Kibibyte> {
+fn resource_request_reading(g: SessionGrantOfAttempt) -> ServiceEvidenceReading<std.measure.Kibibyte> {
   match g {
     GrantOfAttempt { record } => EvidenceObserved { value: record.amount }
     GrantNotYetWritten => EvidenceRecordAbsent
@@ -272,23 +238,23 @@ fn resource_request_reading(g: SessionGrantOfAttempt) -> ServiceEvidenceReading<
 }
 
 type MeteredTokenUsage {
-  input_tokens: TokenCount
-  output_tokens: TokenCount
+  input_tokens: std.measure.TokenCount
+  output_tokens: std.measure.TokenCount
 }
 
 type MeterOfAttempt
-  = MeterFinal { record: AttemptMeteringRecord }
+  = MeterFinal { record: gunbc.roadmap.roadmap_attempt_metering.AttemptMeteringRecord }
   | MeterProvisional
   | MeterNotYetWritten
-  | MeterRefused { reason: NonEmptyStr }
+  | MeterRefused { reason: std.types.NonEmptyStr }
 
-data meter_provisional_reason: NonEmptyStr = "the attempt's metering record is provisional: its launch roster is open or a launch's stream or seat is not yet complete" as NonEmptyStr
+data meter_provisional_reason: std.types.NonEmptyStr = "the attempt's metering record is provisional: its launch roster is open or a launch's stream or seat is not yet complete" as std.types.NonEmptyStr
 
-fn meter_names_binding(record: AttemptMeteringRecord, binding: AttemptBinding) -> Bool {
+fn meter_names_binding(record: gunbc.roadmap.roadmap_attempt_metering.AttemptMeteringRecord, binding: AttemptBinding) -> Bool {
   record.node_id == (binding.node_id as String) && record.attempt_key == (binding.attempt_key as String)
 }
 
-fn meter_foreign(record: AttemptMeteringRecord) -> MeterOfAttempt {
+fn meter_foreign(record: gunbc.roadmap.roadmap_attempt_metering.AttemptMeteringRecord) -> MeterOfAttempt {
   MeterRefused { reason: refusal_reason(reason: join(["the metering record names ", record.node_id, " attempt ", record.attempt_key, ", not the bound attempt"], "")) }
 }
 
@@ -296,20 +262,20 @@ fn meter_of_attempt(i: MeteringInput, binding: AttemptBinding) -> MeterOfAttempt
   match i {
     MeteringRead { observation } =>
       match observation {
-        MeteringObserved { record } => if meter_names_binding(record: record, binding: binding) { MeterFinal { record: record } } else { meter_foreign(record: record) }
-        MeteringProvisional { record } => if meter_names_binding(record: record, binding: binding) { MeterProvisional } else { meter_foreign(record: record) }
-        MeteringNotYetWritten => MeterNotYetWritten
-        MeteringRefused { cause } => MeterRefused { reason: refusal_reason(reason: join(["the metering record is refused: ", cause], "")) }
+        gunbc.roadmap.roadmap_attempt_metering.MeteringObserved { record } => if meter_names_binding(record: record, binding: binding) { MeterFinal { record: record } } else { meter_foreign(record: record) }
+        gunbc.roadmap.roadmap_attempt_metering.MeteringProvisional { record } => if meter_names_binding(record: record, binding: binding) { MeterProvisional } else { meter_foreign(record: record) }
+        gunbc.roadmap.roadmap_attempt_metering.MeteringNotYetWritten => MeterNotYetWritten
+        gunbc.roadmap.roadmap_attempt_metering.MeteringRefused { cause } => MeterRefused { reason: refusal_reason(reason: join(["the metering record is refused: ", cause], "")) }
       }
   }
 }
 
-fn execution_time_reading(m: MeterOfAttempt) -> ServiceEvidenceReading<Second> {
+fn execution_time_reading(m: MeterOfAttempt) -> ServiceEvidenceReading<std.measure.Second> {
   match m {
     MeterFinal { record } =>
-      match metering_seat_time_total(record: record) {
-        MeteringSeatTimeObserved { held } => EvidenceObserved { value: held }
-        MeteringSeatTimeIncomplete { cause } => EvidenceRefused { reason: refusal_reason(reason: join(["the final metering record's seat time is incomplete: ", cause], "")) }
+      match gunbc.roadmap.roadmap_attempt_metering.metering_seat_time_total(record: record) {
+        gunbc.roadmap.roadmap_attempt_metering.MeteringSeatTimeObserved { held } => EvidenceObserved { value: held }
+        gunbc.roadmap.roadmap_attempt_metering.MeteringSeatTimeIncomplete { cause } => EvidenceRefused { reason: refusal_reason(reason: join(["the final metering record's seat time is incomplete: ", cause], "")) }
       }
     MeterProvisional => EvidencePending { reason: meter_provisional_reason }
     MeterNotYetWritten => EvidenceRecordAbsent
@@ -320,12 +286,12 @@ fn execution_time_reading(m: MeterOfAttempt) -> ServiceEvidenceReading<Second> {
 fn billable_usage_reading(m: MeterOfAttempt) -> ServiceEvidenceReading<MeteredTokenUsage> {
   match m {
     MeterFinal { record } =>
-      match metering_token_total(record: record, output: false) {
-        MeteringTokensIncomplete { cause } => EvidenceRefused { reason: refusal_reason(reason: join(["the final metering record's input tokens are incomplete: ", cause], "")) }
-        MeteringTokensObserved { value: input_total } =>
-          match metering_token_total(record: record, output: true) {
-            MeteringTokensIncomplete { cause } => EvidenceRefused { reason: refusal_reason(reason: join(["the final metering record's output tokens are incomplete: ", cause], "")) }
-            MeteringTokensObserved { value: output_total } => EvidenceObserved { value: MeteredTokenUsage { input_tokens: input_total, output_tokens: output_total } }
+      match gunbc.roadmap.roadmap_attempt_metering.metering_token_total(record: record, output: false) {
+        gunbc.roadmap.roadmap_attempt_metering.MeteringTokensIncomplete { cause } => EvidenceRefused { reason: refusal_reason(reason: join(["the final metering record's input tokens are incomplete: ", cause], "")) }
+        gunbc.roadmap.roadmap_attempt_metering.MeteringTokensObserved { value: input_total } =>
+          match gunbc.roadmap.roadmap_attempt_metering.metering_token_total(record: record, output: true) {
+            gunbc.roadmap.roadmap_attempt_metering.MeteringTokensIncomplete { cause } => EvidenceRefused { reason: refusal_reason(reason: join(["the final metering record's output tokens are incomplete: ", cause], "")) }
+            gunbc.roadmap.roadmap_attempt_metering.MeteringTokensObserved { value: output_total } => EvidenceObserved { value: MeteredTokenUsage { input_tokens: input_total, output_tokens: output_total } }
           }
       }
     MeterProvisional => EvidencePending { reason: meter_provisional_reason }
@@ -335,31 +301,31 @@ fn billable_usage_reading(m: MeterOfAttempt) -> ServiceEvidenceReading<MeteredTo
 }
 
 type CompletionTimeObserved {
-  recorded_at: NonEmptyStr
+  recorded_at: std.types.NonEmptyStr
 }
 
 type ResultOfAttempt
-  = ResultOfThisAttempt { outcome: AttemptResultOutcome, recorded_at: NonEmptyStr }
+  = ResultOfThisAttempt { outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, recorded_at: std.types.NonEmptyStr }
   | ResultNotYetReturned
-  | ResultOwedToNoOne { reason: NonEmptyStr }
-  | ResultRefused { reason: NonEmptyStr }
+  | ResultOwedToNoOne { reason: std.types.NonEmptyStr }
+  | ResultRefused { reason: std.types.NonEmptyStr }
 
-fn result_of_observation(o: ResultReturnedObservation, binding: AttemptBinding) -> ResultOfAttempt {
+fn result_of_observation(o: gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation, binding: AttemptBinding) -> ResultOfAttempt {
   match o {
-    ResultReturnedObserved { node, attempt, event: _, claim: _, return_to: _, outcome, recorded_at } =>
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node, attempt, event: _, claim: _, return_to: _, outcome, recorded_at } =>
       if (node as String) != (binding.node_id as String) || (attempt as String) != (binding.attempt_key as String) {
         ResultRefused { reason: refusal_reason(reason: join(["the returned result names ", node as String, " attempt ", attempt as String, ", not the bound attempt"], "")) }
       } else if recorded_at == "" {
-        ResultRefused { reason: "the returned result carries no recorded_at instant" as NonEmptyStr }
+        ResultRefused { reason: "the returned result carries no recorded_at instant" as std.types.NonEmptyStr }
       } else {
-        ResultOfThisAttempt { outcome: outcome, recorded_at: recorded_at as NonEmptyStr }
+        ResultOfThisAttempt { outcome: outcome, recorded_at: recorded_at as std.types.NonEmptyStr }
       }
-    ResultNotReturned { attempt_key } =>
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key } =>
       if attempt_key != (binding.attempt_key as String) {
         ResultRefused { reason: refusal_reason(reason: join(["the result reader answered for attempt ", attempt_key, ", not the bound attempt"], "")) }
       } else { ResultNotYetReturned }
-    ResultNotOwed { reason } => ResultOwedToNoOne { reason: refusal_reason(reason: reason) }
-    ResultReturnedUnobserved { step, reason } => ResultRefused { reason: refusal_reason(reason: join(["the returned result could not be read (", step, "): ", reason], "")) }
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason } => ResultOwedToNoOne { reason: refusal_reason(reason: reason) }
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step, reason } => ResultRefused { reason: refusal_reason(reason: join(["the returned result could not be read (", step, "): ", reason], "")) }
   }
 }
 
@@ -367,9 +333,9 @@ fn result_of_attempt(i: ResultReturnedInput, binding: AttemptBinding) -> ResultO
   match i {
     ResultReturnedRead { observation, close } =>
       match close {
-        SnapshotCloseFailed { worktree: _, exit_code: _, stderr } => ResultRefused { reason: refusal_reason(reason: join(["the event-log snapshot the result was read from was not closed: ", stderr], "")) }
-        SnapshotNotOpened => result_of_observation(o: observation, binding: binding)
-        SnapshotClosed => result_of_observation(o: observation, binding: binding)
+        gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: _, exit_code: _, stderr } => ResultRefused { reason: refusal_reason(reason: join(["the event-log snapshot the result was read from was not closed: ", stderr], "")) }
+        gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => result_of_observation(o: observation, binding: binding)
+        gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => result_of_observation(o: observation, binding: binding)
       }
   }
 }
@@ -383,7 +349,7 @@ fn completion_time_reading(g: ResultOfAttempt) -> ServiceEvidenceReading<Complet
   }
 }
 
-fn failure_attribution_reading(g: ResultOfAttempt) -> ServiceEvidenceReading<AttemptResultOutcome> {
+fn failure_attribution_reading(g: ResultOfAttempt) -> ServiceEvidenceReading<gunbc.roadmap.roadmap_event_log.AttemptResultOutcome> {
   match g {
     ResultOfThisAttempt { outcome, recorded_at: _ } => EvidenceObserved { value: outcome }
     ResultNotYetReturned => EvidenceRecordAbsent
@@ -394,9 +360,9 @@ fn failure_attribution_reading(g: ResultOfAttempt) -> ServiceEvidenceReading<Att
 
 type ServiceEvidenceReadings {
   workload_class: ServiceEvidenceReading<WorkloadClassObserved>
-  resource_request: ServiceEvidenceReading<Kibibyte>
+  resource_request: ServiceEvidenceReading<std.measure.Kibibyte>
   wait_time: ServiceEvidenceOwed
-  execution_time: ServiceEvidenceReading<Second>
+  execution_time: ServiceEvidenceReading<std.measure.Second>
   completion_time: ServiceEvidenceReading<CompletionTimeObserved>
   cache_hits: ServiceEvidenceOwed
   cache_misses: ServiceEvidenceOwed
@@ -406,7 +372,7 @@ type ServiceEvidenceReadings {
   seat_utilization: ServiceEvidenceOwed
   artifact_bytes: ServiceEvidenceOwed
   egress: ServiceEvidenceOwed
-  failure_attribution: ServiceEvidenceReading<AttemptResultOutcome>
+  failure_attribution: ServiceEvidenceReading<gunbc.roadmap.roadmap_event_log.AttemptResultOutcome>
   recovery_action: ServiceEvidenceOwed
   operator_intervention_time: ServiceEvidenceOwed
   hardware_health: ServiceEvidenceOwed
@@ -451,11 +417,11 @@ type ServiceEvidenceProducer
   | UnbuiltProducer { owner_node: String }
 
 type ServiceEvidenceStanding
-  = StandingObserved { value: JsonValue, source: ServiceEvidenceReader }
+  = StandingObserved { value: extdeps.languages.json.emit.JsonValue, source: ServiceEvidenceReader }
   | StandingOwed { producer: ServiceEvidenceProducer }
-  | StandingNotOwed { source: ServiceEvidenceReader, reason: NonEmptyStr }
-  | StandingPending { source: ServiceEvidenceReader, reason: NonEmptyStr }
-  | StandingRefused { reason: NonEmptyStr }
+  | StandingNotOwed { source: ServiceEvidenceReader, reason: std.types.NonEmptyStr }
+  | StandingPending { source: ServiceEvidenceReader, reason: std.types.NonEmptyStr }
+  | StandingRefused { reason: std.types.NonEmptyStr }
 
 type ServiceEvidenceEntry {
   field: String
@@ -477,42 +443,42 @@ data field_billable_usage: String = "billable_usage"
 data field_completion_time: String = "completion_time"
 data field_failure_attribution: String = "failure_attribution"
 
-fn placement_json(v: PlacementObserved) -> JsonValue {
-  json_object([
-    json_kv(key: "host", value: json_string(s: v.host)),
-    json_kv(key: "partition", value: json_string(s: v.partition)),
-    json_kv(key: "unit", value: json_string(s: v.unit)),
+fn placement_json(v: PlacementObserved) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: v.host)),
+    extdeps.languages.json.emit.json_kv(key: "partition", value: extdeps.languages.json.emit.json_string(s: v.partition)),
+    extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: v.unit)),
   ])
 }
 
-fn workload_class_json(v: WorkloadClassObserved) -> JsonValue {
-  json_object([json_kv(key: "class_grant", value: json_string(s: v.class_grant))])
+fn workload_class_json(v: WorkloadClassObserved) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([extdeps.languages.json.emit.json_kv(key: "class_grant", value: extdeps.languages.json.emit.json_string(s: v.class_grant))])
 }
 
-fn kibibyte_json(v: Kibibyte) -> JsonValue {
-  json_object([json_kv(key: "kib", value: json_int(n: kibibyte_count(k: v)))])
+fn kibibyte_json(v: std.measure.Kibibyte) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([extdeps.languages.json.emit.json_kv(key: "kib", value: extdeps.languages.json.emit.json_int(n: std.measure.kibibyte_count(k: v)))])
 }
 
-fn second_json(v: Second) -> JsonValue {
-  json_object([json_kv(key: "seconds", value: json_int(n: second_count(s: v)))])
+fn second_json(v: std.measure.Second) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([extdeps.languages.json.emit.json_kv(key: "seconds", value: extdeps.languages.json.emit.json_int(n: std.measure.second_count(s: v)))])
 }
 
-fn metered_token_usage_json(v: MeteredTokenUsage) -> JsonValue {
-  json_object([
-    json_kv(key: "input_tokens", value: json_int(n: token_count_value(t: v.input_tokens))),
-    json_kv(key: "output_tokens", value: json_int(n: token_count_value(t: v.output_tokens))),
+fn metered_token_usage_json(v: MeteredTokenUsage) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "input_tokens", value: extdeps.languages.json.emit.json_int(n: std.measure.token_count_value(t: v.input_tokens))),
+    extdeps.languages.json.emit.json_kv(key: "output_tokens", value: extdeps.languages.json.emit.json_int(n: std.measure.token_count_value(t: v.output_tokens))),
   ])
 }
 
-fn completion_time_json(v: CompletionTimeObserved) -> JsonValue {
-  json_object([json_kv(key: "recorded_at", value: json_string(s: v.recorded_at as String))])
+fn completion_time_json(v: CompletionTimeObserved) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([extdeps.languages.json.emit.json_kv(key: "recorded_at", value: extdeps.languages.json.emit.json_string(s: v.recorded_at as String))])
 }
 
-fn result_outcome_json(v: AttemptResultOutcome) -> JsonValue {
-  json_object(concat([json_kv(key: "outcome", value: json_string(s: attempt_result_outcome_word(o: v)))], attempt_result_outcome_members(o: v)))
+fn result_outcome_json(v: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(concat([extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_event_log.attempt_result_outcome_word(o: v)))], gunbc.roadmap.roadmap_event_log.attempt_result_outcome_members(o: v)))
 }
 
-fn reading_entry(field: String, source: ServiceEvidenceReader, r: ServiceEvidenceReading<JsonValue>) -> ServiceEvidenceEntry {
+fn reading_entry(field: String, source: ServiceEvidenceReader, r: ServiceEvidenceReading<extdeps.languages.json.emit.JsonValue>) -> ServiceEvidenceEntry {
   ServiceEvidenceEntry { field: field, standing: match r {
     EvidenceObserved { value } => StandingObserved { value: value, source: source }
     EvidenceRecordAbsent => StandingOwed { producer: ReaderRecordAbsent { reader: source } }
@@ -542,7 +508,7 @@ fn workload_class_entry(field: String, r: ServiceEvidenceReading<WorkloadClassOb
   })
 }
 
-fn kibibyte_entry(field: String, r: ServiceEvidenceReading<Kibibyte>) -> ServiceEvidenceEntry {
+fn kibibyte_entry(field: String, r: ServiceEvidenceReading<std.measure.Kibibyte>) -> ServiceEvidenceEntry {
   reading_entry(field: field, source: SessionPlacementReader, r: match r {
     EvidenceObserved { value } => EvidenceObserved { value: kibibyte_json(v: value) }
     EvidenceRecordAbsent => EvidenceRecordAbsent
@@ -552,7 +518,7 @@ fn kibibyte_entry(field: String, r: ServiceEvidenceReading<Kibibyte>) -> Service
   })
 }
 
-fn execution_time_entry(field: String, r: ServiceEvidenceReading<Second>) -> ServiceEvidenceEntry {
+fn execution_time_entry(field: String, r: ServiceEvidenceReading<std.measure.Second>) -> ServiceEvidenceEntry {
   reading_entry(field: field, source: MeteringReader, r: match r {
     EvidenceObserved { value } => EvidenceObserved { value: second_json(v: value) }
     EvidenceRecordAbsent => EvidenceRecordAbsent
@@ -582,7 +548,7 @@ fn completion_time_entry(field: String, r: ServiceEvidenceReading<CompletionTime
   })
 }
 
-fn failure_attribution_entry(field: String, r: ServiceEvidenceReading<AttemptResultOutcome>) -> ServiceEvidenceEntry {
+fn failure_attribution_entry(field: String, r: ServiceEvidenceReading<gunbc.roadmap.roadmap_event_log.AttemptResultOutcome>) -> ServiceEvidenceEntry {
   reading_entry(field: field, source: ResultReturnedReader, r: match r {
     EvidenceObserved { value } => EvidenceObserved { value: result_outcome_json(v: value) }
     EvidenceRecordAbsent => EvidenceRecordAbsent
@@ -592,7 +558,7 @@ fn failure_attribution_entry(field: String, r: ServiceEvidenceReading<AttemptRes
   })
 }
 
-fn service_evidence_entries(r: ServiceEvidenceReadings) -> List<ServiceEvidenceEntry> {
+fn service_evidence_entries(r: ServiceEvidenceReadings) -> std.types.List<ServiceEvidenceEntry> {
   [
     workload_class_entry(field: field_workload_class, r: r.workload_class),
     kibibyte_entry(field: field_resource_request, r: r.resource_request),
@@ -623,16 +589,16 @@ type ServiceEvidenceObservation
   | ServiceEvidenceAttemptUnlaunched
   | ServiceEvidenceRefused { reason: String }
 
-fn service_evidence_binding_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptBindingOutcome {
+fn service_evidence_binding_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> AttemptBindingOutcome {
   service_evidence_bind_attempt(
     instance_id: instance.instance_id as String,
     node_id: node_id as String,
     attempt_key: attempt_key,
-    launch: attempt_state_observe_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptLaunchIdentity),
+    launch: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_observe_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity),
   )
 }
 
-fn service_evidence_binding_defect(instance_id: String, node_id: String, attempt_key: String, launch_revision: String, binding: AttemptBindingOutcome) -> String? {
+fn service_evidence_binding_defect(instance_id: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, launch_revision: String, binding: AttemptBindingOutcome) -> String? {
   match binding {
     AttemptUnlaunched => Present { value: "the attempt the pinned evidence names has no launch record" }
     AttemptBindingRefused { reason } => Present { value: join(["the attempt's launch record cannot bind the pinned evidence: ", reason], "") }
@@ -648,7 +614,7 @@ fn service_evidence_snapshot_binding_defect(snapshot: ServiceEvidenceSnapshot, b
   service_evidence_binding_defect(instance_id: snapshot.instance_id, node_id: snapshot.node_id, attempt_key: snapshot.attempt_key, launch_revision: snapshot.launch_revision, binding: binding)
 }
 
-fn service_evidence_observe_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> ServiceEvidenceObservation {
+fn service_evidence_observe_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> ServiceEvidenceObservation {
   match service_evidence_binding_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptUnlaunched => ServiceEvidenceAttemptUnlaunched
     AttemptBindingRefused { reason } => ServiceEvidenceRefused { reason: reason }
@@ -657,67 +623,67 @@ fn service_evidence_observe_for_attempt(instance: HostDashboardInstance, node_id
   }
 }
 
-fn service_evidence_producer_json(p: ServiceEvidenceProducer) -> JsonValue {
+fn service_evidence_producer_json(p: ServiceEvidenceProducer) -> extdeps.languages.json.emit.JsonValue {
   match p {
-    PendingReader { reader } => json_object([
-      json_kv(key: "kind", value: json_string(s: "pending_reader")),
-      json_kv(key: "reader", value: json_string(s: service_evidence_reader_wire(r: pending_reader(r: reader)))),
-      json_kv(key: "pr", value: json_int(n: reader_pending_pr(r: reader))),
+    PendingReader { reader } => extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "pending_reader")),
+      extdeps.languages.json.emit.json_kv(key: "reader", value: extdeps.languages.json.emit.json_string(s: service_evidence_reader_wire(r: pending_reader(r: reader)))),
+      extdeps.languages.json.emit.json_kv(key: "pr", value: extdeps.languages.json.emit.json_int(n: reader_pending_pr(r: reader))),
     ])
-    ReaderRecordAbsent { reader } => json_object([
-      json_kv(key: "kind", value: json_string(s: "reader_record_absent")),
-      json_kv(key: "reader", value: json_string(s: service_evidence_reader_wire(r: reader))),
+    ReaderRecordAbsent { reader } => extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "reader_record_absent")),
+      extdeps.languages.json.emit.json_kv(key: "reader", value: extdeps.languages.json.emit.json_string(s: service_evidence_reader_wire(r: reader))),
     ])
-    UnbuiltProducer { owner_node } => json_object([
-      json_kv(key: "kind", value: json_string(s: "unbuilt_producer")),
-      json_kv(key: "owner_node", value: json_string(s: owner_node)),
+    UnbuiltProducer { owner_node } => extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "unbuilt_producer")),
+      extdeps.languages.json.emit.json_kv(key: "owner_node", value: extdeps.languages.json.emit.json_string(s: owner_node)),
     ])
   }
 }
 
-fn service_evidence_entry_json(x: ServiceEvidenceEntry) -> JsonValue {
-  let field = json_kv(key: "field", value: json_string(s: x.field))
+fn service_evidence_entry_json(x: ServiceEvidenceEntry) -> extdeps.languages.json.emit.JsonValue {
+  let field = extdeps.languages.json.emit.json_kv(key: "field", value: extdeps.languages.json.emit.json_string(s: x.field))
   match x.standing {
-    StandingObserved { value, source } => json_object([field,
-      json_kv(key: "standing", value: json_string(s: "observed")),
-      json_kv(key: "value", value: value),
-      json_kv(key: "source", value: json_string(s: service_evidence_reader_wire(r: source))),
+    StandingObserved { value, source } => extdeps.languages.json.emit.json_object([field,
+      extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "observed")),
+      extdeps.languages.json.emit.json_kv(key: "value", value: value),
+      extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: service_evidence_reader_wire(r: source))),
     ])
-    StandingOwed { producer } => json_object([field,
-      json_kv(key: "standing", value: json_string(s: "owed")),
-      json_kv(key: "producer", value: service_evidence_producer_json(p: producer)),
+    StandingOwed { producer } => extdeps.languages.json.emit.json_object([field,
+      extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "owed")),
+      extdeps.languages.json.emit.json_kv(key: "producer", value: service_evidence_producer_json(p: producer)),
     ])
-    StandingNotOwed { source, reason } => json_object([field,
-      json_kv(key: "standing", value: json_string(s: "not_owed")),
-      json_kv(key: "source", value: json_string(s: service_evidence_reader_wire(r: source))),
-      json_kv(key: "reason", value: json_string(s: reason as String)),
+    StandingNotOwed { source, reason } => extdeps.languages.json.emit.json_object([field,
+      extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "not_owed")),
+      extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: service_evidence_reader_wire(r: source))),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String)),
     ])
-    StandingPending { source, reason } => json_object([field,
-      json_kv(key: "standing", value: json_string(s: "pending")),
-      json_kv(key: "source", value: json_string(s: service_evidence_reader_wire(r: source))),
-      json_kv(key: "reason", value: json_string(s: reason as String)),
+    StandingPending { source, reason } => extdeps.languages.json.emit.json_object([field,
+      extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "pending")),
+      extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: service_evidence_reader_wire(r: source))),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String)),
     ])
-    StandingRefused { reason } => json_object([field,
-      json_kv(key: "standing", value: json_string(s: "refused")),
-      json_kv(key: "reason", value: json_string(s: reason as String)),
+    StandingRefused { reason } => extdeps.languages.json.emit.json_object([field,
+      extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "refused")),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String)),
     ])
   }
 }
 
 data service_evidence_receipt_schema: String = "service-evidence-receipt/v2"
 
-fn service_evidence_wire_of(instance_id: String, node_id: String, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> String {
-  serialize_json(v: service_evidence_wire_json_of(instance_id: instance_id, node_id: node_id, attempt_key: attempt_key, revision_hex: revision_hex, entries: entries))
+fn service_evidence_wire_of(instance_id: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, revision_hex: String, entries: std.types.List<ServiceEvidenceEntry>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: service_evidence_wire_json_of(instance_id: instance_id, node_id: node_id, attempt_key: attempt_key, revision_hex: revision_hex, entries: entries))
 }
 
-fn service_evidence_wire_json_of(instance_id: String, node_id: String, attempt_key: String, revision_hex: String, entries: List<ServiceEvidenceEntry>) -> JsonValue {
-  json_object([
-    json_kv(key: "schema", value: json_string(s: service_evidence_receipt_schema)),
-    json_kv(key: "instance_id", value: json_string(s: instance_id)),
-    json_kv(key: "node_id", value: json_string(s: node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
-    json_kv(key: "launch_revision", value: json_string(s: revision_hex)),
-    json_kv(key: "fields", value: json_array(map(entries, x => service_evidence_entry_json(x: x)))),
+fn service_evidence_wire_json_of(instance_id: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, revision_hex: String, entries: std.types.List<ServiceEvidenceEntry>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: service_evidence_receipt_schema)),
+    extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: node_id)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
+    extdeps.languages.json.emit.json_kv(key: "launch_revision", value: extdeps.languages.json.emit.json_string(s: revision_hex)),
+    extdeps.languages.json.emit.json_kv(key: "fields", value: extdeps.languages.json.emit.json_array(map(entries, x => service_evidence_entry_json(x: x)))),
   ])
 }
 
@@ -730,10 +696,10 @@ fn service_evidence_receipt_wire(r: ServiceEvidenceReceipt) -> String {
 }
 
 fn service_evidence_receipt_digest(r: ServiceEvidenceReceipt) -> String {
-  wire_content_hash_to_hex(hash: content_hash_of_value(value: service_evidence_receipt_wire(r: r) as NonEmptyStr))
+  std.materialization_provider.wire_content_hash_to_hex(hash: std.content_hash.content_hash_of_value(value: service_evidence_receipt_wire(r: r) as std.types.NonEmptyStr))
 }
 
-fn service_evidence_unsourced_fields(r: ServiceEvidenceReadings) -> List<String> {
+fn service_evidence_unsourced_fields(r: ServiceEvidenceReadings) -> std.types.List<String> {
   map(filter(service_evidence_entries(r: r), x => match x.standing {
     StandingObserved { value: _, source: _ } => false
     StandingRefused { reason: _ } => false
@@ -750,15 +716,15 @@ fn service_evidence_unsourced_fields(r: ServiceEvidenceReadings) -> List<String>
 fn service_evidence_closing_probe() -> ServiceEvidenceReceipt {
   ServiceEvidenceReceipt {
     binding: AttemptBinding {
-      instance_id: "closing-contract-probe" as NonEmptyStr,
-      node_id: "service-evidence-capture" as NonEmptyStr,
-      attempt_key: "closing-contract-probe" as NonEmptyStr,
-      revision_hex: "0000000000000000000000000000000000000000" as NonEmptyStr,
+      instance_id: "closing-contract-probe" as std.types.NonEmptyStr,
+      node_id: "service-evidence-capture" as std.types.NonEmptyStr,
+      attempt_key: "closing-contract-probe" as std.types.NonEmptyStr,
+      revision_hex: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr,
     },
     inputs: ServiceEvidenceInputs {
-      session_placement: SessionPlacementRead { observation: SessionPlacementAbsent { unit: "closing-contract-probe" } },
-      metering: MeteringRead { observation: MeteringNotYetWritten },
-      result_returned: ResultReturnedRead { observation: ResultNotReturned { attempt_key: "closing-contract-probe" }, close: SnapshotNotOpened },
+      session_placement: SessionPlacementRead { observation: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "closing-contract-probe" } },
+      metering: MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.MeteringNotYetWritten },
+      result_returned: ResultReturnedRead { observation: gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: "closing-contract-probe" }, close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened },
     },
   }
 }
@@ -782,35 +748,35 @@ type ServiceEvidenceSnapshot sole_constructor {
   wire: String
   digest: String
   instance_id: String
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
   launch_revision: String
-  fields: List<ServiceEvidenceSnapshotField>
-  entries: List<ServiceEvidenceEntry>
+  fields: std.types.List<ServiceEvidenceSnapshotField>
+  entries: std.types.List<ServiceEvidenceEntry>
 }
 
 type ServiceEvidenceSnapshotDecode
   = SnapshotDecoded { snapshot: ServiceEvidenceSnapshot }
   | SnapshotInvalid { reason: String }
 
-data service_evidence_canonical_entries: List<ServiceEvidenceEntry> = service_evidence_entries(r: service_evidence_readings(r: service_evidence_closing_probe()))
+data service_evidence_canonical_entries: std.types.List<ServiceEvidenceEntry> = service_evidence_entries(r: service_evidence_readings(r: service_evidence_closing_probe()))
 
-data service_evidence_canonical_fields: List<String> = map(service_evidence_canonical_entries, x => x.field)
+data service_evidence_canonical_fields: std.types.List<String> = map(service_evidence_canonical_entries, x => x.field)
 
-fn service_evidence_canonical_field_names() -> List<String> {
+fn service_evidence_canonical_field_names() -> std.types.List<String> {
   service_evidence_canonical_fields
 }
 
-fn snapshot_string(v: JsonValue, key: String) -> String {
-  match json_field_string(obj: v, key: key) {
-    FieldRead { value: s } => s
-    FieldAbsent => ""
-    FieldMalformed { cause: _ } => ""
+fn snapshot_string(v: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match extdeps.languages.json.parse.json_field_string(obj: v, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: s } => s
+    extdeps.languages.json.parse.FieldAbsent => ""
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => ""
   }
 }
 
-data service_evidence_readers: List<ServiceEvidenceReader> = [MeteringReader, SessionPlacementReader, SharedComputationReader, ResultReturnedReader]
-data pending_service_readers: List<PendingServiceReader> = [PendingSharedComputation]
+data service_evidence_readers: std.types.List<ServiceEvidenceReader> = [MeteringReader, SessionPlacementReader, SharedComputationReader, ResultReturnedReader]
+data pending_service_readers: std.types.List<PendingServiceReader> = [PendingSharedComputation]
 
 fn reader_can_establish_not_owed(r: ServiceEvidenceReader) -> Bool {
   match r {
@@ -838,15 +804,15 @@ fn pending_of(w: String, pr: Int) -> PendingServiceReader? {
   first(filter(pending_service_readers, p => service_evidence_reader_wire(r: pending_reader(r: p)) == w && reader_pending_pr(r: p) == pr))
 }
 
-fn snapshot_int(v: JsonValue, key: String) -> Int? {
-  match json_field_int(obj: v, key: key) { FieldRead { value: n } => Present { value: n }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
+fn snapshot_int(v: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  match extdeps.languages.json.parse.json_field_int(obj: v, key: key) { extdeps.languages.json.parse.FieldRead { value: n } => Present { value: n }  extdeps.languages.json.parse.FieldAbsent => none  extdeps.languages.json.parse.FieldMalformed { cause: _ } => none }
 }
 
-fn snapshot_member(v: JsonValue, key: String) -> JsonValue? {
-  match json_field(obj: v, key: key) { FieldRead { value: x } => Present { value: x }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
+fn snapshot_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_field(obj: v, key: key) { extdeps.languages.json.parse.FieldRead { value: x } => Present { value: x }  extdeps.languages.json.parse.FieldAbsent => none  extdeps.languages.json.parse.FieldMalformed { cause: _ } => none }
 }
 
-fn snapshot_producer_of(p: JsonValue) -> ServiceEvidenceProducer? {
+fn snapshot_producer_of(p: extdeps.languages.json.emit.JsonValue) -> ServiceEvidenceProducer? {
   let kind = snapshot_string(v: p, key: "kind")
   if kind == "pending_reader" {
     match snapshot_int(v: p, key: "pr") {
@@ -861,7 +827,7 @@ fn snapshot_producer_of(p: JsonValue) -> ServiceEvidenceProducer? {
   } else { none }
 }
 
-fn snapshot_observed_value_of(field: String, v: JsonValue) -> JsonValue? {
+fn snapshot_observed_value_of(field: String, v: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue? {
   if field == field_placement {
     let host = snapshot_string(v: v, key: "host")
     let partition = snapshot_string(v: v, key: "partition")
@@ -873,12 +839,12 @@ fn snapshot_observed_value_of(field: String, v: JsonValue) -> JsonValue? {
   } else if field == field_resource_request {
     match snapshot_int(v: v, key: "kib") {
       Absent => none
-      Present { value: n } => if n < 0 { none } else { Present { value: kibibyte_json(v: kibibyte(count: n)) } }
+      Present { value: n } => if n < 0 { none } else { Present { value: kibibyte_json(v: std.measure.kibibyte(count: n)) } }
     }
   } else if field == field_execution_time {
     match snapshot_int(v: v, key: "seconds") {
       Absent => none
-      Present { value: n } => if n < 0 { none } else { Present { value: second_json(v: second(count: n)) } }
+      Present { value: n } => if n < 0 { none } else { Present { value: second_json(v: std.measure.second(count: n)) } }
     }
   } else if field == field_billable_usage {
     match snapshot_int(v: v, key: "input_tokens") {
@@ -886,14 +852,14 @@ fn snapshot_observed_value_of(field: String, v: JsonValue) -> JsonValue? {
       Present { value: i } =>
         match snapshot_int(v: v, key: "output_tokens") {
           Absent => none
-          Present { value: o } => if i < 0 || o < 0 { none } else { Present { value: metered_token_usage_json(v: MeteredTokenUsage { input_tokens: token_count(count: i), output_tokens: token_count(count: o) }) } }
+          Present { value: o } => if i < 0 || o < 0 { none } else { Present { value: metered_token_usage_json(v: MeteredTokenUsage { input_tokens: std.measure.token_count(count: i), output_tokens: std.measure.token_count(count: o) }) } }
         }
     }
   } else if field == field_completion_time {
     let at = snapshot_string(v: v, key: "recorded_at")
-    if at == "" { none } else { Present { value: completion_time_json(v: CompletionTimeObserved { recorded_at: at as NonEmptyStr }) } }
+    if at == "" { none } else { Present { value: completion_time_json(v: CompletionTimeObserved { recorded_at: at as std.types.NonEmptyStr }) } }
   } else if field == field_failure_attribution {
-    match attempt_result_outcome_decode(doc: v) { Absent => none  Present { value: o } => Present { value: result_outcome_json(v: o) } }
+    match gunbc.roadmap.roadmap_event_log.attempt_result_outcome_decode(doc: v) { Absent => none  Present { value: o } => Present { value: result_outcome_json(v: o) } }
   } else { none }
 }
 
@@ -902,7 +868,7 @@ type SnapshotEntry {
   field: ServiceEvidenceSnapshotField
 }
 
-fn snapshot_field_of(v: JsonValue) -> SnapshotEntry? {
+fn snapshot_field_of(v: extdeps.languages.json.emit.JsonValue) -> SnapshotEntry? {
   let standing = snapshot_string(v: v, key: "standing")
   let field = snapshot_string(v: v, key: "field")
   if field == "" { none }
@@ -924,7 +890,7 @@ fn snapshot_field_of(v: JsonValue) -> SnapshotEntry? {
     if reason == "" { none } else {
       match reader_of_wire(w: snapshot_string(v: v, key: "source")) {
         Absent => none
-        Present { value: source } => Present { value: SnapshotEntry { entry: ServiceEvidenceEntry { field: field, standing: StandingPending { source: source, reason: reason as NonEmptyStr } }, field: ServiceEvidenceSnapshotField { field: field, standing: SnapshotFieldPending } } }
+        Present { value: source } => Present { value: SnapshotEntry { entry: ServiceEvidenceEntry { field: field, standing: StandingPending { source: source, reason: reason as std.types.NonEmptyStr } }, field: ServiceEvidenceSnapshotField { field: field, standing: SnapshotFieldPending } } }
       }
     }
   } else if standing == "not_owed" {
@@ -932,7 +898,7 @@ fn snapshot_field_of(v: JsonValue) -> SnapshotEntry? {
     if reason == "" { none } else {
       match reader_of_wire(w: snapshot_string(v: v, key: "source")) {
         Absent => none
-        Present { value: source } => Present { value: SnapshotEntry { entry: ServiceEvidenceEntry { field: field, standing: StandingNotOwed { source: source, reason: reason as NonEmptyStr } }, field: ServiceEvidenceSnapshotField { field: field, standing: SnapshotFieldNotOwed } } }
+        Present { value: source } => Present { value: SnapshotEntry { entry: ServiceEvidenceEntry { field: field, standing: StandingNotOwed { source: source, reason: reason as std.types.NonEmptyStr } }, field: ServiceEvidenceSnapshotField { field: field, standing: SnapshotFieldNotOwed } } }
       }
     }
   } else if standing == "owed" {
@@ -948,23 +914,23 @@ fn snapshot_field_of(v: JsonValue) -> SnapshotEntry? {
   else { none }
 }
 
-fn snapshot_fields_of(v: JsonValue) -> List<SnapshotEntry>? {
-  match json_field(obj: v, key: "fields") {
-    FieldRead { value: arr } =>
+fn snapshot_fields_of(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<SnapshotEntry>? {
+  match extdeps.languages.json.parse.json_field(obj: v, key: "fields") {
+    extdeps.languages.json.parse.FieldRead { value: arr } =>
       match arr {
-        JsonArray { elements } =>
+        extdeps.languages.json.emit.JsonArray { elements } =>
           fold(elements, init: Present { value: [] }, f: (acc, e) => match acc {
             Absent => none
             Present { value: done } => match snapshot_field_of(v: e) { Absent => none  Present { value: f } => Present { value: concat(done, [f]) } }
           })
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
@@ -1000,7 +966,7 @@ fn snapshot_entry_follows_its_source(decoded: ServiceEvidenceEntry, canonical: S
   })
 }
 
-fn snapshot_entries_follow_their_sources(decoded: List<ServiceEvidenceEntry>, canonical: List<ServiceEvidenceEntry>) -> Bool {
+fn snapshot_entries_follow_their_sources(decoded: std.types.List<ServiceEvidenceEntry>, canonical: std.types.List<ServiceEvidenceEntry>) -> Bool {
   match first(decoded) {
     Absent => length(canonical) == 0
     Present { value: d } =>
@@ -1017,10 +983,10 @@ fn service_evidence_snapshot_decode(wire: String) -> ServiceEvidenceSnapshotDeco
   service_evidence_snapshot_decode_bound(wire: wire, node_id: none, attempt_key: none)
 }
 
-fn service_evidence_snapshot_decode_bound(wire: String, node_id: String?, attempt_key: String?) -> ServiceEvidenceSnapshotDecode {
-  match parse_json_document(s: wire) {
-    JsonDocumentUnreadable { gap: _ } => SnapshotInvalid { reason: "the service evidence snapshot is not a JSON document" }
-    JsonDocumentParsed { value: v } => {
+fn service_evidence_snapshot_decode_bound(wire: String, node_id: gunbc.planning.piece.MintedIdentity?, attempt_key: String?) -> ServiceEvidenceSnapshotDecode {
+  match extdeps.languages.json.parse.parse_json_document(s: wire) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => SnapshotInvalid { reason: "the service evidence snapshot is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => {
       let schema = snapshot_string(v: v, key: "schema")
       let instance = snapshot_string(v: v, key: "instance_id")
       let node = snapshot_string(v: v, key: "node_id")
@@ -1033,7 +999,7 @@ fn service_evidence_snapshot_decode_bound(wire: String, node_id: String?, attemp
         SnapshotInvalid { reason: "the service evidence snapshot names no instance, node or attempt" }
       } else if foreign {
         SnapshotInvalid { reason: "the service evidence snapshot names another node or attempt" }
-      } else if !lower_hex_40(value: revision) {
+      } else if !std.content_hash.lower_hex_40(value: revision) {
         SnapshotInvalid { reason: "the service evidence snapshot's launch_revision is not a 40-hex revision" }
       } else {
         match snapshot_fields_of(v: v) {
@@ -1046,7 +1012,7 @@ fn service_evidence_snapshot_decode_bound(wire: String, node_id: String?, attemp
             } else {
               SnapshotDecoded { snapshot: ServiceEvidenceSnapshot {
                 wire: wire,
-                digest: wire_content_hash_to_hex(hash: content_hash_of_value(value: wire as NonEmptyStr)),
+                digest: std.materialization_provider.wire_content_hash_to_hex(hash: std.content_hash.content_hash_of_value(value: wire as std.types.NonEmptyStr)),
                 instance_id: instance,
                 node_id: node,
                 attempt_key: attempt,
@@ -1065,7 +1031,7 @@ fn service_evidence_snapshot_of_receipt(r: ServiceEvidenceReceipt) -> ServiceEvi
   service_evidence_snapshot_decode(wire: service_evidence_receipt_wire(r: r))
 }
 
-fn service_evidence_snapshot_observed(snapshot: ServiceEvidenceSnapshot, field: String) -> JsonValue? {
+fn service_evidence_snapshot_observed(snapshot: ServiceEvidenceSnapshot, field: String) -> extdeps.languages.json.emit.JsonValue? {
   fold(snapshot.entries, init: none, f: (acc, e) => match acc {
     Present { value: _ } => acc
     Absent =>
@@ -1106,9 +1072,9 @@ fn service_evidence_snapshot_published_result(snapshot: ServiceEvidenceSnapshot)
 }
 
 type SnapshotFinalMetering {
-  seat_time: Second
-  input_tokens: TokenCount
-  output_tokens: TokenCount
+  seat_time: std.measure.Second
+  input_tokens: std.measure.TokenCount
+  output_tokens: std.measure.TokenCount
 }
 
 fn service_evidence_snapshot_final_metering(snapshot: ServiceEvidenceSnapshot) -> SnapshotFinalMetering? {
@@ -1130,7 +1096,7 @@ fn service_evidence_snapshot_final_metering(snapshot: ServiceEvidenceSnapshot) -
                     Absent => none
                     Present { value } =>
                       if seconds < 0 || input < 0 || value < 0 { none }
-                      else { Present { value: SnapshotFinalMetering { seat_time: second(count: seconds), input_tokens: token_count(count: input), output_tokens: token_count(count: value) } } }
+                      else { Present { value: SnapshotFinalMetering { seat_time: std.measure.second(count: seconds), input_tokens: std.measure.token_count(count: input), output_tokens: std.measure.token_count(count: value) } } }
                   }
                 }
               }

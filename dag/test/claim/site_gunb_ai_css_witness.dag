@@ -1,54 +1,43 @@
 module test.claim.site_gunb_ai_css_witness
 
-import std.types { Bool, String }
-import std.algebra { string_contains }
-import std.optional { Absent, Present }
-import std.list { distinct_by_key }
-import extdeps.languages.css.values { css_hsl_wire, css_number_wire, css_px, css_ch }
-import gunbc.design.gunb_ai_hues { live_color_tokens, live_token_css, moss, moss_deep, clay, brass_deep, near_black, sand, warm_white }
-import extdeps.color.srgb { Srgb8 }
-import gunbc.design.scale { LengthValue, measure_prose }
-import gunbc.design.gunb_ai_live_scale { live_measure_scale_length, live_gap_md, live_gap_xs, live_measure_title, live_scale_departures }
-import gunbc.site.gunb_ai_tokens { gap_md, gap_xs, gap_sm, site_measure_prose }
-import gunbc.site.gunb_ai_css { render_sheet }
 
 fn rendered_sheet() -> String {
-  render_sheet()
+  gunbc.site.gunb_ai_css.render_sheet()
 }
 
 test fn witness_decimal_wire_is_the_shortest_decimal() -> Bool {
-  css_number_wire(milli: 400) == "0.4"
-    && css_number_wire(milli: 850) == "0.85"
-    && css_number_wire(milli: 56000) == "56"
-    && css_number_wire(milli: 140) == "0.14"
-    && css_number_wire(milli: 80) == "0.08"
-    && css_number_wire(milli: 5) == "0.005"
-    && css_number_wire(milli: 2500) == "2.5"
-    && css_number_wire(milli: -40) == "-0.04"
+  extdeps.languages.css.values.css_number_wire(milli: 400) == "0.4"
+    && extdeps.languages.css.values.css_number_wire(milli: 850) == "0.85"
+    && extdeps.languages.css.values.css_number_wire(milli: 56000) == "56"
+    && extdeps.languages.css.values.css_number_wire(milli: 140) == "0.14"
+    && extdeps.languages.css.values.css_number_wire(milli: 80) == "0.08"
+    && extdeps.languages.css.values.css_number_wire(milli: 5) == "0.005"
+    && extdeps.languages.css.values.css_number_wire(milli: 2500) == "2.5"
+    && extdeps.languages.css.values.css_number_wire(milli: -40) == "-0.04"
 }
 
 test fn witness_every_live_colour_token_is_in_the_rendered_sheet_as_its_wire() -> Bool {
-  all(live_color_tokens, t => string_contains(s: rendered_sheet(), pattern: join(["--", t.name, ":"], ""))
-    && string_contains(s: rendered_sheet(), pattern: css_hsl_wire(c: live_token_css(t: t))))
+  all(gunbc.design.gunb_ai_hues.live_color_tokens, t => std.algebra.string_contains(s: rendered_sheet(), pattern: join(["--", t.name, ":"], ""))
+    && std.algebra.string_contains(s: rendered_sheet(), pattern: extdeps.languages.css.values.css_hsl_wire(c: gunbc.design.gunb_ai_hues.live_token_css(t: t))))
 }
 
 test fn witness_swatches_derive_from_live_hsl_parameters() -> Bool {
-  moss.color == Srgb8 { r: 78, g: 166, b: 99 }
-    && moss_deep.color == Srgb8 { r: 59, g: 125, b: 74 }
-    && clay.color == Srgb8 { r: 166, g: 83, b: 78 }
-    && brass_deep.color == Srgb8 { r: 131, g: 114, b: 73 }
-    && near_black.color == Srgb8 { r: 13, g: 13, b: 13 }
-    && sand.color == Srgb8 { r: 206, g: 197, b: 182 }
-    && warm_white.color == Srgb8 { r: 244, g: 241, b: 236 }
+  gunbc.design.gunb_ai_hues.moss.color == extdeps.color.srgb.Srgb8 { r: 78, g: 166, b: 99 }
+    && gunbc.design.gunb_ai_hues.moss_deep.color == extdeps.color.srgb.Srgb8 { r: 59, g: 125, b: 74 }
+    && gunbc.design.gunb_ai_hues.clay.color == extdeps.color.srgb.Srgb8 { r: 166, g: 83, b: 78 }
+    && gunbc.design.gunb_ai_hues.brass_deep.color == extdeps.color.srgb.Srgb8 { r: 131, g: 114, b: 73 }
+    && gunbc.design.gunb_ai_hues.near_black.color == extdeps.color.srgb.Srgb8 { r: 13, g: 13, b: 13 }
+    && gunbc.design.gunb_ai_hues.sand.color == extdeps.color.srgb.Srgb8 { r: 206, g: 197, b: 182 }
+    && gunbc.design.gunb_ai_hues.warm_white.color == extdeps.color.srgb.Srgb8 { r: 244, g: 241, b: 236 }
 }
 
 test fn witness_live_scale_tokens_derive_or_match_a_departure() -> Bool {
-  gap_md.value == LengthValue { length: css_px(n: 20) }
-    && gap_xs.value == LengthValue { length: css_px(n: 6) }
-    && gap_sm.value == LengthValue { length: css_px(n: 14) }
-    && site_measure_prose.value == measure_prose.value
-    && live_measure_scale_length(m: live_gap_xs) == Absent
-    && live_measure_scale_length(m: live_gap_md) == Present { value: css_px(n: 20) }
-    && live_measure_scale_length(m: live_measure_title) == Present { value: css_ch(n: 16) }
-    && distinct_by_key(live_scale_departures, key: fn(d) { d.live_name }).length() == live_scale_departures.length()
+  gunbc.site.gunb_ai_tokens.gap_md.value == gunbc.design.scale.LengthValue { length: extdeps.languages.css.values.css_px(n: 20) }
+    && gunbc.site.gunb_ai_tokens.gap_xs.value == gunbc.design.scale.LengthValue { length: extdeps.languages.css.values.css_px(n: 6) }
+    && gunbc.site.gunb_ai_tokens.gap_sm.value == gunbc.design.scale.LengthValue { length: extdeps.languages.css.values.css_px(n: 14) }
+    && gunbc.site.gunb_ai_tokens.site_measure_prose.value == gunbc.design.scale.measure_prose.value
+    && gunbc.design.gunb_ai_live_scale.live_measure_scale_length(m: gunbc.design.gunb_ai_live_scale.live_gap_xs) == std.optional.Absent
+    && gunbc.design.gunb_ai_live_scale.live_measure_scale_length(m: gunbc.design.gunb_ai_live_scale.live_gap_md) == std.optional.Present { value: extdeps.languages.css.values.css_px(n: 20) }
+    && gunbc.design.gunb_ai_live_scale.live_measure_scale_length(m: gunbc.design.gunb_ai_live_scale.live_measure_title) == std.optional.Present { value: extdeps.languages.css.values.css_ch(n: 16) }
+    && std.list.distinct_by_key(gunbc.design.gunb_ai_live_scale.live_scale_departures, key: fn(d) { d.live_name }).length() == gunbc.design.gunb_ai_live_scale.live_scale_departures.length()
 }

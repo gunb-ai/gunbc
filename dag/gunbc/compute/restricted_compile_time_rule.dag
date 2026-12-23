@@ -1,82 +1,67 @@
 module gunbc.compute.restricted_compile_time_rule
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.measure { Hertz, hertz_count, ClockTickCount, clock_tick_count, clock_tick_count_value, second }
-import std.nat { Nat, nat_ceil_div }
-import std.checked_arithmetic { checked_int_to_nat }
-import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts, remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile_intended }
-import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitecture, HostArchitectureKnown, HostArchitectureUnclassified }
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
-import gunbc.fleet.fleet_fan_tier_policy { cooling_subject_for }
-import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread, host_clock_ceiling }
-import extdeps.cpu.types { CpuModelCatalogRow }
-import extdeps.external_authority { CitedToAuthority, TranscribedUncited, ObservedByReceipt }
-import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
-import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
 
-data restricted_compile_time_margin: Nat = 2
+data restricted_compile_time_margin: std.nat.Nat = 2
 
 type RestrictedCompileWorkRead {
-  cycles: ClockTickCount
-  read: NonEmptyStr
+  cycles: std.measure.ClockTickCount
+  read: std.types.NonEmptyStr
 }
 
 data restricted_compile_build_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
-  cycles: clock_tick_count(count: 699000000000),
+  cycles: std.measure.clock_tick_count(count: 699000000000),
   read: "the build unit's span (acquire of its cgroup to its end, sampled from the cgroup) of three cold builds one at a time on srv4 at its 2.0 GHz cap, 2026-12-07 (run srv4-cutover/headroom b1-b3: 346, 349 and 353 s, mean 349.3 s), times 2.0 GHz. Bundle v1-8e666aeb6e9b, cargo 8 jobs. The largest of three hosts' reads: butch at 3.0 GHz (butch-concurrency/run3, 212.3 s, 637 Gcycles) and butch under its 1.6 GHz cap (butch-concurrency/run8-cap, 344 s, 550 Gcycles); spread 1.27x. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side for a timeout. Re-read only when the toolchain or the approved bundle changes.",
 }
 
 data restricted_compile_setup_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
-  cycles: clock_tick_count(count: 902000000000),
+  cycles: std.measure.clock_tick_count(count: 902000000000),
   read: "a request's wall before and after its build unit (the client's whole wall less the unit's span) of the same three srv4 builds at 2.0 GHz, 2026-12-07 (run srv4-cutover/headroom b1-b3: 457.8, 446.1 and 449.4 s, mean 451.1 s), times 2.0 GHz. It is what a client really waits through outside the build: the probe, the transfer over the network and the front door, on a host carrying runner load. The largest read: butch, driven on the host itself with no network transfer, read 459 to 477 Gcycles (butch-concurrency/run3 at 3.0 GHz, run8-cap at 1.6 GHz), against srv4's 902. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side. Re-read only when the toolchain, the approved bundle or the request route changes.",
 }
 
 data restricted_compile_x86_64_build_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
-  cycles: clock_tick_count(count: 585000000000),
+  cycles: std.measure.clock_tick_count(count: 585000000000),
   read: "the build unit's span (acquire of its cgroup to its end, sampled from the cgroup) of three cold builds one at a time on ken (operator_host_e2d4b7, EPYC 7702P) in its measuring standing, 2026-12-16 (run x86-remote-builds/ken-wet measure b1-b3: 177, 174 and 172 s, mean 174.3 s; the launch request L1 before them read 173 s), times 3.35 GHz. Bundle v1-416a20162f34, cargo 8 jobs. ken's cpufreq ceiling reads 2.0 GHz with boost on, and busy cores read 3.35 GHz during b3, so the count takes the highest clock a core read: it can only overstate the work, which errs long, the safe side for a timeout. Re-read only when the toolchain or the approved bundle changes.",
 }
 
 data restricted_compile_x86_64_setup_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
-  cycles: clock_tick_count(count: 501000000000),
+  cycles: std.measure.clock_tick_count(count: 501000000000),
   read: "a request's wall before and after its build unit (the client's whole wall less the unit's span) of the same three ken builds, 2026-12-16 (run x86-remote-builds/ken-wet measure b1-b3: 142.4, 154.4 and 151.3 s, mean 149.4 s; the launch request L1 before them read 252.4 s, not counted: the three are the cold reads the precedent takes), times the same 3.35 GHz. It is what a client really waits through outside the build: its own resolve, the probe, the transfer over the network and the front door. Re-read only when the toolchain, the approved bundle or the request route changes.",
 }
 
 type RestrictedCompileArchitectureWork
   = RestrictedCompileWorkMeasured { build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead }
-  | RestrictedCompileWorkUnmeasured { read_obligation: NonEmptyStr }
+  | RestrictedCompileWorkUnmeasured { read_obligation: std.types.NonEmptyStr }
 
 type RestrictedCompileArchitectureWorkRow {
-  architecture: Architecture
+  architecture: extdeps.toolchain.types.Architecture
   work: RestrictedCompileArchitectureWork
 }
 
-data restricted_compile_work_by_architecture: List<RestrictedCompileArchitectureWorkRow> = [
-  RestrictedCompileArchitectureWorkRow { architecture: Aarch64, work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } },
-  RestrictedCompileArchitectureWorkRow { architecture: X86_64, work: RestrictedCompileWorkMeasured { build: restricted_compile_x86_64_build_work, setup: restricted_compile_x86_64_setup_work } },
+data restricted_compile_work_by_architecture: std.types.List<RestrictedCompileArchitectureWorkRow> = [
+  RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.Aarch64, work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } },
+  RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, work: RestrictedCompileWorkMeasured { build: restricted_compile_x86_64_build_work, setup: restricted_compile_x86_64_setup_work } },
 ]
 
 type RestrictedCompileHostWork
-  = RestrictedCompileHostMeasured { host: HostIdentity, architecture: Architecture, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead }
-  | RestrictedCompileHostMeasuring { host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr }
-  | RestrictedCompileHostWorkUndeclared { host: HostIdentity, reason: String }
+  = RestrictedCompileHostMeasured { host: product.host_identity.HostIdentity, architecture: extdeps.toolchain.types.Architecture, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead }
+  | RestrictedCompileHostMeasuring { host: product.host_identity.HostIdentity, architecture: extdeps.toolchain.types.Architecture, read_obligation: std.types.NonEmptyStr }
+  | RestrictedCompileHostWorkUndeclared { host: product.host_identity.HostIdentity, reason: String }
 
-fn restricted_compile_host_work(host: HostIdentity) -> RestrictedCompileHostWork {
-  restricted_compile_host_work_in(table: restricted_compile_work_by_architecture, host: host, architecture: executor_host_architecture(host: host))
+fn restricted_compile_host_work(host: product.host_identity.HostIdentity) -> RestrictedCompileHostWork {
+  restricted_compile_host_work_in(table: restricted_compile_work_by_architecture, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host))
 }
 
-fn restricted_compile_host_work_in(table: List<RestrictedCompileArchitectureWorkRow>, host: HostIdentity, architecture: HostArchitecture) -> RestrictedCompileHostWork {
+fn restricted_compile_host_work_in(table: std.types.List<RestrictedCompileArchitectureWorkRow>, host: product.host_identity.HostIdentity, architecture: gunbc.fabric.fabric_executor_class.HostArchitecture) -> RestrictedCompileHostWork {
   match architecture {
-    HostArchitectureUnclassified { host: _ } => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["the fabric executor class has not classified host ", host as String, ", so no architecture's work applies to it"], "") }
-    HostArchitectureKnown { host: _, arch } => {
+    gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: _ } => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["the fabric executor class has not classified host ", host as String, ", so no architecture's work applies to it"], "") }
+    gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch } => {
       let rows = table |> filter(r => r.architecture == arch)
       if count(rows) > 1 {
-        RestrictedCompileHostWorkUndeclared { host: host, reason: join(["two work rows are declared for ", architecture_diagnostic_name(arch: arch) as String], "") }
+        RestrictedCompileHostWorkUndeclared { host: host, reason: join(["two work rows are declared for ", extdeps.toolchain.types.architecture_diagnostic_name(arch: arch) as String], "") }
       } else {
         match rows |> first {
-          Absent => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["no work row is declared for ", architecture_diagnostic_name(arch: arch) as String, " (host ", host as String, ")"], "") }
-          Present { value: r } =>
+          std.optional.Absent => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["no work row is declared for ", extdeps.toolchain.types.architecture_diagnostic_name(arch: arch) as String, " (host ", host as String, ")"], "") }
+          std.optional.Present { value: r } =>
             match r.work {
               RestrictedCompileWorkMeasured { build, setup } => RestrictedCompileHostMeasured { host: host, architecture: arch, build: build, setup: setup }
               RestrictedCompileWorkUnmeasured { read_obligation } => RestrictedCompileHostMeasuring { host: host, architecture: arch, read_obligation: read_obligation }
@@ -87,56 +72,56 @@ fn restricted_compile_host_work_in(table: List<RestrictedCompileArchitectureWork
   }
 }
 
-fn restricted_compile_host_admitted_measuring(host: HostIdentity) -> Bool {
-  remote_build_host_is_restricted_compile_intended(host: host) && match restricted_compile_host_work(host: host) {
+fn restricted_compile_host_admitted_measuring(host: product.host_identity.HostIdentity) -> Bool {
+  gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: host) && match restricted_compile_host_work(host: host) {
     RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
     RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => false
     RestrictedCompileHostWorkUndeclared { host: _, reason: _ } => false
   }
 }
 
-fn restricted_compile_host_clock(host: HostIdentity) -> Hertz? {
-  match host_clock_ceiling(host: host) {
-    Present { value: ceiling } => Present { value: ceiling }
-    Absent =>
-      match cooling_subject_for(host: host) {
-        Absent => Absent
-        Present { value: s } =>
+fn restricted_compile_host_clock(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_clock_ceiling(host: host) {
+    std.optional.Present { value: ceiling } => std.optional.Present { value: ceiling }
+    std.optional.Absent =>
+      match gunbc.fleet.fleet_fan_tier_policy.cooling_subject_for(host: host) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: s } =>
           match s.processor {
-            ProcessorKnown { cpu } => restricted_compile_rated_base_clock(cpu: cpu)
-            ProcessorUnread { read_obligation: _ } => Absent
+            gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu } => restricted_compile_rated_base_clock(cpu: cpu)
+            gunbc.fleet.fleet_cpu_heat_rejection.ProcessorUnread { read_obligation: _ } => std.optional.Absent
           }
       }
   }
 }
 
-fn restricted_compile_rated_base_clock(cpu: CpuModelCatalogRow) -> Hertz? {
+fn restricted_compile_rated_base_clock(cpu: extdeps.cpu.types.CpuModelCatalogRow) -> std.measure.Hertz? {
   match cpu.nominal_clock_standing {
-    CitedToAuthority { authority: _ } => Present { value: cpu.nominal_sustained_per_thread_hz }
-    ObservedByReceipt { observed: _ } => Present { value: cpu.nominal_sustained_per_thread_hz }
-    TranscribedUncited { read_obligation: _ } => Absent
+    extdeps.external_authority.CitedToAuthority { authority: _ } => std.optional.Present { value: cpu.nominal_sustained_per_thread_hz }
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => std.optional.Present { value: cpu.nominal_sustained_per_thread_hz }
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => std.optional.Absent
   }
 }
 
 type RestrictedCompileClock
-  = RestrictedCompileSlowestClock { host: HostIdentity, clock: Hertz }
-  | RestrictedCompileHostUnclocked { host: HostIdentity }
+  = RestrictedCompileSlowestClock { host: product.host_identity.HostIdentity, clock: std.measure.Hertz }
+  | RestrictedCompileHostUnclocked { host: product.host_identity.HostIdentity }
   | RestrictedCompileNoHost
 
-fn restricted_compile_slowest_clock(hosts: List<HostIdentity>) -> RestrictedCompileClock {
+fn restricted_compile_slowest_clock(hosts: std.types.List<product.host_identity.HostIdentity>) -> RestrictedCompileClock {
   fold(hosts, init: RestrictedCompileNoHost, f: (acc, h) => restricted_compile_slower(acc: acc, host: h, clock: restricted_compile_host_clock(host: h)))
 }
 
-fn restricted_compile_slower(acc: RestrictedCompileClock, host: HostIdentity, clock: Hertz?) -> RestrictedCompileClock {
+fn restricted_compile_slower(acc: RestrictedCompileClock, host: product.host_identity.HostIdentity, clock: std.measure.Hertz?) -> RestrictedCompileClock {
   match acc {
     RestrictedCompileHostUnclocked { host: _ } => acc
     _ =>
       match clock {
-        Absent => RestrictedCompileHostUnclocked { host: host }
-        Present { value: c } =>
+        std.optional.Absent => RestrictedCompileHostUnclocked { host: host }
+        std.optional.Present { value: c } =>
           match acc {
             RestrictedCompileSlowestClock { host: _, clock: held } =>
-              if hertz_count(h: c) < hertz_count(h: held) { RestrictedCompileSlowestClock { host: host, clock: c } } else { acc }
+              if std.measure.hertz_count(h: c) < std.measure.hertz_count(h: held) { RestrictedCompileSlowestClock { host: host, clock: c } } else { acc }
             _ => RestrictedCompileSlowestClock { host: host, clock: c }
           }
       }
@@ -147,15 +132,15 @@ type RestrictedCompileSeconds
   = RestrictedCompileSecondsDerived { seconds: Int, clock: RestrictedCompileClock }
   | RestrictedCompileSecondsUnclocked { clock: RestrictedCompileClock }
   | RestrictedCompileSecondsAboveLeaseMaximum { seconds: Int, maximum: Int }
-  | RestrictedCompileSecondsUnmeasured { host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr }
-  | RestrictedCompileSecondsWorkUndeclared { host: HostIdentity, reason: String }
+  | RestrictedCompileSecondsUnmeasured { host: product.host_identity.HostIdentity, architecture: extdeps.toolchain.types.Architecture, read_obligation: std.types.NonEmptyStr }
+  | RestrictedCompileSecondsWorkUndeclared { host: product.host_identity.HostIdentity, reason: String }
 
-fn restricted_compile_seconds_at(cycles: ClockTickCount, clock: RestrictedCompileClock, maximum: Int) -> RestrictedCompileSeconds {
+fn restricted_compile_seconds_at(cycles: std.measure.ClockTickCount, clock: RestrictedCompileClock, maximum: Int) -> RestrictedCompileSeconds {
   match clock {
     RestrictedCompileSlowestClock { host: _, clock: c } =>
-      match nat_ceil_div(a: restricted_compile_time_margin * clock_tick_count_value(t: cycles), b: hertz_count(h: c)) {
-        Absent => RestrictedCompileSecondsUnclocked { clock: clock }
-        Present { value: s } =>
+      match std.nat.nat_ceil_div(a: restricted_compile_time_margin * std.measure.clock_tick_count_value(t: cycles), b: std.measure.hertz_count(h: c)) {
+        std.optional.Absent => RestrictedCompileSecondsUnclocked { clock: clock }
+        std.optional.Present { value: s } =>
           if (s as Int) > maximum { RestrictedCompileSecondsAboveLeaseMaximum { seconds: s as Int, maximum: maximum } }
           else { RestrictedCompileSecondsDerived { seconds: s as Int, clock: clock } }
       }
@@ -163,17 +148,18 @@ fn restricted_compile_seconds_at(cycles: ClockTickCount, clock: RestrictedCompil
   }
 }
 
-type RestrictedCompileWorkPart = RestrictedCompileBuildPart | RestrictedCompileRequestPart
+type RestrictedCompileWorkPart = RestrictedCompileBuildPart | RestrictedCompileSetupPart | RestrictedCompileRequestPart
 
-fn restricted_compile_part_cycles(part: RestrictedCompileWorkPart, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead) -> ClockTickCount {
+fn restricted_compile_part_cycles(part: RestrictedCompileWorkPart, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead) -> std.measure.ClockTickCount {
   match part {
     RestrictedCompileBuildPart => build.cycles
-    RestrictedCompileRequestPart => clock_tick_count(count: clock_tick_count_value(t: setup.cycles) + clock_tick_count_value(t: build.cycles))
+    RestrictedCompileSetupPart => setup.cycles
+    RestrictedCompileRequestPart => std.measure.clock_tick_count(count: std.measure.clock_tick_count_value(t: setup.cycles) + std.measure.clock_tick_count_value(t: build.cycles))
   }
 }
 
-fn restricted_compile_host_seconds(table: List<RestrictedCompileArchitectureWorkRow>, host: HostIdentity, part: RestrictedCompileWorkPart, maximum: Int) -> RestrictedCompileSeconds {
-  match restricted_compile_host_work_in(table: table, host: host, architecture: executor_host_architecture(host: host)) {
+fn restricted_compile_host_seconds(table: std.types.List<RestrictedCompileArchitectureWorkRow>, host: product.host_identity.HostIdentity, part: RestrictedCompileWorkPart, maximum: Int) -> RestrictedCompileSeconds {
+  match restricted_compile_host_work_in(table: table, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host)) {
     RestrictedCompileHostMeasured { host: h, architecture: _, build, setup } =>
       restricted_compile_seconds_at(cycles: restricted_compile_part_cycles(part: part, build: build, setup: setup), clock: restricted_compile_slowest_clock(hosts: [h]), maximum: maximum)
     RestrictedCompileHostMeasuring { host: h, architecture, read_obligation } => RestrictedCompileSecondsUnmeasured { host: h, architecture: architecture, read_obligation: read_obligation }
@@ -181,7 +167,7 @@ fn restricted_compile_host_seconds(table: List<RestrictedCompileArchitectureWork
   }
 }
 
-fn restricted_compile_seconds_over(table: List<RestrictedCompileArchitectureWorkRow>, hosts: List<HostIdentity>, part: RestrictedCompileWorkPart, maximum: Int) -> RestrictedCompileSeconds {
+fn restricted_compile_seconds_over(table: std.types.List<RestrictedCompileArchitectureWorkRow>, hosts: std.types.List<product.host_identity.HostIdentity>, part: RestrictedCompileWorkPart, maximum: Int) -> RestrictedCompileSeconds {
   fold(hosts, init: RestrictedCompileSecondsUnclocked { clock: RestrictedCompileNoHost }, f: (acc, h) => restricted_compile_longer(acc: acc, next: restricted_compile_host_seconds(table: table, host: h, part: part, maximum: maximum)))
 }
 
@@ -197,101 +183,164 @@ fn restricted_compile_longer(acc: RestrictedCompileSeconds, next: RestrictedComp
   }
 }
 
-fn restricted_compile_same_architecture_hosts(hosts: List<HostIdentity>, host: HostIdentity) -> List<HostIdentity> {
-  match executor_host_architecture(host: host) {
-    HostArchitectureUnclassified { host: _ } => [host]
-    HostArchitectureKnown { host: _, arch } =>
-      concat([host], hosts |> filter(h => h as String != host as String && match executor_host_architecture(host: h) {
-        HostArchitectureKnown { host: _, arch: other } => other == arch
-        HostArchitectureUnclassified { host: _ } => false
+fn restricted_compile_same_architecture_hosts(hosts: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> std.types.List<product.host_identity.HostIdentity> {
+  match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host) {
+    gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: _ } => [host]
+    gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch } =>
+      concat([host], hosts |> filter(h => h as String != host as String && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: h) {
+        gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch: other } => other == arch
+        gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: _ } => false
       }))
   }
 }
 
-fn restricted_compile_build_seconds_for(table: List<RestrictedCompileArchitectureWorkRow>, intended: List<HostIdentity>, host: HostIdentity) -> RestrictedCompileSeconds {
-  restricted_compile_seconds_over(table: table, hosts: restricted_compile_same_architecture_hosts(hosts: intended, host: host), part: RestrictedCompileBuildPart, maximum: restricted_compile_command_seconds_maximum())
+fn restricted_compile_build_seconds_for(table: std.types.List<RestrictedCompileArchitectureWorkRow>, intended: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> RestrictedCompileSeconds {
+  restricted_compile_seconds_over(table: table, hosts: restricted_compile_same_architecture_hosts(hosts: intended, host: host), part: RestrictedCompileBuildPart, maximum: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum())
 }
 
-fn restricted_compile_request_seconds_over(table: List<RestrictedCompileArchitectureWorkRow>, cutover: List<HostIdentity>) -> RestrictedCompileSeconds {
-  restricted_compile_seconds_over(table: table, hosts: cutover, part: RestrictedCompileRequestPart, maximum: restricted_compile_command_seconds_maximum())
+fn restricted_compile_request_seconds_over(table: std.types.List<RestrictedCompileArchitectureWorkRow>, cutover: std.types.List<product.host_identity.HostIdentity>) -> RestrictedCompileSeconds {
+  restricted_compile_seconds_over(table: table, hosts: cutover, part: RestrictedCompileRequestPart, maximum: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum())
 }
 
-fn restricted_compile_build_seconds_for_host(host: HostIdentity) -> RestrictedCompileSeconds {
-  restricted_compile_build_seconds_for(table: restricted_compile_work_by_architecture, intended: remote_build_restricted_compile_intended_hosts(), host: host)
+fn restricted_compile_build_seconds_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileSeconds {
+  restricted_compile_build_seconds_for(table: restricted_compile_work_by_architecture, intended: gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts(), host: host)
 }
 
 fn restricted_compile_request_seconds() -> RestrictedCompileSeconds {
-  restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: remote_build_restricted_compile_hosts())
+  restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts())
 }
 
 type RestrictedCompileTimes
-  = RestrictedCompileTimesDerived { times: RemoteBuildRenderedTimes }
-  | RestrictedCompileTimesMeasuring { times: RemoteBuildRenderedTimes, host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr }
+  = RestrictedCompileTimesDerived { times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes }
+  | RestrictedCompileTimesMeasuring { times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes, host: product.host_identity.HostIdentity, architecture: extdeps.toolchain.types.Architecture, read_obligation: std.types.NonEmptyStr }
   | RestrictedCompileTimesRefused { reason: String }
 
-fn restricted_compile_times_for_host(host: HostIdentity) -> RestrictedCompileTimes {
-  restricted_compile_times_for(table: restricted_compile_work_by_architecture, intended: remote_build_restricted_compile_intended_hosts(), cutover: remote_build_restricted_compile_hosts(), host: host)
+fn restricted_compile_times_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileTimes {
+  restricted_compile_times_windowed(windows: restricted_compile_time_grant_windows, table: restricted_compile_work_by_architecture, intended: gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts(), cutover: gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts(), host: host)
 }
 
-fn restricted_compile_times_for(table: List<RestrictedCompileArchitectureWorkRow>, intended: List<HostIdentity>, cutover: List<HostIdentity>, host: HostIdentity) -> RestrictedCompileTimes {
-  match restricted_compile_host_work_in(table: table, host: host, architecture: executor_host_architecture(host: host)) {
+fn restricted_compile_times_windowed(windows: std.types.List<RestrictedCompileTimeGrantWindow>, table: std.types.List<RestrictedCompileArchitectureWorkRow>, intended: std.types.List<product.host_identity.HostIdentity>, cutover: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> RestrictedCompileTimes {
+  match restricted_compile_times_for(table: table, intended: intended, cutover: cutover, host: host) {
+    RestrictedCompileTimesDerived { times: derived } =>
+      match restricted_compile_time_grant_window_in(windows: windows, host: host) {
+        std.optional.Absent => RestrictedCompileTimesDerived { times: derived }
+        std.optional.Present { value: w } => restricted_compile_window_times(window: w, setup: restricted_compile_setup_seconds_over(table: table, cutover: cutover), maximum: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum())
+      }
+    other => other
+  }
+}
+
+fn restricted_compile_times_for(table: std.types.List<RestrictedCompileArchitectureWorkRow>, intended: std.types.List<product.host_identity.HostIdentity>, cutover: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> RestrictedCompileTimes {
+  match restricted_compile_host_work_in(table: table, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host)) {
     RestrictedCompileHostWorkUndeclared { host: _, reason } => RestrictedCompileTimesRefused { reason: reason }
     RestrictedCompileHostMeasuring { host: h, architecture, read_obligation } =>
       match restricted_compile_measuring_times() {
-        Absent => RestrictedCompileTimesRefused { reason: "the lease-derived per-command maximum is not a whole number of seconds" }
-        Present { value: times } => RestrictedCompileTimesMeasuring { times: times, host: h, architecture: architecture, read_obligation: read_obligation }
+        std.optional.Absent => RestrictedCompileTimesRefused { reason: "the lease-derived per-command maximum is not a whole number of seconds" }
+        std.optional.Present { value: times } => RestrictedCompileTimesMeasuring { times: times, host: h, architecture: architecture, read_obligation: read_obligation }
       }
     RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } =>
       restricted_compile_times_of(build: restricted_compile_build_seconds_for(table: table, intended: intended, host: host), request: restricted_compile_request_seconds_over(table: table, cutover: cutover))
   }
 }
 
-fn restricted_compile_measuring_times() -> RemoteBuildRenderedTimes? {
-  match checked_int_to_nat(n: restricted_compile_command_seconds_maximum()) {
-    Absent => none
-    Present { value: m } => Present { value: RemoteBuildRenderedTimes { leg_ceiling: second(count: m), command_seconds: m } }
+type RestrictedCompileTimeGrantWindow {
+  host: product.host_identity.HostIdentity
+  command_seconds: Int
+  ruling: std.decl_ref.DeclarationRef
+}
+
+data restricted_compile_measuring_window_command_seconds: Int = 2320
+
+data restricted_compile_time_grant_windows: std.types.List<RestrictedCompileTimeGrantWindow> = [
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_021171, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+]
+
+fn restricted_compile_time_grant_window_in(windows: std.types.List<RestrictedCompileTimeGrantWindow>, host: product.host_identity.HostIdentity) -> RestrictedCompileTimeGrantWindow? {
+  std.list.first_where(windows, w => (w.host as String) == (host as String))
+}
+
+fn restricted_compile_setup_seconds_over(table: std.types.List<RestrictedCompileArchitectureWorkRow>, cutover: std.types.List<product.host_identity.HostIdentity>) -> RestrictedCompileSeconds {
+  restricted_compile_seconds_over(table: table, hosts: cutover, part: RestrictedCompileSetupPart, maximum: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum())
+}
+
+fn restricted_compile_window_leg_seconds(setup_seconds: Int, command_seconds: Int) -> Int {
+  setup_seconds + gunbc.compute.restricted_compile_units.restricted_compile_slow_commands * command_seconds
+}
+
+fn restricted_compile_window_times(window: RestrictedCompileTimeGrantWindow, setup: RestrictedCompileSeconds, maximum: Int) -> RestrictedCompileTimes {
+  if window.command_seconds <= 0 || window.command_seconds > maximum {
+    RestrictedCompileTimesRefused { reason: join(["the time window for ", window.host as String, " grants ", to_string(value: window.command_seconds), " s a command, outside the lease-derived per-command maximum of ", to_string(value: maximum), " s"], "") }
+  } else {
+    match restricted_compile_seconds_refusal(name: "the window's setup time", derived: setup) {
+      std.optional.Present { value: r } => RestrictedCompileTimesRefused { reason: r }
+      std.optional.Absent =>
+        match setup {
+          RestrictedCompileSecondsDerived { seconds: s, clock: _ } =>
+            match std.checked_arithmetic.checked_int_to_nat(n: window.command_seconds) {
+              std.optional.Absent => RestrictedCompileTimesRefused { reason: "the window's command time is not a whole number of seconds" }
+              std.optional.Present { value: c } =>
+                match std.checked_arithmetic.checked_int_to_nat(n: restricted_compile_window_leg_seconds(setup_seconds: s, command_seconds: window.command_seconds)) {
+                  std.optional.Absent => RestrictedCompileTimesRefused { reason: "the window's client request ceiling is not a whole number of seconds" }
+                  std.optional.Present { value: leg } => RestrictedCompileTimesDerived { times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes { leg_ceiling: std.measure.second(count: leg), command_seconds: c } }
+                }
+            }
+          _ => RestrictedCompileTimesRefused { reason: "the window's setup time is not derived" }
+        }
+    }
   }
 }
 
-fn restricted_compile_measuring_line(host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr) -> String {
-  join(["MEASURING STANDING: host ", host as String, " is ", architecture_diagnostic_name(arch: architecture) as String, ", whose build work is unmeasured; its units carry the outer bound (", to_string(value: restricted_compile_command_seconds_maximum()), " s) and it is not admitted: no client is offered it and the cutover row may not name it until the read is committed. Read obligation: ", read_obligation as String], "")
+fn restricted_compile_measuring_times() -> gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes? {
+  match std.checked_arithmetic.checked_int_to_nat(n: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum()) {
+    std.optional.Absent => none
+    std.optional.Present { value: m } => std.optional.Present { value: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes { leg_ceiling: std.measure.second(count: m), command_seconds: m } }
+  }
+}
+
+fn restricted_compile_measuring_line(host: product.host_identity.HostIdentity, architecture: extdeps.toolchain.types.Architecture, read_obligation: std.types.NonEmptyStr) -> String {
+  join(["MEASURING STANDING: host ", host as String, " is ", extdeps.toolchain.types.architecture_diagnostic_name(arch: architecture) as String, ", whose build work is unmeasured; its units carry the outer bound (", to_string(value: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum()), " s) and it is not admitted: no client is offered it and the cutover row may not name it until the read is committed. Read obligation: ", read_obligation as String], "")
 }
 
 fn restricted_compile_times_of(build: RestrictedCompileSeconds, request: RestrictedCompileSeconds) -> RestrictedCompileTimes {
   match restricted_compile_seconds_refusal(name: "the build unit time", derived: build) {
-    Present { value: r } => RestrictedCompileTimesRefused { reason: r }
-    Absent => match restricted_compile_seconds_refusal(name: "the client request ceiling", derived: request) {
-      Present { value: r } => RestrictedCompileTimesRefused { reason: r }
-      Absent => match restricted_compile_seconds_nat(s: build) {
-        Absent => RestrictedCompileTimesRefused { reason: "the build unit time is not a whole number of seconds" }
-        Present { value: b } => match restricted_compile_seconds_nat(s: request) {
-          Absent => RestrictedCompileTimesRefused { reason: "the client request ceiling is not a whole number of seconds" }
-          Present { value: r } => RestrictedCompileTimesDerived { times: RemoteBuildRenderedTimes { leg_ceiling: second(count: r), command_seconds: b } }
+    std.optional.Present { value: r } => RestrictedCompileTimesRefused { reason: r }
+    std.optional.Absent => match restricted_compile_seconds_refusal(name: "the client request ceiling", derived: request) {
+      std.optional.Present { value: r } => RestrictedCompileTimesRefused { reason: r }
+      std.optional.Absent => match restricted_compile_seconds_nat(s: build) {
+        std.optional.Absent => RestrictedCompileTimesRefused { reason: "the build unit time is not a whole number of seconds" }
+        std.optional.Present { value: b } => match restricted_compile_seconds_nat(s: request) {
+          std.optional.Absent => RestrictedCompileTimesRefused { reason: "the client request ceiling is not a whole number of seconds" }
+          std.optional.Present { value: r } => RestrictedCompileTimesDerived { times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes { leg_ceiling: std.measure.second(count: r), command_seconds: b } }
         }
       }
     }
   }
 }
 
-fn restricted_compile_seconds_nat(s: RestrictedCompileSeconds) -> Nat? {
+fn restricted_compile_seconds_nat(s: RestrictedCompileSeconds) -> std.nat.Nat? {
   match s {
-    RestrictedCompileSecondsDerived { seconds, clock: _ } => checked_int_to_nat(n: seconds)
-    _ => Absent
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => std.checked_arithmetic.checked_int_to_nat(n: seconds)
+    _ => std.optional.Absent
   }
 }
 
 fn restricted_compile_seconds_refusal(name: String, derived: RestrictedCompileSeconds) -> String? {
   match derived {
-    RestrictedCompileSecondsDerived { seconds: _, clock: _ } => Absent
+    RestrictedCompileSecondsDerived { seconds: _, clock: _ } => std.optional.Absent
     RestrictedCompileSecondsUnclocked { clock } =>
       match clock {
-        RestrictedCompileHostUnclocked { host } => Present { value: join([name, ": intended host ", host as String, " has no clock: no ceiling is read in gunbc.fleet.cpu_freq_cap_boot_state, and no rated base clock is cited for its processor"], "") }
-        _ => Present { value: concat(name, ": no intended host to take a clock from") }
+        RestrictedCompileHostUnclocked { host } => std.optional.Present { value: join([name, ": intended host ", host as String, " has no clock: no ceiling is read in gunbc.fleet.cpu_freq_cap_boot_state, and no rated base clock is cited for its processor"], "") }
+        _ => std.optional.Present { value: concat(name, ": no intended host to take a clock from") }
       }
     RestrictedCompileSecondsAboveLeaseMaximum { seconds, maximum } =>
-      Present { value: join([name, " derives ", to_string(value: seconds), " s, above the lease-derived per-command maximum of ", to_string(value: maximum), " s"], "") }
+      std.optional.Present { value: join([name, " derives ", to_string(value: seconds), " s, above the lease-derived per-command maximum of ", to_string(value: maximum), " s"], "") }
     RestrictedCompileSecondsUnmeasured { host, architecture, read_obligation } =>
-      Present { value: join([name, ": host ", host as String, " is ", architecture_diagnostic_name(arch: architecture) as String, ", whose build work is unmeasured (", read_obligation as String, ")"], "") }
-    RestrictedCompileSecondsWorkUndeclared { host: _, reason } => Present { value: join([name, ": ", reason], "") }
+      std.optional.Present { value: join([name, ": host ", host as String, " is ", extdeps.toolchain.types.architecture_diagnostic_name(arch: architecture) as String, ", whose build work is unmeasured (", read_obligation as String, ")"], "") }
+    RestrictedCompileSecondsWorkUndeclared { host: _, reason } => std.optional.Present { value: join([name, ": ", reason], "") }
   }
 }

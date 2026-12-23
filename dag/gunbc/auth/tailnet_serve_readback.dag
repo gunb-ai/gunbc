@@ -1,70 +1,47 @@
 module gunbc.auth.tailnet_serve_readback
 
-import std.optional { Absent, Present }
-import std.types { String, NonEmptyStr, Timestamp, Bool, Int }
-import std.resources { Network }
-import std.measure { Second, second, second_count }
-import extdeps.shell.exec { ProcessRunOutcome, ProcessRan, ProcessNotSpawned }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.gnu_coreutils { timeout_command }
-import extdeps.tailscale.serve {
-  TailscaleServeEndpoint,
-  ServeStatusProxies, ServeStatusUnreadable,
-  tailscale_serve_status_json_command, tailscale_serve_status_route_proxy_targets,
-  tailscale_serve_route_key, tailscale_serve_proxy_url, tailscale_serve_backend_is_unix_target,
-}
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.auth.request_authentication {
-  TailnetServeReadbackGap, TailnetReadbackClockUnreadable, TailnetReadbackNotSpawned, TailnetReadbackCommandFailed,
-  TailnetRouteStanding, TailnetRouteObserved, TailnetRouteUnobserved,
-  TailnetRouteBackendNotASocket, TailnetRouteUndeclared, TailnetReadbackUntaken, TailnetReadbackStale, TailnetStatusUnreadable,
-  TailnetRouteNotProxied, TailnetRouteProxiesElsewhere,
-}
-import std.algebra { trim }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
 
 type TailnetServeReadback
-  = TailnetServeReadbackTaken { status_json: String, observed_at: Timestamp }
-  | TailnetServeReadbackUntaken { gap: TailnetServeReadbackGap }
+  = TailnetServeReadbackTaken { status_json: String, observed_at: std.types.Timestamp }
+  | TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetServeReadbackGap }
 
-data tailnet_serve_readback_freshness_bound: Second = second(count: 15)
-data tailnet_serve_readback_timeout: Second = second(count: 10)
-data tailnet_serve_readback_kill_after: Second = second(count: 2)
+data tailnet_serve_readback_freshness_bound: std.measure.Second = std.measure.second(count: 15)
+data tailnet_serve_readback_timeout: std.measure.Second = std.measure.second(count: 10)
+data tailnet_serve_readback_kill_after: std.measure.Second = std.measure.second(count: 2)
 
-fn tailnet_serve_readback_is_fresh(observed_at: Timestamp, decided_at: Timestamp) -> Bool {
-  if !utc_instant_is_canonical(t: observed_at) || !utc_instant_is_canonical(t: decided_at) {
+fn tailnet_serve_readback_is_fresh(observed_at: std.types.Timestamp, decided_at: std.types.Timestamp) -> Bool {
+  if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: observed_at) || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: decided_at) {
     false
   } else {
-    let age = utc_instant_seconds_after(later: decided_at, earlier: observed_at)
-    age >= 0 && age <= second_count(s: tailnet_serve_readback_freshness_bound)
+    let age = gunbc.auth.approval_capability.utc_instant_seconds_after(later: decided_at, earlier: observed_at)
+    age >= 0 && age <= std.measure.second_count(s: tailnet_serve_readback_freshness_bound)
   }
 }
 
-fn tailnet_route_standing(readback: TailnetServeReadback, declared: TailscaleServeEndpoint?, decided_at: Timestamp) -> TailnetRouteStanding {
+fn tailnet_route_standing(readback: TailnetServeReadback, declared: extdeps.tailscale.serve.TailscaleServeEndpoint?, decided_at: std.types.Timestamp) -> gunbc.auth.request_authentication.TailnetRouteStanding {
   match declared {
-    Absent => TailnetRouteUnobserved { gap: TailnetRouteUndeclared }
-    Present { value: endpoint } =>
+    std.optional.Absent => gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetRouteUndeclared }
+    std.optional.Present { value: endpoint } =>
       match readback {
         TailnetServeReadbackUntaken { gap: g } =>
-          if !tailscale_serve_backend_is_unix_target(endpoint: endpoint) { TailnetRouteUnobserved { gap: TailnetRouteBackendNotASocket } }
-          else { TailnetRouteUnobserved { gap: TailnetReadbackUntaken { gap: g } } }
+          if !extdeps.tailscale.serve.tailscale_serve_backend_is_unix_target(endpoint: endpoint) { gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetRouteBackendNotASocket } }
+          else { gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetReadbackUntaken { gap: g } } }
         TailnetServeReadbackTaken { status_json: text, observed_at: observed } =>
-          if !tailscale_serve_backend_is_unix_target(endpoint: endpoint) {
-            TailnetRouteUnobserved { gap: TailnetRouteBackendNotASocket }
+          if !extdeps.tailscale.serve.tailscale_serve_backend_is_unix_target(endpoint: endpoint) {
+            gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetRouteBackendNotASocket }
           } else if !tailnet_serve_readback_is_fresh(observed_at: observed, decided_at: decided_at) {
-            TailnetRouteUnobserved { gap: TailnetReadbackStale }
+            gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetReadbackStale }
           } else {
-            let key = tailscale_serve_route_key(endpoint: endpoint)
-            match tailscale_serve_status_route_proxy_targets(status_json: text, key: key) {
-              ServeStatusUnreadable => TailnetRouteUnobserved { gap: TailnetStatusUnreadable }
-              ServeStatusProxies { targets } =>
+            let key = extdeps.tailscale.serve.tailscale_serve_route_key(endpoint: endpoint)
+            match extdeps.tailscale.serve.tailscale_serve_status_route_proxy_targets(status_json: text, key: key) {
+              extdeps.tailscale.serve.ServeStatusUnreadable => gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetStatusUnreadable }
+              extdeps.tailscale.serve.ServeStatusProxies { targets } =>
                 if count(targets) == 0 {
-                  TailnetRouteUnobserved { gap: TailnetRouteNotProxied }
-                } else if any(targets, t => t == tailscale_serve_proxy_url(endpoint: endpoint)) {
-                  TailnetRouteObserved { serve_route: key }
+                  gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetRouteNotProxied }
+                } else if any(targets, t => t == extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: endpoint)) {
+                  gunbc.auth.request_authentication.TailnetRouteObserved { serve_route: key }
                 } else {
-                  TailnetRouteUnobserved { gap: TailnetRouteProxiesElsewhere { targets: targets } }
+                  gunbc.auth.request_authentication.TailnetRouteUnobserved { gap: gunbc.auth.request_authentication.TailnetRouteProxiesElsewhere { targets: targets } }
                 }
             }
           }
@@ -72,15 +49,15 @@ fn tailnet_route_standing(readback: TailnetServeReadback, declared: TailscaleSer
   }
 }
 
-fn tailnet_serve_readback_of_run(run: ProcessRunOutcome, observed_at: Timestamp) -> TailnetServeReadback {
+fn tailnet_serve_readback_of_run(run: extdeps.shell.exec.ProcessRunOutcome, observed_at: std.types.Timestamp) -> TailnetServeReadback {
   match run {
-    ProcessNotSpawned { program: _, cause: why } =>
-      TailnetServeReadbackUntaken { gap: TailnetReadbackNotSpawned { cause: why as String } }
-    ProcessRan { observation: o } =>
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: why } =>
+      TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackNotSpawned { cause: why as String } }
+    extdeps.shell.exec.ProcessRan { observation: o } =>
       if o.exit_code == 0 {
         TailnetServeReadbackTaken { status_json: o.stdout, observed_at: observed_at }
       } else {
-        TailnetServeReadbackUntaken { gap: TailnetReadbackCommandFailed { exit_code: o.exit_code, stderr: trim(o.stderr) } }
+        TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackCommandFailed { exit_code: o.exit_code, stderr: std.algebra.trim(o.stderr) } }
       }
   }
 }
@@ -88,17 +65,17 @@ fn tailnet_serve_readback_of_run(run: ProcessRunOutcome, observed_at: Timestamp)
 fn tailnet_serve_readback_take() -> TailnetServeReadback
   uses net: Network
 {
-  match clock_now_probed_at() {
-    Absent => TailnetServeReadbackUntaken { gap: TailnetReadbackClockUnreadable }
-    Present { value: started } =>
+  match gunbc.clock_read.clock_now_probed_at() {
+    std.optional.Absent => TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackClockUnreadable }
+    std.optional.Present { value: started } =>
       tailnet_serve_readback_of_run(
-        run: run_shell_command_observe_outcome(
-          command: timeout_command(
+        run: gunbc.command_runner.run_shell_command_observe_outcome(
+          command: extdeps.tools.gnu_coreutils.timeout_command(
             duration: tailnet_serve_readback_timeout,
             kill_after: tailnet_serve_readback_kill_after,
-            command: tailscale_serve_status_json_command(),
+            command: extdeps.tailscale.serve.tailscale_serve_status_json_command(),
           ),
-          transport: LocalExec,
+          transport: extdeps.exec.command.LocalExec,
         ),
         observed_at: started as String,
       )

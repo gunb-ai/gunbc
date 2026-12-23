@@ -1,18 +1,15 @@
 module gunbc.host.memory_policy
 
-import std.types { Bool }
-import std.nat { Nat }
-import std.optional { Present, Absent }
 
-data stall_minimum_wall_ms: Nat = 30000
-data stall_faults_per_minute: Nat = 6000
-data stall_cpu_floor_basis_points: Nat = 2000
+data stall_minimum_wall_ms: std.nat.Nat = 30000
+data stall_faults_per_minute: std.nat.Nat = 6000
+data stall_cpu_floor_basis_points: std.nat.Nat = 2000
 
-fn stall_window_open(wall_ms: Nat) -> Bool {
+fn stall_window_open(wall_ms: std.nat.Nat) -> Bool {
   wall_ms < stall_minimum_wall_ms
 }
 
-fn stall_is_page_thrash(faults_per_minute: Nat, cpu_basis_points: Nat) -> Bool {
+fn stall_is_page_thrash(faults_per_minute: std.nat.Nat, cpu_basis_points: std.nat.Nat) -> Bool {
   faults_per_minute > stall_faults_per_minute && cpu_basis_points < stall_cpu_floor_basis_points
 }
 
@@ -35,14 +32,14 @@ fn memory_bind_check<A>(
     BindTreeReadOnly
   } else {
     match machine_memory {
-      Absent => BindMachineUnknown
-      Present { value: machine } =>
+      std.optional.Absent => BindMachineUnknown
+      std.optional.Present { value: machine } =>
         if !less(bound, machine) {
           BindAtOrAboveMachine { machine: machine }
         } else {
           match current_usage {
-            Absent => BindUsageUnknown
-            Present { value: current } =>
+            std.optional.Absent => BindUsageUnknown
+            std.optional.Present { value: current } =>
               if !less(current, bound) { BindAtOrBelowUsage { current: current } } else { BindInRange }
           }
         }
@@ -56,4 +53,291 @@ fn compile_budget_sufficient<A>(available: A, required: A, less: fn(A, A) -> Boo
 
 fn foreign_demand_projection(has_rows: Bool, contains_repository: Bool) -> Bool {
   has_rows && !contains_repository
+}
+
+fn typed_cache_bytes_per_entry() -> Int { 3145728 }
+
+fn typed_cache_floor() -> Int { 100 }
+
+fn typed_cache_ceiling() -> Int { 4000 }
+
+fn typed_cache_override(entries: Int) -> Int {
+  if entries <= 0 { 0 } else {
+    if entries > typed_cache_ceiling() { typed_cache_ceiling() } else { entries }
+  }
+}
+
+fn typed_cache_from_bytes(budget_bytes: Int) -> Int {
+  let entries = budget_bytes / typed_cache_bytes_per_entry()
+  if entries < typed_cache_floor() { typed_cache_floor() } else { typed_cache_override(entries: entries) }
+}
+
+type CgroupBindRequest<A>
+  = CgroupBindRequested { bound: A }
+  | CgroupBindRequestUnreadable { raw: String }
+
+type CgroupBindRefusalCause<A>
+  = MemoryControllerUnavailable
+  | CgroupTreeNotWritable
+  | RequestNotBelowMachineMemory { requested: A, machine: A }
+  | MachineMemoryUnreadable
+  | RequestUnreadable { raw: String }
+  | RequestNotAboveCurrentUsage { requested: A, current: A }
+  | CurrentUsageUnreadable
+
+type CgroupBindDecision<A, S>
+  = BindNotRequested
+  | BindUnnecessaryLimitAlreadyBinds { source: S }
+  | BindApplicable { bound: A }
+  | BindRefused { cause: CgroupBindRefusalCause<A> }
+
+fn decide_binding<A, S>(
+  request: CgroupBindRequest<A>?, existing: S?, machine_memory: A?, current_usage: A?,
+  memory_controller_available: Bool, cgroup_tree_writable: Bool,
+  bounds_process: fn(S) -> Bool, less: fn(A, A) -> Bool
+) -> CgroupBindDecision<A, S> {
+  match request {
+    std.optional.Absent => BindNotRequested
+    std.optional.Present { value: requested } => match requested {
+      CgroupBindRequestUnreadable { raw: raw } => BindRefused { cause: RequestUnreadable { raw: raw } }
+      CgroupBindRequested { bound: bound } => {
+        let binding = match existing {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: source } => if bounds_process(source) { std.optional.Present { value: source } } else { std.optional.Absent }
+        }
+        match binding {
+          std.optional.Present { value: source } => BindUnnecessaryLimitAlreadyBinds { source: source }
+          std.optional.Absent =>
+            match memory_bind_check(
+              bound: bound, machine_memory: machine_memory, current_usage: current_usage,
+              less: less,
+              memory_controller_available: memory_controller_available, cgroup_tree_writable: cgroup_tree_writable
+            ) {
+              BindControllerMissing => BindRefused { cause: MemoryControllerUnavailable }
+              BindTreeReadOnly => BindRefused { cause: CgroupTreeNotWritable }
+              BindMachineUnknown => BindRefused { cause: MachineMemoryUnreadable }
+              BindAtOrAboveMachine { machine: m } =>
+                BindRefused { cause: RequestNotBelowMachineMemory { requested: bound, machine: m } }
+              BindUsageUnknown => BindRefused { cause: CurrentUsageUnreadable }
+              BindAtOrBelowUsage { current: u } =>
+                BindRefused { cause: RequestNotAboveCurrentUsage { requested: bound, current: u } }
+              BindInRange => BindApplicable { bound: bound }
+            }
+        }
+      }
+    }
+  }
+}
+
+fn binding_cause_text<A>(c: CgroupBindRefusalCause<A>, decimal: fn(A) -> String) -> std.types.NonEmptyStr {
+  match c {
+    MemoryControllerUnavailable =>
+      "the memory controller is not available in this cgroup2 tree, so no memory.max can be written here; the executor cannot give itself an enforceable limit and must not proceed as though it had one"
+    CgroupTreeNotWritable =>
+      "the cgroup2 tree is not writable by this process, so the requested bound cannot be created; a bound that cannot be written is not a bound and this run has none"
+    RequestNotBelowMachineMemory { requested: requested, machine: machine } =>
+      concat(
+        "the requested memory bound is not strictly below this machine's memory (requested ",
+        concat(
+          decimal(requested),
+          concat(
+            " bytes, machine ",
+            concat(
+              decimal(machine),
+              " bytes), so the limit could never be reached and would bound nothing while being cited as a bound; size the executor larger than the bound rather than raising the bound to the executor"
+            )
+          )
+        )
+      ) as std.types.NonEmptyStr
+    MachineMemoryUnreadable =>
+      "this machine's memory is unreadable, so whether the requested bound could bind at all is UNKNOWN; refuse rather than write a limit that may be a decoration"
+    RequestUnreadable { raw: raw } =>
+      concat(
+        "a memory bound was REQUESTED and cannot be read as a byte count (",
+        concat(
+          raw,
+          "); a request that cannot be understood is refused rather than treated as no request, because proceeding unbounded is precisely what the operator asked not to happen"
+        )
+      ) as std.types.NonEmptyStr
+    RequestNotAboveCurrentUsage { requested: requested, current: current } =>
+      concat(
+        "the requested memory bound is not above what this process ALREADY holds (requested ",
+        concat(
+          decimal(requested),
+          concat(
+            " bytes, currently resident ",
+            concat(
+              decimal(current),
+              " bytes), so writing it would kill the run at the moment it takes effect, before any later admission check could report anything; this says nothing about whether the bound is large enough for the work, only that it is not instantly fatal"
+            )
+          )
+        )
+      ) as std.types.NonEmptyStr
+    CurrentUsageUnreadable =>
+      "this process's own resident size is unreadable, so whether the requested bound would be instantly fatal is UNKNOWN; refuse rather than write a limit that may kill the run before it can diagnose anything"
+  }
+}
+
+fn binding_refusal_text<A, S>(d: CgroupBindDecision<A, S>, decimal: fn(A) -> String) -> String {
+  match d {
+    BindNotRequested => ""
+    BindUnnecessaryLimitAlreadyBinds { source: _ } => ""
+    BindApplicable { bound: _ } => ""
+    BindRefused { cause: cause } =>
+      concat("MemoryCgroupBindRefused: ", binding_cause_text(c: cause, decimal: decimal) as String)
+  }
+}
+
+fn binding_note<A, S>(d: CgroupBindDecision<A, S>, decimal: fn(A) -> String, label: fn(S) -> String) -> String {
+  match d {
+    BindNotRequested => "memory-cgroup-bind: not requested"
+    BindUnnecessaryLimitAlreadyBinds { source: source } =>
+      concat(
+        "memory-cgroup-bind: unnecessary, a limit already binds this process: ",
+        label(source)
+      )
+    BindApplicable { bound: bound } =>
+      concat(
+        "memory-cgroup-bind: applying memory.max=",
+        decimal(bound)
+      )
+    BindRefused { cause: cause } => binding_refusal_text(d: d, decimal: decimal)
+  }
+}
+
+type MemoryEnvelopeRequirement
+  = EnvelopeNotRequested
+  | EnvelopeSlotRequired
+  | EnvelopeRequirementUnreadable { raw: String }
+
+fn memory_envelope_slot_requirement_value() -> String {
+  "slot"
+}
+
+fn memory_envelope_requirement_from_text(raw: String?) -> MemoryEnvelopeRequirement {
+  match raw {
+    std.optional.Absent => EnvelopeNotRequested
+    std.optional.Present { value: v } =>
+      if v == memory_envelope_slot_requirement_value() { EnvelopeSlotRequired } else { EnvelopeRequirementUnreadable { raw: v } }
+  }
+}
+
+type MemoryEnvelopeGrain
+  = EnvelopeLeaf
+  | EnvelopeExisting
+  | EnvelopeSlot
+
+fn memory_envelope_grain_label(g: MemoryEnvelopeGrain) -> String {
+  match g {
+    EnvelopeLeaf => "leaf"
+    EnvelopeExisting => "existing"
+    EnvelopeSlot => "slot"
+  }
+}
+
+type MemoryEnvelopeRefusalCause
+  = EnvelopeGrainUnknown { raw: String }
+  | EnvelopeAbsent { grain: MemoryEnvelopeGrain }
+
+type MemoryEnvelopeDecision
+  = EnvelopeNotRequired
+  | EnvelopeBounded { grain: MemoryEnvelopeGrain }
+  | EnvelopeRefused { cause: MemoryEnvelopeRefusalCause }
+
+fn envelope_bounded_or_absent(grain: MemoryEnvelopeGrain, numeric_max_binds: Bool) -> MemoryEnvelopeDecision {
+  if numeric_max_binds { EnvelopeBounded { grain: grain } } else { EnvelopeRefused { cause: EnvelopeAbsent { grain: grain } } }
+}
+
+fn envelope_for_binding<A, S>(
+  bind: CgroupBindDecision<A, S>,
+  requirement: MemoryEnvelopeRequirement,
+  numeric_max_binds: Bool
+) -> MemoryEnvelopeDecision {
+  match requirement {
+    EnvelopeRequirementUnreadable { raw: raw } => EnvelopeRefused { cause: EnvelopeGrainUnknown { raw: raw } }
+    EnvelopeNotRequested =>
+      match bind {
+        BindApplicable { bound: _ } => envelope_bounded_or_absent(grain: EnvelopeLeaf, numeric_max_binds: numeric_max_binds)
+        BindUnnecessaryLimitAlreadyBinds { source: _ } => envelope_bounded_or_absent(grain: EnvelopeExisting, numeric_max_binds: numeric_max_binds)
+        BindNotRequested => EnvelopeNotRequired
+        BindRefused { cause: _ } => EnvelopeRefused { cause: EnvelopeAbsent { grain: EnvelopeLeaf } }
+      }
+    EnvelopeSlotRequired =>
+      match bind {
+        BindApplicable { bound: _ } => envelope_bounded_or_absent(grain: EnvelopeLeaf, numeric_max_binds: numeric_max_binds)
+        BindUnnecessaryLimitAlreadyBinds { source: _ } => envelope_bounded_or_absent(grain: EnvelopeExisting, numeric_max_binds: numeric_max_binds)
+        BindNotRequested => envelope_bounded_or_absent(grain: EnvelopeSlot, numeric_max_binds: numeric_max_binds)
+        BindRefused { cause: _ } => EnvelopeRefused { cause: EnvelopeAbsent { grain: EnvelopeLeaf } }
+      }
+  }
+}
+
+type MemoryEnvelopeEnforcement {
+  refuse_oom: Bool
+  refuse_swap: Bool
+}
+
+data memory_envelope_enforcement: MemoryEnvelopeEnforcement = MemoryEnvelopeEnforcement {
+  refuse_oom: true,
+  refuse_swap: true,
+}
+
+fn memory_envelope_violated(oom_kills_delta: Int, swap_current: Int?, swap_peak_rose: Bool?, swap_max_zero: Bool) -> Bool {
+  let swap_resident = match swap_current {
+    std.optional.Absent => true
+    std.optional.Present { value: v } => v > 0
+  }
+  let swap_rose_or_unobservable = match swap_peak_rose {
+    std.optional.Absent => swap_max_zero == false
+    std.optional.Present { value: rose } => rose
+  }
+  let oom = memory_envelope_enforcement.refuse_oom && oom_kills_delta > 0
+  let swap = memory_envelope_enforcement.refuse_swap && (swap_resident || swap_rose_or_unobservable)
+  oom || swap
+}
+
+type DemandProjection<R>
+  = NotDeclared
+  | Unreadable { location: String, reason: String }
+  | Read { location: String, rows: R }
+
+type UnmeasuredRoot
+  = ProjectionMissing
+  | ProjectionNotRead { location: String, reason: String }
+  | RootNotMeasured { location: String }
+
+type CompileAdmission<K, A, P>
+  = Admitted { budget_bytes: A, required_bytes: A }
+  | RefusedBudgetBelowDeclaredDemand { budget_bytes: A, required_bytes: A, source: String }
+  | RefusedBudgetUnreadable { source: String }
+  | RefusedNoBudgetForRoot { root: K, cause: UnmeasuredRoot }
+  | RefusedDemandsForAnotherRepository { root: K, location: String, projected_repositories: P }
+
+fn decide_compile<K, R, A, P>(
+  root: K, projection: DemandProjection<R>, budget: A?, source: String,
+  foreign: fn(R, K) -> Bool, repositories: fn(R) -> P,
+  peak: fn(R, K) -> A?, less: fn(A, A) -> Bool
+) -> CompileAdmission<K, A, P> {
+  match projection {
+    NotDeclared => RefusedNoBudgetForRoot { root: root, cause: ProjectionMissing }
+    Unreadable { location: l, reason: why } =>
+      RefusedNoBudgetForRoot { root: root, cause: ProjectionNotRead { location: l, reason: why } }
+    Read { location: l, rows: rows } =>
+      if foreign(rows, root) {
+        RefusedDemandsForAnotherRepository { root: root, location: l, projected_repositories: repositories(rows) }
+      } else {
+        match peak(rows, root) {
+          std.optional.Absent => RefusedNoBudgetForRoot { root: root, cause: RootNotMeasured { location: l } }
+          std.optional.Present { value: required } => match budget {
+            std.optional.Absent => RefusedBudgetUnreadable { source: source }
+            std.optional.Present { value: available } =>
+              if compile_budget_sufficient(available: available, required: required, less: less) {
+                Admitted { budget_bytes: available, required_bytes: required }
+              } else {
+                RefusedBudgetBelowDeclaredDemand { budget_bytes: available, required_bytes: required, source: source }
+              }
+          }
+        }
+      }
+  }
 }

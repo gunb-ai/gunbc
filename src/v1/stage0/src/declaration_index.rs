@@ -106,6 +106,10 @@
     clippy::items_after_test_module,  // 1
 )]
 
+use crate::citation_site_roster_seed_projection_generated::{
+    CitationSiteRow, FIXTURE_CARRIER_CITATION_EXEMPTIONS, NEXT_RUNG_TRIGGER_CITATIONS,
+    PLANTED_CONTROL_CITATIONS, PRE_EXISTING_CITATION_DEBT,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -192,11 +196,6 @@ pub struct ModuleDeclarationRecord {
     pub decl_fields: BTreeMap<String, BTreeSet<String>>,
     pub imports: Vec<ImportClaim>,
     pub cited: Vec<CitedSymbol>,
-    /// Top-level `data` declarations in source order: (name, declared-type spelling), the
-    /// spelling from `coproduct_reflection::data_item_declared_type_name`. Recorded from the
-    /// sweep's own parse so the rostered-row join reads it here instead of parsing the pool
-    /// again.
-    pub data_decl_types: Vec<(String, String)>,
     /// Callee spellings authored in this module. Used only to partition cited authorities by
     /// whether the citing module also calls the cited declaration; it is not a resolver.
     pub called: BTreeSet<String>,
@@ -279,6 +278,8 @@ pub fn import_surface_has(record: &ModuleDeclarationRecord, name: &str) -> bool 
 pub enum DeclarationIntegrityKind {
     /// `import m { X }` and `m` declares, re-exports and varies no `X`.
     ImportMemberAbsent,
+    /// Authored imports have been removed from the governed source roots.
+    AuthoredImport,
     /// An authored `DeclarationRef` whose module path names no module in the corpus.
     CitedModuleAbsent,
     /// An authored `DeclarationRef` whose module exists and declares no such symbol.
@@ -302,6 +303,7 @@ pub enum DeclarationIntegrityKind {
 pub fn integrity_kind_label(kind: &DeclarationIntegrityKind) -> &'static str {
     match kind {
         DeclarationIntegrityKind::ImportMemberAbsent => "IMPORT-MEMBER-ABSENT",
+        DeclarationIntegrityKind::AuthoredImport => "AUTHORED-IMPORT",
         DeclarationIntegrityKind::CitedModuleAbsent => "CITED-MODULE-ABSENT",
         DeclarationIntegrityKind::CitedDeclarationAbsent => "CITED-DECLARATION-ABSENT",
         DeclarationIntegrityKind::CitedFieldAbsent => "CITED-FIELD-ABSENT",
@@ -440,7 +442,11 @@ fn bound_value(node: &Rc<Node>) -> Option<&Rc<Node>> {
 /// `citation_sites` and `resolvable_citations` are reported separately so a green names both
 /// denominators.
 fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if node.name != DECLARATION_REF_TYPE || !is_record_literal(node) {
+    if !matches!(
+        node.name.as_str(),
+        DECLARATION_REF_TYPE | "std.decl_ref.DeclarationRef"
+    ) || !is_record_literal(node)
+    {
         return None;
     }
     let mut module_path = None;
@@ -466,7 +472,10 @@ fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option
 
 /// `NamedField { field_name: "x" }` -> `Some("x")`; `WholeDeclaration` -> `None`.
 fn named_field_name(value: &Rc<Node>) -> Option<String> {
-    if value.name != "NamedField" {
+    if !matches!(
+        value.name.as_str(),
+        "NamedField" | "std.decl_ref.NamedField"
+    ) {
         return None;
     }
     value
@@ -479,20 +488,37 @@ fn named_field_name(value: &Rc<Node>) -> Option<String> {
 
 /// `decl_ref(m, n)` / `decl_field_ref(m, n, f)` — the constructors `std.decl_ref` owns.
 /// Arguments are read positionally OR by name, because both spellings are authored.
-fn citation_from_constructor_call(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if !is_call(node) {
-        return None;
-    }
+fn citation_from_constructor_call(
+    node: &Rc<Node>,
+    in_declaration: &str,
+    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<CitedSymbol> {
     let with_field = match node.name.as_str() {
         DECL_REF_FN => false,
         DECL_FIELD_REF_FN => true,
         _ => return None,
     };
+    // A qualified call has the module as child zero. Strip that child
+    // only for the actual declaration-reference constructors.
+    let offset = match &*node.expr_data {
+        ExprData::ExprCall { .. } => 0,
+        ExprData::ExprMethodCall { .. }
+            if dotted_chain(node.children.first()?, source_indices)?.as_str() == "std.decl_ref" =>
+        {
+            1
+        }
+        _ => return None,
+    };
     let arg = |index: usize, name: &str| -> Option<String> {
         node.children
             .iter()
+            .skip(offset)
             .find(|a| a.name == name)
-            .or_else(|| node.children.get(index).filter(|a| a.name.is_empty()))
+            .or_else(|| {
+                node.children
+                    .get(index + offset)
+                    .filter(|a| a.name.is_empty())
+            })
             .and_then(bound_value)
             .and_then(|v| expr_literal_string_optional(v.clone()))
     };
@@ -774,6 +800,55 @@ struct LexicalReads {
     values: BTreeSet<(String, String)>,
 }
 
+/// The same lexical environments protect short reads and newly introduced path heads.
+pub struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
+
+impl<'a> LexicalScopes<'a> {
+    pub fn new(transport: &'a OccurrenceTransport) -> Self {
+        Self::from_occurrences(&module_occurrences(transport))
+    }
+
+    fn from_occurrences(occurrences: &ModuleOccurrences<'a>) -> Self {
+        let transport = occurrences.transport;
+        // In Wrap { inner: u }, the parser stamps u under the field binding.
+        // Its scope is the whole arm, so peel one such ancestor per nesting level.
+        let field_bindings: HashSet<_> = transport
+            .declarations
+            .iter()
+            .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
+            .map(|d| d.occurrence)
+            .collect();
+        let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
+        for binder in transport.declarations.iter() {
+            if binder.category != OccurrenceCategory::LexicalValueOccurrence {
+                continue;
+            }
+            let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
+                continue;
+            };
+            let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
+            while scope.last().is_some_and(|id| field_bindings.contains(id)) {
+                scope.pop();
+            }
+            scopes
+                .entry(&projection.authored_name)
+                .or_default()
+                .push(scope);
+        }
+
+        Self(scopes)
+    }
+
+    pub fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
+        let path = &reference.containment.ancestors;
+        self.0.get(spelling).is_some_and(|candidates| {
+            candidates
+                .iter()
+                .any(|scope| path.iter().take(scope.len()).eq(scope))
+        })
+    }
+}
+
 /// A local value shadows both reads of its name and calls through that name.
 /// A binder is in scope when its path is a prefix of the reference's path.
 fn lexical_reads_from_transport(
@@ -781,31 +856,7 @@ fn lexical_reads_from_transport(
     declared: &BTreeSet<String>,
 ) -> LexicalReads {
     let transport = occurrences.transport;
-    // In Wrap { inner: u }, the parser stamps u under the field binding.
-    // Its scope is the whole arm, so peel one such ancestor per nesting level.
-    let field_bindings: HashSet<_> = transport
-        .declarations
-        .iter()
-        .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
-        .map(|d| d.occurrence)
-        .collect();
-    let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
-    for binder in transport.declarations.iter() {
-        if binder.category != OccurrenceCategory::LexicalValueOccurrence {
-            continue;
-        }
-        let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
-            continue;
-        };
-        let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
-        while scope.last().is_some_and(|id| field_bindings.contains(id)) {
-            scope.pop();
-        }
-        scopes
-            .entry(&projection.authored_name)
-            .or_default()
-            .push(scope);
-    }
+    let scopes = LexicalScopes::from_occurrences(occurrences);
 
     // The first argument inherits the call's role. Visit parents first so
     // take(label: convert(x)) counts take and convert, skipping the argument
@@ -853,12 +904,7 @@ fn lexical_reads_from_transport(
         if !declared.contains(enclosing) {
             continue;
         }
-        let path = &reference.containment.ancestors;
-        let shadowed = scopes.get(spelling).is_some_and(|candidates| {
-            candidates
-                .iter()
-                .any(|scope| path.iter().take(scope.len()).eq(scope))
-        });
+        let shadowed = scopes.shadows(spelling, reference);
         if !shadowed {
             out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
@@ -877,19 +923,10 @@ pub fn record_from_module(
     let mut declared = BTreeSet::new();
     let mut variants = BTreeSet::new();
     let mut decl_fields = BTreeMap::new();
-    let mut data_decl_types: Vec<(String, String)> = Vec::new();
     for item in module_items(module.clone()).iter() {
         let name = authored_name_at(source_indices.clone(), item.clone());
         if name.is_empty() {
             continue;
-        }
-        if crate::v1_compiler_infer_items::item_kind(item.clone())
-            == crate::v1_compiler_infer_items::ItemKind::DataItem
-        {
-            data_decl_types.push((
-                name.clone(),
-                crate::coproduct_reflection::data_item_declared_type_name(item, source_indices),
-            ));
         }
         if item.connective == Connective::Disj {
             for v in item.children.iter() {
@@ -947,7 +984,7 @@ pub fn record_from_module(
         let in_declaration = authored_name_at(source_indices.clone(), item.clone());
         for_each_node(item, &mut |node| {
             if let Some(c) = citation_from_record_literal(node, &in_declaration)
-                .or_else(|| citation_from_constructor_call(node, &in_declaration))
+                .or_else(|| citation_from_constructor_call(node, &in_declaration, source_indices))
             {
                 cited.push(c);
             }
@@ -992,7 +1029,6 @@ pub fn record_from_module(
         decl_fields,
         imports,
         cited,
-        data_decl_types,
     }
 }
 
@@ -1081,22 +1117,7 @@ pub fn index_get<'a>(
     index.modules.get(module_path)
 }
 
-/// Identity-grain complement of a required lane's semantic-resolution population.
-///
-/// Both inputs name observations made by the lane: `admitted_module_identities` comes from
-/// source-root ingest, while `judged_module_identities` names modules for which the lane completed
-/// strict semantic resolution and typechecking to a typed verdict, whether positive or negative.
-/// A module that aborts before producing a typed result is not judged. The caller keeps in-run
-/// judgments distinct from content-addressed cross-process judgments. The broader parse-sweep
-/// index is deliberately not a denominator, and import edges are deliberately absent: neither
-/// establishes that the lane judged a module.
-pub fn modules_outside_lane_subject(
-    admitted_module_identities: Vec<String>,
-    judged_module_identities: &[String],
-) -> Vec<String> {
-    module_identity_difference(admitted_module_identities, judged_module_identities)
-}
-
+#[cfg(test)]
 fn module_identity_difference(
     declared_module_identities: Vec<String>,
     judged_module_identities: &[String],
@@ -1132,10 +1153,6 @@ mod lane_resolution_join_tests {
             vec!["probe.beta".to_string()]
         );
     }
-}
-
-pub fn index_records(index: &DeclarationIndex) -> Vec<&ModuleDeclarationRecord> {
-    index.modules.values().collect()
 }
 
 pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation {
@@ -1217,7 +1234,7 @@ pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation 
             .modules
             .values()
             .flat_map(|r| r.cited.iter().map(move |c| (r, c)))
-            .filter(|(r, c)| citation_in_roster(&r.module_path, c, PRE_EXISTING_CITATION_DEBT))
+            .filter(|(r, c)| citation_in_roster(&r.module_path, c, &PRE_EXISTING_CITATION_DEBT))
             .count(),
         citations_in_fixtures: index
             .modules
@@ -1368,619 +1385,6 @@ pub fn import_member_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegr
     out
 }
 
-/// THE PRE-EXISTING CITATION DEBT, ENUMERATED AT SITE GRAIN.
-///
-/// WHY A ROSTER EXISTS. Nothing has checked an authored citation since 2026-08-23, when the
-/// operator removed the `cited-symbol` job (DESIGN records the drop and states its future
-/// exposure as unbounded). This wall's first execution lands on a corpus accumulating exactly
-/// the class gunbc.design_argument::single_authority's rule names; every row is a REAL DEFECT, a citation naming a declaration that
-/// does not exist. Measured on the live tree: 42 sites, each named by its authoring module and
-/// declaration.
-///
-/// WHY NOT REPAIRED HERE. A citation's repair is a judgement about what its author MEANT, and
-/// guessing is how a stale citation becomes a confidently wrong one.
-/// `extdeps.docker.container_stats` `Stats` is probably `ContainerStats`; `gunbc.ci_workflow`
-/// was deleted by the floor cut and its citation may want a different module or none. 38
-/// subjects with 38 owners, bundled into the wall's own change, would make the wall
-/// unreviewable.
-///
-/// WHY A DEBT CONTRACT AND NOT A QUIETER SNAPSHOT. gunbc.design_argument::fail_closed admits a monotone debt contract
-/// on four conditions, all met: the subject universe is INDEPENDENTLY DISCOVERED (by this
-/// index, from the corpus's own text); CLOSED (every authored citation in a non-fixture
-/// module); membership checked at IDENTITY GRAIN, not count; direction one-way — see
-/// `citation_debt_findings`, which REFUSES a row that no longer reproduces. That is the teeth:
-/// repairing a citation forces deleting its row, so the roster only shrinks, and a rotted
-/// roster stops the line like a violation.
-///
-/// THE FOUR PLANTED CONTROLS ARE NOT IN THIS ROSTER, AND THE PROSE THAT SAID THEY WERE WAS
-/// FALSE. An earlier revision read "FOUR ROWS AT THE END ARE NOT DEBT ... they are the DELETED
-/// census's own planted controls ... they leave when the lens does". Enumerating all 38 rows
-/// finds no such row — no `G1_planted` target, no `synthetic` namespace; the last four are
-/// ordinary debt. The rows were described, never added.
-///
-/// Caught by the wall's first corpus run, which reported all four controls as ordinary
-/// refusals: `synthetic.g1_planted_module_absent_control_RED`, two `v2.std.node` declarations
-/// and one `NodeKind` field. Recording the claim as FALSE rather than silently correcting it is
-/// the point — a stale statement inside the carrier built to stop stale statements is the
-/// specimen.
-///
-/// They now live in `PLANTED_CONTROL_CITATIONS`, a different KIND of roster: debt shrinks to
-/// empty, controls never retire, and the two arms read one trigger in opposite directions.
-
-/// THE LENS IS DELETED AS OF 2026-08-26, AND THE HAND-OFF THIS COMMENT LEFT WAS HALF RIGHT.
-/// It read "its deletion cascades through sixteen witnesses ... they delete with the lens, not
-/// before it"; the staged form was correct — the wall and its predecessor's funeral belonged
-/// in separate diffs — but the population was wrong.
-///
-/// SIXTEEN WAS THE COUNT AT #7707, when the lens landed. The file grew twice after (#8673
-/// enrolled roster_registry, #8775 the two instance-gap carriers) and carried 27 `test fn`
-/// identities when this comment was written beside it.
-///
-/// AND "DEAD" WAS TRUE OF THE LENS AND FALSE OF ITS WITNESSES. Of the 27, only 6 touch one of
-/// the seven symbols the witness file imported FROM the lens. Six more call
-/// `resolve_declaration_ref` directly — in `v2.std.decl_ref_resolution`, which SURVIVES with
-/// four other consumers — so they are the only executing evidence for a live authority's
-/// five-arm refusal, and gunbc.design_argument::guarantee_ladder (dissolution on climb) keeps them enrolled; they moved to
-/// `test.claim.long.decl_ref_resolution_witness`. The remaining 15 are population and
-/// projection claims about the carriers that PROJECT `DeclarationRef`s, moved to
-/// `test.claim.long.carrier_reference_integrity_witness`.
-///
-/// So the disposition is three-way where this comment admitted two: the lens dies, six
-/// witnesses die with it, twelve rehome onto subjects that outlive it.
-/// Citations INSIDE fixture and witness carriers that do not resolve, enumerated at identity
-/// grain because carrier identity is not a licence.
-///
-/// WHY THIS EXISTS, AND WHY WHAT IT REPLACED WAS WRONG (review 55939). Both citation arms used
-/// to skip every citation in a module `module_is_fixture_carrier` answered true for. The
-/// justification was real — a witness proving the resolver refuses an absent symbol must author
-/// one, so its false citation is evidence, not defect — but the EXEMPTION WAS KEYED ON THE
-/// MODULE while the justification is a property of the CITATION. Carrier identity establishes
-/// that SOME citations there are deliberately false, never ALL.
-///
-/// THE ROWS ARE DERIVED FROM THE INDEX, NOT FROM DIAGNOSTIC TEXT; the first attempt parsed
-/// rendered messages and silently dropped the FIELD, because a `CitedDeclarationAbsent`
-/// message never prints one. Rows for `NamedField` citations whose DECLARATION is absent then
-/// matched nothing, and the corpus run reported the citation as refusing AND its row as spent —
-/// the paired-inverse-arm desynchronization this module documents, firing on its author. Five
-/// further identities are deliberately NOT here: they refuse but are enrolled in
-/// `PRE_EXISTING_CITATION_DEBT` or `PLANTED_CONTROL_CITATIONS`, and a second row would be
-/// duplicate authority with a double stale-arm report.
-///
-/// MEASURED, WHICH SETTLED IT: of 161 citations authored inside fixture carriers, 128 RESOLVE
-/// — ordinary citations of real authorities that happen to live in a test module. The
-/// module-grained skip shielded all 128 to protect at most 33. Counting the excluded
-/// population as `in_fixtures` did not restore integrity; a counted hole is still a hole.
-///
-/// AND THE HOLE WAS OCCUPIED, not merely reachable — a defect, not a disclosed boundary. Two
-/// rows below are ordinary staleness unrelated to fixture intent:
-///   - `dag.test.claim.witness_purpose_taxonomy_witness` is a `dag.`-prefixed module path no
-///     module declares; the real module is `test.claim.witness_purpose_taxonomy_witness`. A
-///     plain typo, invisible while the skip stood.
-///   - `std.disposition` `Disposition` `marker` names a real authority and declaration with
-///     an absent field, cited twice from `v2.lens.disposition_redundancy`.
-///
-/// WHAT THIS ROSTER IS AND IS NOT. An identity-grain exemption, not a debt contract — the
-/// difference is condition 3 of gunbc.design_argument::fail_closed's four: a debt roster's terminal state is EMPTY and this
-/// one's is not (a planted control such as `NoSuchDecl_G1_RED` is permanent by design). What it
-/// shares with the debt contract is what makes either safe: MONOTONE, and REFUSES WHEN SPENT.
-/// A row whose citation stops refusing is reported by the same inverse arm that polices
-/// `PRE_EXISTING_CITATION_DEBT`, so the roster cannot rot into things that used to be true,
-/// and deleting a row while its citation still refuses turns it into an ordinary finding that
-/// stops the line.
-///
-/// THE ROWS ARE NOT CLASSIFIED into deliberate-control versus genuine-staleness: the two
-/// specimens above are decidable by inspection; the rest are not sorted, because deciding what
-/// a witness's author MEANT is the judgement gunbc.design_argument::fail_closed warns turns a stale citation into a confidently
-/// wrong one. Next rung: a witness declaring its planted controls as typed rows, at which point
-/// the deliberate half becomes derivable and only the genuine half survives here as debt.
-///
-/// ALSO THIS KIND, 2026-09-07: `v2.test.claim.construction_justification.outside_modeled_guarantee_witness`
-/// `nonexistent_capability_ref` cites `v2.lens.cost` `capability_absent_from_decl_facts`. The
-/// cited name is never a next-rung capability and is never supposed to be authored; the probe
-/// is that the join still treats absence as outside. Same shape as `test.claim.altra_placement_witness`
-/// citing `some_other_board` and `test.claim.annotation_carrier` citing a one-letter miss.
-/// It does not belong on `NEXT_RUNG_TRIGGER_CITATIONS`: that roster's arm reds when a citation
-/// stops refusing because the named capability was authored — the stamp firing as designed.
-/// For this probe a resolving citation would mean the control had lost its discriminating
-/// power. The two directions do not coincide, so the citation stays false on purpose with
-/// the other fixture carriers.
-// FROZEN: no new rows. The native decl-ref resolution judges these
-// citations against `v2.compiler.decl_ref_disposition_roster` (typed reason per row, shrink-only). This
-// seed roster is retained only until the seed-side wall is deleted; dissolve-on: substrate construction
-// refuses unresolvable DeclarationRef literals.
-const FIXTURE_CARRIER_CITATION_EXEMPTIONS: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "test.claim.altra_placement_witness",
-        "w_a_plan_from_another_design_is_refused_as_incomparable",
-        "product.altra_motherboard.minimal_design",
-        "some_other_board",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "bound_condition_does_not_fire_on_a_near_miss_ref",
-        "extdeps.network.mac",
-        "parse_mac_addres",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "bound_condition_does_not_fire_on_a_near_miss_ref",
-        "extdeps.network.max",
-        "parse_mac_address",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "planted_bound_row_ref",
-        "test.fixture.frontier",
-        "planted_bound_trigger",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "planted_rows",
-        "test.fixture.frontier",
-        "planted_subject",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "planted_rows",
-        "test.fixture.frontier",
-        "planted_unbound_subject",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "frontier_expiry_fired_trigger_absent_from_rows_is_clean",
-        "test.fixture.frontier",
-        "never_a_trigger_here",
-        "",
-    ),
-    (
-        "test.claim.capability_binding_witness",
-        "witness_the_bob_requirement_is_still_provisional",
-        "gunbc.capability_binding",
-        "x",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "live_discriminator_rows",
-        "test.claim.dissolution_census_mechanism_witness",
-        "absent_subject_row",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "live_discriminator_rows",
-        "test.claim.dissolution_census_mechanism_witness",
-        "present_subject_row",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "live_discriminator_rows",
-        "test.fixture.dissolution_live_discriminator.subject",
-        "absent_subject_declaration",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_bound_ref",
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_bound_target",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_retires_ref",
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_retires_target",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_rows",
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_unbound_target",
-        "",
-    ),
-    (
-        "test.claim.language_target_subject_registration",
-        "red_unregistered_subject_ref_is_not_reported_as_present",
-        "extdeps.languages.nonexistent.subject",
-        "nonexistent_language",
-        "",
-    ),
-    (
-        "test.claim.long.carrier_reference_integrity_witness",
-        "carrier_ref_refusal_count_red_on_dangling_fixture",
-        "v2.std.node",
-        "NoSuchDecl_G1_RED",
-        "",
-    ),
-    (
-        "test.claim.decl_ref_keyed_read_agreement_witness",
-        "keyed_and_population_routes_agree_on_declaration_absent",
-        "test.fixture.decl_facts_reflection.specimens",
-        "no_such_declaration_KEYED_RED",
-        "",
-    ),
-    (
-        "test.claim.decl_ref_keyed_read_agreement_witness",
-        "keyed_and_population_routes_agree_on_field_absent",
-        "test.fixture.decl_facts_reflection.specimens",
-        "disposition_scaffold",
-        "no_such_field_KEYED_RED",
-    ),
-    (
-        "test.claim.long.decl_ref_resolution_witness",
-        "decl_ref_refuses_ambiguous_binding",
-        "v2.std.node",
-        "g1_ambiguous",
-        "",
-    ),
-    (
-        "test.claim.long.decl_ref_resolution_witness",
-        "decl_ref_refuses_declaration_absent",
-        "v2.std.node",
-        "NoSuchDecl_G1_RED",
-        "",
-    ),
-    (
-        "test.claim.long.decl_ref_resolution_witness",
-        "decl_ref_refuses_named_field_absent",
-        "v2.std.node",
-        "NodeKind",
-        "NoSuchField_G1_RED",
-    ),
-    (
-        "test.claim.long.carrier_reference_integrity_witness",
-        "instance_gap_carrier_dangling_caller_red_control_refuses",
-        "v2.compiler.parse",
-        "G1_planted_instance_gap_caller_control_RED",
-        "",
-    ),
-    (
-        "test.claim.long.carrier_reference_integrity_witness",
-        "instance_gap_membership_dangling_producer_red_control_refuses",
-        "gunbc.publication_policy",
-        "G1_planted_instance_gap_producer_control_RED",
-        "",
-    ),
-    (
-        "test.claim.long.v1_complexity_capability_census_resolution",
-        "census_absent_declaration_refuses",
-        "v1.compiler.complexity",
-        "this_declaration_does_not_exist_in_the_seed",
-        "",
-    ),
-    (
-        "test.claim.long.v1_complexity_capability_census_resolution",
-        "census_absent_module_refuses",
-        "v1.compiler.this_module_does_not_exist",
-        "classify_complexity",
-        "",
-    ),
-    (
-        "test.claim.long.v1_complexity_capability_census_resolution",
-        "census_prose_only_name_does_not_resolve",
-        "v1.compiler.complexity",
-        "Derived",
-        "",
-    ),
-    (
-        "test.claim.primitive_identity_join_witness",
-        "w_unknown_realization_refuses",
-        "std.primitive_identity",
-        "missing_handler",
-        "",
-    ),
-    (
-        "test.claim.primitive_projection_authority_witness",
-        "planted_registry_row",
-        "test.fixture",
-        "planted",
-        "",
-    ),
-    (
-        "test.claim.repository_census_observation_witness",
-        "witness_a_declaration_field_selector_reaches_the_identity",
-        "test.claim.repository_census_observation_witness",
-        "census_witness_classifier",
-        "rows",
-    ),
-    (
-        "test.fixture.decl_facts_reflection.specimens",
-        "scaffold_named_field_bind",
-        "test.fixture.decl_facts_reflection.specimens",
-        "named_field_anchor",
-        "dissolves_to",
-    ),
-    (
-        "test.fixture.scaffold_disposition_census.pool.specimens",
-        "dangling_bind_target_specimen",
-        "test.fixture.scaffold_disposition_census.pool.specimens",
-        "no_such_declaration_G1_dangling_bind_control_RED",
-        "",
-    ),
-    (
-        "v2.test.claim.construction_justification.outside_modeled_guarantee_witness",
-        "nonexistent_capability_ref",
-        "v2.lens.cost",
-        "capability_absent_from_decl_facts",
-        "",
-    ),
-    (
-        "v2.test.lens_cost.valuation",
-        "effect_operation",
-        "v2.test.lens_cost.valuation",
-        "unmodelled_effect_specimen",
-        "",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_present_successor_locator",
-        "std.disposition",
-        "Disposition",
-        "marker",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_red_scaffold",
-        "std.disposition",
-        "Disposition",
-        "marker",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_region1_real_successor_present",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicTextBlock",
-        "cache_control",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_region_budget_per_service_overhead_locator",
-        "gunbc.ci.ci_floor_measurement",
-        "gunbc_ci_managed_host_quiescent_meminfo_read",
-        "",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_region_bytes_synthetic_present",
-        "std.bytes",
-        "builtin_function_registry",
-        "",
-    ),
-];
-
-// FROZEN: no new rows. The native decl-ref resolution judges these
-// citations against `v2.compiler.decl_ref_disposition_roster` (typed reason per row, shrink-only). This
-// seed roster is retained only until the seed-side wall is deleted; dissolve-on: substrate construction
-// refuses unresolvable DeclarationRef literals.
-const PRE_EXISTING_CITATION_DEBT: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "extdeps.docker.container_inspect",
-        "container_inspect_error_responses_frontier_rows",
-        "extdeps.docker.container_inspect",
-        "Inspect",
-        "",
-    ),
-    (
-        "extdeps.docker.container_stats",
-        "container_stats_error_responses_frontier_rows",
-        "extdeps.docker.container_stats",
-        "Stats",
-        "",
-    ),
-    (
-        "extdeps.docker.container_stats",
-        "cpu_percent_ratio_carrier_frontier_rows",
-        "extdeps.docker.container_stats",
-        "ContainerStats",
-        "cpu_percent",
-    ),
-    // RE-KEYED, NOT GROWN (DCH-1). These five rows are the same debt they were: the shape they
-    // cite moved WHOLE from `extdeps.llm.anthropic` to `extdeps.llm.anthropic_messages_api`, so
-    // the citing and cited module names changed and the debt did not. Row count, subject and
-    // dissolution are identical; deleting them instead would have left five CITED-FIELD-ABSENT
-    // refusals, and paying them here would have folded an unrelated modeling climb into a
-    // replacement migration. They still retire the one way this roster allows — when the cited
-    // optional fields are modeled on the specification's blocks.
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicImageBlock",
-        "cache_control",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicTextBlock",
-        "cache_control",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicTextBlock",
-        "citations",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicToolReferenceBlock",
-        "cache_control",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "CacheControl",
-        "ttl",
-    ),
-    (
-        "extdeps.network.ipv6",
-        "ipv6_text_codec_staged_frontier_rows",
-        "extdeps.network.ipv6",
-        "parse_ipv6_address",
-        "",
-    ),
-    (
-        "extdeps.tcgplayer.store",
-        "tcgplayer_store_money_measure_grounding_disposition",
-        "extdeps.tcgplayer.store",
-        "UpdateSkuPrice",
-        "price",
-    ),
-    (
-        "gunbc.claude_setup_token_enrollment",
-        "claude_enrollment_exact_version_read_back_scaffold",
-        "extdeps.cloud.gcp.secret_manager",
-        "AccessVersion",
-        "",
-    ),
-    (
-        "gunbc.claude_setup_token_enrollment",
-        "claude_enrollment_secret_manager_add_version_scaffold",
-        "extdeps.cloud.gcp.secret_manager",
-        "AddVersion",
-        "",
-    ),
-    (
-        "gunbc.emit_summary_map_consumer_partition",
-        "emit_summary_map_consumers",
-        "v1.compiler.infer_emit_info",
-        "type_summary_reaches_fn",
-        "",
-    ),
-    (
-        "gunbc.empty_decl_file_checkpoint_bypass",
-        "empty_decl_file_bypass_instances",
-        "v1.compiler.05_emit",
-        "emit_literal",
-        "",
-    ),
-    (
-        "gunbc.fabric.fabric_capacity_class_gap",
-        "no_class_carrier",
-        "product.fabric.supply",
-        "Offer",
-        "",
-    ),
-    (
-        "gunbc.fabric.fabric_capacity_class_gap",
-        "protection_has_no_reach",
-        "gunbc.ci.ci_runner_placement",
-        "ci_runner_placement_authority",
-        "",
-    ),
-    (
-        "gunbc.fabric.fabric_capacity_class_gap",
-        "protection_has_no_reach",
-        "gunbc.fleet.fleet_host_budget",
-        "fleet_host_budget_authority",
-        "",
-    ),
-    (
-        "gunbc.host.host_memory_observation",
-        "gunbc_ci_legacy_host_fixed_overhead_disposition",
-        "gunbc.ci.ci_floor_measurement",
-        "gunbc_ci_legacy_host_modeled_residents",
-        "",
-    ),
-    (
-        "gunbc.host.host_memory_observation",
-        "gunbc_ci_managed_host_fixed_overhead_disposition",
-        "gunbc.ci.ci_floor_measurement",
-        "gunbc_ci_managed_host_quiescent_meminfo_read",
-        "",
-    ),
-    (
-        "gunbc.language_source_scaffold_index",
-        "compiler_tests_harness_trigger",
-        "v2.test.workflow.claim_witness_corpus_ci_runner",
-        "ClaimWitnessCorpusClaimRunRow",
-        "",
-    ),
-    (
-        "gunbc.self_host_promotion_obligations",
-        "frontier_numerator_admits_seed_evidence",
-        "v2.compiler.self_host.emitter_producer_provenance",
-        "v2_self_hosted_promotions",
-        "",
-    ),
-    (
-        "gunbc.srv3.srv3_os_install_actuate_scope",
-        "srv3_os_install_actuate_credential_source_scaffold",
-        "gunbc.roadmap.roadmap_authority",
-        "roadmap_document",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "bandwidth_axis",
-        "product.build_selection",
-        "build_memory_bandwidth_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "capacity_axis",
-        "product.build_selection",
-        "build_memory_capacity_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "cash_axis",
-        "product.build_selection",
-        "build_incremental_cash_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "ceiling_axis",
-        "product.build_selection",
-        "build_constructible_ceiling_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "wall_power_axis",
-        "product.build_selection",
-        "build_wall_power_axis",
-        "",
-    ),
-    (
-        "std.bytes",
-        "bytes_seam_host_realization_marker",
-        "std.bytes",
-        "builtin_function_registry",
-        "",
-    ),
-    (
-        "std.citation",
-        "citation_cit2_mediawiki_provider_observation_scaffold",
-        "extdeps.mediawiki",
-        "extdeps_external_authority_anchor",
-        "",
-    ),
-    (
-        "std.encoding",
-        "utf8_decode_bytes_host_realization_marker",
-        "std.bytes",
-        "builtin_function_registry",
-        "",
-    ),
-];
-
 /// Whether a citation names one of the enumerated pre-existing targets.
 /// Whether a citation is enrolled in `roster`, at SITE grain — the citing module included.
 /// See the module header for why the target alone is not an identity a roster may key on.
@@ -1990,7 +1394,7 @@ const PRE_EXISTING_CITATION_DEBT: &[(&str, &str, &str, &str, &str)] = &[
 fn citation_in_roster(
     citing_module: &str,
     cited: &CitedSymbol,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> bool {
     roster
         .iter()
@@ -2020,78 +1424,8 @@ fn citation_site<'a>(
 /// measurement. With it the roster is monotone by construction: removing a violation means
 /// repairing it AND deleting its row, and keeping a row means the violation is still there.
 pub fn citation_debt_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    citation_debt_findings_against(index, PRE_EXISTING_CITATION_DEBT)
+    citation_debt_findings_against(index, &PRE_EXISTING_CITATION_DEBT)
 }
-
-/// THE DELETED CENSUS'S PLANTED CONTROLS — DELIBERATELY FALSE CITATIONS, NOT DEBT.
-///
-/// `v2.lens.cited_symbol_resolution` authors citations that MUST NOT RESOLVE: the
-/// discriminating evidence that a resolver refuses, one per refusal arm;
-/// `cited_symbol_planted_control_home_note` records the operator ruling (2026-08-25) rehoming
-/// them there as machine evidence rather than documents. Refusing them would refuse the
-/// evidence for the wall's own mechanism.
-///
-/// THEY ARE NOT ENROLLED AS DEBT, AND THE DISTINCTION IS THE WHOLE POINT.
-/// `PRE_EXISTING_CITATION_DEBT` may only SHRINK: a row leaves when its citation is repaired.
-/// These never retire — gunbc.design_argument::guarantee_ladder (dissolution on climb): an expecting-red probe that greens flips to a permanent
-/// regression control rather than being deleted. In the debt roster they would make "only
-/// shrinks" false of four rows, and a contract with silent permanent members is not one.
-///
-/// SO THE STALENESS ARM IS INVERTED HERE, the carrier's whole content: a debt row refuses when
-/// its citation STOPS refusing; a control row refuses on the same event for the opposite
-/// reason — a resolving control is no longer discriminating and the mechanism it proves has
-/// quietly lost its evidence. Same trigger, opposite meaning: two carriers, not one with a
-/// flag.
-///
-/// THE NAMED TERMINUS HAS FIRED, 2026-08-26. What stood here said the four identities were a
-/// deliberate, transient second representation of controls `v2.lens.cited_symbol_resolution`
-/// also held, terminus that lens's deletion. This change IS that deletion: the lens is gone
-/// and these rows are the sole authority.
-///
-/// THE DEADNESS MEASUREMENT IS KEPT, because it licensed the cut and held up. Of the 27
-/// symbols unique to that lens, the only outside references were one prose row in
-/// `gunbc.roster_registry`, two prose mentions in fast witnesses (a `String` note and a `//`
-/// comment), and nine real uses in its own `long/`-homed witness — declined before the fold,
-/// never executing. NO EXECUTING witness called any function that lens declared. Dead, not
-/// competing; gunbc.design_argument::replacement_migration's attractor argument did not bite.
-///
-/// WHAT THE CUT OWED THIS ROSTER, AND PAID: the four identities are the SURVIVING authority.
-/// The deletion removed the dead copy and none of the evidence — gunbc.design_argument::guarantee_ladder (dissolution on climb) keeps a
-/// discriminating control enrolled when its machinery goes; treating the controls as part of
-/// the funeral would have erased the four probes proving this wall's refusal arms are real.
-/// The seven debt rows below were RE-POINTED rather than deleted in the same change: their
-/// citations are deliberately false and moved with their witnesses into
-/// `test.claim.long.decl_ref_resolution_witness` and
-/// `test.claim.long.carrier_reference_integrity_witness`. A deleted row would be a
-/// silently dropped obligation; a stale one would refuse, which is how the contract catches
-/// exactly this.
-///
-/// FOUND BY MEASUREMENT, AND THE PROSE THAT SHOULD HAVE SAID SO WAS FALSE. The roster's doc
-/// comment claimed "FOUR ROWS AT THE END ARE NOT DEBT ... the deleted census's own planted
-/// controls". Enumerating all 38 rows finds no such row: described, never added. The first
-/// corpus run reported all four controls as ordinary refusals, which caught the claim. A false
-/// statement inside the carrier built to stop false statements is the specimen this change
-/// exists to make impossible; recorded here rather than quietly corrected.
-///
-/// THOSE EMPTIED ROWS WERE TESTS OF THE CITATION WALL. A controlled fixture authoring both
-/// input and expected population is the stronger oracle (gunbc.design_argument::fail_closed); a planted row over the live
-/// corpus only asserted that one hand-authored citation still refuses. That climb still holds:
-/// the wall's refusal arms live in `tests/declaration_index_integrity.rs`. Re-occupying this
-/// roster with the same kind of row would undo that climb.
-///
-/// PRODUCTION NEXT-RUNG TRIGGER CITATIONS ARE NOT THIS KIND AND ARE NOT IN THIS ROSTER.
-/// They live in `NEXT_RUNG_TRIGGER_CITATIONS`. The two rosters read the same trigger (a
-/// citation that used to refuse now resolves) and they do not share a name, a kind, or a
-/// diagnostic: when a planted control resolves, the control has lost its discriminating
-/// power; when a trigger citation resolves, the `OutsideModeledGuarantee` stamp has fired as
-/// designed. One message cannot say both. Main's #10718 occupied PLANTED_CONTROL with the
-/// #10706 stamp sites; those rows belong here only if resolve means a lost control. They
-/// do not. The fixture absence `capability_absent_from_decl_facts` is on
-/// `FIXTURE_CARRIER_CITATION_EXEMPTIONS`.
-///
-/// THE ROSTER STAYS AND THE ARM STAYS. Occupancy is zero. The arm's own evidence lives in
-/// `planted_control_findings_against` fixtures, not in this constant.
-const PLANTED_CONTROL_CITATIONS: &[(&str, &str, &str, &str, &str)] = &[];
 
 /// Spent-roster join: citations that USED to refuse and now resolve.
 ///
@@ -2101,7 +1435,7 @@ const PLANTED_CONTROL_CITATIONS: &[(&str, &str, &str, &str, &str)] = &[];
 /// fourth authority for the same question (gunbc.design_argument::minimize_redundancy).
 fn resolved_roster_findings(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
     kind: DeclarationIntegrityKind,
     message: impl Fn(&str, &str, &str, &str, &str) -> String,
 ) -> Vec<DeclarationIntegrityFinding> {
@@ -2131,12 +1465,12 @@ fn citation_field_suffix(field: &str) -> String {
 /// A control that has STOPPED refusing has lost its discriminating power, and that is a red in
 /// its own right — the inverse of a spent debt row, and the reason these are a separate roster.
 pub fn planted_control_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    planted_control_findings_against(index, PLANTED_CONTROL_CITATIONS)
+    planted_control_findings_against(index, &PLANTED_CONTROL_CITATIONS)
 }
 
 pub fn planted_control_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     resolved_roster_findings(
         index,
@@ -2153,54 +1487,15 @@ pub fn planted_control_findings_against(
     )
 }
 
-/// PRODUCTION NEXT-RUNG TRIGGER CITATIONS, 2026-09-07. Three `OutsideModeledGuarantee` stamps
-/// name a `required_capability` that must not exist yet; authoring it is the climb that spends
-/// the stamp (`grounding_name_only_residual_boundary` says "then this stamp reds"). Each row
-/// is one SITE; two `DeclarationRef`s inside one stamp that name the same absent symbol share
-/// that identity.
-///
-/// NOT `PLANTED_CONTROL_CITATIONS`. That roster's diagnostic says a resolving control has lost
-/// its discriminating power. These rows resolve WHEN THE STAMP FIRES AS DESIGNED. Same
-/// underlying trigger (citation used to refuse, now does not), materially different contract,
-/// so a different name, kind, and message. A comment asserting direction coincidence is not
-/// a second contract.
-// FROZEN: no new rows. The native decl-ref resolution judges these
-// citations against `v2.compiler.decl_ref_disposition_roster` (typed reason per row, shrink-only). This
-// seed roster is retained only until the seed-side wall is deleted; dissolve-on: substrate construction
-// refuses unresolvable DeclarationRef literals.
-const NEXT_RUNG_TRIGGER_CITATIONS: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "v2.lens.enforcement.complexity_contract_subject",
-        "complexity_optimality_boundary",
-        "v2.lens.enforcement.complexity_contract_subject",
-        "unrestricted_semantic_complexity_equivalence_procedure",
-        "",
-    ),
-    (
-        "v2.lens.grounding",
-        "grounding_name_only_residual_boundary",
-        "v2.lens.grounding",
-        "confirm_judge_should_ground",
-        "",
-    ),
-    (
-        "v2.lens.synthesis",
-        "synthesis_rice_residual_boundary",
-        "v2.lens.synthesis",
-        "unrestricted_cheaper_equivalent",
-        "",
-    ),
-];
-
 pub fn next_rung_trigger_citation_findings(
     index: &DeclarationIndex,
 ) -> Vec<DeclarationIntegrityFinding> {
-    next_rung_trigger_citation_findings_against(index, NEXT_RUNG_TRIGGER_CITATIONS)
+    next_rung_trigger_citation_findings_against(index, &NEXT_RUNG_TRIGGER_CITATIONS)
 }
 
 pub fn next_rung_trigger_citation_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     resolved_roster_findings(
         index,
@@ -2229,7 +1524,7 @@ pub fn next_rung_trigger_citation_findings_against(
 /// unauthorable while the roster is baked in.
 pub fn citation_debt_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     citation_debt_findings_named(index, roster, "PRE_EXISTING_CITATION_DEBT")
 }
@@ -2238,7 +1533,7 @@ pub fn citation_debt_findings_against(
 /// reader must edit rather than sending them to a file that does not contain the row.
 pub fn citation_debt_findings_named(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
     roster_name: &str,
 ) -> Vec<DeclarationIntegrityFinding> {
     resolved_roster_findings(
@@ -2298,7 +1593,7 @@ pub fn cited_symbol_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegri
 /// roster names and requires the same tree refused unenrolled and suppressed enrolled.
 pub fn cited_symbol_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     let mut out = Vec::new();
     for record in index.modules.values() {
@@ -2399,6 +1694,30 @@ pub fn duplicate_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityF
         .collect()
 }
 
+/// These tests use the import itself as data. Removing an import-only edge,
+/// a re-export hop or the distinction between two arm lists erases the test.
+/// Ordinary claims and fixtures use the same policy as their subjects.
+pub fn import_syntax_specimen(path: &str) -> bool {
+    matches!(
+        path,
+        "dag/test/fixture/import_admission_pool_carrier.dag"
+            | "dag/test/fixture/import_view_union/wrapper.dag"
+            | "dag/test/fixture/imported_arms/relay_plain_fn.dag"
+            | "dag/test/fixture/imported_arms/relay_with_arms.dag"
+            | "dag/test/fixture/imported_arms/relay_without_arms.dag"
+            | "dag/test/fixture/reexport_owner_probe/b.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_both.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_import_only.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_type_imported.dag"
+            | "dag/test/fixture/unit_variant_binding/marker_relay.dag"
+            | "fixtures/native_emission_controls_optional_importer.dag"
+    ) || path.starts_with("test/fixture_roots/dependency_capture_import_spellings/")
+        || path.starts_with("test/fixture_roots/review_closure_import_spellings/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census_literals/")
+        || path.starts_with("fixtures/free_call_pool_binding/")
+}
+
 /// Every finding, ordered so the report is stable across runs.
 /// Every finding DERIVABLE FROM THE INDEX ITSELF — the four arms whose subject is the tree
 /// that was swept, whatever tree that is.
@@ -2453,13 +1772,31 @@ pub fn index_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFindi
 pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
     let mut out = duplicate_findings(index);
     out.extend(import_member_findings(index));
+    // Source policy for the live corpus. Dedicated grammar fixtures and
+    // historical inputs still use the parser and its import-member checks.
+    for record in index.modules.values() {
+        if import_syntax_specimen(&record.rel_path) {
+            continue;
+        }
+        for import in &record.imports {
+            out.push(DeclarationIntegrityFinding {
+                kind: DeclarationIntegrityKind::AuthoredImport,
+                rel_path: record.rel_path.clone(),
+                offset: span_offset_in(&import.location, &record.rel_path),
+                message: format!(
+                    "qualify references to declarations in `{}` instead of importing the module",
+                    import.target
+                ),
+            });
+        }
+    }
     out.extend(cited_symbol_findings_against(
         index,
         &[
-            PRE_EXISTING_CITATION_DEBT,
-            PLANTED_CONTROL_CITATIONS,
-            NEXT_RUNG_TRIGGER_CITATIONS,
-            FIXTURE_CARRIER_CITATION_EXEMPTIONS,
+            &PRE_EXISTING_CITATION_DEBT[..],
+            &PLANTED_CONTROL_CITATIONS[..],
+            &NEXT_RUNG_TRIGGER_CITATIONS[..],
+            &FIXTURE_CARRIER_CITATION_EXEMPTIONS[..],
         ]
         .concat()[..],
     ));
@@ -2467,7 +1804,7 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
     out.extend(citation_debt_findings(index));
     out.extend(citation_debt_findings_named(
         index,
-        FIXTURE_CARRIER_CITATION_EXEMPTIONS,
+        &FIXTURE_CARRIER_CITATION_EXEMPTIONS,
         "FIXTURE_CARRIER_CITATION_EXEMPTIONS",
     ));
     out.extend(planted_control_findings(index));
@@ -2989,8 +2326,9 @@ mod import_binding_authority_tests {
     #[test]
     fn declared_candidate_rivals_the_builtin_discriminates_by_row_fidelity() {
         use crate::v1_compiler_infer_lookup::declared_candidate_rivals_the_builtin;
+        use crate::v1_compiler_infer_sigs::CallableCandidate;
         use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
-        use crate::v1_compiler_infer_sigs::{CallableCandidate, DeclaredCallableIdentity};
+        use crate::v1_std_core::DeclaredCallableIdentity;
 
         let candidate_for = |owner: &str, decl: &str| {
             Rc::new(CallableCandidate {

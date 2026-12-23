@@ -1,20 +1,8 @@
 module extdeps.cloud.gcp.error_info
 
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { minutes_per_hour, second, second_count, seconds_per_day, seconds_per_minute, Second }
-import std.optional { Present, Absent }
-import std.types { Bool, EpochSecs, Int, List, NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit { JsonArray, JsonValue }
-import extdeps.languages.json.parse {
-  json_document_gap_text, json_object_unique_member, json_string_value_or_empty, parse_json_document,
-  JsonDocumentParsed, JsonDocumentUnreadable, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberFound,
-  JsonMemberNotAnObject,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "google.aip.dev/193" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "google.aip.dev/193" }
 }
 
 data quota_limit_value_key: String = "quota_limit_value"
@@ -22,8 +10,8 @@ data quota_unit_key: String = "quota_unit"
 data window_start_time_key: String = "window_start_time"
 
 type GcpQuotaErrorInfo {
-  reason: NonEmptyStr
-  domain: NonEmptyStr
+  reason: std.types.NonEmptyStr
+  domain: std.types.NonEmptyStr
   quota_limit_value: String?
   quota_unit: String?
   window_start_time: String?
@@ -31,72 +19,72 @@ type GcpQuotaErrorInfo {
 
 type GcpQuotaErrorInfoReading
   = QuotaErrorInfoObserved { info: GcpQuotaErrorInfo }
-  | QuotaErrorInfoRefused { missing: NonEmptyStr }
+  | QuotaErrorInfoRefused { missing: std.types.NonEmptyStr }
 
 type GcpQuotaRetryWait
-  = QuotaWaitBefore { wait: Second }
+  = QuotaWaitBefore { wait: std.measure.Second }
   | QuotaWaitNow
-  | QuotaWaitRefused { missing: NonEmptyStr }
+  | QuotaWaitRefused { missing: std.types.NonEmptyStr }
 
-fn error_info_member(v: JsonValue, key: String) -> JsonValue? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } => Present { value: found }
+fn error_info_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } => std.optional.Present { value: found }
     _ => none
   }
 }
 
-fn error_info_string_member(v: JsonValue, key: String) -> String? {
+fn error_info_string_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
   match error_info_member(v: v, key: key) {
-    Absent => none
-    Present { value: found } => {
-      let text = json_string_value_or_empty(v: found)
-      if text == "" { none } else { Present { value: text } }
+    std.optional.Absent => none
+    std.optional.Present { value: found } => {
+      let text = extdeps.languages.json.parse.json_string_value_or_empty(v: found)
+      if text == "" { none } else { std.optional.Present { value: text } }
     }
   }
 }
 
-fn detail_is_error_info(detail: JsonValue) -> Bool {
+fn detail_is_error_info(detail: extdeps.languages.json.emit.JsonValue) -> Bool {
   match error_info_member(v: detail, key: "@type") {
-    Present { value: found } => json_string_value_or_empty(v: found).ends_with("google.rpc.ErrorInfo")
-    Absent => false
+    std.optional.Present { value: found } => extdeps.languages.json.parse.json_string_value_or_empty(v: found).ends_with("google.rpc.ErrorInfo")
+    std.optional.Absent => false
   }
 }
 
-fn find_error_info_detail(elements: List<JsonValue>) -> JsonValue? {
+fn find_error_info_detail(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> extdeps.languages.json.emit.JsonValue? {
   fold(elements, init: none, f: (acc, e) => match acc {
-    Present { value: _ } => acc
-    Absent => if detail_is_error_info(detail: e) { Present { value: e } } else { none }
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if detail_is_error_info(detail: e) { std.optional.Present { value: e } } else { none }
   })
 }
 
 fn decode_429_error_info(body: String) -> GcpQuotaErrorInfoReading {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: gap } => QuotaErrorInfoRefused {
-      missing: concat("the 429 body is not a JSON object: ", json_document_gap_text(gap: gap)) as NonEmptyStr
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } => QuotaErrorInfoRefused {
+      missing: concat("the 429 body is not a JSON object: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) as std.types.NonEmptyStr
     }
-    JsonDocumentParsed { value: doc } => match error_info_member(v: doc, key: "error") {
-      Absent => QuotaErrorInfoRefused { missing: "the 429 body carries no error object" }
-      Present { value: error_value } => match error_info_member(v: error_value, key: "details") {
-        Absent => QuotaErrorInfoRefused { missing: "the 429 error carries no details array to hold a google.rpc.ErrorInfo" }
-        Present { value: JsonArray { elements: details } } => match find_error_info_detail(elements: details) {
-          Absent => QuotaErrorInfoRefused { missing: "the 429 details carry no google.rpc.ErrorInfo (google.aip.dev/193)" }
-          Present { value: info } => decode_error_info_fields(detail: info)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match error_info_member(v: doc, key: "error") {
+      std.optional.Absent => QuotaErrorInfoRefused { missing: "the 429 body carries no error object" }
+      std.optional.Present { value: error_value } => match error_info_member(v: error_value, key: "details") {
+        std.optional.Absent => QuotaErrorInfoRefused { missing: "the 429 error carries no details array to hold a google.rpc.ErrorInfo" }
+        std.optional.Present { value: extdeps.languages.json.emit.JsonArray { elements: details } } => match find_error_info_detail(elements: details) {
+          std.optional.Absent => QuotaErrorInfoRefused { missing: "the 429 details carry no google.rpc.ErrorInfo (google.aip.dev/193)" }
+          std.optional.Present { value: info } => decode_error_info_fields(detail: info)
         }
-        Present { value: _ } => QuotaErrorInfoRefused { missing: "the 429 error details are not an array" }
+        std.optional.Present { value: _ } => QuotaErrorInfoRefused { missing: "the 429 error details are not an array" }
       }
     }
   }
 }
 
-fn decode_error_info_fields(detail: JsonValue) -> GcpQuotaErrorInfoReading {
+fn decode_error_info_fields(detail: extdeps.languages.json.emit.JsonValue) -> GcpQuotaErrorInfoReading {
   match error_info_string_member(v: detail, key: "reason") {
-    Absent => QuotaErrorInfoRefused { missing: "the google.rpc.ErrorInfo carries no reason" }
-    Present { value: reason } => match error_info_string_member(v: detail, key: "domain") {
-      Absent => QuotaErrorInfoRefused { missing: "the google.rpc.ErrorInfo carries no domain" }
-      Present { value: domain } => QuotaErrorInfoObserved {
+    std.optional.Absent => QuotaErrorInfoRefused { missing: "the google.rpc.ErrorInfo carries no reason" }
+    std.optional.Present { value: reason } => match error_info_string_member(v: detail, key: "domain") {
+      std.optional.Absent => QuotaErrorInfoRefused { missing: "the google.rpc.ErrorInfo carries no domain" }
+      std.optional.Present { value: domain } => QuotaErrorInfoObserved {
         info: GcpQuotaErrorInfo {
-          reason: reason as NonEmptyStr,
-          domain: domain as NonEmptyStr,
+          reason: reason as std.types.NonEmptyStr,
+          domain: domain as std.types.NonEmptyStr,
           quota_limit_value: quota_metadata_field(detail: detail, key: quota_limit_value_key),
           quota_unit: quota_metadata_field(detail: detail, key: quota_unit_key),
           window_start_time: quota_metadata_field(detail: detail, key: window_start_time_key),
@@ -106,52 +94,52 @@ fn decode_error_info_fields(detail: JsonValue) -> GcpQuotaErrorInfoReading {
   }
 }
 
-fn quota_metadata_field(detail: JsonValue, key: String) -> String? {
+fn quota_metadata_field(detail: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
   match error_info_member(v: detail, key: "metadata") {
-    Absent => none
-    Present { value: metadata } => error_info_string_member(v: metadata, key: key)
+    std.optional.Absent => none
+    std.optional.Present { value: metadata } => error_info_string_member(v: metadata, key: key)
   }
 }
 
-fn quota_window_from_unit(quota_unit: String) -> Second? {
+fn quota_window_from_unit(quota_unit: String) -> std.measure.Second? {
   match split(s: quota_unit, delimiter: "/").skip(n: 1).first() {
-    Absent => none
-    Present { value: period } =>
-      if period == "s" { Present { value: second(count: 1) } }
-      else if period == "min" { Present { value: second(count: seconds_per_minute()) } }
-      else if period == "h" || period == "hour" { Present { value: second(count: minutes_per_hour() * seconds_per_minute()) } }
-      else if period == "d" || period == "day" { Present { value: second(count: seconds_per_day()) } }
+    std.optional.Absent => none
+    std.optional.Present { value: period } =>
+      if period == "s" { std.optional.Present { value: std.measure.second(count: 1) } }
+      else if period == "min" { std.optional.Present { value: std.measure.second(count: std.measure.seconds_per_minute()) } }
+      else if period == "h" || period == "hour" { std.optional.Present { value: std.measure.second(count: std.measure.minutes_per_hour() * std.measure.seconds_per_minute()) } }
+      else if period == "d" || period == "day" { std.optional.Present { value: std.measure.second(count: std.measure.seconds_per_day()) } }
       else { none }
   }
 }
 
-fn quota_window_for(info: GcpQuotaErrorInfo) -> Second? {
+fn quota_window_for(info: GcpQuotaErrorInfo) -> std.measure.Second? {
   match info.quota_unit {
-    Absent => none
-    Present { value: unit } => quota_window_from_unit(quota_unit: unit)
+    std.optional.Absent => none
+    std.optional.Present { value: unit } => quota_window_from_unit(quota_unit: unit)
   }
 }
 
 fn quota_retry_wait_for(
   info: GcpQuotaErrorInfo,
-  now_secs: EpochSecs,
-  to_epoch_secs: fn(String) -> EpochSecs?
+  now_secs: std.types.EpochSecs,
+  to_epoch_secs: fn(String) -> std.types.EpochSecs?
 ) -> GcpQuotaRetryWait {
   match info.window_start_time {
-    Absent => QuotaWaitRefused { missing: "google.rpc.ErrorInfo.metadata.window_start_time is absent; the quota window cannot be anchored" }
-    Present { value: start_text } => match to_epoch_secs(start_text) {
-      Absent => QuotaWaitRefused { missing: "google.rpc.ErrorInfo.metadata.window_start_time is not a reducible instant" }
-      Present { value: start_secs } => {
+    std.optional.Absent => QuotaWaitRefused { missing: "google.rpc.ErrorInfo.metadata.window_start_time is absent; the quota window cannot be anchored" }
+    std.optional.Present { value: start_text } => match to_epoch_secs(start_text) {
+      std.optional.Absent => QuotaWaitRefused { missing: "google.rpc.ErrorInfo.metadata.window_start_time is not a reducible instant" }
+      std.optional.Present { value: start_secs } => {
         match quota_window_for(info: info) {
-          Absent => QuotaWaitRefused { missing: "google.rpc.ErrorInfo.metadata.quota_unit is absent or names no recognized period; the quota window is not recorded" }
-          Present { value: window } => {
-            let opens_at = (start_secs as Int) + (second_count(s: window) as Int)
+          std.optional.Absent => QuotaWaitRefused { missing: "google.rpc.ErrorInfo.metadata.quota_unit is absent or names no recognized period; the quota window is not recorded" }
+          std.optional.Present { value: window } => {
+            let opens_at = (start_secs as Int) + (std.measure.second_count(s: window) as Int)
             if opens_at <= (now_secs as Int) {
               QuotaWaitNow
             } else {
-              match checked_int_to_nat(n: opens_at - (now_secs as Int)) {
-                Present { value: secs } => QuotaWaitBefore { wait: second(count: secs) }
-                Absent => QuotaWaitRefused { missing: "the derived quota wait does not fit a whole-second sleep" }
+              match std.checked_arithmetic.checked_int_to_nat(n: opens_at - (now_secs as Int)) {
+                std.optional.Present { value: secs } => QuotaWaitBefore { wait: std.measure.second(count: secs) }
+                std.optional.Absent => QuotaWaitRefused { missing: "the derived quota wait does not fit a whole-second sleep" }
               }
             }
           }
@@ -161,13 +149,13 @@ fn quota_retry_wait_for(
   }
 }
 
-data google_rpc_code_names: List<String> = [
+data google_rpc_code_names: std.types.List<String> = [
   "OK", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND", "ALREADY_EXISTS",
   "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED", "OUT_OF_RANGE",
   "UNIMPLEMENTED", "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED"
 ]
 
-data gcp_reviewed_error_reasons: List<String> = [
+data gcp_reviewed_error_reasons: std.types.List<String> = [
   "ACCESS_TOKEN_EXPIRED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "ACCESS_TOKEN_TYPE_UNSUPPORTED",
   "CREDENTIALS_MISSING", "ACCOUNT_STATE_INVALID", "IAM_PERMISSION_DENIED", "SERVICE_DISABLED",
   "USER_PROJECT_DENIED", "CONSUMER_INVALID", "RESOURCE_PROJECT_INVALID", "RATE_LIMIT_EXCEEDED",
@@ -176,25 +164,25 @@ data gcp_reviewed_error_reasons: List<String> = [
 
 fn gcp_reviewed_reason_label(reason: String) -> String {
   match filter(xs: gcp_reviewed_error_reasons, predicate: fn(r) { r == reason }).first() {
-    Present { value: ours } => ours
-    Absent => "UNRECOGNIZED"
+    std.optional.Present { value: ours } => ours
+    std.optional.Absent => "UNRECOGNIZED"
   }
 }
 
-fn gcp_safe_status_suffix(error_value: JsonValue) -> String {
+fn gcp_safe_status_suffix(error_value: extdeps.languages.json.emit.JsonValue) -> String {
   match error_info_string_member(v: error_value, key: "status") {
-    Absent => ""
-    Present { value: code } => if any(google_rpc_code_names, n => n == code) { concat(" status=", code) } else { "" }
+    std.optional.Absent => ""
+    std.optional.Present { value: code } => if any(google_rpc_code_names, n => n == code) { concat(" status=", code) } else { "" }
   }
 }
 
-fn gcp_safe_reason_suffix(error_value: JsonValue) -> String {
+fn gcp_safe_reason_suffix(error_value: extdeps.languages.json.emit.JsonValue) -> String {
   match error_info_member(v: error_value, key: "details") {
-    Present { value: JsonArray { elements: details } } => match find_error_info_detail(elements: details) {
-      Absent => ""
-      Present { value: info } => match error_info_string_member(v: info, key: "reason") {
-        Absent => ""
-        Present { value: reason } => concat(" reason=", gcp_reviewed_reason_label(reason: reason))
+    std.optional.Present { value: extdeps.languages.json.emit.JsonArray { elements: details } } => match find_error_info_detail(elements: details) {
+      std.optional.Absent => ""
+      std.optional.Present { value: info } => match error_info_string_member(v: info, key: "reason") {
+        std.optional.Absent => ""
+        std.optional.Present { value: reason } => concat(" reason=", gcp_reviewed_reason_label(reason: reason))
       }
     }
     _ => ""
@@ -202,11 +190,11 @@ fn gcp_safe_reason_suffix(error_value: JsonValue) -> String {
 }
 
 fn gcp_safe_error_codes(body: String) -> String {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => ""
-    JsonDocumentParsed { value: doc } => match error_info_member(v: doc, key: "error") {
-      Absent => ""
-      Present { value: error_value } => concat(gcp_safe_status_suffix(error_value: error_value), gcp_safe_reason_suffix(error_value: error_value))
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ""
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match error_info_member(v: doc, key: "error") {
+      std.optional.Absent => ""
+      std.optional.Present { value: error_value } => concat(gcp_safe_status_suffix(error_value: error_value), gcp_safe_reason_suffix(error_value: error_value))
     }
   }
 }

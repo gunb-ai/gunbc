@@ -1,127 +1,105 @@
 module test.claim.generated_artifact_assessment
 
-import gunbc.generated_artifact { GeneratedArtifact, DesignArtifact, DocsArtifact, DesignFailureModesProjection, GitignoreArtifact, GitattributesArtifact, GithooksPrePushArtifact, V1InterpreterDispatchGeneratedRsArtifact, GeneratedArtifactMergeDriverArtifact, WitnessFloorYamlArtifact, ContributorOnboardingProjection, artifact_path, artifact_directory, artifact_name, artifact_eq }
-import gunbc.generated_artifact { artifact_is_committed, artifact_is_project_documentation, artifact_is_commit_required_project_documentation }
-import gunbc.generated_artifact_registry { generated_artifact_registry, uncommitted_project_documentation_artifacts }
-import gunbc.generated_artifact_assessment {
-  GeneratedArtifactObservation,
-  GeneratedArtifactObserved,
-  GeneratedArtifactObservationRefused,
-  GeneratedArtifactCommittedAbsent,
-  GeneratedArtifactPopulationFindings,
-  UnadjudicatedArtifactFinding,
-  assess_generated_artifact_population,
-  generated_artifact_population_findings,
-  generated_artifact_population_findings_count,
-  generated_artifact_population_findings_empty,
-  generated_artifact_population_findings_rendered,
-  expected_cardinality_finding_rendered,
-  observation_finding_rendered,
-  unadjudicated_finding_rendered
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.process { ExitFailure, ExitSuccess }
-import gunbc.instruments.generated_artifact_gate { generated_artifact_agreement_verdict }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn documentation_projections_except_design_are_not_committed() -> Bool {
-  !artifact_is_committed(a: DocsArtifact { projection: DesignFailureModesProjection })
-    && !artifact_is_committed(a: DocsArtifact { projection: ContributorOnboardingProjection })
-    && artifact_is_committed(a: DesignArtifact)
+  !gunbc.generated_artifact.artifact_is_committed(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection })
+    && !gunbc.generated_artifact.artifact_is_committed(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection })
+    && gunbc.generated_artifact.artifact_is_committed(a: gunbc.generated_artifact.DesignArtifact)
 }
 
 test fn commit_required_project_documentation_is_only_design() -> Bool {
-  let rows = filter(generated_artifact_registry, a => artifact_is_commit_required_project_documentation(a: a))
-  any(rows, a => artifact_eq(a: a, b: DesignArtifact))
-    && fold(rows, init: true, f: fn(acc, a) { acc && artifact_eq(a: a, b: DesignArtifact) })
+  let rows = filter(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact.artifact_is_commit_required_project_documentation(a: a))
+  any(rows, a => gunbc.generated_artifact.artifact_eq(a: a, b: gunbc.generated_artifact.DesignArtifact))
+    && fold(rows, init: true, f: fn(acc, a) { acc && gunbc.generated_artifact.artifact_eq(a: a, b: gunbc.generated_artifact.DesignArtifact) })
 }
 
 test fn documentation_wet_population_is_uncommitted_project_documentation() -> Bool {
-  let pop = uncommitted_project_documentation_artifacts()
-  !any(pop, a => artifact_eq(a: a, b: DesignArtifact))
-    && any(pop, a => artifact_eq(a: a, b: DocsArtifact { projection: ContributorOnboardingProjection }))
-    && !any(pop, a => artifact_eq(a: a, b: GitignoreArtifact))
-    && fold(pop, init: true, f: fn(acc, a) { acc && artifact_is_project_documentation(a: a) && !artifact_is_committed(a: a) })
+  let pop = gunbc.generated_artifact_registry.uncommitted_project_documentation_artifacts()
+  !any(pop, a => gunbc.generated_artifact.artifact_eq(a: a, b: gunbc.generated_artifact.DesignArtifact))
+    && any(pop, a => gunbc.generated_artifact.artifact_eq(a: a, b: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }))
+    && !any(pop, a => gunbc.generated_artifact.artifact_eq(a: a, b: gunbc.generated_artifact.GitignoreArtifact))
+    && fold(pop, init: true, f: fn(acc, a) { acc && gunbc.generated_artifact.artifact_is_project_documentation(a: a) && !gunbc.generated_artifact.artifact_is_committed(a: a) })
 }
 
-fn artifact_observation_fixture(a: GeneratedArtifact, path: String, gen: String, com: String, valid: Bool) -> GeneratedArtifactObservation {
-  GeneratedArtifactObserved {
+fn artifact_observation_fixture(a: gunbc.generated_artifact.GeneratedArtifact, path: String, gen: String, com: String, valid: Bool) -> gunbc.generated_artifact_assessment.GeneratedArtifactObservation {
+  gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
     artifact: a, path: path, generated_content: gen, committed_content: com, extra_validation: valid
   }
 }
 
-fn clean_observation(a: GeneratedArtifact, path: String) -> GeneratedArtifactObservation {
+fn clean_observation(a: gunbc.generated_artifact.GeneratedArtifact, path: String) -> gunbc.generated_artifact_assessment.GeneratedArtifactObservation {
   artifact_observation_fixture(a: a, path: path, gen: "same", com: "same", valid: true)
 }
 
-fn drifted_observation(a: GeneratedArtifact, path: String) -> GeneratedArtifactObservation {
+fn drifted_observation(a: gunbc.generated_artifact.GeneratedArtifact, path: String) -> gunbc.generated_artifact_assessment.GeneratedArtifactObservation {
   artifact_observation_fixture(a: a, path: path, gen: "generated", com: "committed", valid: true)
 }
 
-fn two_drift_expected() -> List<GeneratedArtifact> {
-  [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }]
+fn two_drift_expected() -> List<gunbc.generated_artifact.GeneratedArtifact> {
+  [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }]
 }
 
-fn two_drift_observations() -> List<GeneratedArtifactObservation> {
+fn two_drift_observations() -> List<gunbc.generated_artifact_assessment.GeneratedArtifactObservation> {
   [
-    drifted_observation(a: DesignArtifact, path: "DESIGN.md"),
-    drifted_observation(a: DocsArtifact { projection: ContributorOnboardingProjection }, path: "docs/onboarding.md")
+    drifted_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md"),
+    drifted_observation(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, path: "docs/onboarding.md")
   ]
 }
 
 test fn two_content_drifts_are_both_reported() -> Bool {
-  let f = generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
   (f.observation_failures |> count) == 2
     && (f.unadjudicated |> count) == 0
     && (f.expected_cardinality |> count) == 0
     && (f.unknown_observations |> count) == 0
-    && generated_artifact_population_findings_count(f: f) == 2
+    && gunbc.generated_artifact_assessment.generated_artifact_population_findings_count(f: f) == 2
 }
 
 test fn two_content_drifts_name_both_distinct_artifacts() -> Bool {
-  let f = generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
-  let paths = map(f.observation_failures, x => observation_finding_rendered(f: x))
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
+  let paths = map(f.observation_failures, x => gunbc.generated_artifact_assessment.observation_finding_rendered(f: x))
   any(paths, p => string_contains(s: p, pattern: "DESIGN.md")) && any(paths, p => string_contains(s: p, pattern: "docs/onboarding.md"))
 }
 
 test fn finding_population_does_not_depend_on_observation_order() -> Bool {
-  let forward = generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
-  let reversed = generated_artifact_population_findings(
+  let forward = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
+  let reversed = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
     expected: two_drift_expected(),
     observations: [
-      drifted_observation(a: DocsArtifact { projection: ContributorOnboardingProjection }, path: "docs/onboarding.md"),
-      drifted_observation(a: DesignArtifact, path: "DESIGN.md")
+      drifted_observation(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, path: "docs/onboarding.md"),
+      drifted_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md")
     ]
   )
-  generated_artifact_population_findings_count(f: forward) == generated_artifact_population_findings_count(f: reversed)
+  gunbc.generated_artifact_assessment.generated_artifact_population_findings_count(f: forward) == gunbc.generated_artifact_assessment.generated_artifact_population_findings_count(f: reversed)
     && (forward.observation_failures |> count) == (reversed.observation_failures |> count)
 }
 
-fn mixed_expected() -> List<GeneratedArtifact> {
-  [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }, GitignoreArtifact, GithooksPrePushArtifact]
+fn mixed_expected() -> List<gunbc.generated_artifact.GeneratedArtifact> {
+  [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, gunbc.generated_artifact.GitignoreArtifact, gunbc.generated_artifact.GithooksPrePushArtifact]
 }
 
-fn mixed_observations() -> List<GeneratedArtifactObservation> {
+fn mixed_observations() -> List<gunbc.generated_artifact_assessment.GeneratedArtifactObservation> {
   [
-    drifted_observation(a: DesignArtifact, path: "DESIGN.md"),
-    GeneratedArtifactObservationRefused { artifact: DocsArtifact { projection: ContributorOnboardingProjection }, path: "docs/onboarding.md", cause: "committed read failed" },
-    artifact_observation_fixture(a: GitignoreArtifact, path: ".gitignore", gen: "same", com: "same", valid: false),
-    clean_observation(a: GitattributesArtifact, path: ".gitattributes")
+    drifted_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md"),
+    gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, path: "docs/onboarding.md", cause: "committed read failed" },
+    artifact_observation_fixture(a: gunbc.generated_artifact.GitignoreArtifact, path: ".gitignore", gen: "same", com: "same", valid: false),
+    clean_observation(a: gunbc.generated_artifact.GitattributesArtifact, path: ".gitattributes")
   ]
 }
 
 test fn every_cause_is_reported_together() -> Bool {
-  let f = generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
   (f.observation_failures |> count) == 2
     && (f.unadjudicated |> count) == 1
     && (f.expected_cardinality |> count) == 1
     && (f.unknown_observations |> count) == 1
-    && generated_artifact_population_findings_count(f: f) == 5
+    && gunbc.generated_artifact_assessment.generated_artifact_population_findings_count(f: f) == 5
 }
 
 test fn a_refusal_is_provenance_and_never_a_comparison_result() -> Bool {
-  let f = generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
   let causes = map(f.unadjudicated, u => u.cause)
   (f.unadjudicated |> count) == 1
     && any(causes, c => string_contains(s: c, pattern: "committed read failed"))
@@ -129,75 +107,75 @@ test fn a_refusal_is_provenance_and_never_a_comparison_result() -> Bool {
 }
 
 test fn a_fully_observed_population_has_no_unadjudicated_members() -> Bool {
-  let f = generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: two_drift_expected(), observations: two_drift_observations())
   (f.unadjudicated |> count) == 0 && (f.observation_failures |> count) == 2
 }
 
 test fn duplicate_and_missing_are_distinct_findings() -> Bool {
-  let f = generated_artifact_population_findings(
-    expected: [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }],
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }],
     observations: [
-      clean_observation(a: DesignArtifact, path: "DESIGN.md"),
-      clean_observation(a: DesignArtifact, path: "DESIGN.md")
+      clean_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md"),
+      clean_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md")
     ]
   )
-  let rendered = map(f.expected_cardinality, x => expected_cardinality_finding_rendered(f: x))
+  let rendered = map(f.expected_cardinality, x => gunbc.generated_artifact_assessment.expected_cardinality_finding_rendered(f: x))
   (f.expected_cardinality |> count) == 2
     && any(rendered, r => string_contains(s: r, pattern: "found 0"))
     && any(rendered, r => string_contains(s: r, pattern: "more than one"))
 }
 
-fn every_cause_expected() -> List<GeneratedArtifact> {
-  [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }, GitignoreArtifact, GithooksPrePushArtifact, WitnessFloorYamlArtifact]
+fn every_cause_expected() -> List<gunbc.generated_artifact.GeneratedArtifact> {
+  [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, gunbc.generated_artifact.GitignoreArtifact, gunbc.generated_artifact.GithooksPrePushArtifact, gunbc.generated_artifact.WitnessFloorYamlArtifact]
 }
 
-fn every_cause_observations() -> List<GeneratedArtifactObservation> {
+fn every_cause_observations() -> List<gunbc.generated_artifact_assessment.GeneratedArtifactObservation> {
   [
-    drifted_observation(a: DesignArtifact, path: "DESIGN.md"),
-    absent_observation(a: WitnessFloorYamlArtifact, path: ".github/workflows/witnesses.yml"),
-    GeneratedArtifactObservationRefused { artifact: DocsArtifact { projection: ContributorOnboardingProjection }, path: "docs/onboarding.md", cause: "committed read failed" },
-    artifact_observation_fixture(a: GitignoreArtifact, path: ".gitignore", gen: "same", com: "same", valid: false),
-    clean_observation(a: GitattributesArtifact, path: ".gitattributes")
+    drifted_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md"),
+    absent_observation(a: gunbc.generated_artifact.WitnessFloorYamlArtifact, path: ".github/workflows/witnesses.yml"),
+    gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, path: "docs/onboarding.md", cause: "committed read failed" },
+    artifact_observation_fixture(a: gunbc.generated_artifact.GitignoreArtifact, path: ".gitignore", gen: "same", com: "same", valid: false),
+    clean_observation(a: gunbc.generated_artifact.GitattributesArtifact, path: ".gitattributes")
   ]
 }
 
 test fn absence_survives_alongside_every_other_cause() -> Bool {
-  let f = generated_artifact_population_findings(expected: every_cause_expected(), observations: every_cause_observations())
-  let rendered = generated_artifact_population_findings_rendered(f: f)
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: every_cause_expected(), observations: every_cause_observations())
+  let rendered = gunbc.generated_artifact_assessment.generated_artifact_population_findings_rendered(f: f)
   ((f.observation_failures |> count) == 3)
     && ((f.unadjudicated |> count) == 1)
     && ((f.expected_cardinality |> count) == 1)
     && ((f.unknown_observations |> count) == 1)
-    && (generated_artifact_population_findings_count(f: f) == 6)
+    && (gunbc.generated_artifact_assessment.generated_artifact_population_findings_count(f: f) == 6)
     && string_contains(s: rendered, pattern: "committed artifact is absent")
     && string_contains(s: rendered, pattern: "committed content differs")
     && string_contains(s: rendered, pattern: "rostered but no verdict reached")
 }
 
 test fn an_empty_observation_population_cannot_green_a_nonempty_roster() -> Bool {
-  let f = generated_artifact_population_findings(
-    expected: [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }, GitignoreArtifact],
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, gunbc.generated_artifact.GitignoreArtifact],
     observations: []
   )
-  !generated_artifact_population_findings_empty(f: f)
+  !gunbc.generated_artifact_assessment.generated_artifact_population_findings_empty(f: f)
     && ((f.expected_cardinality |> count) == 3)
     && ((f.observation_failures |> count) == 0)
-    && !assess_generated_artifact_population(expected: [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }, GitignoreArtifact], observations: [])
-    && generated_artifact_population_findings_empty(
-         f: generated_artifact_population_findings(expected: [], observations: [])
+    && !gunbc.generated_artifact_assessment.assess_generated_artifact_population(expected: [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, gunbc.generated_artifact.GitignoreArtifact], observations: [])
+    && gunbc.generated_artifact_assessment.generated_artifact_population_findings_empty(
+         f: gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: [], observations: [])
        )
 }
 
-fn absent_observation(a: GeneratedArtifact, path: String) -> GeneratedArtifactObservation {
-  GeneratedArtifactCommittedAbsent { artifact: a, path: path, detail: concat("no entry is listed for ", path) }
+fn absent_observation(a: gunbc.generated_artifact.GeneratedArtifact, path: String) -> gunbc.generated_artifact_assessment.GeneratedArtifactObservation {
+  gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent { artifact: a, path: path, detail: concat("no entry is listed for ", path) }
 }
 
 test fn absent_is_a_finding_and_refused_is_unadjudicated() -> Bool {
-  let f = generated_artifact_population_findings(
-    expected: [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }],
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }],
     observations: [
-      absent_observation(a: DesignArtifact, path: "DESIGN.md"),
-      GeneratedArtifactObservationRefused { artifact: DocsArtifact { projection: ContributorOnboardingProjection }, path: "docs/onboarding.md", cause: "listed and could not be read" }
+      absent_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md"),
+      gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, path: "docs/onboarding.md", cause: "listed and could not be read" }
     ]
   )
   ((f.observation_failures |> count) == 1)
@@ -206,12 +184,12 @@ test fn absent_is_a_finding_and_refused_is_unadjudicated() -> Bool {
 }
 
 test fn committed_absent_is_distinct_from_expected_observation_missing() -> Bool {
-  let f = generated_artifact_population_findings(
-    expected: [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }],
-    observations: [absent_observation(a: DesignArtifact, path: "DESIGN.md")]
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }],
+    observations: [absent_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md")]
   )
-  let absent_rendered = map(f.observation_failures, x => observation_finding_rendered(f: x))
-  let missing_rendered = map(f.expected_cardinality, x => expected_cardinality_finding_rendered(f: x))
+  let absent_rendered = map(f.observation_failures, x => gunbc.generated_artifact_assessment.observation_finding_rendered(f: x))
+  let missing_rendered = map(f.expected_cardinality, x => gunbc.generated_artifact_assessment.expected_cardinality_finding_rendered(f: x))
   ((f.observation_failures |> count) == 1)
     && ((f.expected_cardinality |> count) == 1)
     && any(absent_rendered, r => string_contains(s: r, pattern: "committed artifact is absent"))
@@ -219,104 +197,104 @@ test fn committed_absent_is_distinct_from_expected_observation_missing() -> Bool
 }
 
 test fn absent_remedy_asks_whether_the_artifact_should_exist_before_regenerating() -> Bool {
-  let f = generated_artifact_population_findings(
-    expected: [DesignArtifact],
-    observations: [absent_observation(a: DesignArtifact, path: "DESIGN.md")]
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DesignArtifact],
+    observations: [absent_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md")]
   )
-  let rendered = map(f.observation_failures, x => observation_finding_rendered(f: x))
+  let rendered = map(f.observation_failures, x => gunbc.generated_artifact_assessment.observation_finding_rendered(f: x))
   any(rendered, r => string_contains(s: r, pattern: "establish that projection policy requires"))
     && !any(rendered, r => string_contains(s: r, pattern: "main_wet"))
 }
 
 test fn artifact_path_is_byte_identical_after_the_location_split() -> Bool {
-  (artifact_path(a: DesignArtifact) == "DESIGN.md")
-    && (artifact_path(a: GitignoreArtifact) == ".gitignore")
-    && (artifact_path(a: WitnessFloorYamlArtifact) == ".github/workflows/witnesses.yml")
-    && (artifact_path(a: GithooksPrePushArtifact) == ".githooks/pre-push")
-    && (artifact_path(a: GeneratedArtifactMergeDriverArtifact) == ".githooks/generated-artifact-merge")
-    && (artifact_path(a: V1InterpreterDispatchGeneratedRsArtifact) == "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs")
+  (gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.DesignArtifact) == "DESIGN.md")
+    && (gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.GitignoreArtifact) == ".gitignore")
+    && (gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) == ".github/workflows/witnesses.yml")
+    && (gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.GithooksPrePushArtifact) == ".githooks/pre-push")
+    && (gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.GeneratedArtifactMergeDriverArtifact) == ".githooks/generated-artifact-merge")
+    && (gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.V1InterpreterDispatchGeneratedRsArtifact) == "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs")
 }
 
 test fn root_level_artifacts_carry_a_listable_directory() -> Bool {
-  (artifact_directory(a: DesignArtifact) == ".")
-    && (artifact_name(a: DesignArtifact) == "DESIGN.md")
-    && (artifact_directory(a: WitnessFloorYamlArtifact) == ".github/workflows")
-    && (artifact_name(a: WitnessFloorYamlArtifact) == "witnesses.yml")
+  (gunbc.generated_artifact.artifact_directory(a: gunbc.generated_artifact.DesignArtifact) == ".")
+    && (gunbc.generated_artifact.artifact_name(a: gunbc.generated_artifact.DesignArtifact) == "DESIGN.md")
+    && (gunbc.generated_artifact.artifact_directory(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) == ".github/workflows")
+    && (gunbc.generated_artifact.artifact_name(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) == "witnesses.yml")
 }
 
 test fn remedies_are_class_specific_not_universal() -> Bool {
-  let f = generated_artifact_population_findings(
-    expected: [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }],
-    observations: [drifted_observation(a: DesignArtifact, path: "DESIGN.md")]
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }],
+    observations: [drifted_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md")]
   )
-  let drift = map(f.observation_failures, x => observation_finding_rendered(f: x))
-  let missing = map(f.expected_cardinality, x => expected_cardinality_finding_rendered(f: x))
+  let drift = map(f.observation_failures, x => gunbc.generated_artifact_assessment.observation_finding_rendered(f: x))
+  let missing = map(f.expected_cardinality, x => gunbc.generated_artifact_assessment.expected_cardinality_finding_rendered(f: x))
   any(drift, d => string_contains(s: d, pattern: "main_wet"))
     && !any(missing, m => string_contains(s: m, pattern: "main_wet"))
     && any(missing, m => string_contains(s: m, pattern: "never adjudicated"))
 }
 
 test fn one_observation_yields_both_content_and_validation_findings() -> Bool {
-  let f = generated_artifact_population_findings(
-    expected: [DesignArtifact],
-    observations: [artifact_observation_fixture(a: DesignArtifact, path: "DESIGN.md", gen: "generated", com: "committed", valid: false)]
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DesignArtifact],
+    observations: [artifact_observation_fixture(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md", gen: "generated", com: "committed", valid: false)]
   )
   (f.observation_failures |> count) == 2
 }
 
 test fn clean_population_agrees_over_a_nonempty_roster() -> Bool {
-  let expected = [DesignArtifact, DocsArtifact { projection: ContributorOnboardingProjection }]
+  let expected = [gunbc.generated_artifact.DesignArtifact, gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }]
   let observations = [
-    clean_observation(a: DesignArtifact, path: "DESIGN.md"),
-    clean_observation(a: DocsArtifact { projection: ContributorOnboardingProjection }, path: "docs/onboarding.md")
+    clean_observation(a: gunbc.generated_artifact.DesignArtifact, path: "DESIGN.md"),
+    clean_observation(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection }, path: "docs/onboarding.md")
   ]
-  let f = generated_artifact_population_findings(expected: expected, observations: observations)
-  generated_artifact_population_findings_empty(f: f)
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: expected, observations: observations)
+  gunbc.generated_artifact_assessment.generated_artifact_population_findings_empty(f: f)
     && (expected |> count) > 0
-    && assess_generated_artifact_population(expected: expected, observations: observations)
-    && generated_artifact_population_findings_rendered(f: f) == ""
+    && gunbc.generated_artifact_assessment.assess_generated_artifact_population(expected: expected, observations: observations)
+    && gunbc.generated_artifact_assessment.generated_artifact_population_findings_rendered(f: f) == ""
 }
 
 test fn heal_second_generation_divergence_refuses_and_locates() -> Bool {
   let observations = [artifact_observation_fixture(
-    a: DocsArtifact { projection: DesignFailureModesProjection },
+    a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection },
     path: "docs/design-failure-modes.md",
     gen: "second-pass",
     com: "first-pass",
     valid: true
   )]
-  let findings = generated_artifact_population_findings(
-    expected: [DocsArtifact { projection: DesignFailureModesProjection }],
+  let findings = gunbc.generated_artifact_assessment.generated_artifact_population_findings(
+    expected: [gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }],
     observations: observations
   )
-  let verdict = generated_artifact_agreement_verdict(
+  let verdict = gunbc.instruments.generated_artifact_gate.generated_artifact_agreement_verdict(
     findings: findings
   )
-  !generated_artifact_population_findings_empty(f: findings) && match verdict {
-    ExitSuccess => false
-    ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "docs/design-failure-modes.md")
+  !gunbc.generated_artifact_assessment.generated_artifact_population_findings_empty(f: findings) && match verdict {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "docs/design-failure-modes.md")
   }
 }
 
 test fn boolean_projection_agrees_with_the_finding_population() -> Bool {
-  assess_generated_artifact_population(expected: mixed_expected(), observations: mixed_observations()) == false
-    && assess_generated_artifact_population(expected: two_drift_expected(), observations: two_drift_observations()) == false
+  gunbc.generated_artifact_assessment.assess_generated_artifact_population(expected: mixed_expected(), observations: mixed_observations()) == false
+    && gunbc.generated_artifact_assessment.assess_generated_artifact_population(expected: two_drift_expected(), observations: two_drift_observations()) == false
 }
 
-fn first_only_projection(f: GeneratedArtifactPopulationFindings) -> Int {
+fn first_only_projection(f: gunbc.generated_artifact_assessment.GeneratedArtifactPopulationFindings) -> Int {
   if (f.observation_failures |> count) == 0 { 0 } else { 1 }
 }
 
 test fn a_first_only_projection_loses_findings_the_population_keeps() -> Bool {
-  let f = generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
+  let f = gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
   first_only_projection(f: f) == 1
-    && generated_artifact_population_findings_count(f: f) == 5
-    && generated_artifact_population_findings_count(f: f) > first_only_projection(f: f)
+    && gunbc.generated_artifact_assessment.generated_artifact_population_findings_count(f: f) == 5
+    && gunbc.generated_artifact_assessment.generated_artifact_population_findings_count(f: f) > first_only_projection(f: f)
 }
 
 test fn rendering_carries_every_class_that_has_findings() -> Bool {
-  let r = generated_artifact_population_findings_rendered(
-    f: generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
+  let r = gunbc.generated_artifact_assessment.generated_artifact_population_findings_rendered(
+    f: gunbc.generated_artifact_assessment.generated_artifact_population_findings(expected: mixed_expected(), observations: mixed_observations())
   )
   string_contains(s: r, pattern: "observation failures:")
     && string_contains(s: r, pattern: "expected observation cardinality:")

@@ -1,266 +1,220 @@
 module test.claim.fabric.fabric_cell_effect_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import std.algebra { length }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot }
-import gunbc.membership_reconcile {
-  MemberAction, MemberAdded, MemberChanged, MemberRemoved, MemberRemovalRefused,
-  MemberNotOwned,
-}
-import gunbc.fabric.fabric_cell_converge {
-  FabricCellMember,
-  FabricCellResourceAddress,
-  FabricCellRootAddress,
-  FabricCellAttemptRootAddress,
-  FabricCellResourceBoundaryAddress,
-  fabric_cell_member_key,
-  fabric_cell_desired_state_digest,
-  fabric_cell_root_path,
-  fabric_cell_attempt_root_path,
-  fabric_cell_base_dir,
-  fabric_cell_slice_name,
-}
-import gunbc.runner.runner_slot_desired { RunnerSlotCpuQuota, CpuQuotaResolved, SlotCpuQuotaUnbounded }
-import std.measure { hardware_thread_count }
-import extdeps.systemd.unit_file { SystemdSliceDirective, systemd_slice_directive_line }
-import gunbc.fabric.fabric_cell_effect {
-  FabricCellRealization,
-  CellPlanRealizable,
-  CellPlanRefused,
-  FabricCellEffect,
-  FabricCellDirectoryEnsure,
-  FabricCellSliceEnsure,
-  CellSubstrateRootOwned,
-  CellAttemptWriterOwned,
-  CellTeardownRefusedByOwnership,
-  CellChangeNotYetRealizable,
-  CellTeardownNotYetRealizable,
-  CellRosterDuplicateKey,
-  fabric_cell_realization,
-  fabric_cell_realization_refusal_count,
-  fabric_cell_plan_effects,
-  fabric_cell_slice_desired_directives_for_slot,
-  fabric_cell_address_realization,
-  AddressRefused,
-  AddressRealizable,
+
+fn srv3_fabric_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6 }
 }
 
-fn srv3_fabric_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv3, slot_index: 6 }
-}
-
-fn member_at(address: FabricCellResourceAddress) -> FabricCellMember {
-  FabricCellMember {
+fn member_at(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress) -> gunbc.fabric.fabric_cell_converge.FabricCellMember {
+  gunbc.fabric.fabric_cell_converge.FabricCellMember {
     slot: srv3_fabric_slot(),
     address: address,
-    state_digest: fabric_cell_desired_state_digest(slot: srv3_fabric_slot(), address: address),
+    state_digest: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_state_digest(slot: srv3_fabric_slot(), address: address),
   }
 }
 
-fn added(address: FabricCellResourceAddress) -> MemberAction<FabricCellMember, String> {
-  MemberAdded {
-    at: fabric_cell_member_key(member: member_at(address: address)),
+fn added(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress) -> gunbc.membership_reconcile.MemberAction<gunbc.fabric.fabric_cell_converge.FabricCellMember, String> {
+  gunbc.membership_reconcile.MemberAdded {
+    at: gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: member_at(address: address)),
     to: member_at(address: address),
   }
 }
 
-fn changed(address: FabricCellResourceAddress) -> MemberAction<FabricCellMember, String> {
-  MemberChanged {
-    at: fabric_cell_member_key(member: member_at(address: address)),
+fn changed(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress) -> gunbc.membership_reconcile.MemberAction<gunbc.fabric.fabric_cell_converge.FabricCellMember, String> {
+  gunbc.membership_reconcile.MemberChanged {
+    at: gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: member_at(address: address)),
     from: member_at(address: address),
     to: member_at(address: address),
   }
 }
 
 test fn witness_empty_cell_actions_realize_no_effects() -> Bool {
-  match fabric_cell_realization(actions: []) {
-    CellPlanRealizable { effects: es } => length(xs: es) == 0
-    CellPlanRefused { refusals: _ } => false
+  match gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: []) {
+    gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: es } => std.algebra.length(xs: es) == 0
+    gunbc.fabric.fabric_cell_effect.CellPlanRefused { refusals: _ } => false
   }
 }
 
 test fn witness_a_full_cell_of_additions_realizes_all_three_addresses() -> Bool {
   let full_cell = [
-    added(address: FabricCellRootAddress),
-    added(address: FabricCellAttemptRootAddress),
-    added(address: FabricCellResourceBoundaryAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress),
   ]
-  match fabric_cell_realization(actions: full_cell) {
-    CellPlanRealizable { effects: es } =>
-      length(xs: es) == 4
+  match gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: full_cell) {
+    gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: es } =>
+      std.algebra.length(xs: es) == 4
         && fold(es, init: false, f: (acc, e) => acc || (match e {
-          FabricCellSliceEnsure { slice_unit: u, directives: ds } =>
-            (u as String) == fabric_cell_slice_name(slot: srv3_fabric_slot())
-              && length(xs: ds) == 6
-          FabricCellDirectoryEnsure { path: _, owner: _ } => false
+          gunbc.fabric.fabric_cell_effect.FabricCellSliceEnsure { slice_unit: u, directives: ds } =>
+            (u as String) == gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: srv3_fabric_slot())
+              && std.algebra.length(xs: ds) == 6
+          gunbc.fabric.fabric_cell_effect.FabricCellDirectoryEnsure { path: _, owner: _ } => false
         }))
-    CellPlanRefused { refusals: _ } => false
+    gunbc.fabric.fabric_cell_effect.CellPlanRefused { refusals: _ } => false
   }
 }
 
 test fn witness_one_unrealizable_address_refuses_the_whole_cell_and_emits_no_effects() -> Bool {
   let mixed_cell = [
-    added(address: FabricCellRootAddress),
-    added(address: FabricCellAttemptRootAddress),
-    changed(address: FabricCellResourceBoundaryAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress),
+    changed(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress),
   ]
-  match fabric_cell_realization(actions: mixed_cell) {
-    CellPlanRefused { refusals: rs } => length(xs: rs) == 1
-    CellPlanRealizable { effects: _ } => false
+  match gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: mixed_cell) {
+    gunbc.fabric.fabric_cell_effect.CellPlanRefused { refusals: rs } => std.algebra.length(xs: rs) == 1
+    gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: _ } => false
   }
 }
 
 test fn witness_directory_addresses_alone_realize_both_ensures() -> Bool {
   let dirs_only = [
-    added(address: FabricCellRootAddress),
-    added(address: FabricCellAttemptRootAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress),
   ]
-  match fabric_cell_realization(actions: dirs_only) {
-    CellPlanRealizable { effects: es } => length(xs: es) == 3
-    CellPlanRefused { refusals: _ } => false
+  match gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: dirs_only) {
+    gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: es } => std.algebra.length(xs: es) == 3
+    gunbc.fabric.fabric_cell_effect.CellPlanRefused { refusals: _ } => false
   }
 }
 
 test fn witness_substrate_is_root_owned_and_only_the_attempt_root_is_delegated() -> Bool {
   let dirs_only = [
-    added(address: FabricCellRootAddress),
-    added(address: FabricCellAttemptRootAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress),
+    added(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress),
   ]
   fold(
-    fabric_cell_plan_effects(actions: dirs_only),
+    gunbc.fabric.fabric_cell_effect.fabric_cell_plan_effects(actions: dirs_only),
     init: true,
     f: (acc, e) =>
       acc && (match e {
-        FabricCellDirectoryEnsure { path: p, owner: o } =>
-          if (p as String) == fabric_cell_base_dir {
-            match o { CellSubstrateRootOwned => true CellAttemptWriterOwned => false }
-          } else if (p as String) == fabric_cell_root_path(slot: srv3_fabric_slot()) {
-            match o { CellSubstrateRootOwned => true CellAttemptWriterOwned => false }
+        gunbc.fabric.fabric_cell_effect.FabricCellDirectoryEnsure { path: p, owner: o } =>
+          if (p as String) == gunbc.fabric.fabric_cell_converge.fabric_cell_base_dir {
+            match o { gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned => true gunbc.fabric.fabric_cell_effect.CellAttemptWriterOwned => false }
+          } else if (p as String) == gunbc.fabric.fabric_cell_converge.fabric_cell_root_path(slot: srv3_fabric_slot()) {
+            match o { gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned => true gunbc.fabric.fabric_cell_effect.CellAttemptWriterOwned => false }
           } else {
-            (p as String) == fabric_cell_attempt_root_path(slot: srv3_fabric_slot())
-              && (match o { CellSubstrateRootOwned => false CellAttemptWriterOwned => true })
+            (p as String) == gunbc.fabric.fabric_cell_converge.fabric_cell_attempt_root_path(slot: srv3_fabric_slot())
+              && (match o { gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned => false gunbc.fabric.fabric_cell_effect.CellAttemptWriterOwned => true })
           }
-        FabricCellSliceEnsure { slice_unit: _, directives: _ } => false
+        gunbc.fabric.fabric_cell_effect.FabricCellSliceEnsure { slice_unit: _, directives: _ } => false
       })
   )
 }
 
 test fn witness_refusals_accumulate_across_addresses() -> Bool {
   let two_bad = [
-    changed(address: FabricCellResourceBoundaryAddress),
-    MemberRemoved {
-      at: fabric_cell_member_key(member: member_at(address: FabricCellRootAddress)),
-      from: member_at(address: FabricCellRootAddress),
+    changed(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress),
+    gunbc.membership_reconcile.MemberRemoved {
+      at: gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: member_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)),
+      from: member_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress),
     },
   ]
-  fabric_cell_realization_refusal_count(actions: two_bad) == 2
+  gunbc.fabric.fabric_cell_effect.fabric_cell_realization_refusal_count(actions: two_bad) == 2
 }
 
 test fn witness_the_refusal_causes_are_distinguished() -> Bool {
-  let teardown = fabric_cell_realization(actions: [
-    MemberRemoved {
-      at: fabric_cell_member_key(member: member_at(address: FabricCellRootAddress)),
-      from: member_at(address: FabricCellRootAddress),
+  let teardown = gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: [
+    gunbc.membership_reconcile.MemberRemoved {
+      at: gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: member_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)),
+      from: member_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress),
     },
   ])
-  let refused_teardown = fabric_cell_realization(actions: [
-    MemberRemovalRefused { from: member_at(address: FabricCellRootAddress), cause: MemberNotOwned },
+  let refused_teardown = gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: [
+    gunbc.membership_reconcile.MemberRemovalRefused { from: member_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress), cause: gunbc.membership_reconcile.MemberNotOwned },
   ])
-  let change = fabric_cell_realization(actions: [changed(address: FabricCellRootAddress)])
+  let change = gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: [changed(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)])
   is_teardown_unrealizable(r: teardown)
     && is_ownership_refusal(r: refused_teardown)
     && is_change_unrealizable(r: change)
 }
 
-fn is_teardown_unrealizable(r: FabricCellRealization) -> Bool {
+fn is_teardown_unrealizable(r: gunbc.fabric.fabric_cell_effect.FabricCellRealization) -> Bool {
   match r {
-    CellPlanRefused { refusals: rs } =>
+    gunbc.fabric.fabric_cell_effect.CellPlanRefused { refusals: rs } =>
       fold(rs, init: false, f: (acc, x) => acc || (match x {
-        CellTeardownNotYetRealizable { address_wire: _ } => true
-        CellTeardownRefusedByOwnership { address_wire: _, cause: _ } => false
-        CellRosterDuplicateKey { address_wire: _ } => false
-        CellChangeNotYetRealizable { address_wire: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellTeardownNotYetRealizable { address_wire: _ } => true
+        gunbc.fabric.fabric_cell_effect.CellTeardownRefusedByOwnership { address_wire: _, cause: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellRosterDuplicateKey { address_wire: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellChangeNotYetRealizable { address_wire: _ } => false
       }))
-    CellPlanRealizable { effects: _ } => false
+    gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: _ } => false
   }
 }
 
-fn is_ownership_refusal(r: FabricCellRealization) -> Bool {
+fn is_ownership_refusal(r: gunbc.fabric.fabric_cell_effect.FabricCellRealization) -> Bool {
   match r {
-    CellPlanRefused { refusals: rs } =>
+    gunbc.fabric.fabric_cell_effect.CellPlanRefused { refusals: rs } =>
       fold(rs, init: false, f: (acc, x) => acc || (match x {
-        CellTeardownRefusedByOwnership { address_wire: _, cause: _ } => true
-        CellRosterDuplicateKey { address_wire: _ } => false
-        CellChangeNotYetRealizable { address_wire: _ } => false
-        CellTeardownNotYetRealizable { address_wire: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellTeardownRefusedByOwnership { address_wire: _, cause: _ } => true
+        gunbc.fabric.fabric_cell_effect.CellRosterDuplicateKey { address_wire: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellChangeNotYetRealizable { address_wire: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellTeardownNotYetRealizable { address_wire: _ } => false
       }))
-    CellPlanRealizable { effects: _ } => false
+    gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: _ } => false
   }
 }
 
-fn is_change_unrealizable(r: FabricCellRealization) -> Bool {
+fn is_change_unrealizable(r: gunbc.fabric.fabric_cell_effect.FabricCellRealization) -> Bool {
   match r {
-    CellPlanRefused { refusals: rs } =>
+    gunbc.fabric.fabric_cell_effect.CellPlanRefused { refusals: rs } =>
       fold(rs, init: false, f: (acc, x) => acc || (match x {
-        CellChangeNotYetRealizable { address_wire: _ } => true
-        CellTeardownRefusedByOwnership { address_wire: _, cause: _ } => false
-        CellRosterDuplicateKey { address_wire: _ } => false
-        CellTeardownNotYetRealizable { address_wire: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellChangeNotYetRealizable { address_wire: _ } => true
+        gunbc.fabric.fabric_cell_effect.CellTeardownRefusedByOwnership { address_wire: _, cause: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellRosterDuplicateKey { address_wire: _ } => false
+        gunbc.fabric.fabric_cell_effect.CellTeardownNotYetRealizable { address_wire: _ } => false
       }))
-    CellPlanRealizable { effects: _ } => false
+    gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: _ } => false
   }
 }
 
 test fn witness_boundary_add_renders_the_quota_line_under_both_arms() -> Bool {
-  let bounded = boundary_add_directive_lines(quota: CpuQuotaResolved { threads: hardware_thread_count(count: 6) })
-  let unbounded = boundary_add_directive_lines(quota: SlotCpuQuotaUnbounded)
-  length(xs: bounded) == 6
-    && length(xs: unbounded) == 6
+  let bounded = boundary_add_directive_lines(quota: gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads: std.measure.hardware_thread_count(count: 6) })
+  let unbounded = boundary_add_directive_lines(quota: gunbc.runner.runner_slot_desired.SlotCpuQuotaUnbounded)
+  std.algebra.length(xs: bounded) == 6
+    && std.algebra.length(xs: unbounded) == 6
     && has_line(lines: bounded, line: "CPUQuota=600%")
     && has_line(lines: unbounded, line: "CPUQuota=")
     && !has_line(lines: unbounded, line: "CPUQuota=600%")
     && !has_line(lines: unbounded, line: "CPUQuota=100%")
 }
 
-fn has_line(lines: List<String>, line: String) -> Bool {
+fn has_line(lines: std.types.List<String>, line: String) -> Bool {
   fold(lines, init: false, f: (acc, l) => acc || l == line)
 }
 
-fn boundary_add_directive_lines(quota: RunnerSlotCpuQuota) -> List<String> {
-  map(fabric_cell_slice_desired_directives_for_slot(slot: srv3_fabric_slot(), quota: quota),
-    d => systemd_slice_directive_line(directive: d))
+fn boundary_add_directive_lines(quota: gunbc.runner.runner_slot_desired.RunnerSlotCpuQuota) -> std.types.List<String> {
+  map(gunbc.fabric.fabric_cell_effect.fabric_cell_slice_desired_directives_for_slot(slot: srv3_fabric_slot(), quota: quota),
+    d => extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d))
 }
 
-fn workspace_boundary_member(digest: NonEmptyStr) -> FabricCellMember {
-  FabricCellMember { slot: srv1_microvm_shakedown_slot(), address: FabricCellResourceBoundaryAddress, state_digest: digest }
+fn workspace_boundary_member(digest: std.types.NonEmptyStr) -> gunbc.fabric.fabric_cell_converge.FabricCellMember {
+  gunbc.fabric.fabric_cell_converge.FabricCellMember { slot: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress, state_digest: digest }
 }
 
-fn workspace_desired_boundary() -> FabricCellMember {
-  workspace_boundary_member(digest: fabric_cell_desired_state_digest(slot: srv1_microvm_shakedown_slot(), address: FabricCellResourceBoundaryAddress))
+fn workspace_desired_boundary() -> gunbc.fabric.fabric_cell_converge.FabricCellMember {
+  workspace_boundary_member(digest: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_state_digest(slot: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress))
 }
 
-data workspace_unlimited_boundary: NonEmptyStr = "fabric-cell-srv1-13.slice;memory_max=30064771072;memory_high=30064771072;memory_swap_max=0;tasks_max=16384;cpu_weight=100;cpu_quota_per_sec=infinity"
+data workspace_unlimited_boundary: std.types.NonEmptyStr = "fabric-cell-srv1-13.slice;memory_max=30064771072;memory_high=30064771072;memory_swap_max=0;tasks_max=16384;cpu_weight=100;cpu_quota_per_sec=infinity"
 
 test fn workspace_boundary_add_uses_its_own_cpu_quota() -> Bool {
   let member = workspace_desired_boundary()
-  match fabric_cell_address_realization(action: MemberAdded { at: fabric_cell_member_key(member: member), to: member }) {
-    AddressRealizable { effect: FabricCellSliceEnsure { slice_unit, directives } } => slice_unit == "fabric-cell-srv1-13.slice"
+  match gunbc.fabric.fabric_cell_effect.fabric_cell_address_realization(action: (gunbc.membership_reconcile.MemberAdded { at: gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: member), to: member })) {
+    gunbc.fabric.fabric_cell_effect.AddressRealizable { effect: gunbc.fabric.fabric_cell_effect.FabricCellSliceEnsure { slice_unit, directives } } => slice_unit == "fabric-cell-srv1-13.slice"
       && directives.count() == 6
-      && has_line(lines: map(directives, d => systemd_slice_directive_line(directive: d)), line: "CPUQuota=400%")
-      && !has_line(lines: map(directives, d => systemd_slice_directive_line(directive: d)), line: "CPUQuota=")
+      && has_line(lines: map(directives, d => extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d)), line: "CPUQuota=400%")
+      && !has_line(lines: map(directives, d => extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d)), line: "CPUQuota=")
     other => false
   }
 }
 
 test fn workspace_unlimited_predecessor_repairs_only_the_cpu_directive() -> Bool {
   let target = workspace_desired_boundary()
-  let change = MemberChanged { at: fabric_cell_member_key(member: target),
+  let change = gunbc.membership_reconcile.MemberChanged { at: gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: target),
     from: workspace_boundary_member(digest: workspace_unlimited_boundary), to: target }
-  match fabric_cell_address_realization(action: change) {
-    AddressRealizable { effect: FabricCellSliceEnsure { slice_unit, directives } } => slice_unit == "fabric-cell-srv1-13.slice"
-      && map(directives, d => systemd_slice_directive_line(directive: d)) == ["CPUQuota=400%"]
+  match gunbc.fabric.fabric_cell_effect.fabric_cell_address_realization(action: change) {
+    gunbc.fabric.fabric_cell_effect.AddressRealizable { effect: gunbc.fabric.fabric_cell_effect.FabricCellSliceEnsure { slice_unit, directives } } => slice_unit == "fabric-cell-srv1-13.slice"
+      && map(directives, d => extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d)) == ["CPUQuota=400%"]
     other => false
   }
 }
@@ -268,19 +222,19 @@ test fn workspace_unlimited_predecessor_repairs_only_the_cpu_directive() -> Bool
 test fn workspace_quota_repair_refuses_other_drift_or_an_unreviewed_target() -> Bool {
   let target = workspace_desired_boundary()
   let old = workspace_boundary_member(digest: workspace_unlimited_boundary)
-  let key = fabric_cell_member_key(member: target)
+  let key = gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: target)
   let wrong_memory = workspace_boundary_member(digest: join(split(s: workspace_unlimited_boundary as String,
-    delimiter: "memory_max=30064771072"), "memory_max=4294967296") as NonEmptyStr)
+    delimiter: "memory_max=30064771072"), "memory_max=4294967296") as std.types.NonEmptyStr)
   let finite_prior = workspace_boundary_member(digest: join(split(s: workspace_unlimited_boundary as String,
-    delimiter: "cpu_quota_per_sec=infinity"), "cpu_quota_per_sec=2000000") as NonEmptyStr)
+    delimiter: "cpu_quota_per_sec=infinity"), "cpu_quota_per_sec=2000000") as std.types.NonEmptyStr)
   all([
-    MemberChanged { at: key, from: wrong_memory, to: target },
-    MemberChanged { at: key, from: finite_prior, to: target },
-    MemberChanged { at: key, from: target, to: old },
-    MemberChanged { at: "another-address", from: old, to: target },
-    MemberChanged { at: key, from: old, to: member_at(address: FabricCellResourceBoundaryAddress) },
-  ], action => match fabric_cell_address_realization(action: action) {
-    AddressRefused { refusal: CellChangeNotYetRealizable { address_wire: _ } } => true
+    gunbc.membership_reconcile.MemberChanged { at: key, from: wrong_memory, to: target },
+    gunbc.membership_reconcile.MemberChanged { at: key, from: finite_prior, to: target },
+    gunbc.membership_reconcile.MemberChanged { at: key, from: target, to: old },
+    gunbc.membership_reconcile.MemberChanged { at: "another-address", from: old, to: target },
+    gunbc.membership_reconcile.MemberChanged { at: key, from: old, to: member_at(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress) },
+  ], action => match gunbc.fabric.fabric_cell_effect.fabric_cell_address_realization(action: action) {
+    gunbc.fabric.fabric_cell_effect.AddressRefused { refusal: gunbc.fabric.fabric_cell_effect.CellChangeNotYetRealizable { address_wire: _ } } => true
     other => false
   })
 }

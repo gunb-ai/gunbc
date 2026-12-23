@@ -1,42 +1,17 @@
 module gunbc.roadmap.roadmap_attempt_identity_store_root
 
-import std.types { String, NonEmptyStr, FilePath, Int }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef,
-  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-  filesystem_listing_observation,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire, observe_file_hold,
-  FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
-  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-}
-import gunbc.roadmap.roadmap_attempt_state_layout_move { move_row_legacy_names }
-import gunbc.roadmap.roadmap_attempt_identity_slots { attempt_identity_slots }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.roadmap.roadmap_attempt_key { dispatch_first_attempt_ordinal }
-import gunbc.roadmap.roadmap_operator_order {
-  FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptUnreadable,
-  attempt_identity_owner_text, first_attempt_of_owner_text,
-}
+
 
 
 data attempt_identity_ordinal_limit: Int = 4096
 
-fn attempt_identity_slots_path(instance: HostDashboardInstance) -> NonEmptyStr {
-  join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", attempt_identity_slots.move.member as String], "") as NonEmptyStr
+fn attempt_identity_slots_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move.member as String], "") as std.types.NonEmptyStr
 }
 
 type AttemptIdentityStore sole_constructor {
-  instance: NonEmptyStr
-  root: NonEmptyStr
+  instance: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type AttemptIdentityStoreReading
@@ -48,30 +23,57 @@ type AttemptIdentityListing
   | AttemptIdentityListingUnreadable { detail: String }
 
 fn attempt_identity_listing(root: String, what: String) -> AttemptIdentityListing {
-  let listed = Filesystem.List(path: root)
-  match filesystem_listing_observation(directory: root, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
       AttemptIdentityListingUnreadable { detail: join([what, " is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } =>
       AttemptIdentityListingUnreadable { detail: join([what, " could not be listed: ", root, " (", e, ")"], "") }
-    FilesystemDirectoryListed(l) => AttemptIdentityListingRead { entries: l.entries }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(l) => AttemptIdentityListingRead { entries: l.entries }
   }
 }
 
-fn attempt_identity_store(instance: HostDashboardInstance) -> AttemptIdentityStoreReading {
-  let parent = dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
+fn attempt_identity_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> AttemptIdentityStoreReading {
+  let parent = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
   match attempt_identity_listing(root: parent, what: "the dispatch attempt-state root") {
     AttemptIdentityListingUnreadable { detail } => AttemptIdentityStoreUnready { detail: detail }
     AttemptIdentityListingRead { entries } =>
-      if length(xs: move_row_legacy_names(row: attempt_identity_slots.move, parent_listing: entries)) > 0 {
+      if length(xs: gunbc.roadmap.roadmap_attempt_state_layout_move.move_row_legacy_names(row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move, parent_listing: entries)) > 0 {
         AttemptIdentityStoreUnready { detail: join(["the dispatch attempt-state root ", parent, " still holds legacy flat attempt-identity entries; the layout move must run before any attempt identity is minted"], "") }
       } else {
         let root = attempt_identity_slots_path(instance: instance)
         match attempt_identity_listing(root: root as String, what: "the attempt identity store") {
           AttemptIdentityListingUnreadable { detail } => AttemptIdentityStoreUnready { detail: detail }
-          AttemptIdentityListingRead { entries: _ } => AttemptIdentityStoreReady { store: AttemptIdentityStore { instance: instance.instance_id, root: root } }
+          AttemptIdentityListingRead { entries: slots } =>
+            match attempt_identity_first_refused_slot(root: root as String, listing: slots) {
+              std.optional.Present { value: detail } => AttemptIdentityStoreUnready { detail: detail }
+              std.optional.Absent => AttemptIdentityStoreReady { store: AttemptIdentityStore { instance: instance.instance_id, root: root } }
+            }
         }
       }
+  }
+}
+
+fn attempt_identity_slot_refusal(root: String, entry: String) -> String? {
+  let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: entry)
+  match subject {
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: _ } => none
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => std.optional.Present { value: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["the attempt identity slot ", root, "/", entry], "")) }
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => std.optional.Present { value: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["the attempt identity slot ", root, "/", entry], "")) }
+  }
+}
+
+fn attempt_identity_first_refused_slot(root: String, listing: String) -> String? {
+  let refused = split(s: listing, delimiter: "\n")
+    |> filter(entry => entry != "")
+    |> flat_map(entry => match attempt_identity_slot_refusal(root: root, entry: entry) {
+      std.optional.Present { value: detail } => [detail]
+      std.optional.Absent => []
+    })
+  match refused.first() {
+    std.optional.Absent => none
+    std.optional.Present { value: detail } =>
+      std.optional.Present { value: join([detail, "; ", to_string(value: count(refused)), " such slot(s) stand in this store, and no attempt identity is minted beside them"], "") }
   }
 }
 
@@ -79,77 +81,77 @@ type AttemptIdentityClaim
   = AttemptIdentityClaimed { ordinal: Int }
   | AttemptIdentityClaimRefused { detail: String }
 
-fn attempt_identity_slot_key(node_id: String, ordinal: Int) -> NonEmptyStr {
-  join([node_id, "-n", to_string(value: ordinal)], "") as NonEmptyStr
+fn attempt_identity_slot_key(node_id: gunbc.planning.piece.MintedIdentity, ordinal: Int) -> std.types.NonEmptyStr {
+  join([node_id as String, "-n", to_string(value: ordinal)], "") as std.types.NonEmptyStr
 }
 
-fn attempt_identity_claim(store: AttemptIdentityStore, node_id: String, minted_at: String, ordinal: Int) -> AttemptIdentityClaim {
+fn attempt_identity_claim(store: AttemptIdentityStore, node_id: gunbc.planning.piece.MintedIdentity, minted_at: String, ordinal: Int) -> AttemptIdentityClaim {
   if ordinal > attempt_identity_ordinal_limit {
-    AttemptIdentityClaimRefused { detail: join(["every ordinal up to ", to_string(value: attempt_identity_ordinal_limit), " is already claimed for node ", node_id], "") }
+    AttemptIdentityClaimRefused { detail: join(["every ordinal up to ", to_string(value: attempt_identity_ordinal_limit), " is already claimed for node ", node_id as String], "") }
   } else {
     let key = attempt_identity_slot_key(node_id: node_id, ordinal: ordinal)
-    match file_hold_acquire(root: store.root, slot_key: key, requested_owner: attempt_identity_owner_text(minted_at: minted_at, order_id: none) as String as DurableHoldOwnerRef) {
-      FileHoldAcquired { slot_key: _, owner: _, generation: _ } => AttemptIdentityClaimed { ordinal: ordinal }
-      FileHoldOccupied { slot_key: _, holder: _, generation: _ } => attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: ordinal + 1)
-      FileHoldAcquireLost { slot_key: _ } => attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: ordinal + 1)
-      FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } =>
+    match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: key, requested_owner: gunbc.roadmap.roadmap_operator_order.attempt_identity_owner_text(minted_at: minted_at, order_id: none) as String as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+      gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => AttemptIdentityClaimed { ordinal: ordinal }
+      gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: ordinal + 1)
+      gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: ordinal + 1)
+      gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } =>
         AttemptIdentityClaimRefused { detail: join(["the attempt identity store at ", store.root as String, " refused the claim of ", key as String], "") }
-      FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } =>
+      gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } =>
         AttemptIdentityClaimRefused { detail: join(["the attempt identity slot ", key as String, " is undecodable: ", d as String], "") }
-      FileHoldKeyNotSlotAddressable { slot_key: _ } =>
+      gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } =>
         AttemptIdentityClaimRefused { detail: join(["the attempt identity key ", key as String, " is not slot addressable"], "") }
     }
   }
 }
 
-fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: String, minted_at: String, order_id: NonEmptyStr) -> AttemptIdentityClaim
+fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: gunbc.planning.piece.MintedIdentity, minted_at: String, order_id: std.types.NonEmptyStr) -> AttemptIdentityClaim
   admit_callers: [
-    decl_ref(module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "dispatch_attempt_identity_mint_for_order"),
+    std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "dispatch_attempt_identity_mint_for_order"),
   ]
 {
-  let key = attempt_identity_slot_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
-  match file_hold_acquire(root: store.root, slot_key: key, requested_owner: attempt_identity_owner_text(minted_at: minted_at, order_id: Present { value: order_id }) as String as DurableHoldOwnerRef) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => AttemptIdentityClaimed { ordinal: dispatch_first_attempt_ordinal }
-    FileHoldOccupied { slot_key: _, holder: _, generation: _ } =>
-      AttemptIdentityClaimRefused { detail: join(["node ", node_id, " already has a first attempt (", key as String, "), so operator order ", order_id as String, " is used and mints nothing"], "") }
-    FileHoldAcquireLost { slot_key: _ } =>
+  let key = attempt_identity_slot_key(node_id: node_id, ordinal: gunbc.roadmap.roadmap_attempt_key.dispatch_first_attempt_ordinal)
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: key, requested_owner: gunbc.roadmap.roadmap_operator_order.attempt_identity_owner_text(minted_at: minted_at, order_id: (std.optional.Present { value: order_id })) as String as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => AttemptIdentityClaimed { ordinal: gunbc.roadmap.roadmap_attempt_key.dispatch_first_attempt_ordinal }
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } =>
+      AttemptIdentityClaimRefused { detail: join(["node ", node_id as String, " already has a first attempt (", key as String, "), so operator order ", order_id as String, " is used and mints nothing"], "") }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } =>
       AttemptIdentityClaimRefused { detail: join(["another dispatch claimed ", key as String, " first, so operator order ", order_id as String, " mints nothing"], "") }
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } =>
       AttemptIdentityClaimRefused { detail: join(["the attempt identity store at ", store.root as String, " refused the claim of ", key as String], "") }
-    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } =>
       AttemptIdentityClaimRefused { detail: join(["the attempt identity slot ", key as String, " is undecodable: ", d as String], "") }
-    FileHoldKeyNotSlotAddressable { slot_key: _ } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } =>
       AttemptIdentityClaimRefused { detail: join(["the attempt identity key ", key as String, " is not slot addressable"], "") }
   }
 }
 
-fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: String) -> FirstAttemptStanding {
-  let key = attempt_identity_slot_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
-  match observe_file_hold(root: store.root, key: key) {
-    HoldSlotAbsent => FirstAttemptUnminted
-    HoldSlotHeld { generation: _, owner } => first_attempt_of_owner_text(owner: owner as String)
-    HoldSlotFree { generation: _, released_by: _ } =>
-      FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " is free, and no attempt identity is ever released"], "") as NonEmptyStr }
-    HoldSlotUndecodable { generation: _, detail } =>
-      FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " is undecodable: ", detail as String], "") as NonEmptyStr }
-    HoldObservationUnavailable { cause: _ } =>
-      FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " could not be observed"], "") as NonEmptyStr }
+fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_operator_order.FirstAttemptStanding {
+  let key = attempt_identity_slot_key(node_id: node_id, ordinal: gunbc.roadmap.roadmap_attempt_key.dispatch_first_attempt_ordinal)
+  match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: key) {
+    std.durable_exclusive_hold.HoldSlotAbsent => gunbc.roadmap.roadmap_operator_order.FirstAttemptUnminted
+    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner } => gunbc.roadmap.roadmap_operator_order.first_attempt_of_owner_text(owner: owner as String)
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } =>
+      gunbc.roadmap.roadmap_operator_order.FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " is free, and no attempt identity is ever released"], "") as std.types.NonEmptyStr }
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail } =>
+      gunbc.roadmap.roadmap_operator_order.FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " is undecodable: ", detail as String], "") as std.types.NonEmptyStr }
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } =>
+      gunbc.roadmap.roadmap_operator_order.FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " could not be observed"], "") as std.types.NonEmptyStr }
   }
 }
 
-fn attempt_identity_first_standing_for_instance(instance: HostDashboardInstance, node_id: String) -> FirstAttemptStanding {
+fn attempt_identity_first_standing_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_operator_order.FirstAttemptStanding {
   match attempt_identity_store(instance: instance) {
-    AttemptIdentityStoreUnready { detail } => FirstAttemptUnreadable { detail: join(["the attempt identity store is not ready: ", detail], "") as NonEmptyStr }
+    AttemptIdentityStoreUnready { detail } => gunbc.roadmap.roadmap_operator_order.FirstAttemptUnreadable { detail: join(["the attempt identity store is not ready: ", detail], "") as std.types.NonEmptyStr }
     AttemptIdentityStoreReady { store } => attempt_identity_first_standing(store: store, node_id: node_id)
   }
 }
 
-fn attempt_identity_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: attempt_identity_slots.move.member,
-    path: attempt_identity_slots_path(instance: instance) as String as FilePath,
+fn attempt_identity_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move.member,
+    path: attempt_identity_slots_path(instance: instance) as String as std.types.FilePath,
     owner: instance.directory_owner,
-    mode: attempt_identity_slots.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.mode,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }

@@ -1,97 +1,78 @@
 module test.claim.compute.restricted_compile_eval_step_standing_wet_witness
 
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.rust.cargo { cargo_default_release_dir }
-import std.types { Bool, Int, String, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.measure { eval_step_count_value }
-import gunbc.compute.restricted_compile_units { restricted_compile_claim_command }
-import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
-import gunbc.compute.restricted_compile_serve {
-  RestrictedClaimRunMember, RestrictedClaimRunOutcomes, RestrictedClaimRunDecided, RestrictedClaimVerdict,
-  RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_claim_run_outcomes,
-}
-import gunbc.compute.work_request { WorkSucceeded, WorkFailed }
-import gunbc.target_invocation { ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged, claim_route_judgement, ClaimJudgedHeld, ClaimJudgedHeldOverEvalStepBudget }
-import v2.workflow.required_floor { claim_eval_step_budget_for_identity, corpus_census_eval_step_allowance, CensusAllowanceDerived, CensusAllowanceRefused }
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn w_gunbc(labels: List<String>) -> String? {
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+fn w_gunbc(labels: std.types.List<String>) -> String? {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
-    args: concat(restricted_compile_claim_command() |> skip(n: 1), labels),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    args: concat(gunbc.compute.restricted_compile_units.restricted_compile_claim_command() |> skip(n: 1), labels),
   )
-  if result.exit_code == 0 { Present { value: result.stdout } } else { none }
+  if result.exit_code == 0 { std.optional.Present { value: join([result.stdout, gunbc.compute.restricted_compile_units.restricted_compile_claim_recorded_line(labels: labels), concat("\tExit status: ", to_string(value: result.exit_code))], "\n") } } else { none }
 }
 
-fn w_decided(entry: String, functions: List<String>, labels: List<String>, stdout: String) -> RestrictedClaimRunOutcomes? {
-  let member = RestrictedClaimRunMember {
+fn w_decided(entry: String, functions: std.types.List<String>, labels: std.types.List<String>, stdout: String) -> gunbc.compute.restricted_compile_serve.RestrictedClaimRunOutcomes? {
+  let member = gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
     entry: entry,
-    op: remote_build_claim_module_operation(claim_module: RemoteClaimModule { entry: entry as FilePath, functions: map(functions, f => f as NonEmptyStr) }),
+    op: gunbc.compute.remote_build.remote_build_claim_module_operation(claim_module: gunbc.compute.remote_build.RemoteClaimModule { entry: entry as std.types.FilePath, functions: map(functions, f => f as std.types.NonEmptyStr) }),
     identity: concat("identity-", entry),
     labels: labels,
   }
-  match restricted_unit_ending_of_markers(service_result: "success", exit_code: "exited", exit_status: "0") {
-    RestrictedUnitEndingUnread { reason: _ } => none
-    RestrictedUnitEndingRead { ending } => Present { value: restricted_claim_run_outcomes(members: [member], body: stdout, ending: ending) }
+  match gunbc.compute.restricted_compile_serve.restricted_unit_ending_of_markers(service_result: "success", exit_code: "exited", exit_status: "0") {
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingUnread { reason: _ } => none
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingRead { ending } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_claim_run_outcomes(members: [member], body: stdout, ending: ending) }
   }
 }
 
-fn w_standing(v: RestrictedClaimVerdict) -> String {
+fn w_standing(v: gunbc.compute.restricted_compile_serve.RestrictedClaimVerdict) -> String {
   match v.eval_step_standing {
-    Absent => "none"
-    Present { value: s } => match s {
-      ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: budget_steps), if eval_steps > budget_steps { "over" } else { "within" }], " ")
-      ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: budget_steps), if eval_steps > budget_steps { "over" } else { "within" }], " ")
-      ClaimEvalStepsUnjudged => "unjudged"
+    std.optional.Absent => "none"
+    std.optional.Present { value: s } => match s {
+      gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: budget_steps), if eval_steps > budget_steps { "over" } else { "within" }], " ")
+      gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: budget_steps), if eval_steps > budget_steps { "over" } else { "within" }], " ")
+      gunbc.target_invocation.ClaimEvalStepsUnjudged => "unjudged"
     }
   }
 }
 
-fn w_judged(v: RestrictedClaimVerdict) -> String {
-  match claim_route_judgement(verdict: v.verdict, standing: v.eval_step_standing) {
-    ClaimJudgedHeld => "held"
-    ClaimJudgedHeldOverEvalStepBudget { eval_steps, budget_steps } => if eval_steps > budget_steps { "held-over-budget" } else { "held-over-budget-within" }
+fn w_judged(v: gunbc.compute.restricted_compile_serve.RestrictedClaimVerdict) -> String {
+  match gunbc.target_invocation.claim_route_judgement(verdict: v.verdict, standing: v.eval_step_standing) {
+    gunbc.target_invocation.ClaimJudgedHeld => "held"
+    gunbc.target_invocation.ClaimJudgedHeldOverEvalStepBudget { eval_steps, budget_steps } => if eval_steps > budget_steps { "held-over-budget" } else { "held-over-budget-within" }
     _ => "other"
   }
 }
 
-fn w_label_standing(verdicts: List<RestrictedClaimVerdict>, label: String) -> String {
+fn w_label_standing(verdicts: std.types.List<gunbc.compute.restricted_compile_serve.RestrictedClaimVerdict>, label: String) -> String {
   let answered = verdicts |> filter(c => c.label == label)
   if count(answered) == 1 { join(map(answered, c => join([w_standing(v: c), w_judged(v: c)], " ")), "") } else { "unanswered" }
 }
 
-fn w_module_words(o: RestrictedClaimRunOutcomes?, labels: List<String>) -> String {
+fn w_module_words(o: gunbc.compute.restricted_compile_serve.RestrictedClaimRunOutcomes?, labels: std.types.List<String>) -> String {
   match o {
-    Present { value: v } => match v {
-      RestrictedClaimRunDecided { modules } => join(map(modules, m => join(concat(
-        [match m.outcome { WorkSucceeded { identity: _, outputs: _, log_path: _ } => "succeeded"  WorkFailed { identity: _, exit_code, log_path: _ } => concat("failed:", to_string(value: exit_code))  _ => "other" }],
+    std.optional.Present { value: v } => match v {
+      gunbc.compute.restricted_compile_serve.RestrictedClaimRunDecided { modules } => join(map(modules, m => join(concat(
+        [match m.outcome { gunbc.compute.work_request.WorkSucceeded { identity: _, outputs: _, log_path: _ } => "succeeded"  gunbc.compute.work_request.WorkFailed { identity: _, exit_code, log_path: _ } => concat("failed:", to_string(value: exit_code))  _ => "other" }],
         map(labels, l => w_label_standing(verdicts: m.verdicts, label: l)),
       ), ", ")), "; ")
       _ => "undecided"
     }
-    Absent => "unread"
+    std.optional.Absent => "unread"
   }
 }
 
 fn w_budget(identity: String) -> String {
-  to_string(value: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: identity)))
+  to_string(value: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: identity)))
 }
 
 test fn the_built_route_judges_each_held_claim_by_the_floors_budget() -> Bool {
   let fixture = "dag/test/claim/compute/eval_step_standing_fixture.dag"
   let labels = ["//test/claim/compute/eval_step_standing_fixture:holds_within_its_budget", "//test/claim/compute/eval_step_standing_fixture:holds_over_its_budget"]
   match w_gunbc(labels: labels) {
-    Absent => false
-    Present { value: stdout } =>
+    std.optional.Absent => false
+    std.optional.Present { value: stdout } =>
       w_module_words(o: w_decided(entry: fixture, functions: ["holds_within_its_budget", "holds_over_its_budget"], labels: labels, stdout: stdout), labels: labels)
         == join([
           "failed:1",
@@ -104,16 +85,16 @@ test fn the_built_route_judges_each_held_claim_by_the_floors_budget() -> Bool {
 test fn the_built_route_judges_a_census_identity_by_its_allowance() -> Bool {
   let identity = "test.claim.action_use_admission_witness.census_fleet_converge_uses_are_modeled_and_executed_exactly"
   let label = "//test/claim/action_use_admission_witness:census_fleet_converge_uses_are_modeled_and_executed_exactly"
-  let subject = Filesystem.Read(path: concat(git.Inspect.Toplevel().path, "/.github/workflows/fleet-converge.yml"))
+  let subject = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(extdeps.git.inspect.git.Inspect.Toplevel().path, "/.github/workflows/fleet-converge.yml"))
   let allowance = if !subject.success { "unread" } else {
-    match corpus_census_eval_step_allowance(identity: identity, subject_content: subject.content) {
-      CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } => to_string(value: eval_step_count_value(s: budget_steps))
-      CensusAllowanceRefused { identity: _, reason: _ } => "refused"
+    match v2.workflow.required_floor.corpus_census_eval_step_allowance(identity: identity, subject_content: subject.content) {
+      v2.workflow.required_floor.CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } => to_string(value: std.measure.eval_step_count_value(s: budget_steps))
+      v2.workflow.required_floor.CensusAllowanceRefused { identity: _, reason: _ } => "refused"
     }
   }
   match w_gunbc(labels: [label]) {
-    Absent => false
-    Present { value: stdout } => {
+    std.optional.Absent => false
+    std.optional.Present { value: stdout } => {
       let words = w_module_words(o: w_decided(entry: "dag/test/claim/action_use_admission_witness.dag", functions: ["census_fleet_converge_uses_are_modeled_and_executed_exactly"], labels: [label], stdout: stdout), labels: [label])
       allowance != "unread" && allowance != "refused" && allowance != w_budget(identity: identity)
         && (words == join(["succeeded", join(["admits", allowance, "within", "held"], " ")], ", ")

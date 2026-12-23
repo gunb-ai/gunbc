@@ -1,45 +1,26 @@
 module test.claim.live_deploy.attempt_drain_helper_verify_witness
 
-import std.types { Bool, String, Int, List }
-import std.algebra { Cons, Empty, string_contains }
-import std.optional { Optional, Present, Absent }
-import gunbc.live_deploy.intent { DeploymentIntent }
-import gunbc.live_deploy.apply_legs {
-  DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused,
-  ApplyLegRootHelperSnapshot, HelperSnapshotVerify,
-  AttemptHelperClosure, attempt_helper_snapshot_closure,
-  deploy_apply_attempt_drain_plan, deploy_apply_leg_step,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1, srv1_lab_desired_deployment, selected_deployment_spec }
-import gunbc.live_deploy.spec { DeploymentSpec }
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionBoundAtEmission, RevisionNotInstalled, helper_locus_dir, release_locus_tree_subdirs }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_locus, attempt_system_unit_launcher_helpers_root }
-import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown, srv1_dashboard_lab_id }
-import gunbc.host.host_effect_realize { dark_helper_verify_legs, DarkLeg, DarkLegArgv, DarkLegExpectEmpty, DarkLegStdin, DarkStepHelperVerify }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
 
-fn lab_spec() -> DeploymentSpec {
-  selected_deployment_spec(row: srv1_lab_desired_deployment())
+fn lab_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
 }
 
-fn revision() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: deploy_witness_release_revision }
+fn revision() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }
 }
 
-fn drain_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
-  match deploy_apply_attempt_drain_plan(spec: spec, revision: revision()) {
-    ApplyPlanReady { legs: legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+fn drain_legs(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  match gunbc.live_deploy.apply_legs.deploy_apply_attempt_drain_plan(spec: spec, revision: revision()) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
 }
 
-fn step_index_from(legs: List<DeployApplyLeg>, step: String, i: Int) -> Int {
+fn step_index_from(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String, i: Int) -> Int {
   match legs {
-    Empty => -1
-    Cons { head: head, tail: rest } =>
-      if deploy_apply_leg_step(leg: head) == step {
+    std.algebra.Empty => -1
+    std.algebra.Cons { head: head, tail: rest } =>
+      if gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: head) == step {
         i
       } else {
         step_index_from(legs: rest, step: step, i: i + 1)
@@ -47,7 +28,7 @@ fn step_index_from(legs: List<DeployApplyLeg>, step: String, i: Int) -> Int {
   }
 }
 
-fn step_index(legs: List<DeployApplyLeg>, step: String) -> Int {
+fn step_index(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, step: String) -> Int {
   step_index_from(legs: legs, step: step, i: 0)
 }
 
@@ -61,7 +42,7 @@ test fn the_lab_drain_plan_verifies_the_helper_snapshot_before_enabling_anything
 }
 
 test fn the_stage_drain_plan_verifies_the_helper_snapshot_before_enabling_anything() -> Bool {
-  let legs = drain_legs(spec: deployment_spec_srv1())
+  let legs = drain_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   let reload = step_index(legs: legs, step: "attempt-unit-drain-reload")
   let verify = step_index(legs: legs, step: "attempt-unit-helper-snapshot-verify")
   let enable = step_index(legs: legs, step: "attempt-unit-drain-enable")
@@ -70,14 +51,14 @@ test fn the_stage_drain_plan_verifies_the_helper_snapshot_before_enabling_anythi
 
 test fn the_lab_verify_leg_is_the_verify_arm_on_the_lab_locus_at_the_acts_revision() -> Bool {
   any_leg(legs: drain_legs(spec: lab_spec()), check: leg => match leg {
-    ApplyLegRootHelperSnapshot { locus: locus, spine: _, revision: rev, action: action } =>
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: locus, spine: _, revision: rev, action: action } =>
       match action {
-        HelperSnapshotVerify =>
-          string_contains(s: locus.base, pattern: "srv1-lab")
-            && string_contains(s: locus.base, pattern: attempt_system_unit_launcher_helpers_root)
+        gunbc.live_deploy.apply_legs.HelperSnapshotVerify =>
+          std.algebra.string_contains(s: locus.base, pattern: "srv1-lab")
+            && std.algebra.string_contains(s: locus.base, pattern: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_helpers_root)
             && match rev {
-              RevisionBoundAtEmission { revision: r } => r as String == deploy_witness_release_revision as String
-              RevisionNotInstalled => false
+              gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: r } => r as String == test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String
+              gunbc.live_deploy.release_locus.RevisionNotInstalled => false
             }
         _ => false
       }
@@ -85,57 +66,57 @@ test fn the_lab_verify_leg_is_the_verify_arm_on_the_lab_locus_at_the_acts_revisi
   })
 }
 
-fn any_leg(legs: List<DeployApplyLeg>, check: fn(DeployApplyLeg) -> Bool) -> Bool {
+fn any_leg(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, check: fn(gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool) -> Bool {
   match legs {
-    Empty => false
-    Cons { head: head, tail: rest } => check(head) || any_leg(legs: rest, check: check)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: head, tail: rest } => check(head) || any_leg(legs: rest, check: check)
   }
 }
 
 test fn an_unknown_instance_resolves_to_no_closure() -> Bool {
-  match attempt_helper_snapshot_closure(
-    intent: DeploymentIntent { instance_id: "no-such-instance", revision: revision() },
+  match gunbc.live_deploy.apply_legs.attempt_helper_snapshot_closure(
+    intent: (gunbc.live_deploy.intent.DeploymentIntent { instance_id: "no-such-instance", revision: revision() }),
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn the_verify_legs_test_the_declared_members_at_the_named_path() -> Bool {
-  match dashboard_instance_for_id(instance_id: srv1_dashboard_lab_id as String) {
-    DashboardInstanceForId { instance: instance } =>
-      let locus = attempt_system_unit_launcher_locus(instance: instance)
-      let dir = helper_locus_dir(locus: locus, revision: revision())
-      let legs = dark_helper_verify_legs(locus: locus, dir: dir)
-      member_test(legs: legs, predicate: words => matches_words(words: words, expected: ["test", "-x", join([dir, "/", gunbc_release_bin_name], "")]))
-        && fold(release_locus_tree_subdirs, init: true, f: (acc, sub) => acc
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: instance } =>
+      let locus = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance)
+      let dir = gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: revision())
+      let legs = gunbc.host.host_effect_realize.dark_helper_verify_legs(locus: locus, dir: dir)
+      member_test(legs: legs, predicate: words => matches_words(words: words, expected: ["test", "-x", join([dir, "/", gunbc.ci.ci_release_bins.gunbc_release_bin_name], "")]))
+        && fold(gunbc.live_deploy.release_locus.release_locus_tree_subdirs, init: true, f: (acc, sub) => acc
           && member_test(legs: legs, predicate: words => matches_words(words: words, expected: ["test", "-d", join([dir, "/", sub], "")])))
-    DashboardInstanceIdUnknown { instance_id: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => false
   }
 }
 
-fn member_test(legs: List<DarkLeg>, predicate: fn(List<String>) -> Bool) -> Bool {
+fn member_test(legs: std.types.List<gunbc.host.host_effect_realize.DarkLeg>, predicate: fn(std.types.List<String>) -> Bool) -> Bool {
   match legs {
-    Empty => false
-    Cons { head: head, tail: rest } => match head {
-      DarkLegArgv { step: step, command: command } =>
-        if step == DarkStepHelperVerify {
-          predicate(argv_words(command: command)) || member_test(legs: rest, predicate: predicate)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: head, tail: rest } => match head {
+      gunbc.host.host_effect_realize.DarkLegArgv { step: step, command: command } =>
+        if step == gunbc.host.host_effect_realize.DarkStepHelperVerify {
+          predicate(extdeps.exec.command.argv_words(command: command)) || member_test(legs: rest, predicate: predicate)
         } else {
           member_test(legs: rest, predicate: predicate)
         }
-      DarkLegExpectEmpty { step: _, command: _ } => member_test(legs: rest, predicate: predicate)
-      DarkLegStdin { step: _, command: _, payload: _ } => member_test(legs: rest, predicate: predicate)
+      gunbc.host.host_effect_realize.DarkLegExpectEmpty { step: _, command: _ } => member_test(legs: rest, predicate: predicate)
+      gunbc.host.host_effect_realize.DarkLegStdin { step: _, command: _, payload: _ } => member_test(legs: rest, predicate: predicate)
     }
   }
 }
 
-fn matches_words(words: List<String>, expected: List<String>) -> Bool {
+fn matches_words(words: std.types.List<String>, expected: std.types.List<String>) -> Bool {
   match expected {
-    Empty => true
-    Cons { head: want, tail: rest_expected } => match words {
-      Empty => false
-      Cons { head: got, tail: rest_words } => got == want && matches_words(words: rest_words, expected: rest_expected)
+    std.algebra.Empty => true
+    std.algebra.Cons { head: want, tail: rest_expected } => match words {
+      std.algebra.Empty => false
+      std.algebra.Cons { head: got, tail: rest_words } => got == want && matches_words(words: rest_words, expected: rest_expected)
     }
   }
 }
@@ -148,5 +129,42 @@ test fn the_verify_step_name_is_distinct_from_install_and_retire() -> Bool {
   let v = step_index(legs: legs, step: verify_name)
   let r = step_index(legs: legs, step: retire_name)
   v >= 0 && r >= 0 && v < r
-    && !any_leg(legs: legs, check: leg => deploy_apply_leg_step(leg: leg) == install_name)
+    && !any_leg(legs: legs, check: leg => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg) == install_name)
+}
+
+test fn the_lab_helper_retains_snapshots_while_any_worker_or_drain_might_be_reading() -> Bool {
+  let inspect = extdeps.exec.command.argv_words(command: gunbc.host.host_effect_realize.worker_helper_users_command())
+  let readers = [
+    "gunbc-attempt-node-key.service loaded active running",
+    "gunbc-srv1-lab-codex-feedback-v0-attempt-unit-drain.service loaded activating start",
+    "unrecognized",
+  ]
+  any(inspect, w => w == "gunbc-attempt-*.service") &&
+    any(inspect, w => w == "gunbc-srv1-lab-codex-feedback-v0-attempt-unit-drain.service") &&
+    all(readers, row => gunbc.host.host_effect_realize.worker_helper_retention_of(users: gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: gunbc.host.host_effect_realize.ShellExecObserved { success: true, exit_code: 0, stdout: row, stderr: "" },
+    }) == gunbc.host.host_effect_realize.WorkerHelperRetained) &&
+    gunbc.host.host_effect_realize.worker_helper_retention_of(users: gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: "listing unavailable" }) == gunbc.host.host_effect_realize.WorkerHelperRetained &&
+    gunbc.host.host_effect_realize.worker_helper_retention_of(users: gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: gunbc.host.host_effect_realize.ShellExecObserved { success: false, exit_code: 1, stdout: "", stderr: "denied" },
+    }) == gunbc.host.host_effect_realize.WorkerHelperRetained &&
+    gunbc.host.host_effect_realize.worker_helper_retention_of(users: gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: gunbc.host.host_effect_realize.ShellExecObserved { success: true, exit_code: 0, stdout: "", stderr: "" },
+    }) == gunbc.host.host_effect_realize.WorkerHelperReclaimable
+}
+
+test fn retention_allows_only_a_new_directory_and_omits_snapshot_cleanup() -> Bool {
+  let locus = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
+  let target = gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: revision())
+  let words = extdeps.exec.command.argv_words(command: gunbc.host.host_effect_realize.dark_helper_prepare_command(directory: target, retention: gunbc.host.host_effect_realize.WorkerHelperRetained))
+  any(words, w => w == "mkdir") && any(words, w => w == target) &&
+    !any(words, w => w == "-p" || w == "rm") &&
+    (match gunbc.host.host_effect_realize.dark_helper_retire_command(locus: locus, revision: revision(), retention: gunbc.host.host_effect_realize.WorkerHelperRetained) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }) &&
+    match gunbc.host.host_effect_realize.dark_helper_retire_command(locus: locus, revision: revision(), retention: gunbc.host.host_effect_realize.WorkerHelperReclaimable) {
+      std.optional.Absent => false
+      std.optional.Present { value: command } => any(extdeps.exec.command.argv_words(command: command), w => w == (test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String))
+    }
 }
