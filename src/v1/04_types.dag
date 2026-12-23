@@ -1341,12 +1341,19 @@ fn applied_head_identity_agrees(left: v1.std.core.Node, right: v1.std.core.Node,
     Absent => Absent
   }
   match both_stamped {
-    Present { value: stamped_agree } => stamped_agree
+    Present { value: stamped_agree } =>
+      if stamped_agree { true }
+      else {
+        match text {
+          TextJudgedIn { env: e } => v1.compiler.infer_env.kernel_settled_agree(left: left, right: right, source_indices: source_indices, env: e)
+          TextNotAsked { reason: _ } => false
+        }
+      }
     Absent =>
       match text {
         TextJudgedIn { env: e } =>
           match v1.compiler.infer_env.settled_type(n: left, source_indices: source_indices, env: e, fuel: 16) {
-            Absent => false
+            Absent => v1.compiler.infer_env.kernel_settled_agree(left: left, right: right, source_indices: source_indices, env: e)
             Present { value: ls } =>
               match v1.compiler.infer_env.settled_type(n: right, source_indices: source_indices, env: e, fuel: 16) {
                 Absent => false

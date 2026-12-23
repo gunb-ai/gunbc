@@ -2278,15 +2278,17 @@ fn match_arm_types_are_disjoint_coproducts(unified_arm_type: v1.std.core.Node, a
 }
 
 fn match_arm_types_are_proven_disjoint(unified_arm_type: v1.std.core.Node, arm_type: v1.std.core.Node, scope: InferScope) -> Bool {
+  let unified_settled = settled_kernel_side_reference(n: unified_arm_type, type_env: scope.type_env, source_indices: scope.type_env.source_indices)
+  let arm_settled = settled_kernel_side_reference(n: arm_type, type_env: scope.type_env, source_indices: scope.type_env.source_indices)
   if match_arm_types_are_disjoint_coproducts(
-      unified_arm_type: unified_arm_type, arm_type: arm_type, scope: scope) {
+      unified_arm_type: unified_settled, arm_type: arm_settled, scope: scope) {
     true
   } else {
     let source_indices = scope.type_env.source_indices
-    conformance_ground_type(n: unified_arm_type, source_indices: source_indices)
-      && conformance_ground_type(n: arm_type, source_indices: source_indices)
+    conformance_ground_type(n: unified_settled, source_indices: source_indices)
+      && conformance_ground_type(n: arm_settled, source_indices: source_indices)
       && v1.compiler.infer_types.node_type_compatible(
-        left: unified_arm_type, right: arm_type, source_indices: source_indices, text: v1.compiler.infer_types.TextJudgedIn { env: scope.type_env }) == false
+        left: unified_settled, right: arm_settled, source_indices: source_indices, text: v1.compiler.infer_types.TextJudgedIn { env: scope.type_env }) == false
   }
 }
 
@@ -2513,9 +2515,31 @@ fn infer_list_literal_element(element: v1.std.core.Node, expected: v1.std.core.N
   }
 }
 
+fn settled_kernel_side_reference(n: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  match n.connective {
+    v1.std.core.NoConnective =>
+      if n.return_cardinality != v1.std.core.Required || (n.children |> count) != 0 {
+        n
+      } else {
+        let spelled = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+        if std.types.is_kernel_type(name: spelled) {
+          n
+        } else {
+          match v1.compiler.infer_env.kernel_settled_name(n: n, source_indices: source_indices, env: type_env, fuel: 16) {
+            Absent => n
+            Present { value: kernel } => v1.compiler.infer_types.nominal_type_ref(name: kernel)
+          }
+        }
+      }
+    _ => n
+  }
+}
+
 fn kernel_value_declared_type_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   kernel_value_declared_type_mismatch_bounded(
-    formal: formal, actual: actual, type_env: type_env, source_indices: source_indices,
+    formal: settled_kernel_side_reference(n: formal, type_env: type_env, source_indices: source_indices),
+    actual: settled_kernel_side_reference(n: actual, type_env: type_env, source_indices: source_indices),
+    type_env: type_env, source_indices: source_indices,
     formal_name_override: "", depth: 0)
 }
 
