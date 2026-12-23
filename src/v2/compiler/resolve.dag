@@ -2625,40 +2625,40 @@ fn resolve_pattern_construct_deferred_tag(ctx: ResolveContext, pat: v2.std.node.
   match defer_unbound {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: pending_site } =>
-      match reference.kind {
-        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: authored } } =>
-          if std.algebra.length(xs: reference.children) != 0 {
-            std.optional.optional_absent()
-          } else {
-            match resolve_construct_tag_walk(ctx: ctx, reference: reference) {
-              ResolveWalkRefused { first: first_diag, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
-                if first_diag.head.reason == ^resolve_reason_unbound_symbol {
-                  std.optional.optional_present(
-                    value: resolve_construct_walk_with_tag(
-                      n: pat,
-                      tag: ResolveWalkAccepted {
-                        value: v2.std.node.pending_owner_reference_node(site: pending_site, authored: authored, occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-                        diagnostics: v2.std.diagnostic.None,
-                        bindings: [],
-                        dependencies: []
-                      },
-                      field: fn(e, _) {
-                        resolve_pattern_node_walk(
-                          ctx: ctx,
-                          pat: e.target,
-                          defer_unbound: nested_owner_site(defer_unbound: defer_unbound)
-                        )
-                      }
+      match v2.std.qualified_name.qualified_name_from_node(root: reference) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: path, diagnostics: _ } =>
+          match path {
+            std.algebra.Cons { head: authored, tail: std.algebra.Empty } =>
+              match resolve_construct_tag_walk(ctx: ctx, reference: reference) {
+                ResolveWalkRefused { first: first_diag, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
+                  if first_diag.head.reason == ^resolve_reason_unbound_symbol {
+                    std.optional.optional_present(
+                      value: resolve_construct_walk_with_tag(
+                        n: pat,
+                        tag: ResolveWalkAccepted {
+                          value: v2.std.node.pending_owner_reference_node(site: pending_site, authored: authored, occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+                          diagnostics: v2.std.diagnostic.None,
+                          bindings: [],
+                          dependencies: []
+                        },
+                        field: fn(e, _) {
+                          resolve_pattern_node_walk(
+                            ctx: ctx,
+                            pat: e.target,
+                            defer_unbound: nested_owner_site(defer_unbound: defer_unbound)
+                          )
+                        }
+                      )
                     )
-                  )
-                } else {
-                  std.optional.optional_absent()
-                }
-              ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => std.optional.optional_absent()
-            }
+                  } else {
+                    std.optional.optional_absent()
+                  }
+                ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => std.optional.optional_absent()
+              }
+            std.algebra.Empty => std.optional.optional_absent()
+            std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => std.optional.optional_absent()
           }
-        v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
-        v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
       }
   }
 }
