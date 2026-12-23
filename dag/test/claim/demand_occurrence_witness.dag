@@ -160,3 +160,45 @@ test fn an_unused_value_needs_proof_and_an_effect_is_its_own_use() -> Bool {
     && (uses(os: [with_purity(o: unused, purity: std.demand_occurrence.EffectProved)]) == "")
     && (uses(os: [unknown_use]) == "u undecided: passed to a helper")
 }
+
+data loop_body: std.demand_occurrence.ActivationStep = std.demand_occurrence.EntersRepeatedBody { body: "xs" }
+
+test fn a_repeat_needs_both_calls_proved_pure() -> Bool {
+  let a = used_call(site: "a", key: "score(xs)", activation: [])
+  let b = used_call(site: "b", key: "score(xs)", activation: [])
+  let unknown = std.demand_occurrence.PurityUndetermined { cause: "unresolved callback" }
+  let not_proved = "b undecided: an equal earlier call is not proved pure"
+  (repeats(os: [with_purity(o: a, purity: unknown), b]) == not_proved)
+    && (repeats(os: [with_purity(o: a, purity: std.demand_occurrence.EffectProved), b]) == not_proved)
+    && (repeats(os: [a, with_purity(o: b, purity: unknown)]) == "b undecided: unresolved callback")
+    && (repeats(os: [with_purity(o: a, purity: unknown), b, used_call(site: "c", key: "score(xs)", activation: [])]) == join([not_proved, "; score(xs) b=c"], ""))
+}
+
+test fn a_same_region_repeat_is_not_hidden_by_a_conditional_one() -> Bool {
+  repeats(os: [
+    used_call(site: "a", key: "f(x)", activation: []),
+    used_call(site: "b", key: "f(x)", activation: [present_arm]),
+    used_call(site: "c", key: "f(x)", activation: [present_arm]),
+  ]) == "f(x) a~b; f(x) b=c"
+}
+
+test fn a_use_only_inside_a_loop_is_undecided() -> Bool {
+  let may_not_run = "v undecided: every use is on a path or in a repeated body that may not run"
+  (uses(os: [call(site: "v", key: "f(x)", activation: [], uses: [[loop_body]])]) == may_not_run)
+    && (uses(os: [call(site: "v", key: "f(x)", activation: [], uses: [[loop_body, present_arm]])]) == may_not_run)
+    && (uses(os: [call(site: "v", key: "f(x)", activation: [], uses: [[loop_body], []])]) == "")
+    && (uses(os: [call(site: "v", key: "f(x)", activation: [], uses: [[present_arm, loop_body], [absent_arm]])]) == may_not_run)
+    && (uses(os: [call(site: "v", key: "f(x)", activation: [], uses: [[present_arm, loop_body]])]) == "v unused on some paths")
+}
+
+test fn uses_under_two_separate_choices_are_undecided() -> Bool {
+  uses(os: [call(site: "v", key: "f(x)", activation: [], uses: [[present_arm], [arm(choice: "other", taken: "absent", others: ["present"])]])])
+    == "v undecided: every use is on a path or in a repeated body that may not run"
+}
+
+test fn calls_in_one_loop_body_repeat_and_calls_across_it_do_not_prove_it() -> Bool {
+  (repeats(os: [used_call(site: "a", key: "f(x)", activation: [loop_body]), used_call(site: "b", key: "f(x)", activation: [loop_body])]) == "f(x) a=b")
+    && (repeats(os: [used_call(site: "a", key: "f(x)", activation: []), used_call(site: "b", key: "f(x)", activation: [loop_body])]) == "f(x) a~b")
+    && (repeats(os: [used_call(site: "a", key: "f(x)", activation: [loop_body]), used_call(site: "b", key: "f(x)", activation: [])])
+      == "b undecided: an equal earlier call runs on some of the paths that reach this one")
+}
