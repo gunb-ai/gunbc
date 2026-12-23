@@ -518,8 +518,16 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
       dashboard_restore_previous_after_refused_install(
         instance: instance,
         build: build,
-        held: NoReceiptAtDestination,
-        binary: NoBinaryAtInstall,
+        held: if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build) as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
+          ReceiptMovedAside { slot: gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build), displaced_slot_entry: NoSlotEntry }
+        } else {
+          NoReceiptAtDestination
+        },
+        binary: if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: build.install_path as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
+          BinaryMovedAside { previous: gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build) }
+        } else {
+          NoBinaryAtInstall
+        },
         published: NothingWrittenAtLocus,
         refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: concat("the current sibling receipt could not be kept in its slot — no replacement is installed (fail-closed); ", detail) },
       )
