@@ -3,20 +3,9 @@
 
 use self::Stage0EmittedEdgeAdmission::*;
 use self::Stage0EmittedModuleOwner::*;
-use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::{
-    DeclaredImport, InlinePathReference, ReexportFacade, RuntimePrelude, SemanticSourceReference,
-    ServiceRuntimeSurface,
-};
-use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
-    EmittedCrateRootTarget, EmittedModuleTarget,
-};
-pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
+use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::*;
+pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance};
 pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
-pub use crate::gunbc_stage0_stage0_host_shell_modules::stage0_host_shell_modules;
-pub use crate::gunbc_stage0_stage0_partition_package_graph::{
-    partition_package_dependency_names_over, stage0_partition_row_is_module_bearing_package,
-};
-pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -26,7 +15,9 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stage0EmittedTreePackages {
-    pub rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    pub rows: Rc<
+        Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>,
+    >,
     pub host_shell_package_name: String,
     pub host_shell_dependencies: Rc<Vec<String>>,
 }
@@ -57,14 +48,14 @@ pub struct Stage0EmittedEdgeCrossing {
     pub to_module: String,
     pub from_package: String,
     pub to_package: String,
-    pub provenance: EmittedEdgeProvenance,
+    pub provenance: crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stage0EmittedEdgeUncovered {
     pub module: String,
     pub edge_from: String,
-    pub provenance: EmittedEdgeProvenance,
+    pub provenance: crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
