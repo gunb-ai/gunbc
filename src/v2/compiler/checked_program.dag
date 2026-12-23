@@ -170,7 +170,7 @@ fn grounded_program_gap_check(node: v2.std.node.Node, state: GroundingGapState, 
     std.optional.Absent =>
       let seen_now = std.algebra.map_insert(m: state.seen, key: digest, value: node)
       match facts.lookup(node) {
-        std.optional.Absent => grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_facts_absent, n: node)
+        std.optional.Absent => GroundingGapState { seen: seen_now, gap: state.gap }
         std.optional.Present { value: f } =>
           match f.grounding {
             v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => GroundingGapState { seen: seen_now, gap: state.gap }
