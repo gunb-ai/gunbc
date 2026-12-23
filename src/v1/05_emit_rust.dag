@@ -16112,15 +16112,15 @@ fn emit_dry_run_branch_from_props(op_name: String, inferred: v1.std.core.Node, m
             let prelude = match wire_opt {
               Present { value: tn } =>
                 if is_json_wire_declaration_type(t: tn, source_indices: source_indices) {
-                  concat("let json_body: serde_json::Value = serde_json::from_str(r#\"", mock_json, "\"#)?;\n")
+                  concat("let json_body: serde_json::Value = serde_json::from_str(", v1.compiler.emit.emit_string_literal(s: mock_json, suffix: ""), ")?;\n")
                 } else {
                   let wire_ty = match tn.inferred {
                     Present { value: v1.std.core.Resolved { node: rt } } => rt
                     _ => tn
                   }
-                  concat("let __rest_wire: ", render_rust_type(n: wire_ty, shared_types: shared_types, source_indices: source_indices, emit_info: v1.compiler.infer_emit_info.empty_emit_graph_info()), " = serde_json::from_str(r#\"", mock_json, "\"#)?;\n")
+                  concat("let __rest_wire: ", render_rust_type(n: wire_ty, shared_types: shared_types, source_indices: source_indices, emit_info: v1.compiler.infer_emit_info.empty_emit_graph_info()), " = serde_json::from_str(", v1.compiler.emit.emit_string_literal(s: mock_json, suffix: ""), ")?;\n")
                 }
-              Absent => concat("let json_body: serde_json::Value = serde_json::from_str(r#\"", mock_json, "\"#)?;\n")
+              Absent => concat("let json_body: serde_json::Value = serde_json::from_str(", v1.compiler.emit.emit_string_literal(s: mock_json, suffix: ""), ")?;\n")
             }
             let extract_lines = children |> map(ch =>
               let ch_name = v1.std.core.authored_name_at(source_indices: source_indices, node: ch)
@@ -16153,7 +16153,7 @@ fn emit_dry_run_branch_from_props(op_name: String, inferred: v1.std.core.Node, m
           }
         } else {
           concat(log_line, "\n",
-            "let mock_value: serde_json::Value = serde_json::from_str(r#\"", mock_json, "\"#)?;\n",
+            "let mock_value: serde_json::Value = serde_json::from_str(", v1.compiler.emit.emit_string_literal(s: mock_json, suffix: ""), ")?;\n",
             "Ok(serde_json::from_value(mock_value)?)")
         }
         }
