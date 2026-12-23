@@ -1,0 +1,57 @@
+module test.claim.v1_one_type_checker_bare_name_two_routes
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn kind_fixture(kind_arg: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "fx/bare/entry.dag",
+        content: "module fx.bare.entry\n\nfn probe(s: std.effects.EffectShape<" + kind_arg + ">) -> Int { 1 }\n"
+      )
+    ],
+    entry: "fx/bare/entry.dag"
+  )
+}
+
+fn read_fixture(read_name: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "fx/bare/entry.dag",
+        content: "module fx.bare.entry\n\nfn probe() -> Int {\n  let value = " + read_name + "\n  1\n}\n"
+      )
+    ],
+    entry: "fx/bare/entry.dag"
+  )
+}
+
+fn bare_refusal_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+      classes: ["UnresolvedType"],
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_either()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn kind_position_bare_key_source_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  bare_refusal_row(kind_fixture(kind_arg: "KeySource"))
+}
+
+test fn kind_position_full_path_key_source_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(kind_fixture(kind_arg: "std.effects.KeySource"))
+}
+
+test fn collector_read_bare_key_source_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  bare_refusal_row(read_fixture(read_name: "KeySource"))
+}
+
+test fn collector_read_full_path_key_source_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(read_fixture(read_name: "std.effects.KeySource"))
+}
