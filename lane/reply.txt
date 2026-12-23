@@ -1,0 +1,22 @@
+Found and fixed one, in my own leg script.
+
+Script: bold-dove-139-lane/t3_claim.sh. The line was the case statement right after the dispatch:
+  case "$rc" in 124) echo "UNKNOWN: no answer inside 4200 s. STOP..." ;;
+i.e. UNKNOWN was decided from rc alone, and the receipt's result.answer was only read afterwards. That is the same
+shape as the sweep's bug: with the client silent while the host works, an attempt can be cut off at the cap and
+still have the host's answer in the receipt, and this filed it as UNKNOWN with no answer. The earlier version
+(kept as t3_claim.sh.pre-2127Z) had the worse ordering eager-wren-249 hit: it tested the banner
+"user_work_scope: observed-bound arm did not admit (chain-unbounded)" plus ServeReady/exit 6 FIRST and used that to
+decide a local leg, before consulting any verdict.
+
+Fix: classification moved out into t3_classify.py, called by t3_claim.sh after the dispatch. Order is now: receipt
+result.answer -> stdout verdict rows -> only a run with NEITHER is UNKNOWN. The banner and ServeReady are printed as
+seen/not-seen and explicitly ignored for classification; rc is consulted only inside the UNKNOWN branch.
+
+Tested on five fixtures in my lane (all pass): banner AND an answer at rc=124 -> ANSWERED (exit 0); banner with no
+answer anywhere -> UNKNOWN (exit 1); answer containing work-failed -> ANSWERED-WORK-FAILED (a host ran it); no
+receipt but verdict rows on stdout -> ANSWERED-FROM-STDOUT; banner plus noise only -> UNKNOWN (exit 1).
+
+No leg was misfiled by this: no dispatch of mine has ever completed (no .gunbc-remote-receipts/ under either
+checkout, no t3_verdict*.txt), so //test/claim/provider_expansion_single_acquisition_witness:all is simply still
+OWED, to be served remotely at the merged head. No label, no sha to correct.

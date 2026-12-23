@@ -1,0 +1,145 @@
+module test.claim.provider_expansion_single_acquisition_witness
+
+  std.generated_provider.AcquisitionComplete, std.generated_provider.AcquisitionMadeNoProgress, std.generated_provider.AcquireModules, std.generated_provider.GeneratedProviderDemand,
+  std.generated_provider.GeneratedProviderSite, std.generated_provider.GeneratedProviderUnavailableCause,
+  std.generated_provider.GeneratedConversionRoute, std.generated_provider.ModuleInClosure, std.generated_provider.ObservedProviderDemand, std.generated_provider.ProviderAcquisitionStep,
+  std.generated_provider.ProviderAcquisitionRefused, std.generated_provider.ProviderModuleAvailable,
+  std.generated_provider.generated_provider_demand, std.generated_provider.group_provider_demands, std.generated_provider.observe_provider_demand,
+  std.generated_provider.provider_acquisition_step
+}
+
+data provider_source: std.types.String = "fixture.dag"
+
+data coercion_module: std.types.NonEmptyStr = "std.coercion"
+data algebra_module: std.types.NonEmptyStr = "std.algebra"
+
+data unfold_name: std.types.NonEmptyStr = "unicode_scalar_unfold"
+data fold_name: std.types.NonEmptyStr = "unicode_scalar_fold"
+
+fn site(start: std.types.Int) -> std.generated_provider.GeneratedProviderSite {
+  std.generated_provider.GeneratedProviderSite {
+    cause: std.generated_provider.GeneratedConversionRoute,
+    at: std.types.SourceSpan { file: provider_source, start: start, end: start + 1 },
+    occurrence: std.optional.Absent
+  }
+}
+
+fn in_coercion(decl: std.types.String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: decl) }
+
+fn in_algebra(decl: std.types.String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: decl) }
+
+fn available(declaration: std.decl_ref.DeclarationRef, at: std.types.Int) -> std.generated_provider.ObservedProviderDemand {
+  std.generated_provider.ObservedProviderDemand {
+    demand: std.generated_provider.generated_provider_demand(declaration: declaration, site: site(start: at)),
+    observation: std.generated_provider.ProviderModuleAvailable
+  }
+}
+
+fn satisfied_by(demand: std.generated_provider.GeneratedProviderDemand, declarations: std.types.List<std.types.NonEmptyStr>) -> std.generated_provider.ObservedProviderDemand {
+  std.generated_provider.observe_provider_demand(demand: demand, fact: std.generated_provider.ModuleInClosure { declarations: declarations, refused: [] })
+}
+
+fn acquired(step: std.generated_provider.ProviderAcquisitionStep) -> std.types.List<std.types.NonEmptyStr> {
+  match step {
+    std.generated_provider.AcquireModules { modules: ms } => [ms.head] |> concat(ms.tail)
+    std.generated_provider.AcquisitionComplete => []
+    std.generated_provider.ProviderAcquisitionRefused { refusals: _ } => []
+  }
+}
+
+fn times_acquired(step: std.generated_provider.ProviderAcquisitionStep, module: std.types.NonEmptyStr) -> std.types.Int {
+  count(filter(acquired(step: step), m => m == module))
+}
+
+fn is_complete(step: std.generated_provider.ProviderAcquisitionStep) -> std.types.Bool {
+  match step {
+    std.generated_provider.AcquisitionComplete => true
+    std.generated_provider.AcquireModules { modules: _ } => false
+    std.generated_provider.ProviderAcquisitionRefused { refusals: _ } => false
+  }
+}
+
+fn refuses_with(step: std.generated_provider.ProviderAcquisitionStep, cause: std.generated_provider.GeneratedProviderUnavailableCause) -> std.types.Bool {
+  match step {
+    std.generated_provider.ProviderAcquisitionRefused { refusals: rs } => rs.head.cause == cause
+    std.generated_provider.AcquisitionComplete => false
+    std.generated_provider.AcquireModules { modules: _ } => false
+  }
+}
+
+fn site_count(demand: std.generated_provider.GeneratedProviderDemand) -> std.types.Int {
+  1 + (demand.sites.tail |> count)
+}
+
+fn total_sites(groups: std.types.List<std.generated_provider.GeneratedProviderDemand>) -> std.types.Int {
+  fold(groups, init: 0, f: fn(acc, group) { acc + site_count(demand: group) })
+}
+
+test fn five_demands_over_two_files_acquire_each_file_once() -> std.types.Bool {
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+    available(declaration: in_coercion(decl: "unicode_scalar_unfold"), at: 1),
+    available(declaration: in_coercion(decl: "unicode_scalar_fold"), at: 2),
+    available(declaration: in_coercion(decl: "unicode_scalar_trim"), at: 3),
+    available(declaration: in_algebra(decl: "Cons"), at: 4),
+    available(declaration: in_algebra(decl: "Nil"), at: 5)
+  ], closure_modules: [])
+  acquired(step: step) == [coercion_module, algebra_module]
+    && count(acquired(step: step)) == 2
+    && times_acquired(step: step, module: coercion_module) == 1
+    && times_acquired(step: step, module: algebra_module) == 1
+}
+
+test fn three_sites_of_one_declaration_acquire_the_file_once_and_keep_their_sites() -> std.types.Bool {
+  let first = std.generated_provider.generated_provider_demand(declaration: in_coercion(decl: "unicode_scalar_unfold"), site: site(start: 1))
+  let second = std.generated_provider.generated_provider_demand(declaration: in_coercion(decl: "unicode_scalar_unfold"), site: site(start: 2))
+  let third = std.generated_provider.generated_provider_demand(declaration: in_coercion(decl: "unicode_scalar_unfold"), site: site(start: 3))
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+    std.generated_provider.ObservedProviderDemand { demand: first, observation: std.generated_provider.ProviderModuleAvailable },
+    std.generated_provider.ObservedProviderDemand { demand: second, observation: std.generated_provider.ProviderModuleAvailable },
+    std.generated_provider.ObservedProviderDemand { demand: third, observation: std.generated_provider.ProviderModuleAvailable }
+  ], closure_modules: [])
+  let grouped = std.generated_provider.group_provider_demands(demands: [first, second, third])
+  acquired(step: step) == [coercion_module]
+    && times_acquired(step: step, module: coercion_module) == 1
+    && count(grouped) == 1
+    && total_sites(groups: grouped) == 3
+}
+
+test fn bytes_already_in_the_closure_are_never_acquired_again() -> std.types.Bool {
+  let coercion_demand = std.generated_provider.generated_provider_demand(declaration: in_coercion(decl: "unicode_scalar_unfold"), site: site(start: 1))
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+    std.generated_provider.ObservedProviderDemand { demand: coercion_demand, observation: std.generated_provider.ProviderModuleAvailable },
+    available(declaration: in_algebra(decl: "Cons"), at: 2)
+  ], closure_modules: [coercion_module])
+  refuses_with(step: step, cause: std.generated_provider.AcquisitionMadeNoProgress)
+    && times_acquired(step: step, module: coercion_module) == 0
+}
+
+test fn one_acquisition_of_a_file_serves_every_demand_on_it_and_the_step_then_completes() -> std.types.Bool {
+  let first = std.generated_provider.generated_provider_demand(declaration: in_coercion(decl: "unicode_scalar_unfold"), site: site(start: 1))
+  let second = std.generated_provider.generated_provider_demand(declaration: in_coercion(decl: "unicode_scalar_fold"), site: site(start: 2))
+  let needed = [unfold_name, fold_name]
+  let grown = std.generated_provider.provider_acquisition_step(observed: [
+    satisfied_by(demand: first, declarations: needed),
+    satisfied_by(demand: second, declarations: needed),
+    available(declaration: in_algebra(decl: "Cons"), at: 3)
+  ], closure_modules: [coercion_module])
+  acquired(step: grown) == [algebra_module]
+    && times_acquired(step: grown, module: coercion_module) == 0
+    && times_acquired(step: grown, module: algebra_module) == 1
+    && is_complete(step: std.generated_provider.provider_acquisition_step(observed: [
+      satisfied_by(demand: first, declarations: needed),
+      satisfied_by(demand: second, declarations: needed)
+    ], closure_modules: [coercion_module]))
+}
+
+test fn acquisition_keys_on_the_located_file_not_on_the_declaration_name() -> std.types.Bool {
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+    available(declaration: in_coercion(decl: "unicode_scalar_unfold"), at: 1),
+    available(declaration: in_algebra(decl: "unicode_scalar_unfold"), at: 2),
+    available(declaration: in_coercion(decl: "unicode_scalar_fold"), at: 3)
+  ], closure_modules: [])
+  acquired(step: step) == [coercion_module, algebra_module]
+    && times_acquired(step: step, module: coercion_module) == 1
+    && times_acquired(step: step, module: algebra_module) == 1
+}

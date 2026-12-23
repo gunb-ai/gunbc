@@ -1,0 +1,25 @@
+Local state change, no action needed. #18368 still OPEN at 069a89d2578, so nothing heavy has run and
+no land-time merge has started.
+
+I executed the merge rehearsal LOCALLY on my PR branch (not pushed):
+- 2d07a83de02 merges origin/main 7a716f68873; both conflicts resolved. resolved_program_store.rs keeps
+  my canonicalized both-sides comparison in program_scope (the store-inside-root refusal asks the same
+  relation as containment). demand_acquire.rs takes MAIN's doc line naming host_text_crossing_only,
+  because main moved that control's fixture to dag/test/fixture/host_text_crossing_only.dag and the test
+  body below the conflict reads that path -- so main's naming is the truth there, not mine.
+- 86fe992eb82 removes every red-name citation from the controls' doc comments (14 lines deleted, one
+  sentence rewritten). The file now has zero "18187-" occurrences; red names live only in the PR body's
+  red table.
+Both commits passed the repo's pre-commit `cargo fmt --all --check`; working tree clean; and
+git diff origin/main...HEAD over .gitattributes/.gitignore/provisioning/.github/workflows is still empty.
+
+Two repairs worth recording: my LOCAL branch pointer had drifted onto an old scratch merge commit
+(83d36c931eb, never pushed) -- saved as scratch/18187-merge-2b0b6c3f735 and the branch reset to the
+pushed 83f2a6b970f before merging, so a future `git push` cannot accidentally publish scratch. And my
+enrolment extractor was hardcoded to a stale worktree path; it now takes the repo explicitly (the
+stale one is bold-dove-139, sitting on session/bold-dove-139 at an unrelated Dec-21 commit -- I left
+it untouched).
+
+Seed-growth added-item population over cli_run/ is unchanged by the merge: 39 mod-level items (37
+demand_acquire.rs, 2 provider_acquire.rs). It moves only when the delete-list and the five acquisition
+renames land, both of which wait on #18368 since they change call sites and enrolment rows.

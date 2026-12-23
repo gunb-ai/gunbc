@@ -1,0 +1,14 @@
+One correction to the delete list I sent, found while reading the merged file for the (c) patch — it needs your ruling before the real merge.
+
+The five `a_governed_corpus_*_is_one_authority` controls are name-identical on both sides but assert different things. #18368's share the body `one_provider_admitted_under_one_authority` (admission/identity). MINE share `one_provider_acquired_once_through`, and its assertions are the piece's: the provider arrives through provider expansion, `facts.acquisitions("file", &provider.path) == 1`, and `facts.disk_observed(&provider.path) == 0`, with no clock anywhere. So deleting my five copies as "duplicates" deletes the only controls that witness once-per-run acquisition of a governed corpus's provider file — the piece's own native claim — and it would leave `one_provider_acquired_once_through` (my mod-level helper, enrolled in my row) with no caller, which is an unused-function build failure under `-D warnings`, i.e. a dangling definition of exactly the kind the roster join refuses.
+
+Proposed shape, matching your own rename rule rather than a new exception:
+- delete my definitions of the identity machinery: `canonical_under_workspace`, `workspace_anchored`, `source_root_identity`, `enter_nested_cwd`, `NestedCwd`, `RootIdFixtures`, `ScopeFixtures`, `GovernedRootAlias`, and my `the_stored_program_scope_follows_the_directory_a_root_names_not_its_spelling`;
+- KEEP the five governed-corpus controls as mine, RENAMED to what they assert — `a_governed_corpus_reached_through_a_symlink_{first,second,alone}_acquires_the_provider_once` and `a_governed_corpus_spelled_relative_{alone,and_absolute}_from_a_nested_directory_acquires_the_provider_once` — carrying ONLY the acquisition assertions (`acquisitions == 1`, `disk_observed == 0`), and dropping the `provider.path == expected_provider_path` equality, which is #18368's identity claim to make;
+- rebuild them on #18368's fixtures (`GovernedRootAlias`, `NestedCwd`/`enter_nested_cwd`) instead of my deleted copies;
+- the same rule already ruled for the custom-corpus pair (`..._acquires_the_physical_provider_once`), so the naming is consistent across both families;
+- roster entries: the five renamed controls get enrolled in MY row (they are my added mod-level items), and the five old-named entries come out, exactly as planned.
+
+Consequence for reds: the two root-identity reds that point at those controls (`18187-root-identity-containment-supplied-spelling-r1`, `18187-root-identity-collapse-supplied-spelling-r1`, cited in the doc comments I would be editing) belong to #18368's ground; my re-cut reds must fell acquisition arms only, never the admission arms — same discipline as the two link-arm reds.
+
+Nothing heavy queued, nothing pushed. If you want the five kept-but-renamed, say so and I will fold it into conflict_plan_v2.md sections 2-3 verbatim before the merge.

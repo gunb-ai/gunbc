@@ -1,0 +1,22 @@
+NO -- no signal of mine went anywhere near 13:26:16Z.
+
+Parsed my whole tool transcript (788 shell commands, session bold-dove-139, host boot_id
+70eb3b4b-97d2-400a-906e-d78e66ea4e9a) for a kill/pkill/killall in command position. There are exactly
+TWO executed signals all day, and none between 13:20Z and 13:30Z:
+- 00:22:57Z `kill -KILL 3109 3105` -- two leaked children of MY OWN sweep experiment (the setsid
+  orphans my stub/sweepdebug bodies produced), pids taken from my own pidfile in my lane.
+- 01:26:12Z `kill 1459` -- MY OWN first #18368 watcher (wait_18368.sh), which I was replacing with
+  wait_18368_v2.sh; the pid came from `pgrep -af wait_18368.sh` matching my own script name.
+
+In the 13:20-13:39Z window I ran two commands, both read-only: `wc -l`/`tail`/`date`/`pgrep -af
+wait_18368_v2.sh` on my own log, and a `git fetch` + `git merge-tree` in my scratch merge worktree.
+No kill of any kind.
+
+Two more facts that may help you narrow it: I have had NO granted heavy-fifo turn since 00:21Z
+(nothing of mine is under a wall, so I had no turn to withdraw), and neither my launcher nor any body
+script I queue contains a bare `pgrep -x timeout` -- the withdrawal recipe in my plan (§20) always
+takes the wall pid and uses `pgrep -P <wall pid> -x timeout`. My only live background process is
+`wait_18368_v2.sh` (gh reads every 90s), which signals nothing.
+
+Per your new rule I will not signal any pid without confirming its environ carries my TURN_MARK or
+`ps -o ppid= -p <pid>` equals a wall pid I launched and re-read at that moment.

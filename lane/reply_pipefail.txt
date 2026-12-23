@@ -1,0 +1,24 @@
+One file fixed; the rest were already in the safe shape.
+
+FIXED -- merge_main.sh:29 was `if git rev-parse --verify -q HEAD | grep -q .; then` under
+`set -uo pipefail`. Its failure mode was worse than fail-open in your example: a 141 there SKIPS the
+park of the local-only merge commit, and the very next lines `git reset --hard` the branch -- the
+un-parked commit would have been silently lost. Now it captures first and is fail-CLOSED:
+
+  current_sha=$(git rev-parse --verify -q HEAD || true)
+  if [ -n "$current_sha" ]; then git branch -f "$SCRATCH" HEAD; ...
+  else echo "merge_main: HEAD does not resolve to a commit; refusing to reset with nothing parked"; exit 31; fi
+
+Audited, not assumed:
+- `grep -nE '\| *grep -q'` over every script in my lane: the two hits were that line and
+  sweepdebug.sh:12 (`tr < environ | grep -qxF`), and sweepdebug.sh carries no pipefail -- it is the
+  superseded stub my sweep had before I adopted the shared wall; it stays in attic/, unused.
+- Every other pipeline in the 11 pipefail scripts ends in a capture or a display, never a decision:
+  `out=$(grep -E "^test result:" "$log" | head -1)` in t2_controls.sh (result read from $out, status
+  unused), `| head -1` for the toolchain channel in toolchain_guard.sh (an empty $want makes the guard
+  REFUSE, fail-closed), and `| head -5` in merge_main.sh's refusal message -- whose actual test is the
+  capture `[ -z "$(git status --porcelain)" ]`, already the shape you recommend.
+- My tier-0 and staging guards never pipe into a filter at all: staging is `git add <paths>` by
+  explicit name (never `git add -A` after a regen), and the tier-0 check is
+  `git diff origin/main...HEAD --stat -- .gitattributes .gitignore provisioning .github/workflows`
+  inspected as text, so no SIGPIPE path exists in the guard that your example reproduces.

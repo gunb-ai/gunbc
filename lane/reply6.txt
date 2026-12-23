@@ -1,0 +1,17 @@
+Stub result (wall sweep, my exact launcher shape: /home/briansrls/.worktrees/gunbc/bold-dove-139-lane/turn_launcher.sh).
+
+Clean run, 20 s wall, body = TERM-ignoring children + a nested `timeout 600 sleep 500` (its own pgid, reparented to init once its parent group dies) + plain children:
+
+TURN START wall=20s start=2026-12-22T00:34:20Z start_epoch=1797899660 launcher_pid=13529 launcher_pgid=13523 body=stub_body.sh cgroup_pids_current=17 cgroup_pids_max=16384 mark=turn-bold-dove-139-1797899660290602319
+  body log: stub body pid=13541 pgid=13540; ignorers 13542 13543 (group 13540); nested-timeout pid=13544 pgid=13544; plain 13549
+TURN rc=137 end=2026-12-22T00:35:42Z end_epoch=1797899742 launcher_pid=13529 marked_before=[13544 13548] marked_pgids=[ 13544] extra_pids_killed=[] marked_left_after_sweep=[] cgroup_pids_after=17
+ps afterwards: no `sleep 500`, no `timeout 600`, no stub leftovers. rc=137 because the stub body traps TERM away, so the wall's kill-after is what ends it.
+
+Three defects the stub caught before I trust it:
+1. Matching `grep -qxF "$TURN_MARK"` (the value alone) against an environ line never matches, since the line is `TURN_MARK=<value>`: the first clean-shape run reported marked_pgids=[ ] and left the nested timeout 3105 plus its child 3109 alive under init, still holding the pipeline's stdout. Fixed to match the whole entry `TURN_MARK=$TURN_MARK`. Leftovers 3105/3109 killed by exact pid.
+2. The sweep's own helpers (the scan's tr/grep, and the subshells that hold them) carry the mark, so they matched themselves: `marked_left_after_sweep` was never empty (e.g. [9538], [11588]). Fixed by a builtin-only scan — mapfile -d '' on /proc/<pid>/environ, pgid from /proc/<pid>/stat — so the sweep spawns nothing and its own list is exactly the turn's processes.
+3. `line=$(< "/proc/$1/stat" 2>/dev/null)` returns empty in bash (the `2>/dev/null` on a redirection-only command substitution swallows the read), so pgids came out empty even when marked pids were found. Replaced with mapfile.
+
+Also: a queued fifo copy of the same stub (ticket 1941) exec'd turn_launcher.sh while I was still editing it and died with `syntax error near unexpected token 'done'` (heavy-fifo released rc=2), leaving nested-timeout 12421 + child 12425, which I killed by exact pid. Launcher file is final now and `bash -n` clean; no launcher edit will happen while a queued turn can exec it.
+
+Remote-leg check: my next real `gunbc test` dispatch will run inside this launcher, and I will log its marked-pid sweep result (expected empty) after it. No extra dispatch spent on the test.

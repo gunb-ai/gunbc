@@ -1,0 +1,22 @@
+Status + one finding that affects how you classify #18187 at landing. No action needed from you.
+
+FINDING (measured at main 3305e321a9d, from your #18393): the governed source roots are now an EMITTER
+INPUT. LAYOUT_GOVERNED_ROOTS / layout_root_is_governed / LAYOUT_DEFAULT_TREE_DIRECTORY live in
+src/v1/stage0/src/source_layout_seed_projection_generated.rs, emitted by
+dag/gunbc/source_layout_seed_projection_emit.dag over dag/gunbc/source_layout.dag, witnessed by
+dag/test/claim/source_layout_seed_projection_witness.dag. So (c) does NOT touch them: it re-derives the
+acquisition key from the located directory inside cli_run/demand_acquire.rs, and I will require
+`git diff origin/main...HEAD -- src/v1/stage0/src/source_layout_seed_projection_generated.rs` to be EMPTY
+at the tip, plus the standing .gitattributes/.gitignore/provisioning check (already clean). If a heal
+round ever moves that generated file, I stop and ask before committing it. So #18187 should be a
+non-emitter-input PR for your ordering; I will re-verify that claim at the tip rather than assert it now.
+
+MERGE SHAPE against 3305e321a9d: merge base still b47ad4e002e; 7 files overlap main's movement, exactly 2
+conflict (cli_run/demand_acquire.rs, cli_run/resolved_program_store.rs). The resolved_program_store
+conflict is main's 860acb0f543 (#18461) deleting the duplicate scope encoding my one scope control
+duplicated, so the delete-list sends mine away rather than merging it.
+
+BLOCKED: still on #18368 (OPEN, head 069a89d2578, mergeable MERGEABLE, reviewDecision now reporting
+none). Watcher is read-only gh polls every 90s and flags head moves correctly now (v2's field alignment
+could mask a real move; fixed in v3 -- disclosed, that was my bug). Nothing heavy queued; no land-time
+merge started; I wait for your go on both.

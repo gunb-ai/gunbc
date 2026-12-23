@@ -1,0 +1,29 @@
+Blocked for 5h20m on #18368 (OPEN, head 069a89d2578, unchanged since ~11:31Z, mergeable, review now
+reporting none). While I wait, one scope decision is yours to make, and it decides whether I can run
+the heavy chain today or only after that PR lands.
+
+Your ruling at 12:26Z was: assume #18368's final form makes ONE admission decision carry the located
+directory, and don't build on its CURRENT shape of read_layout_module / acquire_row_bytes. I have
+followed that. But note what my diff actually does today, because it may not need #18368 at all:
+- My five governed-corpus controls and the two alias controls assert ONLY acquisitions == 1 and
+  disk_observed == 0. They assert no provider.path equality and no containment decision -- those are
+  #18368's, and I list them in the body's "Not claimed here".
+- My relation `canonical_under_workspace` is currently the ONLY authority for it in main. #18368 will
+  bring its own. The de-duplication (my delete-list: my `canonical_under_workspace`,
+  `source_root_identity`, `workspace_anchored`, `enter_nested_cwd`, `NestedCwd`, `RootIdFixtures`,
+  `ScopeFixtures`, `GovernedRootAlias` and the scope-spelling control go away, keeping #18368's) is the
+  part that genuinely waits on its landing -- deleting them before it lands would leave the root
+  identity with no control at all, which I will not do.
+
+So two ways forward:
+A (what I am doing): wait. One land-time merge takes main with #18368 inside it, delete-list applies,
+no duplicate authority ships. Cleanest history; unknown wait.
+B: I start the heavy chain now against the main of the moment, KEEPING my relation and my controls as
+the single existing authority, with the renames to acquisition names done in my chain (per your 12:26Z
+and my §13/§14), and the de-duplication against #18368 becomes a follow-up commit on my branch the
+moment it lands -- one small merge, one small resolution, my PR's head moves once more. Cost: my PR
+ships an authority #18368 also introduces, and whoever merges second resolves it. Cost of A: nothing
+but time.
+
+I recommend B only if you judge #18368's rework to be slow-moving; A is safer and I am content to keep
+waiting. Say A or B and I act on it. Meanwhile nothing is queued and no land-time merge has started.

@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# T3 leg: the ONE remote claim dispatch for the piece's witness, plus the three verdict conditions and the
+# identity read-back. Ends immediately after the dispatch so the wall's found/left line printed right after
+# this body returns is the ssh-master check (it must show left=[]).
+# RUN AS (queued form, wall OUTSIDE the launcher):
+#   heavy-fifo.sh bold-dove-139 T3 /home/briansrls/.worktrees/gunbc/turn-wall.sh 88 -- \
+#     bash <lane>/turn_launcher.sh <lane>/t3_claim.sh <lane>/t3_turn.log
+# AFTER the ticket returns, in the dispatch shell (not in the turn):
+#   bash <lane>/wall_log_check.sh <ticket log> <lane>/t3_turn.log
+# -- that found/left line is the check that no ssh master survived the remote leg.
+set -uo pipefail
+WT=/home/briansrls/.worktrees/gunbc/bold-dove-139-merge          # the checkout that carries the pushed head
+LANE=/home/briansrls/.worktrees/gunbc/bold-dove-139-lane   # logs and scripts stay OUTSIDE the checkout
+LABEL='//test/claim/provider_expansion_single_acquisition_witness:all'
+MODULE=dag/test/claim/provider_expansion_single_acquisition_witness.dag
+cd "$WT" || exit 1
+
+# Identity first: an exact sha with no -dirty suffix AND a clean `git status --porcelain` in the
+# checkout (the -dirty flag is computed over the whole worktree but reruns only on the build slice,
+# so it is stale both ways -- the tree gate is checked by hand, immediately before anything is cited).
+clean_gate() {
+  local dirty
+  dirty=$(git status --porcelain)
+  if [ -n "$dirty" ]; then
+    printf 'clean_tree_gate: REFUSING, the checkout is dirty:\n%s\n' "$dirty"
+    exit 42
+  fi
+  printf 'clean_tree_gate: git status --porcelain is empty\n'
+}
+identity_gate() {
+  local head sha
+  head=$(git rev-parse HEAD)
+  sha=$(gunbc --version 2>&1 | tr -d '\r')
+  printf 'client --version: %s\nexpected HEAD:     %s\n' "$sha" "$head"
+  case "$sha" in
+    *dirty*) printf 'identity_gate: REFUSING, --version carries -dirty\n'; exit 42 ;;
+  esac
+  [ "$sha" = "$head" ] || { printf 'identity_gate: REFUSING, --version is not the checked-out sha\n'; exit 42; }
+  printf 'identity_gate: --version equals the checked-out sha, no -dirty\n'
+  printf 'HEAD tree: %s\n' "$(git rev-parse 'HEAD^{tree}')"
+}
+echo "== client identity =="
+clean_gate
+identity_gate
+
+echo "== dispatch (argv logged verbatim, one label in this session) =="
+echo "remote attempt: host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) start=$(date -u +%FT%TZ) boot_or_shell_pid=$$"
+echo "client path resolved by PATH: $(command -v gunbc || echo '<not on PATH>')"
+# Bounded at 4200 s, ONE attempt (fleet rule of 21:2xZ, replacing the 10:43Z evidence rule): after
+# "started ssh.Session.ExecPortableWordsFromFile" the client is SILENT while the host works -- about 10 minutes
+# observed tonight, 16 for a whole attempt -- so 900/1200/3000 s caps cut healthy runs. Never re-send an attempt
+# that produced no answer: that state is UNKNOWN, stop and hand the log and the receipt to keen-otter-775.
+# There is NO local claim leg here. The only local exception is the 12-19 ruling: a build-slice refusal captured
+# BEFORE the build, with the legs run inside that build's turn -- and this PR is a witness-only .dag change, so it
+# does not touch the build slice and does not qualify. A refusal or a hang is reported verbatim, never routed around.
+echo "ARGV: timeout 4200 gunbc test $LABEL"
+timeout 4200 gunbc test "$LABEL" > $LANE/t3_verdict.txt 2>&1
+rc=$?
+echo "gunbc test rc=$rc end=$(date -u +%FT%TZ)"
+
+# CLASSIFY AFTER READING THE ANSWER. The banner "user_work_scope: observed-bound arm did not admit
+# (chain-unbounded)" prints on ORDINARY attempts and means nothing on its own, and rc=124 only means the client
+# was cut off -- the receipt can still carry the answer, because the client is silent while the host works. So the
+# answer decides first, stdout verdict rows second, and only a run with neither is UNKNOWN. (Fleet sweep 23:0xZ:
+# a classifier that tests the banner or a missing line first files a leg with a real answer as blocked or owed.)
+latest=$(ls -1t "$WT/.gunbc-remote-receipts/" 2>/dev/null | head -1)
+receipt=""
+if [ -n "$latest" ]; then receipt="$WT/.gunbc-remote-receipts/$latest"; echo "receipt: $receipt"; fi
+python3 "$LANE/t3_classify.py" --rc "$rc" "$LANE/t3_verdict.txt" "$receipt"
+classification_rc=$?
+echo "classifier rc=$classification_rc (0 answered, 1 UNKNOWN)"
+
+echo "== verdict text =="
+cat $LANE/t3_verdict.txt
+
+echo "== condition 1: the request list names the label's own module file =="
+grep -n "$MODULE" $LANE/t3_verdict.txt || echo "MISS: request list does not name $MODULE"
+
+echo "== condition 2: snapshot tree equals the cited sha's tree (or every root matches individually) =="
+grep -nE "snapshot|tree|source[-_]root" $LANE/t3_verdict.txt | head -20
+
+echo "== condition 3: the source_ref stamp is from this dispatch =="
+grep -nE "source_ref|revision=" $LANE/t3_verdict.txt | head -10
+
+echo "== re-check the tree gate before citing anything =="
+clean_gate
+
+echo "== receipts (refusals are reported verbatim, never routed around) =="
+ls -1t .gunbc-remote-receipts/ 2>/dev/null | head -5
+exit "$rc"

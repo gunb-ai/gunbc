@@ -1,0 +1,13 @@
+Self-test in my container:
+self-test: survivors-before-sweep=[46410 46411 46413 46414] found=[46410 46411 46413 46414] left=[]
+PASS (rc 0)
+
+Adopted. My launcher's body call is now `turn-wall.sh <minutes> -- bash <body>` with heavy-fifo outside it, and my own sweep is deleted (attic/README.txt in the lane records it). The launcher keeps only what the wall does not do: the cgroup process guard (refuses above 1000 pids), the turn's own start line, and the two-sided check against the wall's printed found/left. Stub in my exact launcher shape, one minute wall, sleeps only (no cargo, no ssh, so no ticket):
+
+TURN START wall=1m start=2026-12-22T01:50:23Z ... cgroup_pids_current=17 cgroup_pids_max=16384
+turn-wall: wall=1m mark=turn-3a3569924dca-46879-1797904223-17645 start=2026-12-22T01:50:23Z   (first line of the turn log)
+TURN rc=137 end=2026-12-22T01:52:27Z wall_line=[turn-wall: rc=137 found=[46887 46888 46892] left=[]] found=[46887 46888 46892] left=[] escapees_checked=[46887 46888] escapees_missing_from_found_set=[] started_alive_after=[] verdict=ok cgroup_pids_after=17
+
+The body recorded four pids: ingroup-ignorer, ingroup, and two escapees that put themselves in their own group (one of them a nested `timeout 600 sleep 500`). Both escapees are in the wall's found set, nothing is left, no stub sleep survives the run. Per your item 4 I will not spend a dispatch on this: my first real `gunbc test` leg after the merge will be the ssh-master check, and I will log the wall's found/left line after it (should be left=[]).
+
+Still blocked on #18368: my light waiter (replacing the old poller) last read state=OPEN hits=none main=ae0909a342d.

@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# T3 leg: the ONE remote claim dispatch for the piece's witness, plus the three verdict conditions and the
+# identity read-back. Ends immediately after the dispatch so the wall's found/left line printed right after
+# this body returns is the ssh-master check (it must show left=[]).
+# RUN AS (queued form, wall OUTSIDE the launcher):
+#   heavy-fifo.sh bold-dove-139 T3 /home/briansrls/.worktrees/gunbc/turn-wall.sh 88 -- \
+#     bash <lane>/turn_launcher.sh <lane>/t3_claim.sh <lane>/t3_turn.log
+# AFTER the ticket returns, in the dispatch shell (not in the turn):
+#   bash <lane>/wall_log_check.sh <ticket log> <lane>/t3_turn.log
+# -- that found/left line is the check that no ssh master survived the remote leg.
+set -uo pipefail
+WT=/home/briansrls/.worktrees/gunbc/bold-dove-139-merge          # the checkout that carries the pushed head
+LANE=/home/briansrls/.worktrees/gunbc/bold-dove-139-lane   # logs and scripts stay OUTSIDE the checkout
+LABEL='//test/claim/provider_expansion_single_acquisition_witness:all'
+MODULE=dag/test/claim/provider_expansion_single_acquisition_witness.dag
+cd "$WT" || exit 1
+
+# Identity first: an exact sha with no -dirty suffix AND a clean `git status --porcelain` in the
+# checkout (the -dirty flag is computed over the whole worktree but reruns only on the build slice,
+# so it is stale both ways -- the tree gate is checked by hand, immediately before anything is cited).
+clean_gate() {
+  local dirty
+  dirty=$(git status --porcelain)
+  if [ -n "$dirty" ]; then
+    printf 'clean_tree_gate: REFUSING, the checkout is dirty:\n%s\n' "$dirty"
+    exit 42
+  fi
+  printf 'clean_tree_gate: git status --porcelain is empty\n'
+}
+identity_gate() {
+  local head sha
+  head=$(git rev-parse HEAD)
+  sha=$(gunbc --version 2>&1 | tr -d '\r')
+  printf 'client --version: %s\nexpected HEAD:     %s\n' "$sha" "$head"
+  case "$sha" in
+    *dirty*) printf 'identity_gate: REFUSING, --version carries -dirty\n'; exit 42 ;;
+  esac
+  [ "$sha" = "$head" ] || { printf 'identity_gate: REFUSING, --version is not the checked-out sha\n'; exit 42; }
+  printf 'identity_gate: --version equals the checked-out sha, no -dirty\n'
+  printf 'HEAD tree: %s\n' "$(git rev-parse 'HEAD^{tree}')"
+}
+echo "== client identity =="
+clean_gate
+identity_gate
+
+echo "== dispatch (argv logged verbatim, one label in this session) =="
+echo "remote attempt: host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) start=$(date -u +%FT%TZ) boot_or_shell_pid=$$"
+echo "ARGV: gunbc test $LABEL"
+echo "client path resolved by PATH: $(command -v gunbc || echo '<not on PATH>')"
+# Bounded on purpose: a hang must end inside the turn so the wall still sweeps and the fact is reportable
+# verbatim. A timeout here is a remote failure to report, NOT a licence to run a local leg.
+timeout 3000 gunbc test "$LABEL" > $LANE/t3_verdict.txt 2>&1
+rc=$?
+echo "gunbc test rc=$rc end=$(date -u +%FT%TZ)  (rc=124 means the 50-minute bound expired: report verbatim)"
+
+# The evidence rule for a --local leg (in force until
+# gunbc.integration_concern::remote_build_probe_unbound_work_scope_stalls_instead_of_refusing is fixed): a local
+# claim leg counts ONLY when this same sha and label first logged a probe answering exit 6 (ServeReady) followed by
+# the exact line "user_work_scope: observed-bound arm did not admit (chain-unbounded)" and then gave no verdict;
+# and the local leg runs in a heavy-fifo slot under turn-wall.sh (it does -- this whole body is inside one),
+# one label per process, argv logged, on this sha's clean binary (--version exact, no -dirty, porcelain empty --
+# both gated above and re-gated below). Any OTHER remote failure -- a refusal, a key rejection, a mid-run exit, a
+# timeout without that line -- leaves the label OWED: report it verbatim, do not run a local leg, do not route around.
+qualifying=0
+if grep -q "user_work_scope: observed-bound arm did not admit (chain-unbounded)" $LANE/t3_verdict.txt; then
+  if grep -qE "exit 6|ServeReady" $LANE/t3_verdict.txt; then qualifying=1; fi
+  # Even when the two probe lines are present, a local leg is run only with keen-otter-775's go in this
+  # thread: the qualification is necessary, not sufficient, and the fleet rule is that refusals are answers.
+fi
+if [ "$qualifying" = "1" ]; then
+  echo "evidence rule: the remote attempt logged ServeReady/exit 6 plus the chain-unbounded line and no verdict."
+  echo "evidence rule: a --local leg is permitted for this label at this sha; quoting it in the PR body is required."
+  echo "ARGV: gunbc test --local $LABEL"
+  gunbc test --local "$LABEL" > $LANE/t3_verdict_local.txt 2>&1
+  lrc=$?
+  echo "gunbc test --local rc=$lrc end=$(date -u +%FT%TZ)"
+  echo "== local leg text =="; cat $LANE/t3_verdict_local.txt
+  echo "== condition 1 for the local leg: its request list names the module =="
+  grep -n "$MODULE" $LANE/t3_verdict_local.txt || echo "MISS: local leg does not name $MODULE"
+  cp $LANE/t3_verdict.txt $LANE/t3_precondition_log.txt
+  echo "PRECONDITION QUOTE (for the PR body): host=$(hostname) start recorded above; line:"
+  grep -n "user_work_scope: observed-bound arm did not admit (chain-unbounded)" $LANE/t3_verdict.txt
+  rc=$lrc
+else
+  echo "evidence rule: NOT satisfied (no ServeReady/exit-6 plus chain-unbounded pair). The label stays OWED if this"
+  echo "run produced no verdict. No local leg is run. Report whatever appeared, verbatim, with the receipt."
+fi
+echo "== verdict text =="
+cat $LANE/t3_verdict.txt
+
+echo "== condition 1: the request list names the label's own module file =="
+grep -n "$MODULE" $LANE/t3_verdict.txt || echo "MISS: request list does not name $MODULE"
+
+echo "== condition 2: snapshot tree equals the cited sha's tree (or every root matches individually) =="
+grep -nE "snapshot|tree|source[-_]root" $LANE/t3_verdict.txt | head -20
+
+echo "== condition 3: the source_ref stamp is from this dispatch =="
+grep -nE "source_ref|revision=" $LANE/t3_verdict.txt | head -10
+
+echo "== re-check the tree gate before citing anything =="
+clean_gate
+
+echo "== receipts (refusals are reported verbatim, never routed around) =="
+ls -1t .gunbc-remote-receipts/ 2>/dev/null | head -5
+exit "$rc"

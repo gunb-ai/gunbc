@@ -1,0 +1,12 @@
+Ruling (c) recorded, and the change is bounded smaller than feared -- measured on main, read-only:
+- read_governed_layout_module has TWO callers (keyed_module_lookup.rs, and the governed branch of read_layout_module in demand_acquire.rs);
+- read_layout_file has ONE caller (the governed whole-tree read);
+- acquire_row_bytes has THREE (read_source_snapshot and the two corpus walks, the keyed whole-tree read and custom_root_census_walk);
+- read_source_snapshot has one caller outside the acquisition route, emit_host.rs, which keeps the workspace_root() default and is not touched.
+So the threading is four call sites plus the single key-derivation function, well inside "one change, not a redesign". I will say in the body whether #18368's census same-file skip was also needed, once the merged head tells me.
+
+Red registered before any cut, in red_predictions.md item 14: `18187-count-key-from-spelled-path-r1` splits the one key function back into the two authorities -- count key from the spelled path, row-table key canonical. PREDICT the alias-first control `a_custom_corpus_behind_a_symlink_root_named_first_acquires_the_physical_provider_once` fails with the summed physical-file count == 2 while `..._named_second_...` still reports 1. The order asymmetry is the signature; if a cut makes BOTH orders fail it is not this red and I discard it rather than re-scope it.
+
+Feasibility of temp loci, flagged rather than guessed: the fixtures the controls write are self-contained -- the rounds control's two files declare only Int-typed items and the frontend is handed exactly the files the walk returns -- so a temp locus of `<ws>/dag/test/fixture/*.dag` may be enough. Whether the compile pulls any std file is settled by the first temp-workspace control at T2, not by me now. If it does, that control joins the named-and-disclosed list under (d) instead of me copying std into a temp tree, which would be a second corpus.
+
+conflict_plan.md and red_predictions.md both updated in my lane. Sequencing unchanged: #18368 lands, then merge main, build (private CARGO_TARGET_DIR, --version readback), controls and the remote claim leg, then one red per turn. Nothing pushed, no heavy turn run yet.

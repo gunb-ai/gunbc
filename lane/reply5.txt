@@ -1,0 +1,12 @@
+Nothing to void. In 22:34:26Z-22:59:31Z I ran no heavy turn, no build, no cargo, and no claim dispatch -- only read-only git/gh/grep and two gunbc --version probes on THIS host. Every command in that window exited 0. The two gunbc refusals in it are the deterministic build-slice refusal, quoted in an earlier message, not a resource failure: this checkout has no matching build yet, and my first heavy turn (T1) is where that changes.
+
+Two facts from those probes worth holding for T1, since they decide how the remote legs are run:
+- The shim refuses BEFORE any verb runs, so no verb -- not even --help -- is reachable until a build answers this checkout's slice, and it creates no .gunbc-remote-receipts directory. The verbatim form is the four-line REFUSED block I sent earlier (checkout build slice sha256:7ef10e02..., /cargo-target/release at sha256:4c4c781d..., /cargo-target/debug at sha256:c0e5f0ec...).
+- The shim DOES honour CARGO_TARGET_DIR: with CARGO_TARGET_DIR=/home/briansrls/.worktrees/gunbc/bold-dove-139-target set, the same refusal changes shape, verbatim:
+  "gunbc: REFUSED: no gunbc build answers for this checkout's build slice (/home/briansrls/.worktrees/gunbc/bold-dove-139).
+   gunbc:   no executable at /home/briansrls/.worktrees/gunbc/bold-dove-139-target/release/gunbc, /home/briansrls/.worktrees/gunbc/bold-dove-139-target/debug/gunbc, /home/briansrls/.worktrees/gunbc/bold-dove-139/target/release/gunbc or /home/briansrls/.worktrees/gunbc/bold-dove-139/target/debug/gunbc
+   gunbc: build it: (cd /home/briansrls/.worktrees/gunbc/bold-dove-139 && cargo build --release -p v1-compiler --bin gunbc --target-dir /home/briansrls/.worktrees/gunbc/bold-dove-139-target)
+   gunbc: this shim runs only a build whose carried build slice equals this checkout's (gunbc build-slice-identity), never another checkout's."
+So T1's private-target build is exactly what makes gunbc test reachable for the remote claim leg, and I will read --version back from that build (exact sha, no -dirty) before citing anything. I will not run any remedy pointing at /cargo-target.
+
+Status: #18368 still OPEN and its content is still absent from origin/main (polled read-only; main moved from f8573bc4206 to 1ff8bed1d7d in the last 12 minutes with no canonical_under_workspace in demand_acquire.rs). T1/T2 bodies are written in my lane with the private CARGO_TARGET_DIR and empty RUSTC_WRAPPER, and the lib test target corrected (cli_run hangs off lib.rs, so the controls are --lib tests of -p v1-compiler). Nothing pushed, no heavy turn taken.

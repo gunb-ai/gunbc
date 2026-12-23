@@ -1,0 +1,53 @@
+module gunbc.integration_concern.governed_root_classification_reads_the_process_global_workspace_root
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern {
+  CitesDeclaration, ConcernSighting, IntegrationConcern, ExistingHome, RequirementEstablished,
+  SuspectedCapabilityGap, Triaged,
+}
+
+data governed_root_classification_reads_the_process_global_workspace_root: IntegrationConcern = IntegrationConcern {
+  identity: "governed_root_classification_reads_the_process_global_workspace_root",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.source_layout", decl_name: "layout_governed_roots"),
+    requirement: "A read of governed layout text answers for the root it was given, and the classification that says a root IS governed answers for the same root, so a control that exercises the governed route can do so over a private tree instead of over the corpus every whole-tree walker reads.",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "source_root_is_governed_layout") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "source_root_is_governed_layout"),
+    tail: [
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "read_governed_layout_module"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_governed_corpus_reached_through_a_symlink_first_acquires_the_provider_once"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_governed_corpus_reached_through_a_symlink_second_acquires_the_provider_once"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_governed_corpus_spelled_relative_and_absolute_from_a_nested_directory_acquires_the_provider_once"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_governed_corpus_spelled_relative_alone_from_a_nested_directory_acquires_the_provider_once"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_governed_corpus_reached_through_a_symlink_alone_acquires_the_provider_once"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "the_same_governed_root_supplied_twice_acquires_the_provider_once"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "a_derived_roster_directory_acquires_every_physical_row_once"),
+    ],
+  },
+  question: "Which authority decides that a root is a governed layout root? layout_root_is_governed matches only the bare spellings dag and src/v2, and source_root_is_governed_layout decides every other case by comparing the canonicalised root with workspace_root() joined to each layout_governed_roots() member -- a process-global cell fixed by walking up to a .git, or by the first caller in the process. A read that receives its root as a parameter therefore cannot be classified governed unless the process was started where that root lives, so the governed-route controls listed as affected write their fixtures into the corpus the whole-tree walkers read, and their create-to-delete window is visible to every concurrent walk and claim run.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "2e34f3306e11e2a2818ae70a52449297ba0e0083" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "source_root_is_governed_layout") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "layout_modules_beneath") },
+        ],
+      },
+      account: "Found while filing the acquisition controls for gunb-ai/gunbc#18187 (piece provider-expansion-acquires-unchanged-bytes-once). Piece 2's ruled change makes the governed READ receive the root it reads under and derives both acquisition keys from one anchor; the classification was deliberately left out of that change, because which roots are governed is the module-location authority rather than the acquisition authority. Measured consequence: with layout_root_is_governed matching only the relative spellings and source_root_is_governed_layout comparing against workspace_root(), a control passing a private tree under target/ lands in the custom census branch (custom_root_census_walk skips governed roots, layout_modules_beneath skips non-governed ones, and the keyed read's governed loop branches on the same predicate), so it stops testing the route it names. The controls above therefore keep fixtures in dag/test/fixture with unique pid-and-counter names and cleanup on every path, and the window between create and delete stays open to concurrent walkers.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.source_layout", decl_name: "layout_governed_roots") },
+    preserve: [],
+    next: climbs_when(capability: "the governed-root classification answers for the root a read was given, so a governed-route control runs on a private tree and never writes into the corpus a concurrent walk reads"),
+  },
+}
