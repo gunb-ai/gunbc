@@ -258,8 +258,7 @@ import v1.compiler.infer_lookup {
   map_value_type_in_env, map_key_type_in_env, set_element_type_in_env,
   lookup_in_scope, lookup_func_sig, func_env_declared_func_sig, func_sig_from_global_bare,
   resolved_plain_call_target_for_outcome, resolved_declaration_call_target, census_declaration_identity,
-  global_bare_callable_node, constructor_declaration_for_admission,
-  borrowed_census_decl, BorrowedCensusDecl, BorrowedCensusDeclLookup, BorrowedCensusDeclFound,
+  global_bare_callable_node, constructor_declaration_for_admission, data_value_annotation_is_arrow,
   ConstructorDeclarationLookup, ExactConstructorDeclaration,
   NotAdmissionBearingReference, AdmissionBearingDeclarationUnavailable,
   ExactDeclarationIdentity, DeclarationLookupFailure, DeclarationNotIndexedAtQualifiedName
@@ -8804,7 +8803,27 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         [make_error_node(diagnostic: InternalError { message: concat("resolved direct-call formal authority unavailable for ", func_name, ": ", formal_authority_refusal_reason), span: span }, module_name: scope.module_name)]
       } else { [] }
       let typed_arg_nodes = typed_args
-      if match sig {
+      let data_as_call_refusal_diags = if func_name == qualified_last_segment(name: func_name) && match sig { Present { value: _ } => false Absent => true } {
+        match map_get(scope.locals, func_name) {
+          Present { value: lb } =>
+            if item_kind(item: lb.resolved) == DataItem && !data_value_annotation_is_arrow(n: lb.resolved) {
+              [make_error_node(diagnostic: DataValueAppliedAsCall { name: func_name, span: span }, module_name: scope.module_name)]
+            } else { [] }
+          Absent => []
+        }
+      } else { [] }
+      if (data_as_call_refusal_diags |> count) > 0 {
+        InferResult {
+          typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+            name: func_name, expr_data: ExprCall { call_semantics: none, descent_evidence: none },
+            children: typed_arg_nodes,
+            inferred: Present { value: Resolved { node: error_type } },
+            span: span,
+            name_span: node_name_span(n: texpr)
+          ),
+          emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: data_as_call_refusal_diags))
+        }
+      } else if match sig {
         Present { value: _ } => true
         Absent => false
       } {
@@ -9209,26 +9228,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                   Absent => error_type
                 }
               }
-              let data_census_refusal = if func_name == qualified_last_segment(name: func_name) {
-                match borrowed_census_decl(type_env: scope.type_env, name: func_name) {
-                  BorrowedCensusDeclFound { declaration: bd } =>
-                    if item_kind(item: bd.node) == DataItem {
-                      Present { value: [make_error_node(diagnostic: DataValueAppliedAsCall { name: func_name, span: span }, module_name: scope.module_name)] }
-                    } else {
-                      none
-                    }
-                  _ => none
-                }
-              } else {
-                none
-              }
               let call_diags = match type_match {
                 Present { value: _ } => []
                 Absent => match global_bare_callable {
                   Present { value: _ } => []
-                  Absent => match data_census_refusal {
-                    Present { value: refusal_diags } => refusal_diags
-                    Absent =>
+                  Absent =>
                     let call_ambiguity_cands = global_bare_strict_ambiguity_candidates(env: scope.type_env, name: func_name)
                     if (call_ambiguity_cands |> count) > 0 {
                       [make_error_node(diagnostic: AmbiguousReference { name: func_name, candidates: call_ambiguity_cands, span: span }, module_name: scope.module_name)]
@@ -9243,7 +9247,6 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                           module_name: scope.module_name
                         )]
                       }
-                    }
                     }
                 }
               }

@@ -32,6 +32,12 @@ data ncd_bare_source: String = "module ncd.bare\n\ndata flags: List<Bool> = [tru
 
 data ncd_nested_source: String = "module ncd.nested\n\ndata flags: List<Bool> = [true, false]\n\nfn use_nested(x: Bool) -> Bool {\n  return any(flags(), y => y) && x\n}\n"
 
+data ncd_dup_a_source: String = "module ncd.dup_a\n\ndata pick: List<Bool> = [true, false]\n"
+
+data ncd_dup_b_source: String = "module ncd.dup_b\n\ndata pick: List<Bool> = [false, true]\n"
+
+data ncd_dup_use_source: String = "module ncd.dup_use\n\nimport ncd.dup_a { pick }\nimport ncd.dup_b { pick }\n\nfn use_dup() -> Bool {\n  return any(pick, y => y)\n}\n"
+
 data ncd_admits_method_source: String = "module ncd.admits_method\n\ndata flags: List<Bool> = [true, false]\n\nfn use_method() -> Bool {\n  return flags.any(x => x)\n}\n"
 
 data ncd_admits_free_source: String = "module ncd.admits_free\n\ndata flags: List<Bool> = [true, false]\n\nfn use_free() -> Bool {\n  return any(flags, x => x)\n}\n"
@@ -166,4 +172,13 @@ test fn nullary_fn_call_is_admitted() -> CompileFixtureRow {
       k: 0,
       measure: measure_occurrences())
   ])
+}
+
+test fn globals_differing_only_in_body_keep_one_candidate_answer() -> CompileFixtureRow {
+  row_count(
+    fixture: manifest_fixture([inline_fixture_module_at("ncd/dup_a.dag", ncd_dup_a_source), inline_fixture_module_at("ncd/dup_b.dag", ncd_dup_b_source), inline_fixture_module_at("ncd/dup_use.dag", ncd_dup_use_source)], "ncd/dup_use.dag"),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences())
 }
