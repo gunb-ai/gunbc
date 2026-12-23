@@ -1,106 +1,98 @@
 module extdeps.bmc.ipmitool_lanplus_timing
 
-import std.types { Bool, Int, List, String }
-import std.nat { Nat }
-import std.measure { Second, second, second_count, measure_add }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Present, Absent, Optional }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool/blob/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmitool_lanplus_timing",
       decl_name: "IpmitoolLanplusInvocation",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data ipmitool_lan_retry_default: Nat = 4
-data ipmitool_lan_timeout_default: Second = second(count: 1)
+data ipmitool_lan_retry_default: std.nat.Nat = 4
+data ipmitool_lan_timeout_default: std.measure.Second = std.measure.second(count: 1)
 
-data ipmitool_lanplus_open_stages: Nat = 3
+data ipmitool_lanplus_open_stages: std.nat.Nat = 3
 
-data ipmitool_get_channel_auth_caps_requests: Nat = 2
+data ipmitool_get_channel_auth_caps_requests: std.nat.Nat = 2
 
-data ipmitool_mc_info_lanplus_requests: Nat = 6
+data ipmitool_mc_info_lanplus_requests: std.nat.Nat = 6
 
-data ipmitool_cipher_suite_discovery_requests_at_least: Nat = 1
+data ipmitool_cipher_suite_discovery_requests_at_least: std.nat.Nat = 1
 
-type IpmitoolLanplusInvocation { attempts: Nat, response_timeout: Second, cipher_suite_discovery: Bool }
+type IpmitoolLanplusInvocation { attempts: std.nat.Nat, response_timeout: std.measure.Second, cipher_suite_discovery: Bool }
 
-fn ipmitool_argv_word_after(argv: List<String>, flag: String) -> String? {
+fn ipmitool_argv_word_after(argv: std.types.List<String>, flag: String) -> String? {
   let after = fold(argv, init: [], f: fn(acc, w) { if count(acc) > 0 || w == flag { concat(acc, [w]) } else { acc } })
   after.skip(n: 1).first()
 }
 
-fn ipmitool_lanplus_option_value(argv: List<String>, flag: String, fallback: Nat) -> Nat? {
+fn ipmitool_lanplus_option_value(argv: std.types.List<String>, flag: String, fallback: std.nat.Nat) -> std.nat.Nat? {
   match ipmitool_argv_word_after(argv: argv, flag: flag) {
-    Absent => Present { value: fallback }
-    Present { value: w } => match parse_int(s: w) {
-      Absent => none
-      Present { value: n } => match checked_int_to_nat(n: n) {
-        Absent => none
-        Present { value: v } => if v == 0 { Present { value: fallback } } else { Present { value: v } }
+    std.optional.Absent => std.optional.Present { value: fallback }
+    std.optional.Present { value: w } => match parse_int(s: w) {
+      std.optional.Absent => none
+      std.optional.Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
+        std.optional.Absent => none
+        std.optional.Present { value: v } => if v == 0 { std.optional.Present { value: fallback } } else { std.optional.Present { value: v } }
       }
     }
   }
 }
 
-fn ipmitool_lanplus_invocation_of_argv(argv: List<String>) -> IpmitoolLanplusInvocation? {
+fn ipmitool_lanplus_invocation_of_argv(argv: std.types.List<String>) -> IpmitoolLanplusInvocation? {
   match ipmitool_lanplus_option_value(argv: argv, flag: "-R", fallback: ipmitool_lan_retry_default) {
-    Absent => none
-    Present { value: r } => match ipmitool_lanplus_option_value(argv: argv, flag: "-N", fallback: second_count(s: ipmitool_lan_timeout_default)) {
-      Absent => none
-      Present { value: n } => Present { value: IpmitoolLanplusInvocation { attempts: r, response_timeout: second(count: n), cipher_suite_discovery: !any(argv, w => w == "-C") } }
+    std.optional.Absent => none
+    std.optional.Present { value: r } => match ipmitool_lanplus_option_value(argv: argv, flag: "-N", fallback: std.measure.second_count(s: ipmitool_lan_timeout_default)) {
+      std.optional.Absent => none
+      std.optional.Present { value: n } => std.optional.Present { value: IpmitoolLanplusInvocation { attempts: r, response_timeout: std.measure.second(count: n), cipher_suite_discovery: !any(argv, w => w == "-C") } }
     }
   }
 }
 
-fn ipmitool_wait_times(w: Second, k: Nat) -> Second { second(count: k * second_count(s: w)) }
+fn ipmitool_wait_times(w: std.measure.Second, k: std.nat.Nat) -> std.measure.Second { std.measure.second(count: k * std.measure.second_count(s: w)) }
 
-fn ipmitool_lanplus_unanswered_request_wait(invocation: IpmitoolLanplusInvocation, refused: Bool) -> Second {
+fn ipmitool_lanplus_unanswered_request_wait(invocation: IpmitoolLanplusInvocation, refused: Bool) -> std.measure.Second {
   let r = invocation.attempts
-  let once = second(count: r * second_count(s: invocation.response_timeout) + (r * (r - 1)) / 2)
-  if refused { measure_add(a: once, b: once) } else { once }
+  let once = std.measure.second(count: r * std.measure.second_count(s: invocation.response_timeout) + (r * (r - 1)) / 2)
+  if refused { std.measure.measure_add(a: once, b: once) } else { once }
 }
 
-fn ipmitool_lanplus_auth_caps_unanswered_wait(invocation: IpmitoolLanplusInvocation, refused: Bool) -> Second {
+fn ipmitool_lanplus_auth_caps_unanswered_wait(invocation: IpmitoolLanplusInvocation, refused: Bool) -> std.measure.Second {
   ipmitool_wait_times(w: ipmitool_lanplus_unanswered_request_wait(invocation: invocation, refused: refused), k: ipmitool_get_channel_auth_caps_requests)
 }
 
-fn ipmitool_lanplus_open_worst_wait(invocation: IpmitoolLanplusInvocation, refused: Bool) -> Second {
-  let once = second(count: ipmitool_lan_retry_default * ipmitool_lanplus_open_stages * second_count(s: invocation.response_timeout))
-  if refused { measure_add(a: once, b: once) } else { once }
+fn ipmitool_lanplus_open_worst_wait(invocation: IpmitoolLanplusInvocation, refused: Bool) -> std.measure.Second {
+  let once = std.measure.second(count: ipmitool_lan_retry_default * ipmitool_lanplus_open_stages * std.measure.second_count(s: invocation.response_timeout))
+  if refused { std.measure.measure_add(a: once, b: once) } else { once }
 }
 
-fn ipmitool_lanplus_open_first_success_wait(invocation: IpmitoolLanplusInvocation) -> Second {
+fn ipmitool_lanplus_open_first_success_wait(invocation: IpmitoolLanplusInvocation) -> std.measure.Second {
   ipmitool_wait_times(w: invocation.response_timeout, k: ipmitool_lanplus_open_stages)
 }
 
-fn ipmitool_mc_info_requests_at_least(invocation: IpmitoolLanplusInvocation) -> Nat {
+fn ipmitool_mc_info_requests_at_least(invocation: IpmitoolLanplusInvocation) -> std.nat.Nat {
   if invocation.cipher_suite_discovery { ipmitool_mc_info_lanplus_requests + ipmitool_cipher_suite_discovery_requests_at_least } else { ipmitool_mc_info_lanplus_requests }
 }
 
-fn ipmitool_mc_info_slowest_answered_wait(invocation: IpmitoolLanplusInvocation) -> Second {
-  measure_add(
+fn ipmitool_mc_info_slowest_answered_wait(invocation: IpmitoolLanplusInvocation) -> std.measure.Second {
+  std.measure.measure_add(
     a: ipmitool_wait_times(w: ipmitool_lanplus_unanswered_request_wait(invocation: invocation, refused: false), k: ipmitool_mc_info_requests_at_least(invocation: invocation)),
     b: ipmitool_lanplus_open_first_success_wait(invocation: invocation),
   )
 }
 
-fn ipmitool_lanplus_request_survives_drops(invocation: IpmitoolLanplusInvocation, dropped: Nat) -> Bool {
+fn ipmitool_lanplus_request_survives_drops(invocation: IpmitoolLanplusInvocation, dropped: std.nat.Nat) -> Bool {
   dropped < invocation.attempts
 }

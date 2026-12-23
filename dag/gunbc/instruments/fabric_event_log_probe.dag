@@ -1,106 +1,88 @@
 module gunbc.instruments.fabric_event_log_probe
 
-import std.types { String, Bool, Int, NonEmptyStr, List, FilePath, EpochSecs }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.nat { Nat }
-import std.measure { Measure, Count, One }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles, FabricStorageServed }
-import gunbc.fabric.fabric_storage_file_store { FabricStoreReady, FabricStoreUnready, fabric_store_open, fabric_storage_slots }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import product.capacity.pool { Pool, NoReplenishment, pool_of }
-import product.capacity.event_chain { PartitionId, EventId, ChainEvent, HeadExpectation, HeadAbsent, HeadAt, ChainWalk, ChainWalked, ChainIncomplete, ChainBudgetExhausted }
-import product.capacity.pool_events { PoolEvent, PoolAcquired, PoolReleased, SeatRequest }
-import std.resource_release_law { FencedResource }
-import product.capacity.lease { LeasePolicy }
-import gunbc.fabric.fabric_event_log {
-  HeadObservation, HeadObserved, HeadObservationRefused, event_log_observe_head,
-  PartitionRead, PartitionReadOk, PartitionReadRefused, event_log_read_partition,
-  EventAppend, EventAppended, EventAppendStale, EventAppendRefused, event_log_append,
-  SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused, fabric_seat_acquire,
-}
 
-fn probe_actor() -> NonEmptyStr { "probe" as NonEmptyStr }
-fn probe_policy() -> LeasePolicy { LeasePolicy { maximum_duration_seconds: 300, release_law: FencedResource } }
-fn probe_root_pool() -> Pool<Count, One> { pool_of(identity: "probe-seats" as NonEmptyStr, ceiling: Measure { count: 1 }, replenishment: NoReplenishment, release_law: FencedResource) }
+fn probe_actor() -> std.types.NonEmptyStr { "probe" as std.types.NonEmptyStr }
+fn probe_policy() -> product.capacity.lease.LeasePolicy { product.capacity.lease.LeasePolicy { maximum_duration_seconds: 300, release_law: std.resource_release_law.FencedResource } }
+fn probe_root_pool() -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> { product.capacity.pool.pool_of(identity: "probe-seats" as std.types.NonEmptyStr, ceiling: std.measure.Measure { count: 1 }, replenishment: product.capacity.pool.NoReplenishment, release_law: std.resource_release_law.FencedResource) }
 
-fn probe_event(partition: PartitionId, parent: HeadExpectation, at: EpochSecs, payload: PoolEvent) -> ChainEvent<PoolEvent> {
-  ChainEvent {
+fn probe_event(partition: product.capacity.event_chain.PartitionId, parent: product.capacity.event_chain.HeadExpectation, at: std.types.EpochSecs, payload: product.capacity.pool_events.PoolEvent) -> product.capacity.event_chain.ChainEvent<product.capacity.pool_events.PoolEvent> {
+  product.capacity.event_chain.ChainEvent {
     partition: partition,
-    parent: match parent { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+    parent: match parent { product.capacity.event_chain.HeadAbsent => none  product.capacity.event_chain.HeadAt { id: h } => Present { value: h } },
     recorded_at: at,
     actor: probe_actor(),
     payload: payload,
   }
 }
 
-fn fabric_event_log_probe() -> ProcessExit {
-  match fabric_store_open(members: fabric_storage_slots, instance: srv1_live_dashboard_instance(), entry_mode: none) {
-    FabricStoreUnready { area: a, detail: d } => exit_failure(reason: join(["the fabric store is not standing at ", a, ": ", d], ""))
-    FabricStoreReady { store: ops } => {
-      let step = fabric_event_log_probe_step(store: FabricStorageLocalFiles { operations: ops }, partition: "probe-seats" as PartitionId)
-      if step == 0 { ExitSuccess }
-      else { exit_failure(reason: join(["event-log probe failed at step ", show_int(step)], "")) }
+fn fabric_event_log_probe() -> std.process.ProcessExit {
+  match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), entry_mode: none) {
+    gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } => std.process.exit_failure(reason: join(["the fabric store is not standing at ", a, ": ", d], ""))
+    gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: ops } => {
+      let step = fabric_event_log_probe_step(store: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, partition: "probe-seats" as product.capacity.event_chain.PartitionId)
+      if step == 0 { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: join(["event-log probe failed at step ", show_int(step)], "")) }
     }
   }
 }
 
-fn fabric_event_log_probe_served(endpoint: NonEmptyStr, partition: NonEmptyStr) -> ProcessExit {
-  let step = fabric_event_log_probe_step(store: FabricStorageServed { endpoint: endpoint }, partition: partition as String as PartitionId)
-  if step == 0 { ExitSuccess } else { exit_failure(reason: join(["fabric event log probe (served) failed at step ", to_string(step)], "")) }
+fn fabric_event_log_probe_served(endpoint: std.types.NonEmptyStr, partition: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let step = fabric_event_log_probe_step(store: gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: endpoint }, partition: partition as String as product.capacity.event_chain.PartitionId)
+  if step == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["fabric event log probe (served) failed at step ", to_string(step)], "")) }
 }
 
-fn fabric_event_log_probe_step(store: FabricStorageBinding, partition: PartitionId) -> Int {
+fn fabric_event_log_probe_step(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId) -> Int {
   {
-    match event_log_observe_head(store: store, partition: partition) {
-      HeadObservationRefused { cause: _ } => 2
-      HeadObserved { head: HeadAt { id: _ } } => 2
-      HeadObserved { head: HeadAbsent } =>
-        match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAbsent, at: 1000, payload: PoolAcquired { reference: "e1" as NonEmptyStr, amount: 1, term_seconds: 300 }), expected: HeadAbsent) {
-          EventAppendRefused { cause: _ } => 3
-          EventAppendStale { expected: _, observed: _ } => 3
-          EventAppended { id: first_id } =>
-            match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAbsent, at: 1001, payload: PoolReleased { reference: "e1" as NonEmptyStr, reason: "racer" as NonEmptyStr }), expected: HeadAbsent) {
-              EventAppended { id: _ } => 4
-              EventAppendRefused { cause: _ } => 4
-              EventAppendStale { expected: _, observed: o } =>
-                if !(match o { HeadAt { id: h } => (h as String) == (first_id as String)  HeadAbsent => false }) { 4 } else {
-                  match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAt { id: first_id }, at: 1002, payload: PoolReleased { reference: "e1" as NonEmptyStr, reason: "done" as NonEmptyStr }), expected: HeadAt { id: first_id }) {
-                    EventAppendRefused { cause: _ } => 5
-                    EventAppendStale { expected: _, observed: _ } => 5
-                    EventAppended { id: second } =>
-                      match event_log_read_partition(store: store, partition: partition, budget: 16) {
-                        PartitionReadRefused { cause: _ } => 6
-                        PartitionReadOk { head: head, walk: walk } =>
-                          if !(match head { HeadAt { id: h } => (h as String) == (second as String)  HeadAbsent => false }) { 6 } else {
+    match gunbc.fabric.fabric_event_log.event_log_observe_head(store: store, partition: partition) {
+      gunbc.fabric.fabric_event_log.HeadObservationRefused { cause: _ } => 2
+      gunbc.fabric.fabric_event_log.HeadObserved { head: product.capacity.event_chain.HeadAt { id: _ } } => 2
+      gunbc.fabric.fabric_event_log.HeadObserved { head: product.capacity.event_chain.HeadAbsent } =>
+        match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: product.capacity.event_chain.HeadAbsent, at: 1000, payload: (product.capacity.pool_events.PoolAcquired { reference: "e1" as std.types.NonEmptyStr, amount: 1, term_seconds: 300 })), expected: product.capacity.event_chain.HeadAbsent) {
+          gunbc.fabric.fabric_event_log.EventAppendRefused { cause: _ } => 3
+          gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: _ } => 3
+          gunbc.fabric.fabric_event_log.EventAppended { id: first_id } =>
+            match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: product.capacity.event_chain.HeadAbsent, at: 1001, payload: (product.capacity.pool_events.PoolReleased { reference: "e1" as std.types.NonEmptyStr, reason: "racer" as std.types.NonEmptyStr })), expected: product.capacity.event_chain.HeadAbsent) {
+              gunbc.fabric.fabric_event_log.EventAppended { id: _ } => 4
+              gunbc.fabric.fabric_event_log.EventAppendRefused { cause: _ } => 4
+              gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: o } =>
+                if !(match o { product.capacity.event_chain.HeadAt { id: h } => (h as String) == (first_id as String)  product.capacity.event_chain.HeadAbsent => false }) { 4 } else {
+                  match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: (product.capacity.event_chain.HeadAt { id: first_id }), at: 1002, payload: (product.capacity.pool_events.PoolReleased { reference: "e1" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr })), expected: (product.capacity.event_chain.HeadAt { id: first_id })) {
+                    gunbc.fabric.fabric_event_log.EventAppendRefused { cause: _ } => 5
+                    gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: _ } => 5
+                    gunbc.fabric.fabric_event_log.EventAppended { id: second } =>
+                      match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: partition, budget: 16) {
+                        gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: _ } => 6
+                        gunbc.fabric.fabric_event_log.PartitionReadOk { head: head, walk: walk } =>
+                          if !(match head { product.capacity.event_chain.HeadAt { id: h } => (h as String) == (second as String)  product.capacity.event_chain.HeadAbsent => false }) { 6 } else {
                             match walk {
-                              ChainIncomplete { missing: _, newest_first_so_far: _ } => 6
-                              ChainBudgetExhausted { at: _ } => 6
-                              ChainWalked { oldest_first: xs } =>
+                              product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => 6
+                              product.capacity.event_chain.ChainBudgetExhausted { at: _ } => 6
+                              product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
                                 if !(length(xs) == 2 && (match first(xs) { Present { value: x } => (x.id as String) == (first_id as String)  Absent => false })) { 6 } else {
-                                  match fabric_seat_acquire(store: store, partition: partition, root: probe_root_pool(), actor: probe_actor(), request: SeatRequest { reference: "turn-a" as NonEmptyStr, amount: Measure { count: 1 }, at: 2000, term_seconds: 300 }, policy: probe_policy(), attempts: 3, budget: 16) {
-                                    SeatFull { wire: _, attempts_used: _ } => 7
-                                    SeatContended { attempts: _, lost: _ } => 7
-                                    SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => 7
-                                    SeatStoreRefused { cause: _, attempts_used: _ } => 7
-                                    SeatGranted { grant: ga, generation: gen_a, attempts_used: _ } =>
+                                  match gunbc.fabric.fabric_event_log.fabric_seat_acquire(store: store, partition: partition, root: probe_root_pool(), actor: probe_actor(), request: (product.capacity.pool_events.SeatRequest { reference: "turn-a" as std.types.NonEmptyStr, amount: (std.measure.Measure { count: 1 }), at: 2000, term_seconds: 300 }), policy: probe_policy(), attempts: 3, budget: 16) {
+                                    gunbc.fabric.fabric_event_log.SeatFull { wire: _, attempts_used: _ } => 7
+                                    gunbc.fabric.fabric_event_log.SeatContended { attempts: _, lost: _ } => 7
+                                    gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => 7
+                                    gunbc.fabric.fabric_event_log.SeatStoreRefused { cause: _, attempts_used: _ } => 7
+                                    gunbc.fabric.fabric_event_log.SeatGranted { grant: ga, generation: gen_a, attempts_used: _ } =>
                                       if !(gen_a == 3 && ga.expires_at == 2300) { 7 } else {
-                                        match fabric_seat_acquire(store: store, partition: partition, root: probe_root_pool(), actor: probe_actor(), request: SeatRequest { reference: "turn-b" as NonEmptyStr, amount: Measure { count: 1 }, at: 2001, term_seconds: 300 }, policy: probe_policy(), attempts: 3, budget: 16) {
-                                          SeatGranted { grant: _, generation: _, attempts_used: _ } => 8
-                                          SeatContended { attempts: _, lost: _ } => 8
-                                          SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => 8
-                                          SeatStoreRefused { cause: _, attempts_used: _ } => 8
-                                          SeatFull { wire: w, attempts_used: _ } =>
+                                        match gunbc.fabric.fabric_event_log.fabric_seat_acquire(store: store, partition: partition, root: probe_root_pool(), actor: probe_actor(), request: (product.capacity.pool_events.SeatRequest { reference: "turn-b" as std.types.NonEmptyStr, amount: (std.measure.Measure { count: 1 }), at: 2001, term_seconds: 300 }), policy: probe_policy(), attempts: 3, budget: 16) {
+                                          gunbc.fabric.fabric_event_log.SeatGranted { grant: _, generation: _, attempts_used: _ } => 8
+                                          gunbc.fabric.fabric_event_log.SeatContended { attempts: _, lost: _ } => 8
+                                          gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => 8
+                                          gunbc.fabric.fabric_event_log.SeatStoreRefused { cause: _, attempts_used: _ } => 8
+                                          gunbc.fabric.fabric_event_log.SeatFull { wire: w, attempts_used: _ } =>
                                             if w != "pool-full" { 8 } else {
-                                              match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAt { id: ga.fence.resource as String as EventId }, at: 2002, payload: PoolReleased { reference: "turn-a" as NonEmptyStr, reason: "done" as NonEmptyStr }), expected: HeadAt { id: ga.fence.resource as String as EventId }) {
-                                                EventAppendRefused { cause: _ } => 9
-                                                EventAppendStale { expected: _, observed: _ } => 9
-                                                EventAppended { id: _ } =>
-                                                  match fabric_seat_acquire(store: store, partition: partition, root: probe_root_pool(), actor: probe_actor(), request: SeatRequest { reference: "turn-c" as NonEmptyStr, amount: Measure { count: 1 }, at: 2003, term_seconds: 300 }, policy: probe_policy(), attempts: 3, budget: 16) {
-                                                    SeatGranted { grant: _, generation: gen_c, attempts_used: _ } => if gen_c == 5 { 0 } else { 9 }
-                                                    SeatFull { wire: _, attempts_used: _ } => 9
-                                                    SeatContended { attempts: _, lost: _ } => 9
-                                                    SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => 9
-                                                    SeatStoreRefused { cause: _, attempts_used: _ } => 9
+                                              match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: (product.capacity.event_chain.HeadAt { id: ga.fence.resource as String as product.capacity.event_chain.EventId }), at: 2002, payload: (product.capacity.pool_events.PoolReleased { reference: "turn-a" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr })), expected: (product.capacity.event_chain.HeadAt { id: ga.fence.resource as String as product.capacity.event_chain.EventId })) {
+                                                gunbc.fabric.fabric_event_log.EventAppendRefused { cause: _ } => 9
+                                                gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: _ } => 9
+                                                gunbc.fabric.fabric_event_log.EventAppended { id: _ } =>
+                                                  match gunbc.fabric.fabric_event_log.fabric_seat_acquire(store: store, partition: partition, root: probe_root_pool(), actor: probe_actor(), request: (product.capacity.pool_events.SeatRequest { reference: "turn-c" as std.types.NonEmptyStr, amount: (std.measure.Measure { count: 1 }), at: 2003, term_seconds: 300 }), policy: probe_policy(), attempts: 3, budget: 16) {
+                                                    gunbc.fabric.fabric_event_log.SeatGranted { grant: _, generation: gen_c, attempts_used: _ } => if gen_c == 5 { 0 } else { 9 }
+                                                    gunbc.fabric.fabric_event_log.SeatFull { wire: _, attempts_used: _ } => 9
+                                                    gunbc.fabric.fabric_event_log.SeatContended { attempts: _, lost: _ } => 9
+                                                    gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => 9
+                                                    gunbc.fabric.fabric_event_log.SeatStoreRefused { cause: _, attempts_used: _ } => 9
                                                   }
                                               }
                                             }

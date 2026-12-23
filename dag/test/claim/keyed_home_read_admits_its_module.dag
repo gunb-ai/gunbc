@@ -1,20 +1,5 @@
 module test.claim.keyed_home_read_admits_its_module
 
-import std.types { Bool, String, List }
-import std.optional { Absent, Optional, Present }
-import std.algebra { fold_list, length, list_head, list_reverse }
-import v2.std.diagnostic { Accepted, Diagnostic, Rejected, Textual, WholeFile }
-import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
-import v2.compiler.module_file_read {
-  HomeModuleParsed,
-  HomeModuleRead,
-  HomeModuleUnread,
-  home_module_text_read
-}
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.node_reflection { resolve_type_node_in }
 
 fn fixture_home() -> String { "v2.compiler.module_file_read" }
 fn fixture_file() -> String { "src/v2/compiler/module_file_read.dag" }
@@ -35,92 +20,92 @@ fn fixture_headerless_body() -> String {
   "fn add(x: Int, y: Int) -> Int { x + y }\n"
 }
 
-fn read_text(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
-  home_module_text_read(home: fixture_home(), file: fixture_file(), text: text, prepared: prepared, lex: lex)
+fn read_text(text: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.compiler.module_file_read.HomeModuleRead {
+  v2.compiler.module_file_read.home_module_text_read(home: fixture_home(), file: fixture_file(), text: text, prepared: prepared, lex: lex)
 }
 
 test fn keyed_read_refuses_a_file_whose_header_names_another_module() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match read_text(text: fixture_disagreeing_body(), prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
-        HomeModuleUnread { home: home, file: file, cause: cause } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match read_text(text: fixture_disagreeing_body(), prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
+        v2.compiler.module_file_read.HomeModuleUnread { home: home, file: file, cause: cause } =>
           home == fixture_home()
-            && file == Present { value: fixture_file() }
+            && file == std.optional.Present { value: fixture_file() }
             && cause.contains(fixture_home())
             && cause.contains(fixture_declared_other())
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn keyed_read_admits_a_file_whose_header_names_the_requested_home() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match read_text(text: fixture_matching_body(), prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: home, file: file, root: _, imported: _, bindings: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match read_text(text: fixture_matching_body(), prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: home, file: file, root: _, imported: _, bindings: _ } =>
           home == fixture_home() && file == fixture_file()
-        HomeModuleUnread { home: _, file: _, cause: _ } => false
+        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn keyed_read_refuses_a_body_with_no_module_header() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match read_text(text: fixture_headerless_body(), prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
-        HomeModuleUnread { home: home, file: file, cause: cause } =>
-          home == fixture_home() && file == Present { value: fixture_file() } && cause.contains(fixture_file())
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match read_text(text: fixture_headerless_body(), prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
+        v2.compiler.module_file_read.HomeModuleUnread { home: home, file: file, cause: cause } =>
+          home == fixture_home() && file == std.optional.Present { value: fixture_file() } && cause.contains(fixture_file())
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn keyed_read_admits_a_well_formed_home_and_binds_its_declarations() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match read_text(text: fixture_declaring_body(), prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: home, file: _, root: _, imported: _, bindings: bs } =>
-          home == fixture_home() && length(xs: bs) > 0
-        HomeModuleUnread { home: _, file: _, cause: _ } => false
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match read_text(text: fixture_declaring_body(), prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: home, file: _, root: _, imported: _, bindings: bs } =>
+          home == fixture_home() && std.algebra.length(xs: bs) > 0
+        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn refused_diagnostic_text(read: HomeModuleRead) -> String {
-  match resolve_type_node_in(type_name: symbol_intern_lexeme(lexeme: "Connective"), read: read) {
-    Accepted { value: _, diagnostics: _ } => "<accepted: an unread home answered a type node>"
-    Rejected { diagnostics: d } =>
-      fold_list(
+fn refused_diagnostic_text(read: v2.compiler.module_file_read.HomeModuleRead) -> String {
+  match v2.std.node_reflection.resolve_type_node_in(type_name: v2.std.node.symbol_intern_lexeme(lexeme: "Connective"), read: read) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "<accepted: an unread home answered a type node>"
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      std.algebra.fold_list(
         xs: d.tail,
-        empty: symbol_lexeme(sym: d.head.reason),
-        cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { concat(acc, ", ", symbol_lexeme(sym: diag.reason)) } }
+        empty: v2.std.node.symbol_lexeme(sym: d.head.reason),
+        cons: fn(acc, diag) { if acc == "" { v2.std.node.symbol_lexeme(sym: diag.reason) } else { concat(acc, ", ", v2.std.node.symbol_lexeme(sym: diag.reason)) } }
       )
   }
 }
 
-fn refused_tail(diagnostics: List<Diagnostic>) -> Optional<Diagnostic> {
-  list_head(xs: list_reverse(xs: diagnostics))
+fn refused_tail(diagnostics: std.types.List<v2.std.diagnostic.Diagnostic>) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  std.algebra.list_head(xs: std.algebra.list_reverse(xs: diagnostics))
 }
 
-fn refused_tail_is_textual(diagnostics: List<Diagnostic>) -> Bool {
+fn refused_tail_is_textual(diagnostics: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
   match refused_tail(diagnostics) {
-    Absent => false
-    Present { value: t } => match t.at {
-      Textual { file: _, extent: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: t } => match t.at {
+      v2.std.diagnostic.Textual { file: _, extent: _ } => true
       _ => false
     }
   }
 }
 
-fn refused_tail_textual_file_name(diagnostics: List<Diagnostic>) -> String {
+fn refused_tail_textual_file_name(diagnostics: std.types.List<v2.std.diagnostic.Diagnostic>) -> String {
   match refused_tail(diagnostics) {
-    Absent => ""
-    Present { value: t } => match t.at {
-      Textual { file: f, extent: _ } => f
+    std.optional.Absent => ""
+    std.optional.Present { value: t } => match t.at {
+      v2.std.diagnostic.Textual { file: f, extent: _ } => f
       _ => ""
     }
   }
@@ -130,10 +115,10 @@ test fn unread_home_diagnostic_carries_module_file_and_cause() -> Bool {
   let carried_home = "v2.compiler.some_unread_home"
   let carried_file = "src/v2/compiler/some_unread_home.dag"
   let carried_cause = "the home did not read"
-  let read: HomeModuleRead = HomeModuleUnread { home: carried_home, file: Present { value: carried_file }, cause: carried_cause }
-  match resolve_type_node_in(type_name: symbol_intern_lexeme(lexeme: "Connective"), read: read) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => {
+  let read: v2.compiler.module_file_read.HomeModuleRead = v2.compiler.module_file_read.HomeModuleUnread { home: carried_home, file: std.optional.Present { value: carried_file }, cause: carried_cause }
+  match v2.std.node_reflection.resolve_type_node_in(type_name: v2.std.node.symbol_intern_lexeme(lexeme: "Connective"), read: read) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
       let text = refused_diagnostic_text(read: read)
       text.contains("cited module v2.compiler.some_unread_home")
         && text.contains(carried_file)
@@ -145,10 +130,10 @@ test fn unread_home_diagnostic_carries_module_file_and_cause() -> Bool {
 }
 
 test fn unread_home_without_derived_file_uses_non_file_locus() -> Bool {
-  let read: HomeModuleRead = HomeModuleUnread { home: "v2.compiler.some_unread_home", file: Absent, cause: "name-underivable" }
-  match resolve_type_node_in(type_name: symbol_intern_lexeme(lexeme: "Connective"), read: read) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => {
+  let read: v2.compiler.module_file_read.HomeModuleRead = v2.compiler.module_file_read.HomeModuleUnread { home: "v2.compiler.some_unread_home", file: std.optional.Absent, cause: "name-underivable" }
+  match v2.std.node_reflection.resolve_type_node_in(type_name: v2.std.node.symbol_intern_lexeme(lexeme: "Connective"), read: read) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
       let text = refused_diagnostic_text(read: read)
       text.contains("cited module v2.compiler.some_unread_home")
         && text.contains("name-underivable")
@@ -158,12 +143,12 @@ test fn unread_home_without_derived_file_uses_non_file_locus() -> Bool {
 }
 
 test fn unread_home_diagnostic_keeps_the_foldable_head_invariant() -> Bool {
-  let head_reason = match resolve_type_node_in(
-    type_name: symbol_intern_lexeme(lexeme: "Connective"),
-    read: HomeModuleUnread { home: "v2.compiler.some_unread_home", file: Present { value: "src/v2/compiler/some_unread_home.dag" }, cause: "the home did not read" }
+  let head_reason = match v2.std.node_reflection.resolve_type_node_in(
+    type_name: v2.std.node.symbol_intern_lexeme(lexeme: "Connective"),
+    read: (v2.compiler.module_file_read.HomeModuleUnread { home: "v2.compiler.some_unread_home", file: (std.optional.Present { value: "src/v2/compiler/some_unread_home.dag" }), cause: "the home did not read" })
   ) {
-    Accepted { value: _, diagnostics: _ } => ""
-    Rejected { diagnostics: d } => symbol_lexeme(sym: d.head.reason)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ""
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: d.head.reason)
   }
   head_reason == "cited_type_module_unread"
 }

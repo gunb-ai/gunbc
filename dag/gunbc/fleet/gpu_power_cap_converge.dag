@@ -1,65 +1,32 @@
 module gunbc.fleet.gpu_power_cap_converge
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.measure { Watt, Milliwatt, watt_count, milliwatt_count }
-import std.process { ExitSuccess, exit_failure }
-import product.host_identity { HostIdentity }
-import product.placement_supply { PhysicalAssetIdentity }
-import extdeps.nvidia.system_management_interface
-import extdeps.nvidia.system_management_interface {
-  NvidiaGpuPowerStateRead, PowerStateParsed, PowerStateUnparsed,
-  SmiReading, SmiReported, SmiWithheld, NvidiaPersistenceMode, PersistenceEnabled, PersistenceDisabled,
-  SmiEffectOutcome, SmiEffectApplied, SmiPowerLimitOutOfRange, SmiOptionUnrecognized, SmiEffectRefused,
-  parse_gpu_power_state, smi_effect_outcome,
-}
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import gunbc.hostname_allocation {
-  HostSelectorResolution, HostSelectorResolved, HostSelectorAmbiguous, HostSelectorUnknown,
-  HostSelectorRegistryRefused, resolve_host_selector, host_selector_refusal_text,
-}
-import gunbc.fleet.board_function_converge { running_as_root }
-import gunbc.serving.gpu_power_state_policy {
-  GpuCapAdmission, GpuCapAdmitted, GpuCapOutsideDeviceRange, GpuCapDevicePending,
-  gpu_cap_admissions_on,
-}
-import std.optional { Optional }
-import gunbc.serving.gpu_power_cap_pricing {
-  CapCandidate, PowerAsk, candidate_cap, priced_candidates_on, recorded_ask_for_host,
-}
-import gunbc.fleet.gpu_cap_priced_actuation {
-  ActuationPriced, NoDemonstratedConstraint, actuation_refusal_text, price_the_admitted_cap,
-}
-import gunbc.fleet.gpu_power_cap_boot_state {
-  PowerCapBootUnit, cap_boot_unit_for, boot_unit_restores_unpriced_cap,
-}
 
 type GpuCapReading
-  = GpuCapRead { limit: Milliwatt, persistence: NvidiaPersistenceMode }
+  = GpuCapRead { limit: std.measure.Milliwatt, persistence: extdeps.nvidia.system_management_interface.NvidiaPersistenceMode }
   | GpuCapUnread { cause: String }
 
 type GpuCapProbe {
-  uuid: NonEmptyStr
+  uuid: std.types.NonEmptyStr
   round: Int
 }
 
 type GpuCapTarget {
-  uuid: NonEmptyStr
-  cap: Watt
+  uuid: std.types.NonEmptyStr
+  cap: std.measure.Watt
 }
 
 fn gpu_cap_reading_of(stdout: String) -> GpuCapReading {
-  match parse_gpu_power_state(text: stdout) {
-    PowerStateUnparsed { line } => GpuCapUnread { cause: concat("nvidia-smi printed a row the parser does not read: ", line) }
-    PowerStateParsed { gpus } =>
+  match extdeps.nvidia.system_management_interface.parse_gpu_power_state(text: stdout) {
+    extdeps.nvidia.system_management_interface.PowerStateUnparsed { line } => GpuCapUnread { cause: concat("nvidia-smi printed a row the parser does not read: ", line) }
+    extdeps.nvidia.system_management_interface.PowerStateParsed { gpus } =>
       match gpus {
         Cons { head: g, tail: Empty } =>
           match g.power_limit {
-            SmiWithheld { marker } => GpuCapUnread { cause: concat("the device withholds power.limit: ", marker as String) }
-            SmiReported { value: l } =>
+            extdeps.nvidia.system_management_interface.SmiWithheld { marker } => GpuCapUnread { cause: concat("the device withholds power.limit: ", marker as String) }
+            extdeps.nvidia.system_management_interface.SmiReported { value: l } =>
               match g.persistence {
-                SmiWithheld { marker } => GpuCapUnread { cause: concat("the device withholds persistence_mode: ", marker as String) }
-                SmiReported { value: p } => GpuCapRead { limit: l, persistence: p }
+                extdeps.nvidia.system_management_interface.SmiWithheld { marker } => GpuCapUnread { cause: concat("the device withholds persistence_mode: ", marker as String) }
+                extdeps.nvidia.system_management_interface.SmiReported { value: p } => GpuCapRead { limit: l, persistence: p }
               }
           }
         _ => GpuCapUnread { cause: join(["a query for one device returned ", to_string(length(gpus)), " rows"], "") }
@@ -67,40 +34,40 @@ fn gpu_cap_reading_of(stdout: String) -> GpuCapReading {
   }
 }
 
-fn observe_gpu_cap(uuid: NonEmptyStr) -> GpuCapReading {
-  let r = nvidia_smi.Smi.QueryGpuPowerStateOf(index: uuid)
+fn observe_gpu_cap(uuid: std.types.NonEmptyStr) -> GpuCapReading {
+  let r = extdeps.nvidia.system_management_interface.nvidia_smi.Smi.QueryGpuPowerStateOf(index: uuid)
   if !r.success { GpuCapUnread { cause: concat("nvidia-smi could not query ", uuid as String) } }
   else { gpu_cap_reading_of(stdout: r.value) }
 }
 
 fn effect_refusal(what: String, exit_code: Int, stdout: String) -> String? {
-  match smi_effect_outcome(exit_code: exit_code, text: stdout) {
-    SmiEffectApplied => none
-    SmiPowerLimitOutOfRange { minimum: lo, maximum: hi } => Present { value: join([what, " refused: the limit is outside the device's range ", to_string(milliwatt_count(w: lo)), "-", to_string(milliwatt_count(w: hi)), " mW"], "") }
-    SmiOptionUnrecognized { option: o } => Present { value: join([what, " refused: nvidia-smi does not recognize ", o as String], "") }
-    SmiEffectRefused { exit_code: c, text: t } => Present { value: join([what, " exited ", to_string(c), ": ", t], "") }
+  match extdeps.nvidia.system_management_interface.smi_effect_outcome(exit_code: exit_code, text: stdout) {
+    extdeps.nvidia.system_management_interface.SmiEffectApplied => none
+    extdeps.nvidia.system_management_interface.SmiPowerLimitOutOfRange { minimum: lo, maximum: hi } => std.optional.Present { value: join([what, " refused: the limit is outside the device's range ", to_string(std.measure.milliwatt_count(w: lo)), "-", to_string(std.measure.milliwatt_count(w: hi)), " mW"], "") }
+    extdeps.nvidia.system_management_interface.SmiOptionUnrecognized { option: o } => std.optional.Present { value: join([what, " refused: nvidia-smi does not recognize ", o as String], "") }
+    extdeps.nvidia.system_management_interface.SmiEffectRefused { exit_code: c, text: t } => std.optional.Present { value: join([what, " exited ", to_string(c), ": ", t], "") }
   }
 }
 
-fn set_gpu_persistence(uuid: NonEmptyStr) -> String? {
-  let r = nvidia_smi.Smi.SetPersistenceMode(index: uuid, mode: "1" as NonEmptyStr)
+fn set_gpu_persistence(uuid: std.types.NonEmptyStr) -> String? {
+  let r = extdeps.nvidia.system_management_interface.nvidia_smi.Smi.SetPersistenceMode(index: uuid, mode: "1" as std.types.NonEmptyStr)
   effect_refusal(what: concat("nvidia-smi -pm 1 on ", uuid as String), exit_code: r.exit_code, stdout: r.stdout)
 }
 
 fn set_gpu_limit(target: GpuCapTarget) -> String? {
-  let r = nvidia_smi.Smi.SetPowerLimit(index: target.uuid, limit: to_string(watt_count(w: target.cap)) as NonEmptyStr)
-  effect_refusal(what: join(["nvidia-smi -pl ", to_string(watt_count(w: target.cap)), " on ", target.uuid as String], ""), exit_code: r.exit_code, stdout: r.stdout)
+  let r = extdeps.nvidia.system_management_interface.nvidia_smi.Smi.SetPowerLimit(index: target.uuid, limit: to_string(std.measure.watt_count(w: target.cap)) as std.types.NonEmptyStr)
+  effect_refusal(what: join(["nvidia-smi -pl ", to_string(std.measure.watt_count(w: target.cap)), " on ", target.uuid as String], ""), exit_code: r.exit_code, stdout: r.stdout)
 }
 
-fn cap_milliwatts(cap: Watt) -> Nat {
-  watt_count(w: cap) * 1000
+fn cap_milliwatts(cap: std.measure.Watt) -> Nat {
+  std.measure.watt_count(w: cap) * 1000
 }
 
-fn reading_holds(reading: GpuCapReading, cap: Watt) -> Bool {
+fn reading_holds(reading: GpuCapReading, cap: std.measure.Watt) -> Bool {
   match reading {
     GpuCapUnread { cause: _ } => false
     GpuCapRead { limit: l, persistence: p } =>
-      milliwatt_count(w: l) == cap_milliwatts(cap: cap) && (match p { PersistenceEnabled => true PersistenceDisabled => false })
+      std.measure.milliwatt_count(w: l) == cap_milliwatts(cap: cap) && (match p { extdeps.nvidia.system_management_interface.PersistenceEnabled => true extdeps.nvidia.system_management_interface.PersistenceDisabled => false })
   }
 }
 
@@ -108,7 +75,7 @@ fn reading_text(reading: GpuCapReading) -> String {
   match reading {
     GpuCapUnread { cause: c } => concat("unread: ", c)
     GpuCapRead { limit: l, persistence: p } =>
-      join(["power.limit ", to_string(milliwatt_count(w: l)), " mW, persistence ", match p { PersistenceEnabled => "enabled" PersistenceDisabled => "disabled" }], "")
+      join(["power.limit ", to_string(std.measure.milliwatt_count(w: l)), " mW, persistence ", match p { extdeps.nvidia.system_management_interface.PersistenceEnabled => "enabled" extdeps.nvidia.system_management_interface.PersistenceDisabled => "disabled" }], "")
   }
 }
 
@@ -119,16 +86,16 @@ type GpuCapOutcome
 
 type GpuCapPorts {
   observe: fn(GpuCapProbe) -> GpuCapReading
-  set_persistence: fn(NonEmptyStr) -> String?
+  set_persistence: fn(std.types.NonEmptyStr) -> String?
   set_limit: fn(GpuCapTarget) -> String?
 }
 
 type GpuCapRun {
   outcome: GpuCapOutcome
-  writes: List<String>
+  writes: std.types.List<String>
 }
 
-fn converge_gpu_cap_over(uuid: NonEmptyStr, cap: Watt, ports: GpuCapPorts) -> GpuCapRun {
+fn converge_gpu_cap_over(uuid: std.types.NonEmptyStr, cap: std.measure.Watt, ports: GpuCapPorts) -> GpuCapRun {
   let observe = ports.observe
   let set_persistence = ports.set_persistence
   let set_limit = ports.set_limit
@@ -139,11 +106,11 @@ fn converge_gpu_cap_over(uuid: NonEmptyStr, cap: Watt, ports: GpuCapPorts) -> Gp
       if reading_holds(reading: before, cap: cap) { GpuCapRun { outcome: GpuCapAlreadyConverged, writes: [] } }
       else {
         match set_persistence(uuid) {
-          Present { value: cause } => GpuCapRun { outcome: GpuCapNotConverged { cause: cause }, writes: ["persistence"] }
-          Absent =>
+          std.optional.Present { value: cause } => GpuCapRun { outcome: GpuCapNotConverged { cause: cause }, writes: ["persistence"] }
+          std.optional.Absent =>
             match set_limit(GpuCapTarget { uuid: uuid, cap: cap }) {
-              Present { value: cause } => GpuCapRun { outcome: GpuCapNotConverged { cause: cause }, writes: ["persistence", "limit"] }
-              Absent => {
+              std.optional.Present { value: cause } => GpuCapRun { outcome: GpuCapNotConverged { cause: cause }, writes: ["persistence", "limit"] }
+              std.optional.Absent => {
                 let after = observe(GpuCapProbe { uuid: uuid, round: 1 })
                 if reading_holds(reading: after, cap: cap) { GpuCapRun { outcome: GpuCapConvergedAfterApply, writes: ["persistence", "limit"] } }
                 else {
@@ -172,8 +139,8 @@ type GpuCapLine {
   refused: Bool
 }
 
-fn gpu_cap_outcome_line(board: PhysicalAssetIdentity, uuid: NonEmptyStr, cap: Watt, outcome: GpuCapOutcome) -> GpuCapLine {
-  let subject = join([board as String, " ", uuid as String, " at ", to_string(watt_count(w: cap)), " W"], "")
+fn gpu_cap_outcome_line(board: product.placement_supply.PhysicalAssetIdentity, uuid: std.types.NonEmptyStr, cap: std.measure.Watt, outcome: GpuCapOutcome) -> GpuCapLine {
+  let subject = join([board as String, " ", uuid as String, " at ", to_string(std.measure.watt_count(w: cap)), " W"], "")
   match outcome {
     GpuCapAlreadyConverged => GpuCapLine { text: join(["gpu power cap ", subject, ": in place, read back; nothing applied"], ""), refused: false }
     GpuCapConvergedAfterApply => GpuCapLine { text: join(["gpu power cap ", subject, ": applied persistence and limit; read back: limit matches, persistence enabled"], ""), refused: false }
@@ -182,14 +149,14 @@ fn gpu_cap_outcome_line(board: PhysicalAssetIdentity, uuid: NonEmptyStr, cap: Wa
 }
 
 fn gpu_cap_priced_admission_line(
-  admission: GpuCapAdmission,
-  candidates: List<CapCandidate>,
-  ask: Optional<PowerAsk>,
+  admission: gunbc.serving.gpu_power_state_policy.GpuCapAdmission,
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.PowerAsk>,
   ports: GpuCapPorts,
 ) -> GpuCapLine {
   match admission {
-    GpuCapAdmitted { host: h, board: b, gpu_uuid: u, cap: c } =>
-      let admission_answer = price_the_admitted_cap(
+    gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: h, board: b, gpu_uuid: u, cap: c } =>
+      let admission_answer = gunbc.fleet.gpu_cap_priced_actuation.price_the_admitted_cap(
         host: h,
         board: b,
         gpu_uuid: u,
@@ -198,30 +165,30 @@ fn gpu_cap_priced_admission_line(
         ask: ask,
       )
       match admission_answer {
-        ActuationPriced { actuation: p } =>
-          let to_write = candidate_cap(c: p.candidate)
+        gunbc.fleet.gpu_cap_priced_actuation.ActuationPriced { actuation: p } =>
+          let to_write = gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: p.candidate)
           let written = gpu_cap_outcome_line(board: b, uuid: u, cap: to_write, outcome: converge_gpu_cap_over(uuid: u, cap: to_write, ports: ports).outcome)
           gpu_cap_line_with_owed(line: written, owed: p.still_owed)
-        NoDemonstratedConstraint { request: r, warrant: w } =>
+        gunbc.fleet.gpu_cap_priced_actuation.NoDemonstratedConstraint { request: r, warrant: w } =>
           let written = gpu_cap_outcome_line(board: b, uuid: u, cap: r.cap, outcome: converge_gpu_cap_over(uuid: u, cap: r.cap, ports: ports).outcome)
           gpu_cap_line_with_owed(line: written, owed: [w])
-        _ => gpu_cap_refused_line(board: b, uuid: u, cap: c, cause: actuation_refusal_text(a: admission_answer))
+        _ => gpu_cap_refused_line(board: b, uuid: u, cap: c, cause: gunbc.fleet.gpu_cap_priced_actuation.actuation_refusal_text(a: admission_answer))
       }
-    GpuCapOutsideDeviceRange { board: b, cap: c, minimum: lo, maximum: hi } =>
-      GpuCapLine { text: join(["gpu power cap ", b as String, " at ", to_string(watt_count(w: c)), " W: REFUSED: outside the device's reported range ", to_string(watt_count(w: lo)), "-", to_string(watt_count(w: hi)), " W; nothing is clamped"], ""), refused: true }
-    GpuCapDevicePending { board: b, cap: c, read_obligation: o } =>
-      GpuCapLine { text: join(["gpu power cap ", b as String, " at ", to_string(watt_count(w: c)), " W: pending, not part of the selected configuration, not a failure: ", o as String], ""), refused: false }
+    gunbc.serving.gpu_power_state_policy.GpuCapOutsideDeviceRange { board: b, cap: c, minimum: lo, maximum: hi } =>
+      GpuCapLine { text: join(["gpu power cap ", b as String, " at ", to_string(std.measure.watt_count(w: c)), " W: REFUSED: outside the device's reported range ", to_string(std.measure.watt_count(w: lo)), "-", to_string(std.measure.watt_count(w: hi)), " W; nothing is clamped"], ""), refused: true }
+    gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: b, cap: c, read_obligation: o } =>
+      GpuCapLine { text: join(["gpu power cap ", b as String, " at ", to_string(std.measure.watt_count(w: c)), " W: pending, not part of the selected configuration, not a failure: ", o as String], ""), refused: false }
   }
 }
 
-fn gpu_cap_refused_line(board: PhysicalAssetIdentity, uuid: NonEmptyStr, cap: Watt, cause: String) -> GpuCapLine {
+fn gpu_cap_refused_line(board: product.placement_supply.PhysicalAssetIdentity, uuid: std.types.NonEmptyStr, cap: std.measure.Watt, cause: String) -> GpuCapLine {
   GpuCapLine {
-    text: join(["gpu power cap ", board as String, " ", uuid as String, " at ", to_string(watt_count(w: cap)), " W: REFUSED: ", cause], ""),
+    text: join(["gpu power cap ", board as String, " ", uuid as String, " at ", to_string(std.measure.watt_count(w: cap)), " W: REFUSED: ", cause], ""),
     refused: true,
   }
 }
 
-fn gpu_cap_line_with_owed(line: GpuCapLine, owed: List<NonEmptyStr>) -> GpuCapLine {
+fn gpu_cap_line_with_owed(line: GpuCapLine, owed: std.types.List<std.types.NonEmptyStr>) -> GpuCapLine {
   if owed.length() == 0 {
     line
   } else {
@@ -233,69 +200,69 @@ fn gpu_cap_line_with_owed(line: GpuCapLine, owed: List<NonEmptyStr>) -> GpuCapLi
 }
 
 fn gpu_cap_priced_lines_over(
-  admissions: List<GpuCapAdmission>,
-  candidates: List<CapCandidate>,
-  ask: Optional<PowerAsk>,
+  admissions: std.types.List<gunbc.serving.gpu_power_state_policy.GpuCapAdmission>,
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.PowerAsk>,
   ports: GpuCapPorts,
-) -> List<GpuCapLine> {
+) -> std.types.List<GpuCapLine> {
   map(admissions, a => gpu_cap_priced_admission_line(admission: a, candidates: candidates, ask: ask, ports: ports))
 }
 
-fn gpu_cap_boot_unit_refusal(host: HostIdentity, ask: Optional<PowerAsk>) -> Optional<GpuCapLine> {
-  match cap_boot_unit_for(host: host) {
-    Absent => Absent
-    Present { value: unit } =>
-      match boot_unit_restores_unpriced_cap(unit: unit, candidates: priced_candidates_on(host: host), ask: ask) {
-        Absent => Absent
-        Present { value: text } => Present {
+fn gpu_cap_boot_unit_refusal(host: product.host_identity.HostIdentity, ask: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.PowerAsk>) -> std.optional.Optional<GpuCapLine> {
+  match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: unit } =>
+      match gunbc.fleet.gpu_power_cap_boot_state.boot_unit_restores_unpriced_cap(unit: unit, candidates: gunbc.serving.gpu_power_cap_pricing.priced_candidates_on(host: host), ask: ask) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: text } => std.optional.Present {
           value: GpuCapLine { text: join(["gpu power cap boot unit on ", host as String, ": REFUSED: ", text], ""), refused: true },
         }
       }
   }
 }
 
-fn gpu_cap_converge_refused(reason: String) -> CliWireResponse {
-  CliWirePrintable { bytes: "", exit: exit_failure(reason: reason) }
+fn gpu_cap_converge_refused(reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: reason) }
 }
 
-fn gpu_power_cap_converge_cli(host: NonEmptyStr) -> CliWireResponse {
-  gpu_power_cap_converge_cli_over(resolution: resolve_host_selector(selector: host as String))
+fn gpu_power_cap_converge_cli(host: std.types.NonEmptyStr) -> gunbc.cli_wire.CliWireResponse {
+  gpu_power_cap_converge_cli_over(resolution: gunbc.hostname_allocation.resolve_host_selector(selector: host as String))
 }
 
-fn gpu_power_cap_converge_cli_over(resolution: HostSelectorResolution) -> CliWireResponse {
+fn gpu_power_cap_converge_cli_over(resolution: gunbc.hostname_allocation.HostSelectorResolution) -> gunbc.cli_wire.CliWireResponse {
   match resolution {
-    HostSelectorResolved { host: identity } =>
-      if !running_as_root() { gpu_cap_converge_refused(reason: "gpu power-cap converge sets device limits, so it runs as root") }
+    gunbc.hostname_allocation.HostSelectorResolved { host: identity } =>
+      if !gunbc.fleet.board_function_converge.running_as_root() { gpu_cap_converge_refused(reason: "gpu power-cap converge sets device limits, so it runs as root") }
       else {
-        let ask = recorded_ask_for_host(host: identity)
+        let ask = gunbc.serving.gpu_power_cap_pricing.recorded_ask_for_host(host: identity)
         let converged = gpu_cap_priced_lines_over(
-          admissions: gpu_cap_admissions_on(host: identity),
-          candidates: priced_candidates_on(host: identity),
+          admissions: gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: identity),
+          candidates: gunbc.serving.gpu_power_cap_pricing.priced_candidates_on(host: identity),
           ask: ask,
           ports: host_gpu_cap_ports(),
         )
         let boot_refusal = gpu_cap_boot_unit_refusal(host: identity, ask: ask)
         let boot_lines = match boot_refusal {
-          Absent => []
-          Present { value: l } => [l]
+          std.optional.Absent => []
+          std.optional.Present { value: l } => [l]
         }
         let lines = concat(converged, boot_lines)
         let text = join(map(lines, l => concat(l.text, "\n")), "")
         if any(lines, l => l.refused) {
-          CliWirePrintable { bytes: text, exit: exit_failure(reason: "gpu power-cap converge: a cap was refused -- it did not read back, or it reached the device without its priced candidate; see the REFUSED line. Units that require this one will not start") }
+          gunbc.cli_wire.CliWirePrintable { bytes: text, exit: std.process.exit_failure(reason: "gpu power-cap converge: a cap was refused -- it did not read back, or it reached the device without its priced candidate; see the REFUSED line. Units that require this one will not start") }
         } else {
-          CliWirePrintable { bytes: text, exit: ExitSuccess }
+          gunbc.cli_wire.CliWirePrintable { bytes: text, exit: std.process.ExitSuccess }
         }
       }
-    HostSelectorAmbiguous { selector: _, candidates: _ } => gpu_power_cap_converge_cli_host_refused(resolution: resolution)
-    HostSelectorUnknown { selector: _ } => gpu_power_cap_converge_cli_host_refused(resolution: resolution)
-    HostSelectorRegistryRefused { key: _ } => gpu_power_cap_converge_cli_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => gpu_power_cap_converge_cli_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => gpu_power_cap_converge_cli_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => gpu_power_cap_converge_cli_host_refused(resolution: resolution)
   }
 }
 
-fn gpu_power_cap_converge_cli_host_refused(resolution: HostSelectorResolution) -> CliWireResponse {
-  match host_selector_refusal_text(resolution: resolution) {
-    Present { value: r } => gpu_cap_converge_refused(reason: concat("gpu power-cap converge: ", r))
-    Absent => gpu_cap_converge_refused(reason: "gpu power-cap converge: the host selector admitted no machine")
+fn gpu_power_cap_converge_cli_host_refused(resolution: gunbc.hostname_allocation.HostSelectorResolution) -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: r } => gpu_cap_converge_refused(reason: concat("gpu power-cap converge: ", r))
+    std.optional.Absent => gpu_cap_converge_refused(reason: "gpu power-cap converge: the host selector admitted no machine")
   }
 }

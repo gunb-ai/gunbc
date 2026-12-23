@@ -1,24 +1,19 @@
 module extdeps.ollama.model_store
 
-import std.types { String, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.ollama.api { OllamaModelRef }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ollama/ollama/blob/main/docs/faq.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ollama.model_store",
       decl_name: "OllamaModelStoreLayout",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -35,15 +30,15 @@ data ollama_model_store_layout: OllamaModelStoreLayout = OllamaModelStoreLayout 
   blobs_dir_rel: "blobs",
 }
 
-data ollama_default_registry: NonEmptyStr = "registry.ollama.ai" as NonEmptyStr
+data ollama_default_registry: std.types.NonEmptyStr = "registry.ollama.ai" as std.types.NonEmptyStr
 
-data ollama_default_namespace: NonEmptyStr = "library" as NonEmptyStr
+data ollama_default_namespace: std.types.NonEmptyStr = "library" as std.types.NonEmptyStr
 
-fn ollama_blob_file_name(digest_hex: NonEmptyStr) -> String {
+fn ollama_blob_file_name(digest_hex: std.types.NonEmptyStr) -> String {
   join(["sha256-", digest_hex as String], "")
 }
 
-fn ollama_manifest_rel_path(model: NonEmptyStr, tag: NonEmptyStr) -> String {
+fn ollama_manifest_rel_path(model: std.types.NonEmptyStr, tag: std.types.NonEmptyStr) -> String {
   join([
     ollama_model_store_layout.manifests_dir_rel, "/",
     ollama_default_registry as String, "/",
@@ -53,7 +48,7 @@ fn ollama_manifest_rel_path(model: NonEmptyStr, tag: NonEmptyStr) -> String {
   ], "")
 }
 
-fn ollama_blob_rel_path(digest_hex: NonEmptyStr) -> String {
+fn ollama_blob_rel_path(digest_hex: std.types.NonEmptyStr) -> String {
   join([
     ollama_model_store_layout.blobs_dir_rel, "/",
     ollama_blob_file_name(digest_hex: digest_hex),

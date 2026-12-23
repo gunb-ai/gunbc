@@ -1,137 +1,122 @@
 module product.fabric.execution
 
-import std.types { NonEmptyStr, String, Timestamp, List, Int, brand }
-import std.measure { MoneyAmountMicro, Second }
-import std.content_hash { ContentHash }
-import std.durable_fence {
-  Fence, ClaimedFence, FenceScope, FenceResource,
-  claimed_fence_verdict, fence_generation_count, FenceUnclaimed,
-  FenceCurrent, FenceGenerationStale, FenceForeignScope, FenceForeignResource,
-  FenceClaimIncomparable, FenceClaimDifferent,
-}
-import std.durable_compare_and_set { CasGeneration }
-import product.fabric.identity { fabric_identity_eq, FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, GrantKey, OfferKey, ReceiptKey }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.supply { OfferQuote }
-import product.fabric.provider_route { ProviderRoute }
-import product.fabric.provider_admission { ProviderUsePermit }
 
 type ExecutionAttemptLineage<P>
-  = InitialAttempt { initiating_demand: FabricIdentity<P, DemandKey> }
+  = InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> }
   | InfrastructureRetry {
-      prior_attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      cause_receipt: ObservationReceiptRef,
+      prior_attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      cause_receipt: product.fabric.demand.ObservationReceiptRef,
     }
   | CapabilityEscalation {
-      prior_attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      cause_receipt: ObservationReceiptRef,
+      prior_attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      cause_receipt: product.fabric.demand.ObservationReceiptRef,
     }
-  | RequestedReexecution { initiating_demand: FabricIdentity<P, DemandKey> }
+  | RequestedReexecution { initiating_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> }
 
 type Attempt<P> {
-  id: FabricIdentity<P, ExecutionAttemptKey>
-  work: FabricIdentity<P, WorkKey>
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
   lineage: ExecutionAttemptLineage<P>
-  created_at: Timestamp
+  created_at: std.types.Timestamp
 }
 
-type ReservationRef = NonEmptyStr where brand("ReservationRef")
+type ReservationRef = std.types.NonEmptyStr where brand("ReservationRef")
 
-type LeaseIdentity = ClaimedFence
+type LeaseIdentity = std.durable_fence.ClaimedFence
 
-fn execution_fence_scope() -> FenceScope { "product.fabric.execution" as FenceScope }
+fn execution_fence_scope() -> std.durable_fence.FenceScope { "product.fabric.execution" as std.durable_fence.FenceScope }
 
 fn execution_lease_identity(
-  resource: NonEmptyStr,
-  resource_fingerprint: ContentHash,
-  generation: CasGeneration,
+  resource: std.types.NonEmptyStr,
+  resource_fingerprint: std.content_hash.ContentHash,
+  generation: std.durable_compare_and_set.CasGeneration,
 ) -> LeaseIdentity {
-  ClaimedFence {
-    fence: Fence {
+  std.durable_fence.ClaimedFence {
+    fence: std.durable_fence.Fence {
       counter_scope: execution_fence_scope(),
-      resource: (resource as String) as FenceResource,
+      resource: (resource as String) as std.durable_fence.FenceResource,
       generation: generation,
     },
     claim: resource_fingerprint,
   }
 }
 
-fn lease_resource(lease: LeaseIdentity) -> NonEmptyStr {
-  (lease.fence.resource as String) as NonEmptyStr
+fn lease_resource(lease: LeaseIdentity) -> std.types.NonEmptyStr {
+  (lease.fence.resource as String) as std.types.NonEmptyStr
 }
 
 fn lease_generation_count(lease: LeaseIdentity) -> Int {
-  fence_generation_count(fence: lease.fence)
+  std.durable_fence.fence_generation_count(fence: lease.fence)
 }
 
 type FabricGrantAction =
   | ExecuteAttempt
 
 type FabricGrantObject<P> {
-  offer: FabricIdentity<P, OfferKey>
-  quote: OfferQuote
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
+  quote: product.fabric.supply.OfferQuote
 }
 
 type FabricGrantContext<P> {
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
   executor: P
   lease: LeaseIdentity
-  acquired_fence: Fence
-  issued_at: Timestamp
-  maximum_liability: MoneyAmountMicro
+  acquired_fence: std.durable_fence.Fence
+  issued_at: std.types.Timestamp
+  maximum_liability: std.measure.MoneyAmountMicro
 }
 
 type FabricGrantEvidence {
-  fungibility_receipt: ObservationReceiptRef
-  offer_authority: ObservationReceiptRef
-  resource_conservation: ObservationReceiptRef
-  budget_conservation: ObservationReceiptRef
-  principal_authority: ObservationReceiptRef
+  fungibility_receipt: product.fabric.demand.ObservationReceiptRef
+  offer_authority: product.fabric.demand.ObservationReceiptRef
+  resource_conservation: product.fabric.demand.ObservationReceiptRef
+  budget_conservation: product.fabric.demand.ObservationReceiptRef
+  principal_authority: product.fabric.demand.ObservationReceiptRef
 }
 
 type ExecutionGrant<P> {
-  id: FabricIdentity<P, GrantKey>
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.GrantKey>
   object: FabricGrantObject<P>
   context: FabricGrantContext<P>
   evidence: FabricGrantEvidence
-  permit: ProviderUsePermit<P>
-  resource_reservations: List<ReservationRef>
+  permit: product.fabric.provider_admission.ProviderUsePermit<P>
+  resource_reservations: std.types.List<ReservationRef>
   money_reservation: ReservationRef
 }
 
-fn grant_admitting_posture_revision<P>(g: ExecutionGrant<P>) -> ContentHash {
+fn grant_admitting_posture_revision<P>(g: ExecutionGrant<P>) -> std.content_hash.ContentHash {
   g.permit.evidence.posture_revision
 }
 
-fn grant_admitting_route_facts_revision<P>(g: ExecutionGrant<P>) -> ContentHash {
+fn grant_admitting_route_facts_revision<P>(g: ExecutionGrant<P>) -> std.content_hash.ContentHash {
   g.permit.evidence.route_facts_revision
 }
 
-fn grant_admitting_route<P>(g: ExecutionGrant<P>) -> ProviderRoute {
+fn grant_admitting_route<P>(g: ExecutionGrant<P>) -> product.fabric.provider_route.ProviderRoute {
   g.permit.route
 }
 
 type ReceiptPayload
-  = MaterializationReceipt { source: ContentHash, verified_at: Timestamp }
+  = MaterializationReceipt { source: std.content_hash.ContentHash, verified_at: std.types.Timestamp }
   | ExecutionReceipt {
-      step_id: NonEmptyStr,
-      outputs: ContentHash,
-      billable: Second,
-      completed_at: Timestamp,
+      step_id: std.types.NonEmptyStr,
+      outputs: std.content_hash.ContentHash,
+      billable: std.measure.Second,
+      completed_at: std.types.Timestamp,
     }
   | SettlementReceipt {
       reservation: ReservationRef,
-      actual_spend: MoneyAmountMicro,
-      settled_at: Timestamp,
+      actual_spend: std.measure.MoneyAmountMicro,
+      settled_at: std.types.Timestamp,
     }
 
 type Receipt<P> {
-  id: FabricIdentity<P, ReceiptKey>
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ReceiptKey>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
   lease: LeaseIdentity
-  acquired_fence: Fence
+  acquired_fence: std.durable_fence.Fence
   payload: ReceiptPayload
 }
 
@@ -143,18 +128,18 @@ type ReceiptAdmission =
   | ReceiptGenerationStale { presented: Int, current: Int }
 
 fn admit_receipt_for_grant<P>(r: Receipt<P>, g: ExecutionGrant<P>) -> ReceiptAdmission {
-  if !fabric_identity_eq(left: r.attempt, right: g.context.attempt) {
+  if !product.fabric.identity.fabric_identity_eq(left: r.attempt, right: g.context.attempt) {
     ReceiptFromDifferentAttempt
   } else {
-    match claimed_fence_verdict(current: g.context.lease, presented: r.lease) {
-      FenceClaimIncomparable => ReceiptFingerprintIncomparable
-      FenceClaimDifferent => ReceiptFromDifferentLease
-      FenceUnclaimed { verdict: v } => match v {
-        FenceCurrent => ReceiptAdmissible
-        FenceGenerationStale { presented: p, current: c } =>
+    match std.durable_fence.claimed_fence_verdict(current: g.context.lease, presented: r.lease) {
+      std.durable_fence.FenceClaimIncomparable => ReceiptFingerprintIncomparable
+      std.durable_fence.FenceClaimDifferent => ReceiptFromDifferentLease
+      std.durable_fence.FenceUnclaimed { verdict: v } => match v {
+        std.durable_fence.FenceCurrent => ReceiptAdmissible
+        std.durable_fence.FenceGenerationStale { presented: p, current: c } =>
           ReceiptGenerationStale { presented: p, current: c }
-        FenceForeignScope { presented: _, current: _ } => ReceiptFromDifferentLease
-        FenceForeignResource { presented: _, current: _ } => ReceiptFromDifferentLease
+        std.durable_fence.FenceForeignScope { presented: _, current: _ } => ReceiptFromDifferentLease
+        std.durable_fence.FenceForeignResource { presented: _, current: _ } => ReceiptFromDifferentLease
       }
     }
   }

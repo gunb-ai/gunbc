@@ -1,23 +1,5 @@
 module gunbc.runner.runner_qemu_host_standing
 
-import std.types { Bool, List, NonEmptyStr, String, FilePath }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import extdeps.posix.test_utility { test_exists_command, test_writable_command, test_executable_command }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
-import extdeps.virtualization.qemu {
-  QemuDistributionBuild, qemu_8_2_2_ubuntu_noble_arm64, qemu_version_command, qemu_banner_is_pinned,
-  qemu_kvm_accelerator_device,
-}
-import extdeps.firmware.tianocore_edk2.aavmf { AavmfDistributionBuild, AavmfFirmwareFile, aavmf_2024_02_ubuntu_noble }
-import gunbc.command_runner {
-  ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused, run_shell_command_capture,
-  process_outcome_admitted, LocalExec,
-}
-import gunbc.runner.runner_microvm_host_ready { KvmDeviceStanding, KvmDeviceWritable, kvm_standing_of, kvm_standing_text }
-import gunbc.hostname_read { HostnameShortCapture, HostnameShortCaptured, HostnameShortCaptureRefused }
-import extdeps.tools.ldd { ldd_command, ldd_reading_of, LddReading, LddAllResolved, LddUnresolved, LddUnreadable }
-import gunbc.runner.runner_qemu_toolchain { qemu_toolchain_rooted, qemu_toolchain_cleared_command }
 
 type QemuBinaryStanding
   = QemuAbsent { binary: String, detail: String }
@@ -26,17 +8,17 @@ type QemuBinaryStanding
 
 type FirmwareFileStanding
   = FirmwareFileMatches { path: String }
-  | FirmwareFileDiffers { path: String, observed: String, expected: NonEmptyStr }
+  | FirmwareFileDiffers { path: String, observed: String, expected: std.types.NonEmptyStr }
   | FirmwareFileUnreadable { path: String, reason: String }
 
 type QemuLibraryStanding
   = QemuLibrariesNotRead { reason: String }
-  | QemuLibrariesRead { reading: LddReading }
+  | QemuLibrariesRead { reading: extdeps.tools.ldd.LddReading }
 
 type QemuHostStanding {
-  host: HostnameShortCapture
+  host: gunbc.hostname_read.HostnameShortCapture
   root: String
-  kvm: KvmDeviceStanding
+  kvm: gunbc.runner.runner_microvm_host_ready.KvmDeviceStanding
   qemu: QemuBinaryStanding
   libraries: QemuLibraryStanding
   aavmf_code: FirmwareFileStanding
@@ -44,7 +26,7 @@ type QemuHostStanding {
 }
 
 fn qemu_banner_first_line(output: String) -> String {
-  match first(split(trim(s: output), "\n")) { Present { value: l } => trim(s: l)  Absent => "" }
+  match first(split(std.algebra.trim(s: output), "\n")) { std.optional.Present { value: l } => std.algebra.trim(s: l)  std.optional.Absent => "" }
 }
 
 type QemuBannerReading
@@ -53,41 +35,41 @@ type QemuBannerReading
 
 type QemuPresence
   = QemuNotExecutable
-  | QemuExecutable { digest: Sha256FileDigest }
+  | QemuExecutable { digest: extdeps.tools.sha256sum.Sha256FileDigest }
 
 fn qemu_banner_may_be_read(presence: QemuPresence) -> Bool {
   match presence {
     QemuNotExecutable => false
-    QemuExecutable { digest: d } => match d { Sha256FileDigest { digest: _ } => true  Sha256FileDigestUnavailable { path: _, reason: _ } => false }
+    QemuExecutable { digest: d } => match d { extdeps.tools.sha256sum.Sha256FileDigest { digest: _ } => true  extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false }
   }
 }
 
-fn qemu_binary_standing_of(root: String, build: QemuDistributionBuild, presence: QemuPresence, banner: QemuBannerReading) -> QemuBinaryStanding {
-  let binary = qemu_toolchain_rooted(root: root, packaged: build.installed_binary)
+fn qemu_binary_standing_of(root: String, build: extdeps.virtualization.qemu.QemuDistributionBuild, presence: QemuPresence, banner: QemuBannerReading) -> QemuBinaryStanding {
+  let binary = gunbc.runner.runner_qemu_toolchain.qemu_toolchain_rooted(root: root, packaged: build.installed_binary)
   match presence {
     QemuNotExecutable => QemuAbsent { binary: binary, detail: "no executable file at this path; the binary was not run" }
     QemuExecutable { digest: digest } =>
       match digest {
-        Sha256FileDigestUnavailable { path: _, reason: r } => QemuAbsent { binary: binary, detail: concat(r, "; the binary was not run") }
-        Sha256FileDigest { digest: d } => {
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => QemuAbsent { binary: binary, detail: concat(r, "; the binary was not run") }
+        extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => {
           let text = match banner { QemuBannerNotRead => ""  QemuBannerRead { banner: t } => t }
-          if (d.hex as String) == (build.installed_binary_sha256 as String) && qemu_banner_is_pinned(build: build, banner: text) {
+          if (d.hex as String) == (build.installed_binary_sha256 as String) && extdeps.virtualization.qemu.qemu_banner_is_pinned(build: build, banner: text) {
             QemuPinnedBuild { binary: binary, banner: text }
           } else {
-            QemuOtherBuild { binary: binary, observed_sha256: d.hex as String, banner: text, banner_is_pinned: qemu_banner_is_pinned(build: build, banner: text) }
+            QemuOtherBuild { binary: binary, observed_sha256: d.hex as String, banner: text, banner_is_pinned: extdeps.virtualization.qemu.qemu_banner_is_pinned(build: build, banner: text) }
           }
         }
       }
   }
 }
 
-fn observe_qemu_banner_wet(root: String, build: QemuDistributionBuild, presence: QemuPresence) -> QemuBannerReading {
-  let path = qemu_toolchain_rooted(root: root, packaged: build.installed_binary)
+fn observe_qemu_banner_wet(root: String, build: extdeps.virtualization.qemu.QemuDistributionBuild, presence: QemuPresence) -> QemuBannerReading {
+  let path = gunbc.runner.runner_qemu_toolchain.qemu_toolchain_rooted(root: root, packaged: build.installed_binary)
   let banner = if qemu_banner_may_be_read(presence: presence) {
-    match run_shell_command_capture(command: qemu_toolchain_cleared_command(root: root, command: qemu_version_command(binary: path as FilePath)), transport: LocalExec) {
-      ProcessOutputPresent { text: t } => QemuBannerRead { banner: qemu_banner_first_line(output: t) }
-      ProcessOutputAbsent => QemuBannerRead { banner: "" }
-      ProcessRefused { exit_code: x, stderr: e } => QemuBannerRead { banner: join(["(--version exit ", to_string(x), ": ", trim(s: e), ")"], "") }
+    match gunbc.command_runner.run_shell_command_capture(command: gunbc.runner.runner_qemu_toolchain.qemu_toolchain_cleared_command(root: root, command: extdeps.virtualization.qemu.qemu_version_command(binary: path as std.types.FilePath)), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessOutputPresent { text: t } => QemuBannerRead { banner: qemu_banner_first_line(output: t) }
+      extdeps.shell.exec.ProcessOutputAbsent => QemuBannerRead { banner: "" }
+      extdeps.shell.exec.ProcessRefused { exit_code: x, stderr: e } => QemuBannerRead { banner: join(["(--version exit ", to_string(x), ": ", std.algebra.trim(s: e), ")"], "") }
     }
   } else {
     QemuBannerNotRead
@@ -95,32 +77,32 @@ fn observe_qemu_banner_wet(root: String, build: QemuDistributionBuild, presence:
   banner
 }
 
-fn observe_qemu_presence_wet(root: String, build: QemuDistributionBuild) -> QemuPresence {
-  let path = qemu_toolchain_rooted(root: root, packaged: build.installed_binary)
-  if process_outcome_admitted(outcome: run_shell_command_capture(command: test_executable_command(path: path), transport: LocalExec)) {
-    QemuExecutable { digest: sha256sum_file_digest_via_shell(path: path as NonEmptyStr) }
+fn observe_qemu_presence_wet(root: String, build: extdeps.virtualization.qemu.QemuDistributionBuild) -> QemuPresence {
+  let path = gunbc.runner.runner_qemu_toolchain.qemu_toolchain_rooted(root: root, packaged: build.installed_binary)
+  if gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_executable_command(path: path), transport: extdeps.exec.command.LocalExec)) {
+    QemuExecutable { digest: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path as std.types.NonEmptyStr) }
   } else {
     QemuNotExecutable
   }
 }
 
-fn observe_qemu_libraries_wet(root: String, build: QemuDistributionBuild, presence: QemuPresence) -> QemuLibraryStanding {
+fn observe_qemu_libraries_wet(root: String, build: extdeps.virtualization.qemu.QemuDistributionBuild, presence: QemuPresence) -> QemuLibraryStanding {
   match presence {
     QemuNotExecutable => QemuLibrariesNotRead { reason: "no executable at the rooted path" }
     QemuExecutable { digest: _ } =>
-      match run_shell_command_capture(command: qemu_toolchain_cleared_command(root: root, command: ldd_command(binary: qemu_toolchain_rooted(root: root, packaged: build.installed_binary))), transport: LocalExec) {
-        ProcessOutputPresent { text: t } => QemuLibrariesRead { reading: ldd_reading_of(output: t) }
-        ProcessOutputAbsent => QemuLibrariesRead { reading: ldd_reading_of(output: "") }
-        ProcessRefused { exit_code: x, stderr: e } => QemuLibrariesNotRead { reason: join(["ldd exited ", to_string(x), ": ", trim(s: e)], "") }
+      match gunbc.command_runner.run_shell_command_capture(command: gunbc.runner.runner_qemu_toolchain.qemu_toolchain_cleared_command(root: root, command: extdeps.tools.ldd.ldd_command(binary: gunbc.runner.runner_qemu_toolchain.qemu_toolchain_rooted(root: root, packaged: build.installed_binary))), transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessOutputPresent { text: t } => QemuLibrariesRead { reading: extdeps.tools.ldd.ldd_reading_of(output: t) }
+        extdeps.shell.exec.ProcessOutputAbsent => QemuLibrariesRead { reading: extdeps.tools.ldd.ldd_reading_of(output: "") }
+        extdeps.shell.exec.ProcessRefused { exit_code: x, stderr: e } => QemuLibrariesNotRead { reason: join(["ldd exited ", to_string(x), ": ", std.algebra.trim(s: e)], "") }
       }
   }
 }
 
-fn firmware_file_standing_of(root: String, file: AavmfFirmwareFile, reading: Sha256FileDigest) -> FirmwareFileStanding {
-  let path = qemu_toolchain_rooted(root: root, packaged: file.path)
+fn firmware_file_standing_of(root: String, file: extdeps.firmware.tianocore_edk2.aavmf.AavmfFirmwareFile, reading: extdeps.tools.sha256sum.Sha256FileDigest) -> FirmwareFileStanding {
+  let path = gunbc.runner.runner_qemu_toolchain.qemu_toolchain_rooted(root: root, packaged: file.path)
   match reading {
-    Sha256FileDigestUnavailable { path: _, reason: r } => FirmwareFileUnreadable { path: path, reason: r }
-    Sha256FileDigest { digest: d } =>
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => FirmwareFileUnreadable { path: path, reason: r }
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
       if (d.hex as String) == (file.sha256 as String) {
         FirmwareFileMatches { path: path }
       } else {
@@ -129,8 +111,8 @@ fn firmware_file_standing_of(root: String, file: AavmfFirmwareFile, reading: Sha
   }
 }
 
-fn observe_firmware_file_digest_wet(root: String, file: AavmfFirmwareFile) -> Sha256FileDigest {
-  sha256sum_file_digest_via_shell(path: qemu_toolchain_rooted(root: root, packaged: file.path) as NonEmptyStr)
+fn observe_firmware_file_digest_wet(root: String, file: extdeps.firmware.tianocore_edk2.aavmf.AavmfFirmwareFile) -> extdeps.tools.sha256sum.Sha256FileDigest {
+  extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc.runner.runner_qemu_toolchain.qemu_toolchain_rooted(root: root, packaged: file.path) as std.types.NonEmptyStr)
 }
 
 fn qemu_standing_ready(s: QemuBinaryStanding) -> Bool {
@@ -141,12 +123,12 @@ fn firmware_standing_ready(s: FirmwareFileStanding) -> Bool {
   match s { FirmwareFileMatches { path: _ } => true  FirmwareFileDiffers { path: _, observed: _, expected: _ } => false  FirmwareFileUnreadable { path: _, reason: _ } => false }
 }
 
-fn kvm_standing_ready(k: KvmDeviceStanding) -> Bool {
-  match k { KvmDeviceWritable => true  KvmDevicePresentNotWritable => false  KvmDeviceAbsent => false }
+fn kvm_standing_ready(k: gunbc.runner.runner_microvm_host_ready.KvmDeviceStanding) -> Bool {
+  match k { gunbc.runner.runner_microvm_host_ready.KvmDeviceWritable => true  KvmDevicePresentNotWritable => false  KvmDeviceAbsent => false }
 }
 
 fn library_standing_ready(l: QemuLibraryStanding) -> Bool {
-  match l { QemuLibrariesRead { reading: LddAllResolved } => true  QemuLibrariesRead { reading: LddUnresolved } => false  QemuLibrariesRead { reading: LddUnreadable } => false  QemuLibrariesNotRead { reason: _ } => false }
+  match l { QemuLibrariesRead { reading: extdeps.tools.ldd.LddAllResolved } => true  QemuLibrariesRead { reading: extdeps.tools.ldd.LddUnresolved } => false  QemuLibrariesRead { reading: extdeps.tools.ldd.LddUnreadable } => false  QemuLibrariesNotRead { reason: _ } => false }
 }
 
 fn qemu_host_ready(s: QemuHostStanding) -> Bool {
@@ -166,9 +148,9 @@ fn qemu_standing_text(s: QemuBinaryStanding) -> String {
 fn library_standing_text(l: QemuLibraryStanding) -> String {
   match l {
     QemuLibrariesNotRead { reason: r } => join(["libraries=not-read (", r, ")"], "")
-    QemuLibrariesRead { reading: LddAllResolved } => "libraries=resolved"
-    QemuLibrariesRead { reading: LddUnresolved { sonames: ss } } => join(["libraries=unresolved (", join(ss, ","), ")"], "")
-    QemuLibrariesRead { reading: LddUnreadable { reason: r } } => join(["libraries=unreadable (", r, ")"], "")
+    QemuLibrariesRead { reading: extdeps.tools.ldd.LddAllResolved } => "libraries=resolved"
+    QemuLibrariesRead { reading: extdeps.tools.ldd.LddUnresolved { sonames: ss } } => join(["libraries=unresolved (", join(ss, ","), ")"], "")
+    QemuLibrariesRead { reading: extdeps.tools.ldd.LddUnreadable { reason: r } } => join(["libraries=unreadable (", r, ")"], "")
   }
 }
 
@@ -184,7 +166,7 @@ fn qemu_host_standing_text(s: QemuHostStanding) -> String {
   join([
     "host=", executor_host_text(host: s.host), "\n",
     "root=", s.root, "\n",
-    kvm_standing_text(k: s.kvm), "\n",
+    gunbc.runner.runner_microvm_host_ready.kvm_standing_text(k: s.kvm), "\n",
     qemu_standing_text(s: s.qemu), "\n",
     library_standing_text(l: s.libraries), "\n",
     firmware_standing_text(role: "aavmf-code", s: s.aavmf_code), "\n",
@@ -193,24 +175,24 @@ fn qemu_host_standing_text(s: QemuHostStanding) -> String {
   ], "")
 }
 
-fn executor_host_text(host: HostnameShortCapture) -> String {
+fn executor_host_text(host: gunbc.hostname_read.HostnameShortCapture) -> String {
   match host {
-    HostnameShortCaptured { value: v } => v
-    HostnameShortCaptureRefused { reason: r } => join(["unread (", r, ")"], "")
+    gunbc.hostname_read.HostnameShortCaptured { value: v } => v
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: r } => join(["unread (", r, ")"], "")
   }
 }
 
 fn qemu_host_standing_of(
-  host: HostnameShortCapture,
+  host: gunbc.hostname_read.HostnameShortCapture,
   root: String,
-  build: QemuDistributionBuild,
-  firmware: AavmfDistributionBuild,
-  kvm: KvmDeviceStanding,
+  build: extdeps.virtualization.qemu.QemuDistributionBuild,
+  firmware: extdeps.firmware.tianocore_edk2.aavmf.AavmfDistributionBuild,
+  kvm: gunbc.runner.runner_microvm_host_ready.KvmDeviceStanding,
   presence: QemuPresence,
   banner: QemuBannerReading,
   libraries: QemuLibraryStanding,
-  aavmf_code: Sha256FileDigest,
-  aavmf_vars_template: Sha256FileDigest,
+  aavmf_code: extdeps.tools.sha256sum.Sha256FileDigest,
+  aavmf_vars_template: extdeps.tools.sha256sum.Sha256FileDigest,
 ) -> QemuHostStanding {
   QemuHostStanding {
     host: host,
@@ -223,19 +205,19 @@ fn qemu_host_standing_of(
   }
 }
 
-fn observe_qemu_host_standing_wet(host: HostnameShortCapture, root: String) -> QemuHostStanding {
-  let kvm_path = qemu_kvm_accelerator_device as String
-  let exists = process_outcome_admitted(outcome: run_shell_command_capture(command: test_exists_command(path: kvm_path), transport: LocalExec))
-  let writable = process_outcome_admitted(outcome: run_shell_command_capture(command: test_writable_command(path: kvm_path), transport: LocalExec))
-  let build = qemu_8_2_2_ubuntu_noble_arm64
-  let firmware = aavmf_2024_02_ubuntu_noble
+fn observe_qemu_host_standing_wet(host: gunbc.hostname_read.HostnameShortCapture, root: String) -> QemuHostStanding {
+  let kvm_path = extdeps.virtualization.qemu.qemu_kvm_accelerator_device as String
+  let exists = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: kvm_path), transport: extdeps.exec.command.LocalExec))
+  let writable = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_writable_command(path: kvm_path), transport: extdeps.exec.command.LocalExec))
+  let build = extdeps.virtualization.qemu.qemu_8_2_2_ubuntu_noble_arm64
+  let firmware = extdeps.firmware.tianocore_edk2.aavmf.aavmf_2024_02_ubuntu_noble
   let presence = observe_qemu_presence_wet(root: root, build: build)
   qemu_host_standing_of(
     host: host,
     root: root,
     build: build,
     firmware: firmware,
-    kvm: kvm_standing_of(exists: exists, writable: writable),
+    kvm: gunbc.runner.runner_microvm_host_ready.kvm_standing_of(exists: exists, writable: writable),
     presence: presence,
     banner: observe_qemu_banner_wet(root: root, build: build, presence: presence),
     libraries: observe_qemu_libraries_wet(root: root, build: build, presence: presence),

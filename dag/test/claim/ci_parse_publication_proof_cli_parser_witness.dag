@@ -1,27 +1,24 @@
 module test.claim.ci_parse_publication_proof_cli_parser_witness
 
-import std.types { Bool, String }
-import std.algebra { FreeMonoid }
-import v2.cli.compile_cli { v2_cli_parse, CliPlanParsed, CliPlanRefused }
 
-fn walk_argv_with_compiler(compiler_value: String) -> FreeMonoid<String> {
+fn walk_argv_with_compiler(compiler_value: String) -> std.algebra.FreeMonoid<String> {
   ["parse-population", "--compiler", compiler_value, "--write-identity", "gunbc-parse-compiler-identity", "--receipts", "gunbc-parse-verdict-receipts.tsv", "--source-root", "dag", "--source-root", "src/v2"]
 }
 
-fn walk_argv_missing_compiler() -> FreeMonoid<String> {
+fn walk_argv_missing_compiler() -> std.algebra.FreeMonoid<String> {
   ["parse-population", "--compiler", "--write-identity", "gunbc-parse-compiler-identity", "--receipts", "gunbc-parse-verdict-receipts.tsv", "--source-root", "dag", "--source-root", "src/v2"]
 }
 
 test fn the_real_cli_parser_refuses_a_missing_compiler_value() -> Bool {
-  match v2_cli_parse(argv: walk_argv_missing_compiler()) {
-    CliPlanRefused { reason: r, detail: _ } => r == ^cli_compiler_missing_value
-    CliPlanParsed { verb: _ } => false
+  match v2.cli.compile_cli.v2_cli_parse(argv: walk_argv_missing_compiler()) {
+    v2.cli.compile_cli.CliPlanRefused { reason: r, detail: _ } => r == ^cli_compiler_missing_value
+    v2.cli.compile_cli.CliPlanParsed { verb: _ } => false
   }
 }
 
 test fn the_real_cli_parser_accepts_a_foreign_compiler_value() -> Bool {
-  match v2_cli_parse(argv: walk_argv_with_compiler(compiler_value: "stalecid")) {
-    CliPlanParsed { verb: _ } => true
-    CliPlanRefused { reason: _, detail: _ } => false
+  match v2.cli.compile_cli.v2_cli_parse(argv: walk_argv_with_compiler(compiler_value: "stalecid")) {
+    v2.cli.compile_cli.CliPlanParsed { verb: _ } => true
+    v2.cli.compile_cli.CliPlanRefused { reason: _, detail: _ } => false
   }
 }

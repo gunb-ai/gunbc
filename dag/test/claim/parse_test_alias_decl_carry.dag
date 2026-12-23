@@ -1,55 +1,32 @@
 module test.claim.parse_test_alias_decl_carry
 
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Authored, Edge, Node, Positional, StructuralLabel, node_subtree_nodes }
-import v2.std.namespace_alias { AliasBindingRow }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.std.symbol_index {
-  LexicalAmbiguous,
-  LexicalHit,
-  LexicalUnbound,
-  SymbolIndex,
-  symbol_index_lexical_lookup
-}
-import v2.test.claim.parse.alias_decl_parse {
-  alias_amb_a_source,
-  alias_amb_b_source,
-  alias_amb_subject_source,
-  alias_decl_fill_parse_source,
-  alias_decl_index_of,
-  alias_decl_lookup_hits_target,
-  alias_decl_normalized,
-  alias_decl_resolve_verdict,
-  alias_decl_unresolved_source
-}
 
 data acd_fill_module: String = "v2.test.parse.alias_decl_fill_probe"
 
 data acd_fill_target: String = "v2.test.parse.alias_decl_fill_probe.AliasTargetType"
 
-fn acd_fill_tree() -> Outcome<NormalizedTree> {
-  alias_decl_normalized(text: alias_decl_fill_parse_source, file: ^alias_decl_fill_probe)
+fn acd_fill_tree() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.test.claim.parse.alias_decl_parse.alias_decl_normalized(text: v2.test.claim.parse.alias_decl_parse.alias_decl_fill_parse_source, file: ^alias_decl_fill_probe)
 }
 
-fn acd_edge_names(e: Edge, name: Symbol) -> Bool {
+fn acd_edge_names(e: v2.std.node.Edge, name: Symbol) -> Bool {
   match e.label {
-    Authored { name: s } => s == name
-    StructuralLabel { label: _ } => false
-    Positional => false
+    v2.std.node.Authored { name: s } => s == name
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Positional => false
   }
 }
 
-fn acd_names_a_member(root: Node, name: Symbol) -> Bool {
-  fold(node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
+fn acd_names_a_member(root: v2.std.node.Node, name: Symbol) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
     acc || fold(n.children, init: false, f: fn(a, e) { a || acd_edge_names(e: e, name: name) })
   })
 }
 
 test fn alias_decl_graft_dissolves_the_declaration_holds() -> Bool {
   match acd_fill_tree() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       !acd_names_a_member(root: t.root, name: ^AliasBinding)
         && acd_names_a_member(root: t.root, name: ^AliasTargetType)
   }
@@ -57,20 +34,20 @@ test fn alias_decl_graft_dissolves_the_declaration_holds() -> Bool {
 
 test fn alias_decl_normalize_captures_the_binding_row_holds() -> Bool {
   match acd_fill_tree() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       t.import_bindings == [
-        AliasBindingRow { binding: ^AliasBinding, target: qualified_name_from_dotted_string(dotted: acd_fill_target) }
+        v2.std.namespace_alias.AliasBindingRow { binding: ^AliasBinding, target: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: acd_fill_target) }
       ]
   }
 }
 
 test fn alias_decl_name_resolves_to_its_target_holds() -> Bool {
   match acd_fill_tree() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      alias_decl_lookup_hits_target(
-        idx: alias_decl_index_of(trees: [t]),
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      v2.test.claim.parse.alias_decl_parse.alias_decl_lookup_hits_target(
+        idx: v2.test.claim.parse.alias_decl_parse.alias_decl_index_of(trees: [t]),
         position: acd_fill_module,
         name: ^AliasBinding,
         target: acd_fill_target
@@ -78,46 +55,46 @@ test fn alias_decl_name_resolves_to_its_target_holds() -> Bool {
   }
 }
 
-fn acd_unresolved_tree() -> Outcome<NormalizedTree> {
-  alias_decl_normalized(text: alias_decl_unresolved_source, file: ^alias_decl_unresolved_probe)
+fn acd_unresolved_tree() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.test.claim.parse.alias_decl_parse.alias_decl_normalized(text: v2.test.claim.parse.alias_decl_parse.alias_decl_unresolved_source, file: ^alias_decl_unresolved_probe)
 }
 
 test fn alias_decl_to_an_undeclared_target_is_unbound_holds() -> Bool {
   match acd_unresolved_tree() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      match symbol_index_lexical_lookup(
-        index: alias_decl_index_of(trees: [t]),
-        position: qualified_name_from_dotted_string(dotted: "v2.test.parse.alias_decl_unresolved_probe"),
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lexical_lookup(
+        index: v2.test.claim.parse.alias_decl_parse.alias_decl_index_of(trees: [t]),
+        position: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.parse.alias_decl_unresolved_probe"),
         name: ^Missing
       ) {
-        LexicalUnbound => true
-        LexicalHit { node: _, path: _ } => false
-        LexicalAmbiguous { candidates: _ } => false
+        v2.std.symbol_index.LexicalUnbound => true
+        v2.std.symbol_index.LexicalHit { node: _, path: _ } => false
+        v2.std.symbol_index.LexicalAmbiguous { candidates: _ } => false
       }
   }
 }
 
 test fn alias_decl_to_an_undeclared_target_refuses_at_the_reference_holds() -> Bool {
   match acd_unresolved_tree() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      alias_decl_resolve_verdict(t: t, module: "v2.test.parse.alias_decl_unresolved_probe")
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      v2.test.claim.parse.alias_decl_parse.alias_decl_resolve_verdict(t: t, module: "v2.test.parse.alias_decl_unresolved_probe")
         == "resolve_reason_unbound_symbol@Missing"
   }
 }
 
-fn acd_amb_index() -> Outcome<SymbolIndex> {
-  match alias_decl_normalized(text: alias_amb_a_source, file: ^alias_amb_a_probe) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: a, diagnostics: _ } =>
-      match alias_decl_normalized(text: alias_amb_b_source, file: ^alias_amb_b_probe) {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: b, diagnostics: _ } =>
-          match alias_decl_normalized(text: alias_amb_subject_source, file: ^alias_amb_s_probe) {
-            Rejected { diagnostics: d } => Rejected { diagnostics: d }
-            Accepted { value: s, diagnostics: _ } =>
-              Accepted { value: alias_decl_index_of(trees: [a, b, s]), diagnostics: v2.std.diagnostic.None }
+fn acd_amb_index() -> v2.std.diagnostic.Outcome<v2.std.symbol_index.SymbolIndex> {
+  match v2.test.claim.parse.alias_decl_parse.alias_decl_normalized(text: v2.test.claim.parse.alias_decl_parse.alias_amb_a_source, file: ^alias_amb_a_probe) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+      match v2.test.claim.parse.alias_decl_parse.alias_decl_normalized(text: v2.test.claim.parse.alias_decl_parse.alias_amb_b_source, file: ^alias_amb_b_probe) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
+          match v2.test.claim.parse.alias_decl_parse.alias_decl_normalized(text: v2.test.claim.parse.alias_decl_parse.alias_amb_subject_source, file: ^alias_amb_s_probe) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+            v2.std.diagnostic.Accepted { value: s, diagnostics: _ } =>
+              v2.std.diagnostic.Accepted { value: v2.test.claim.parse.alias_decl_parse.alias_decl_index_of(trees: [a, b, s]), diagnostics: v2.std.diagnostic.None }
           }
       }
   }
@@ -125,25 +102,25 @@ fn acd_amb_index() -> Outcome<SymbolIndex> {
 
 test fn two_imports_of_one_name_stay_ambiguous_beside_an_alias_holds() -> Bool {
   match acd_amb_index() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: idx, diagnostics: _ } =>
-      match symbol_index_lexical_lookup(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: idx, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lexical_lookup(
         index: idx,
-        position: qualified_name_from_dotted_string(dotted: "v2.test.parse.alias_amb_s"),
+        position: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.parse.alias_amb_s"),
         name: ^X
       ) {
-        LexicalAmbiguous { candidates: _ } => true
-        LexicalHit { node: _, path: _ } => false
-        LexicalUnbound => false
+        v2.std.symbol_index.LexicalAmbiguous { candidates: _ } => true
+        v2.std.symbol_index.LexicalHit { node: _, path: _ } => false
+        v2.std.symbol_index.LexicalUnbound => false
       }
   }
 }
 
 test fn an_alias_resolves_one_of_two_ambiguous_imports_holds() -> Bool {
   match acd_amb_index() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: idx, diagnostics: _ } =>
-      alias_decl_lookup_hits_target(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: idx, diagnostics: _ } =>
+      v2.test.claim.parse.alias_decl_parse.alias_decl_lookup_hits_target(
         idx: idx,
         position: "v2.test.parse.alias_amb_s",
         name: ^AX,

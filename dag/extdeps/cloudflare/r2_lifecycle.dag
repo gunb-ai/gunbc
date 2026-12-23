@@ -1,46 +1,28 @@
 module extdeps.cloudflare.r2_lifecycle
-import std.types { Bearer }
-import std.resources { Network }
 
-import std.types { NonEmptyStr, List, Secret, Int, Bool, Json }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.cloudflare.client_v4 { cloudflare_client_v4_base, CloudflareApiError }
-import extdeps.languages.json.emit {
-  JsonValue, JsonBool, JsonString, JsonNumber, JsonArray, JsonObject, JsonNull,
-  json_kv, json_string, json_int, json_bool, json_object, json_array, serialize_json,
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
 
-data r2_lifecycle_put_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_lifecycle_put_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/lifecycle/methods/update"
   }
 }
 
-data r2_lifecycle_get_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_lifecycle_get_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/lifecycle/methods/get"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = r2_lifecycle_get_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = r2_lifecycle_get_authority
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloudflare.r2_lifecycle",
       decl_name: "R2LifecycleRule",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -53,10 +35,10 @@ type R2LifecycleTransition
 
 type R2LifecycleScope
   = R2BucketWide
-  | R2Prefix { prefix: NonEmptyStr }
+  | R2Prefix { prefix: std.types.NonEmptyStr }
 
 type R2LifecycleRule {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   enabled: Bool
   scope: R2LifecycleScope
   transition: R2LifecycleTransition
@@ -64,13 +46,13 @@ type R2LifecycleRule {
 
 service cloudflare.R2BucketLifecycle {
   config {
-    endpoint: cloudflare_client_v4_base
-    auth: Bearer
+    endpoint: extdeps.cloudflare.client_v4.cloudflare_client_v4_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation GetRaw {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
@@ -87,15 +69,15 @@ service cloudflare.R2BucketLifecycle {
     }
     response {
       200 => String
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      404 => CloudflareApiError
-      5xx => CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      404 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 
   operation Put {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
@@ -109,27 +91,27 @@ service cloudflare.R2BucketLifecycle {
     }
     response {
       200 => String
-      400 => CloudflareApiError
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      404 => CloudflareApiError
-      5xx => CloudflareApiError
+      400 => extdeps.cloudflare.client_v4.CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      404 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 }
 
-fn r2_lifecycle_rule_json(rule: R2LifecycleRule) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id", value: json_string(s: rule.id as String)),
-    json_kv(key: "enabled", value: json_bool(b: rule.enabled)),
-    json_kv(key: "conditions", value: json_object(members: [json_kv(key: "prefix", value: json_string(s: match rule.scope {
+fn r2_lifecycle_rule_json(rule: R2LifecycleRule) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: rule.id as String)),
+    extdeps.languages.json.emit.json_kv(key: "enabled", value: extdeps.languages.json.emit.json_bool(b: rule.enabled)),
+    extdeps.languages.json.emit.json_kv(key: "conditions", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "prefix", value: extdeps.languages.json.emit.json_string(s: match rule.scope {
       R2BucketWide => ""
       R2Prefix { prefix: p } => p as String
     }))])),
-    json_kv(key: r2_lifecycle_transition_key(t: rule.transition), value: json_object(members: [
-      json_kv(key: "condition", value: json_object(members: [
-        json_kv(key: "type", value: json_string(s: "Age")),
-        json_kv(key: "maxAge", value: json_int(n: r2_lifecycle_transition_age(t: rule.transition))),
+    extdeps.languages.json.emit.json_kv(key: r2_lifecycle_transition_key(t: rule.transition), value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "condition", value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "Age")),
+        extdeps.languages.json.emit.json_kv(key: "maxAge", value: extdeps.languages.json.emit.json_int(n: r2_lifecycle_transition_age(t: rule.transition))),
       ])),
     ])),
   ])
@@ -149,8 +131,8 @@ fn r2_lifecycle_transition_age(t: R2LifecycleTransition) -> Int {
   }
 }
 
-fn r2_lifecycle_rules_wire(rules: List<R2LifecycleRule>) -> String {
-  serialize_json(v: json_array(elements: map(rules, r => r2_lifecycle_rule_json(rule: r))))
+fn r2_lifecycle_rules_wire(rules: std.types.List<R2LifecycleRule>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: map(rules, r => r2_lifecycle_rule_json(rule: r))))
 }
 
 fn r2_lifecycle_rule_line(rule: R2LifecycleRule) -> String {
@@ -163,115 +145,115 @@ fn r2_lifecycle_rule_line(rule: R2LifecycleRule) -> String {
   ], " ")
 }
 
-fn r2_lifecycle_rules_canonical(rules: List<R2LifecycleRule>) -> String {
+fn r2_lifecycle_rules_canonical(rules: std.types.List<R2LifecycleRule>) -> String {
   join(map(sort_by(rules, fn(r) { r.id as String }), r => r2_lifecycle_rule_line(rule: r)), "\n")
 }
 
 type R2LifecycleRead
-  = R2LifecycleRulesRead { rules: List<R2LifecycleRule> }
-  | R2LifecycleRulesUnmodeled { cause: NonEmptyStr }
-  | R2LifecycleReadRefused { cause: NonEmptyStr }
+  = R2LifecycleRulesRead { rules: std.types.List<R2LifecycleRule> }
+  | R2LifecycleRulesUnmodeled { cause: std.types.NonEmptyStr }
+  | R2LifecycleReadRefused { cause: std.types.NonEmptyStr }
 
-fn lifecycle_member(v: JsonValue, key: String) -> JsonValue? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: x } => Present { value: x }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn lifecycle_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: x } => std.optional.Present { value: x }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn lifecycle_member_absent(v: JsonValue, key: String) -> Bool {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberAbsent => true
-    JsonMemberFound { value: _ } => false
-    JsonMemberDuplicated { count: _ } => false
-    JsonMemberNotAnObject => false
+fn lifecycle_member_absent(v: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => true
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => false
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => false
+    extdeps.languages.json.parse.JsonMemberNotAnObject => false
   }
 }
 
-fn lifecycle_string_of(v: JsonValue) -> String? {
+fn lifecycle_string_of(v: extdeps.languages.json.emit.JsonValue) -> String? {
   match v {
-    JsonString { value: s } => Present { value: s }
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonString { value: s } => std.optional.Present { value: s }
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn lifecycle_bool_of(v: JsonValue) -> Bool? {
+fn lifecycle_bool_of(v: extdeps.languages.json.emit.JsonValue) -> Bool? {
   match v {
-    JsonBool { value: b } => Present { value: b }
-    JsonNull => none
-    JsonString { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonBool { value: b } => std.optional.Present { value: b }
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn lifecycle_int_of(v: JsonValue) -> Int? {
+fn lifecycle_int_of(v: extdeps.languages.json.emit.JsonValue) -> Int? {
   match v {
-    JsonNumber { lexeme: lex } => parse_int(s: lex as String)
-    JsonNull => none
-    JsonString { value: _ } => none
-    JsonBool { value: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: lex } => parse_int(s: lex as String)
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn lifecycle_string(v: JsonValue?) -> String? {
+fn lifecycle_string(v: extdeps.languages.json.emit.JsonValue?) -> String? {
   match v {
-    Present { value: x } => lifecycle_string_of(v: x)
-    Absent => none
+    std.optional.Present { value: x } => lifecycle_string_of(v: x)
+    std.optional.Absent => none
   }
 }
 
-fn lifecycle_bool(v: JsonValue?) -> Bool? {
+fn lifecycle_bool(v: extdeps.languages.json.emit.JsonValue?) -> Bool? {
   match v {
-    Present { value: x } => lifecycle_bool_of(v: x)
-    Absent => none
+    std.optional.Present { value: x } => lifecycle_bool_of(v: x)
+    std.optional.Absent => none
   }
 }
 
-fn lifecycle_int(v: JsonValue?) -> Int? {
+fn lifecycle_int(v: extdeps.languages.json.emit.JsonValue?) -> Int? {
   match v {
-    Present { value: x } => lifecycle_int_of(v: x)
-    Absent => none
+    std.optional.Present { value: x } => lifecycle_int_of(v: x)
+    std.optional.Absent => none
   }
 }
 
-fn lifecycle_age_transition(rule: JsonValue, key: String) -> Int? {
+fn lifecycle_age_transition(rule: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
   match lifecycle_member(v: rule, key: key) {
-    Absent => none
-    Present { value: t } =>
+    std.optional.Absent => none
+    std.optional.Present { value: t } =>
       match lifecycle_member(v: t, key: "condition") {
-        Absent => none
-        Present { value: c } =>
+        std.optional.Absent => none
+        std.optional.Present { value: c } =>
           match lifecycle_string(v: lifecycle_member(v: c, key: "type")) {
-            Present { value: kind } =>
+            std.optional.Present { value: kind } =>
               if kind == "Age" { lifecycle_int(v: lifecycle_member(v: c, key: "maxAge")) } else { none }
-            Absent => none
+            std.optional.Absent => none
           }
       }
   }
 }
 
-fn lifecycle_transition(rule: JsonValue) -> R2LifecycleTransition? {
+fn lifecycle_transition(rule: extdeps.languages.json.emit.JsonValue) -> R2LifecycleTransition? {
   let has_delete = !lifecycle_member_absent(v: rule, key: "deleteObjectsTransition")
   let has_abort = !lifecycle_member_absent(v: rule, key: "abortMultipartUploadsTransition")
   if has_delete && !has_abort {
     match lifecycle_age_transition(rule: rule, key: "deleteObjectsTransition") {
-      Present { value: a } => Present { value: R2DeleteObjectsAfterAge { max_age_seconds: a } }
-      Absent => none
+      std.optional.Present { value: a } => std.optional.Present { value: R2DeleteObjectsAfterAge { max_age_seconds: a } }
+      std.optional.Absent => none
     }
   } else if has_abort && !has_delete {
     match lifecycle_age_transition(rule: rule, key: "abortMultipartUploadsTransition") {
-      Present { value: a } => Present { value: R2AbortMultipartUploadsAfterAge { max_age_seconds: a } }
-      Absent => none
+      std.optional.Present { value: a } => std.optional.Present { value: R2AbortMultipartUploadsAfterAge { max_age_seconds: a } }
+      std.optional.Absent => none
     }
   } else {
     none
@@ -282,41 +264,41 @@ type LifecycleScopeRead
   = LifecycleScopeRead { scope: R2LifecycleScope }
   | LifecycleScopeUnreadable
 
-fn lifecycle_scope(conditions: JsonValue) -> LifecycleScopeRead {
+fn lifecycle_scope(conditions: extdeps.languages.json.emit.JsonValue) -> LifecycleScopeRead {
   if lifecycle_member_absent(v: conditions, key: "prefix") {
     LifecycleScopeRead { scope: R2BucketWide }
   } else {
     match lifecycle_string(v: lifecycle_member(v: conditions, key: "prefix")) {
-      Present { value: p } =>
-        if p == "" { LifecycleScopeRead { scope: R2BucketWide } } else { LifecycleScopeRead { scope: R2Prefix { prefix: p as NonEmptyStr } } }
-      Absent => LifecycleScopeUnreadable
+      std.optional.Present { value: p } =>
+        if p == "" { LifecycleScopeRead { scope: R2BucketWide } } else { LifecycleScopeRead { scope: R2Prefix { prefix: p as std.types.NonEmptyStr } } }
+      std.optional.Absent => LifecycleScopeUnreadable
     }
   }
 }
 
-fn lifecycle_rule_with(id: String, enabled: Bool, scope: R2LifecycleScope, rule: JsonValue) -> R2LifecycleRule? {
+fn lifecycle_rule_with(id: String, enabled: Bool, scope: R2LifecycleScope, rule: extdeps.languages.json.emit.JsonValue) -> R2LifecycleRule? {
   match lifecycle_transition(rule: rule) {
-    Absent => none
-    Present { value: t } =>
+    std.optional.Absent => none
+    std.optional.Present { value: t } =>
       if id == "" { none } else {
-        Present { value: R2LifecycleRule { id: id as NonEmptyStr, enabled: enabled, scope: scope, transition: t } }
+        std.optional.Present { value: R2LifecycleRule { id: id as std.types.NonEmptyStr, enabled: enabled, scope: scope, transition: t } }
       }
   }
 }
 
-fn lifecycle_rule_of(rule: JsonValue) -> R2LifecycleRule? {
+fn lifecycle_rule_of(rule: extdeps.languages.json.emit.JsonValue) -> R2LifecycleRule? {
   if !lifecycle_member_absent(v: rule, key: "storageClassTransitions") {
     none
   } else {
     match lifecycle_string(v: lifecycle_member(v: rule, key: "id")) {
-      Absent => none
-      Present { value: id } =>
+      std.optional.Absent => none
+      std.optional.Present { value: id } =>
         match lifecycle_bool(v: lifecycle_member(v: rule, key: "enabled")) {
-          Absent => none
-          Present { value: enabled } =>
+          std.optional.Absent => none
+          std.optional.Present { value: enabled } =>
             match lifecycle_member(v: rule, key: "conditions") {
-              Absent => none
-              Present { value: conditions } =>
+              std.optional.Absent => none
+              std.optional.Present { value: conditions } =>
                 match lifecycle_scope(conditions: conditions) {
                   LifecycleScopeUnreadable => none
                   LifecycleScopeRead { scope: sc } => lifecycle_rule_with(id: id, enabled: enabled, scope: sc, rule: rule)
@@ -327,46 +309,46 @@ fn lifecycle_rule_of(rule: JsonValue) -> R2LifecycleRule? {
   }
 }
 
-fn lifecycle_rules_of(elements: List<JsonValue>, acc: List<R2LifecycleRule>) -> R2LifecycleRead {
+fn lifecycle_rules_of(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, acc: std.types.List<R2LifecycleRule>) -> R2LifecycleRead {
   match first(elements) {
-    Absent => R2LifecycleRulesRead { rules: acc }
-    Present { value: e } =>
+    std.optional.Absent => R2LifecycleRulesRead { rules: acc }
+    std.optional.Present { value: e } =>
       match lifecycle_rule_of(rule: e) {
-        Absent => R2LifecycleRulesUnmodeled { cause: concat("the bucket holds a lifecycle rule this model does not describe: ", serialize_json(v: e)) as NonEmptyStr }
-        Present { value: r } => lifecycle_rules_of(elements: skip(xs: elements, n: 1), acc: concat(acc, [r]))
+        std.optional.Absent => R2LifecycleRulesUnmodeled { cause: concat("the bucket holds a lifecycle rule this model does not describe: ", extdeps.languages.json.emit.serialize_json(v: e)) as std.types.NonEmptyStr }
+        std.optional.Present { value: r } => lifecycle_rules_of(elements: std.algebra.skip(xs: elements, n: 1), acc: concat(acc, [r]))
       }
   }
 }
 
 fn r2_lifecycle_read_body(body: String) -> R2LifecycleRead {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: gap } => R2LifecycleReadRefused { cause: concat("the lifecycle answer is not one JSON document: ", json_document_gap_text(gap: gap)) as NonEmptyStr }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } => R2LifecycleReadRefused { cause: concat("the lifecycle answer is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match lifecycle_member(v: doc, key: "result") {
-        Absent => R2LifecycleReadRefused { cause: "the lifecycle answer carries no result" }
-        Present { value: result } =>
+        std.optional.Absent => R2LifecycleReadRefused { cause: "the lifecycle answer carries no result" }
+        std.optional.Present { value: result } =>
           match lifecycle_member(v: result, key: "rules") {
-            Present { value: JsonArray { elements: es } } => lifecycle_rules_of(elements: es, acc: [])
-            Absent => R2LifecycleRulesRead { rules: [] }
-            Present { value: _ } => R2LifecycleReadRefused { cause: "the lifecycle answer's rules is not an array" }
+            std.optional.Present { value: extdeps.languages.json.emit.JsonArray { elements: es } } => lifecycle_rules_of(elements: es, acc: [])
+            std.optional.Absent => R2LifecycleRulesRead { rules: [] }
+            std.optional.Present { value: _ } => R2LifecycleReadRefused { cause: "the lifecycle answer's rules is not an array" }
           }
       }
   }
 }
 
-fn r2_lifecycle_read(outcome: RestResult<String>) -> R2LifecycleRead {
+fn r2_lifecycle_read(outcome: extdeps.transports.rest.RestResult<String>) -> R2LifecycleRead {
   match outcome {
-    RestAnswered { answer } => r2_lifecycle_read_body(body: answer)
-    RestRefused { refusal } => match refusal {
-      RestStatusRefused { status: status, body: b } =>
-        R2LifecycleReadRefused { cause: join(["the lifecycle read was refused with status ", to_string(status), ": ", b], "") as NonEmptyStr }
-      RestTransportRefused { cause: cause } => R2LifecycleReadRefused { cause: concat("no response: ", cause as String) as NonEmptyStr }
-      RestCredentialRefused { refusal: credential_refusal } => {
-        let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-        R2LifecycleReadRefused { cause: cause as NonEmptyStr }
+    extdeps.transports.rest.RestAnswered { answer } => r2_lifecycle_read_body(body: answer)
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status: status, body: b } =>
+        R2LifecycleReadRefused { cause: join(["the lifecycle read was refused with status ", to_string(status), ": ", b], "") as std.types.NonEmptyStr }
+      extdeps.transports.rest.RestTransportRefused { cause: cause } => R2LifecycleReadRefused { cause: concat("no response: ", cause as String) as std.types.NonEmptyStr }
+      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+        R2LifecycleReadRefused { cause: cause as std.types.NonEmptyStr }
       }
-      RestBodyUndecodable { status: status, cause: cause } =>
-        R2LifecycleReadRefused { cause: join(["status ", to_string(status), " body did not decode: ", cause as String], "") as NonEmptyStr }
+      extdeps.transports.rest.RestBodyUndecodable { status: status, cause: cause } =>
+        R2LifecycleReadRefused { cause: join(["status ", to_string(status), " body did not decode: ", cause as String], "") as std.types.NonEmptyStr }
     }
   }
 }

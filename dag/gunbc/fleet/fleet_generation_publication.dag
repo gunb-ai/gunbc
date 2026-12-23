@@ -1,16 +1,13 @@
 module gunbc.fleet.fleet_generation_publication
 
-import std.types { String, NonEmptyStr, Int, Bool }
-import std.algebra { trim }
-import std.content_hash { ContentHash, parse_content_hash, serialize_content_hash }
 
 type FleetGenerationPublication
   = FleetGenerationLegacy { generation: Int }
-  | FleetGenerationPublished { generation: Int, plan_hash: ContentHash }
+  | FleetGenerationPublished { generation: Int, plan_hash: std.content_hash.ContentHash }
   | FleetGenerationUnreadable
 
 fn fleet_generation_publication_decode(content: String) -> FleetGenerationPublication {
-  let text = trim(s: content)
+  let text = std.algebra.trim(s: content)
   let fields = split(s: text, delimiter: " ")
   if fields.count() == 1 {
     match parse_int(s: text) {
@@ -23,7 +20,7 @@ fn fleet_generation_publication_decode(content: String) -> FleetGenerationPublic
       Present { value: number } => match parse_int(s: number) {
         Present { value: generation } => if generation < 1 || number != to_string(generation) { FleetGenerationUnreadable }
           else { match fields.get(index: 1) {
-            Present { value: identity } => match parse_content_hash(wire: identity) {
+            Present { value: identity } => match std.content_hash.parse_content_hash(wire: identity) {
               Present { value: plan_hash } => FleetGenerationPublished { generation: generation, plan_hash: plan_hash }
               Absent => FleetGenerationUnreadable
             }
@@ -36,8 +33,8 @@ fn fleet_generation_publication_decode(content: String) -> FleetGenerationPublic
   } else { FleetGenerationUnreadable }
 }
 
-fn fleet_generation_publication_text(generation: Int, plan_hash: ContentHash) -> NonEmptyStr {
-  join([to_string(generation), serialize_content_hash(hash: plan_hash) as String], " ") as NonEmptyStr
+fn fleet_generation_publication_text(generation: Int, plan_hash: std.content_hash.ContentHash) -> std.types.NonEmptyStr {
+  join([to_string(generation), std.content_hash.serialize_content_hash(hash: plan_hash) as String], " ") as std.types.NonEmptyStr
 }
 
 data fleet_generation_native_read_script: String = join([
@@ -51,10 +48,10 @@ data fleet_generation_native_read_script: String = join([
 ], "\n")
 
 fn fleet_generation_publication_owned(observed: FleetGenerationPublication, generation: Int,
-  plan_hash: ContentHash) -> Bool {
+  plan_hash: std.content_hash.ContentHash) -> Bool {
   match observed {
     FleetGenerationPublished { generation: recorded, plan_hash: owner } => recorded == generation
-      && serialize_content_hash(hash: owner) == serialize_content_hash(hash: plan_hash)
+      && std.content_hash.serialize_content_hash(hash: owner) == std.content_hash.serialize_content_hash(hash: plan_hash)
     FleetGenerationLegacy { generation: _ } => false
     FleetGenerationUnreadable => false
   }

@@ -1,12 +1,8 @@
 module gunbc.git_argv_route_wall
 
-import std.types { String, List, Bool, NonEmptyStr, Int }
-import std.algebra { list_at_optional }
-import std.optional { Present, Absent }
-import extdeps.git { git_program_name }
 
 type GitArgvRoute
-  = GitWorkdirCarrying { workdir: NonEmptyStr }
+  = GitWorkdirCarrying { workdir: std.types.NonEmptyStr }
   | GitWorkdirFree
 
 fn git_subcommand_is_safe_read_only(subcommand: String) -> Bool {
@@ -29,14 +25,14 @@ fn git_subcommand_is_safe_read_only(subcommand: String) -> Bool {
   || subcommand == "grep"
 }
 
-fn git_argv_is_in_repo_dressed(argv: List<String>) -> Bool {
-  match list_at_optional(xs: argv, index: 0) {
-    Absent => false
-    Present { value: head } =>
+fn git_argv_is_in_repo_dressed(argv: std.types.List<String>) -> Bool {
+  match std.algebra.list_at_optional(xs: argv, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: head } =>
       if head == "-C" || head == "--git-dir" {
-        match list_at_optional(xs: argv, index: 1) {
-          Present { value: repo } => repo != ""
-          Absent => false
+        match std.algebra.list_at_optional(xs: argv, index: 1) {
+          std.optional.Present { value: repo } => repo != ""
+          std.optional.Absent => false
         }
       } else {
         names_repo_with_equals(head: head)
@@ -52,7 +48,7 @@ fn option_equals_nonempty(head: String, prefix: String) -> Bool {
   starts_with(s: head, prefix: prefix) && !ends_with(s: head, suffix: prefix)
 }
 
-fn git_argv_leading_subcommand(argv: List<String>) -> String {
+fn git_argv_leading_subcommand(argv: std.types.List<String>) -> String {
   git_argv_leading_subcommand_at(argv: argv, index: 0)
 }
 
@@ -65,10 +61,10 @@ fn git_option_takes_separate_operand(option: String) -> Bool {
   || option == "--exec-path"
 }
 
-fn git_argv_leading_subcommand_at(argv: List<String>, index: Int) -> String {
-  match list_at_optional(xs: argv, index: index) {
-    Absent => ""
-    Present { value: head } =>
+fn git_argv_leading_subcommand_at(argv: std.types.List<String>, index: Int) -> String {
+  match std.algebra.list_at_optional(xs: argv, index: index) {
+    std.optional.Absent => ""
+    std.optional.Present { value: head } =>
       if !starts_with(s: head, prefix: "-") {
         head
       } else if git_option_takes_separate_operand(option: head) {
@@ -83,7 +79,7 @@ type GitArgvRouteAdmission
   = GitArgvAdmitted
   | GitArgvRefused
 
-fn admit_git_argv_on_route(route: GitArgvRoute, argv: List<String>) -> GitArgvRouteAdmission {
+fn admit_git_argv_on_route(route: GitArgvRoute, argv: std.types.List<String>) -> GitArgvRouteAdmission {
   match route {
     GitWorkdirCarrying => GitArgvAdmitted
     GitWorkdirFree =>
@@ -98,12 +94,12 @@ fn admit_git_argv_on_route(route: GitArgvRoute, argv: List<String>) -> GitArgvRo
 }
 
 type GitWorkdirFreeSpawn
-  = GitWorkdirFreeSpawnAdmitted { program: NonEmptyStr, arguments: List<String> }
+  = GitWorkdirFreeSpawnAdmitted { program: std.types.NonEmptyStr, arguments: std.types.List<String> }
   | GitWorkdirFreeSpawnRefused
 
-fn spawn_git_argv_workdir_free(argv: List<String>) -> GitWorkdirFreeSpawn {
+fn spawn_git_argv_workdir_free(argv: std.types.List<String>) -> GitWorkdirFreeSpawn {
   match admit_git_argv_on_route(route: GitWorkdirFree, argv: argv) {
-    GitArgvAdmitted => GitWorkdirFreeSpawnAdmitted { program: git_program_name, arguments: argv }
+    GitArgvAdmitted => GitWorkdirFreeSpawnAdmitted { program: extdeps.git.git_program_name, arguments: argv }
     GitArgvRefused => GitWorkdirFreeSpawnRefused
   }
 }

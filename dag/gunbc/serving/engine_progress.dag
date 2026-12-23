@@ -1,32 +1,17 @@
 module gunbc.serving.engine_progress
 
-import std.types { String, Bool, NonEmptyStr, Timestamp, EpochSecs }
-import std.nat { Nat }
-import std.checked_arithmetic { CheckedNatReady, CheckedNatOverflow, checked_int_magnitude }
-import std.measure { Second, second, second_count }
-import std.optional { Present, Absent }
-import product.fabric.demand { ObservationReceiptRef }
-import gunbc.serving.serving_enrollment { ServingRouteEndpoint, serving_route_endpoint_wire }
-import gunbc.serving.serving_availability {
-  EndpointProcessContinuity, EndpointProcessUnchanged, EndpointProcessWasReplaced, EndpointProcessContinuityUnread,
-  serving_availability_after_launch_read,
-}
-import gunbc.serving.replica_endpoint_launch {
-  ReplicaEndpointLaunch, ReplicaLaunchObservation, ReplicaLaunchObserved, ReplicaLaunchUnobserved,
-  replica_endpoint_launch_key,
-}
 
 type EngineProgressSample {
-  running: Nat
-  generation_field: NonEmptyStr
-  at: EpochSecs
+  running: std.nat.Nat
+  generation_field: std.types.NonEmptyStr
+  at: std.types.EpochSecs
 }
 
 type EngineProgress
-  = EngineProgressed { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, over: Second, observed_at: Timestamp, receipt: ObservationReceiptRef }
-  | EngineIdle { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, observed_at: Timestamp, receipt: ObservationReceiptRef }
-  | EngineNotProgressing { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, running: Nat, over: Second, bound: Second, observed_at: Timestamp, receipt: ObservationReceiptRef }
-  | EngineProgressUnread { endpoint: ServingRouteEndpoint, attempted_at: Timestamp, cause: NonEmptyStr }
+  = EngineProgressed { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, over: std.measure.Second, observed_at: std.types.Timestamp, receipt: product.fabric.demand.ObservationReceiptRef }
+  | EngineIdle { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, observed_at: std.types.Timestamp, receipt: product.fabric.demand.ObservationReceiptRef }
+  | EngineNotProgressing { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, running: std.nat.Nat, over: std.measure.Second, bound: std.measure.Second, observed_at: std.types.Timestamp, receipt: product.fabric.demand.ObservationReceiptRef }
+  | EngineProgressUnread { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, attempted_at: std.types.Timestamp, cause: std.types.NonEmptyStr }
 
 type EngineProgressVerdict sole_constructor {
   reading: EngineProgress
@@ -35,96 +20,96 @@ type EngineProgressVerdict sole_constructor {
 fn engine_progress_text(p: EngineProgress) -> String {
   match p {
     EngineProgressed { endpoint: e, launch: l, over: o, observed_at: t, receipt: _ } =>
-      join([serving_route_endpoint_wire(e: e) as String, " engine advanced over ", to_string(second_count(s: o)), "s at ", t, " on ", replica_endpoint_launch_key(launch: l) as String], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " engine advanced over ", to_string(std.measure.second_count(s: o)), "s at ", t, " on ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: l) as String], "")
     EngineIdle { endpoint: e, launch: _, observed_at: t, receipt: _ } =>
-      join([serving_route_endpoint_wire(e: e) as String, " engine idle at ", t, ": no request was running, so a motionless counter is the healthy state"], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " engine idle at ", t, ": no request was running, so a motionless counter is the healthy state"], "")
     EngineNotProgressing { endpoint: e, launch: l, running: r, over: o, bound: b, observed_at: t, receipt: _ } =>
       join([
-        serving_route_endpoint_wire(e: e) as String, " engine produced no output for ", to_string(second_count(s: o)),
-        "s with ", to_string(r), " request(s) running, past the ", to_string(second_count(s: b)),
-        "s step bound, at ", t, " on ", replica_endpoint_launch_key(launch: l) as String,
+        gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " engine produced no output for ", to_string(std.measure.second_count(s: o)),
+        "s with ", to_string(r), " request(s) running, past the ", to_string(std.measure.second_count(s: b)),
+        "s step bound, at ", t, " on ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: l) as String,
       ], "")
     EngineProgressUnread { endpoint: e, attempted_at: t, cause: c } =>
-      join([serving_route_endpoint_wire(e: e) as String, " engine progress unread at ", t, ": ", c as String], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " engine progress unread at ", t, ": ", c as String], "")
   }
 }
 
-data serving_engine_step_bound: Second = second(count: 120)
+data serving_engine_step_bound: std.measure.Second = std.measure.second(count: 120)
 
 type ServingStepBoundStanding
-  = StepBoundMeasured { tail: Second, receipt: ObservationReceiptRef }
-  | StepBoundDeclaredUnmeasured { basis: NonEmptyStr }
+  = StepBoundMeasured { tail: std.measure.Second, receipt: product.fabric.demand.ObservationReceiptRef }
+  | StepBoundDeclaredUnmeasured { basis: std.types.NonEmptyStr }
 
 data serving_engine_step_bound_standing: ServingStepBoundStanding = StepBoundDeclaredUnmeasured {
-  basis: "no launch's own inter-token-latency tail has been read for the route under observation; the number is chosen above every step duration observed on this fleet (7.5s tail on a 45h launch 2026-09-07; 2168.2ms beside a cold prefill) rather than derived from one" as NonEmptyStr,
+  basis: "no launch's own inter-token-latency tail has been read for the route under observation; the number is chosen above every step duration observed on this fleet (7.5s tail on a 45h launch 2026-09-07; 2168.2ms beside a cold prefill) rather than derived from one" as std.types.NonEmptyStr,
 }
 
-fn engine_progress_elapsed(before: EngineProgressSample, after: EngineProgressSample) -> Second {
+fn engine_progress_elapsed(before: EngineProgressSample, after: EngineProgressSample) -> std.measure.Second {
   if after.at > before.at {
-    match checked_int_magnitude(a: after.at - before.at) {
-      CheckedNatReady { value: n } => second(count: n)
-      CheckedNatOverflow { cause: _ } => second(count: 0)
+    match std.checked_arithmetic.checked_int_magnitude(a: after.at - before.at) {
+      std.checked_arithmetic.CheckedNatReady { value: n } => std.measure.second(count: n)
+      std.checked_arithmetic.CheckedNatOverflow { cause: _ } => std.measure.second(count: 0)
     }
   } else {
-    second(count: 0)
+    std.measure.second(count: 0)
   }
 }
 
 fn engine_progress_continuity(
-  endpoint: ServingRouteEndpoint,
-  before_launch: ReplicaLaunchObservation,
-  after_launch: ReplicaLaunchObservation,
-  now: Timestamp,
-) -> EndpointProcessContinuity {
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint,
+  before_launch: gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation,
+  after_launch: gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation,
+  now: std.types.Timestamp,
+) -> gunbc.serving.serving_availability.EndpointProcessContinuity {
   match before_launch {
-    ReplicaLaunchUnobserved { replica: _, obligation: o } => EndpointProcessContinuityUnread { endpoint: endpoint, attempted_at: now, cause: o }
-    ReplicaLaunchObserved { launch: b, receipt: _ } =>
-      serving_availability_after_launch_read(endpoint: endpoint, expected: b, observation: after_launch, now: now).reading
+    gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: _, obligation: o } => gunbc.serving.serving_availability.EndpointProcessContinuityUnread { endpoint: endpoint, attempted_at: now, cause: o }
+    gunbc.serving.replica_endpoint_launch.ReplicaLaunchObserved { launch: b, receipt: _ } =>
+      gunbc.serving.serving_availability.serving_availability_after_launch_read(endpoint: endpoint, expected: b, observation: after_launch, now: now).reading
   }
 }
 
 fn engine_progress_read(
-  endpoint: ServingRouteEndpoint,
-  before_launch: ReplicaLaunchObservation,
-  after_launch: ReplicaLaunchObservation,
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint,
+  before_launch: gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation,
+  after_launch: gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation,
   before: EngineProgressSample?,
   after: EngineProgressSample?,
-  bound: Second,
-  now: Timestamp,
+  bound: std.measure.Second,
+  now: std.types.Timestamp,
 ) -> EngineProgressVerdict {
   EngineProgressVerdict { reading: match engine_progress_continuity(endpoint: endpoint, before_launch: before_launch, after_launch: after_launch, now: now) {
-    EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: c } =>
+    gunbc.serving.serving_availability.EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: c } =>
       EngineProgressUnread { endpoint: endpoint, attempted_at: now, cause: c }
-    EndpointProcessWasReplaced { endpoint: _, expected: x, observed: o, observed_at: _, receipt: _ } =>
+    gunbc.serving.serving_availability.EndpointProcessWasReplaced { endpoint: _, expected: x, observed: o, observed_at: _, receipt: _ } =>
       EngineProgressUnread {
         endpoint: endpoint,
         attempted_at: now,
         cause: join([
-          "the endpoint process was replaced between the samples (", replica_endpoint_launch_key(launch: x) as String,
-          " then ", replica_endpoint_launch_key(launch: o) as String,
+          "the endpoint process was replaced between the samples (", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: x) as String,
+          " then ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: o) as String,
           "), and a restarted exporter's counters begin again, so neither movement nor stillness is a statement about work",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
-    EndpointProcessUnchanged { endpoint: _, launch: l, observed_at: _, receipt: r } =>
+    gunbc.serving.serving_availability.EndpointProcessUnchanged { endpoint: _, launch: l, observed_at: _, receipt: r } =>
       match before {
-        Absent => EngineProgressUnread { endpoint: endpoint, attempted_at: now, cause: "the first /metrics reading carried no running gauge and generation counter pair" as NonEmptyStr }
-        Present { value: b } =>
+        std.optional.Absent => EngineProgressUnread { endpoint: endpoint, attempted_at: now, cause: "the first /metrics reading carried no running gauge and generation counter pair" as std.types.NonEmptyStr }
+        std.optional.Present { value: b } =>
           match after {
-            Absent => EngineProgressUnread { endpoint: endpoint, attempted_at: now, cause: "the second /metrics reading carried no running gauge and generation counter pair" as NonEmptyStr }
-            Present { value: a } =>
+            std.optional.Absent => EngineProgressUnread { endpoint: endpoint, attempted_at: now, cause: "the second /metrics reading carried no running gauge and generation counter pair" as std.types.NonEmptyStr }
+            std.optional.Present { value: a } =>
               if a.running == 0 {
                 EngineIdle { endpoint: endpoint, launch: l, observed_at: now, receipt: r }
               } else if (a.generation_field as String) != (b.generation_field as String) {
                 EngineProgressed { endpoint: endpoint, launch: l, over: engine_progress_elapsed(before: b, after: a), observed_at: now, receipt: r }
-              } else if second_count(s: engine_progress_elapsed(before: b, after: a)) <= second_count(s: bound) {
+              } else if std.measure.second_count(s: engine_progress_elapsed(before: b, after: a)) <= std.measure.second_count(s: bound) {
                 EngineProgressUnread {
                   endpoint: endpoint,
                   attempted_at: now,
                   cause: join([
-                    "the two readings spanned ", to_string(second_count(s: engine_progress_elapsed(before: b, after: a))),
-                    "s, which does not exceed the ", to_string(second_count(s: bound)),
+                    "the two readings spanned ", to_string(std.measure.second_count(s: engine_progress_elapsed(before: b, after: a))),
+                    "s, which does not exceed the ", to_string(std.measure.second_count(s: bound)),
                     "s step bound, so a motionless counter is a step in flight rather than a stall",
-                  ], "") as NonEmptyStr,
+                  ], "") as std.types.NonEmptyStr,
                 }
               } else {
                 EngineNotProgressing {

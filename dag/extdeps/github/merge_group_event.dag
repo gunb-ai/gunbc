@@ -1,27 +1,9 @@
 module extdeps.github.merge_group_event
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.git.object_store { git_sha1_object_id, git_object_id_wire_hex }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { JsonValue, JsonString }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
-import std.types { CommitSha, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/webhooks/webhook-events-and-payloads#merge_group"
   }
 }
@@ -29,21 +11,21 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 data merge_group_event_object_member: String = "merge_group"
 data merge_group_event_base_sha_member: String = "base_sha"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.merge_group_event",
       decl_name: "merge_group_event_base_sha_member",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.merge_group_event.extdeps_external_authority_anchor,
   further_citations: [extdeps.github.merge_group_event.merge_queue_authority_anchor]
 }
 
-data merge_queue_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data merge_queue_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue"
   }
 }
@@ -61,23 +43,23 @@ data merge_queue_group_composition: MergeQueueGroupComposition = MergeQueueGroup
 }
 
 type MergeGroupBaseObservation
-  = MergeGroupBaseObserved { sha: CommitSha }
+  = MergeGroupBaseObserved { sha: std.types.CommitSha }
   | MergeGroupBaseAbsent { detail: String }
   | MergeGroupBaseMalformed { detail: String }
   | MergeGroupEventPayloadReadRefused { path: String, cause: String }
 
 fn merge_group_base_commit_sha_from_hex(hex: String) -> MergeGroupBaseObservation {
-  match git_sha1_object_id(hex: hex) {
+  match extdeps.git.object_store.git_sha1_object_id(hex: hex) {
     Present { value: oid } =>
-      MergeGroupBaseObserved { sha: git_object_id_wire_hex(oid: oid) as CommitSha }
+      MergeGroupBaseObserved { sha: extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as std.types.CommitSha }
     Absent =>
       MergeGroupBaseMalformed { detail: "merge_group.base_sha is not a valid git object id" }
   }
 }
 
-fn merge_group_base_from_member(v: JsonValue) -> MergeGroupBaseObservation {
+fn merge_group_base_from_member(v: extdeps.languages.json.emit.JsonValue) -> MergeGroupBaseObservation {
   match v {
-    JsonString { value: sha } =>
+    extdeps.languages.json.emit.JsonString { value: sha } =>
       if sha == "" {
         MergeGroupBaseAbsent { detail: "merge_group.base_sha is empty" }
       } else {
@@ -92,33 +74,33 @@ fn merge_group_base_from_member(v: JsonValue) -> MergeGroupBaseObservation {
 }
 
 fn merge_group_base_from_event_json(text: String) -> MergeGroupBaseObservation {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
-      MergeGroupBaseMalformed { detail: concat("the GITHUB_EVENT_PATH payload is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: merge_group_event_object_member) {
-        JsonMemberAbsent =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      MergeGroupBaseMalformed { detail: concat("the GITHUB_EVENT_PATH payload is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: merge_group_event_object_member) {
+        extdeps.languages.json.parse.JsonMemberAbsent =>
           MergeGroupBaseAbsent { detail: "merge_group event payload has no merge_group member" }
-        JsonMemberDuplicated { count: _ } =>
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
           MergeGroupBaseMalformed { detail: "merge_group event payload merge_group member is duplicated" }
-        JsonMemberNotAnObject =>
+        extdeps.languages.json.parse.JsonMemberNotAnObject =>
           MergeGroupBaseMalformed { detail: "merge_group event payload root is not a JSON object" }
-        JsonMemberFound { value: group } =>
-          match json_object_unique_member(v: group, key: merge_group_event_base_sha_member) {
-            JsonMemberAbsent =>
+        extdeps.languages.json.parse.JsonMemberFound { value: group } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: group, key: merge_group_event_base_sha_member) {
+            extdeps.languages.json.parse.JsonMemberAbsent =>
               MergeGroupBaseAbsent { detail: "merge_group member has no base_sha" }
-            JsonMemberDuplicated { count: _ } =>
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
               MergeGroupBaseMalformed { detail: "merge_group.base_sha is duplicated" }
-            JsonMemberNotAnObject =>
+            extdeps.languages.json.parse.JsonMemberNotAnObject =>
               MergeGroupBaseMalformed { detail: "merge_group member is not a JSON object" }
-            JsonMemberFound { value: v } => merge_group_base_from_member(v: v)
+            extdeps.languages.json.parse.JsonMemberFound { value: v } => merge_group_base_from_member(v: v)
           }
       }
   }
 }
 
 fn merge_group_base_from_event_path(path: String) -> MergeGroupBaseObservation {
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if read.success {
     merge_group_base_from_event_json(text: read.content)
   } else {

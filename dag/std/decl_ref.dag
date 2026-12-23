@@ -1,17 +1,14 @@
 module std.decl_ref
 
-import std.types { NonEmptyStr, List }
-import std.algebra { collection_concat_shape, Ordering, Equal, int_compare_canonical, string_compare_canonical }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural }
 
 type DeclField
   = WholeDeclaration
-  | NamedField { field_name: NonEmptyStr }
-  | TypeParameter { name: NonEmptyStr }
+  | NamedField { field_name: std.types.NonEmptyStr }
+  | TypeParameter { name: std.types.NonEmptyStr }
 
 type DeclarationRef {
-  module_path: NonEmptyStr
-  decl_name: NonEmptyStr
+  module_path: std.types.NonEmptyStr
+  decl_name: std.types.NonEmptyStr
   field: DeclField
 }
 
@@ -36,25 +33,25 @@ fn citation_is_outside_index(coverage: CitationIndexCoverage) -> Bool {
 
 fn decl_ref(module_path: String, decl_name: String) -> DeclarationRef {
   DeclarationRef {
-    module_path: module_path as NonEmptyStr,
-    decl_name: decl_name as NonEmptyStr,
+    module_path: module_path as std.types.NonEmptyStr,
+    decl_name: decl_name as std.types.NonEmptyStr,
     field: WholeDeclaration,
   }
 }
 
 fn decl_field_ref(module_path: String, decl_name: String, field_name: String) -> DeclarationRef {
   DeclarationRef {
-    module_path: module_path as NonEmptyStr,
-    decl_name: decl_name as NonEmptyStr,
-    field: NamedField { field_name: field_name as NonEmptyStr },
+    module_path: module_path as std.types.NonEmptyStr,
+    decl_name: decl_name as std.types.NonEmptyStr,
+    field: NamedField { field_name: field_name as std.types.NonEmptyStr },
   }
 }
 
 fn decl_type_parameter_ref(module_path: String, decl_name: String, parameter: String) -> DeclarationRef {
   DeclarationRef {
-    module_path: module_path as NonEmptyStr,
-    decl_name: decl_name as NonEmptyStr,
-    field: TypeParameter { name: parameter as NonEmptyStr },
+    module_path: module_path as std.types.NonEmptyStr,
+    decl_name: decl_name as std.types.NonEmptyStr,
+    field: TypeParameter { name: parameter as std.types.NonEmptyStr },
   }
 }
 
@@ -66,18 +63,18 @@ fn decl_field_rank(f: DeclField) -> Int {
   }
 }
 
-fn decl_field_compare(a: DeclField, b: DeclField) -> Ordering {
-  let rank = int_compare_canonical(a: decl_field_rank(a), b: decl_field_rank(b))
+fn decl_field_compare(a: DeclField, b: DeclField) -> std.algebra.Ordering {
+  let rank = std.algebra.int_compare_canonical(a: decl_field_rank(a), b: decl_field_rank(b))
   match rank {
-    Equal => match a {
-      WholeDeclaration => Equal
+    std.algebra.Equal => match a {
+      WholeDeclaration => std.algebra.Equal
       NamedField { field_name: fa } => match b {
-        NamedField { field_name: fb } => string_compare_canonical(a: fa as String, b: fb as String)
-        _ => Equal
+        NamedField { field_name: fb } => std.algebra.string_compare_canonical(a: fa as String, b: fb as String)
+        _ => std.algebra.Equal
       }
       TypeParameter { name: ta } => match b {
-        TypeParameter { name: tb } => string_compare_canonical(a: ta as String, b: tb as String)
-        _ => Equal
+        TypeParameter { name: tb } => std.algebra.string_compare_canonical(a: ta as String, b: tb as String)
+        _ => std.algebra.Equal
       }
     }
     other => other
@@ -85,16 +82,16 @@ fn decl_field_compare(a: DeclField, b: DeclField) -> Ordering {
 }
 
 fn decl_field_eq(a: DeclField, b: DeclField) -> Bool {
-  match decl_field_compare(a: a, b: b) { Equal => true _ => false }
+  match decl_field_compare(a: a, b: b) { std.algebra.Equal => true _ => false }
 }
 
-fn declaration_ref_compare(a: DeclarationRef, b: DeclarationRef) -> Ordering {
-  let m = string_compare_canonical(a: a.module_path as String, b: b.module_path as String)
+fn declaration_ref_compare(a: DeclarationRef, b: DeclarationRef) -> std.algebra.Ordering {
+  let m = std.algebra.string_compare_canonical(a: a.module_path as String, b: b.module_path as String)
   match m {
-    Equal => {
-      let n = string_compare_canonical(a: a.decl_name as String, b: b.decl_name as String)
+    std.algebra.Equal => {
+      let n = std.algebra.string_compare_canonical(a: a.decl_name as String, b: b.decl_name as String)
       match n {
-        Equal => decl_field_compare(a: a.field, b: b.field)
+        std.algebra.Equal => decl_field_compare(a: a.field, b: b.field)
         other => other
       }
     }
@@ -103,10 +100,10 @@ fn declaration_ref_compare(a: DeclarationRef, b: DeclarationRef) -> Ordering {
 }
 
 fn declaration_ref_eq(a: DeclarationRef, b: DeclarationRef) -> Bool {
-  match declaration_ref_compare(a: a, b: b) { Equal => true _ => false }
+  match declaration_ref_compare(a: a, b: b) { std.algebra.Equal => true _ => false }
 }
 
-fn declaration_ref_in_list(target: DeclarationRef, refs: List<DeclarationRef>) -> Bool {
+fn declaration_ref_in_list(target: DeclarationRef, refs: std.types.List<DeclarationRef>) -> Bool {
   fold(refs, init: false, f: fn(acc, r) { acc || declaration_ref_eq(a: target, b: r) })
 }
 
@@ -127,16 +124,16 @@ fn declaration_ref_display_key(ref: DeclarationRef) -> String {
   }
 }
 
-fn declaration_ref_identity(reference: DeclarationRef) -> Fnv1a64Structural {
-  let module_part = content_hash_tagged_structural(tag: "declaration-module", payload: content_hash_atom(value: reference.module_path))
-  let name_part = content_hash_tagged_structural(tag: "declaration-name", payload: content_hash_atom(value: reference.decl_name))
+fn declaration_ref_identity(reference: DeclarationRef) -> std.content_hash.Fnv1a64Structural {
+  let module_part = std.content_hash.content_hash_tagged_structural(tag: "declaration-module", payload: std.content_hash.content_hash_atom(value: reference.module_path))
+  let name_part = std.content_hash.content_hash_tagged_structural(tag: "declaration-name", payload: std.content_hash.content_hash_atom(value: reference.decl_name))
   let field_part = match reference.field {
     WholeDeclaration =>
-      content_hash_tagged_structural(tag: "declaration-field-whole", payload: content_hash_atom(value: "whole"))
+      std.content_hash.content_hash_tagged_structural(tag: "declaration-field-whole", payload: std.content_hash.content_hash_atom(value: "whole"))
     NamedField { field_name: named } =>
-      content_hash_tagged_structural(tag: "declaration-field-named", payload: content_hash_atom(value: named))
+      std.content_hash.content_hash_tagged_structural(tag: "declaration-field-named", payload: std.content_hash.content_hash_atom(value: named))
     TypeParameter { name: parameter } =>
-      content_hash_tagged_structural(tag: "declaration-field-type-parameter", payload: content_hash_atom(value: parameter))
+      std.content_hash.content_hash_tagged_structural(tag: "declaration-field-type-parameter", payload: std.content_hash.content_hash_atom(value: parameter))
   }
-  content_hash_combine_structural(left: module_part, right: content_hash_combine_structural(left: name_part, right: field_part))
+  std.content_hash.content_hash_combine_structural(left: module_part, right: std.content_hash.content_hash_combine_structural(left: name_part, right: field_part))
 }

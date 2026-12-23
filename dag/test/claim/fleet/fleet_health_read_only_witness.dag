@@ -1,26 +1,11 @@
 module test.claim.fleet.fleet_health_read_only_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { contains, for_all, string_contains }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node { Node, symbol_lexeme }
-import v2.std.fn_index { atom_identities_in_node }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_normalized_read, home_module_normalized_text_read, home_module_read, home_module_text_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
-import v2.lens.service_operation_visibility { ModuleServiceOperationRead, ReadComplete, NotEstablished, ServiceOperationCandidate, Established, RealizationUnknown, Unrealizable, module_service_operation_identities, module_service_operation_identities_over_roots }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data health_entry_module: String = "gunbc.fleet.fleet_health"
 
-data health_closure_modules: List<String> = [
+data health_closure_modules: std.types.List<String> = [
   "gunbc.fleet.fleet_health",
   "gunbc.fleet.fleet_health_observe",
   "product.host_health",
@@ -35,7 +20,7 @@ data health_closure_modules: List<String> = [
   "gunbc.auth.access_token_source",
 ]
 
-data forbidden_spellings: List<String> = [
+data forbidden_spellings: std.types.List<String> = [
   "CreateAccount",
   "SetAccountPassword",
   "ssh_session_exec",
@@ -58,7 +43,7 @@ type HealthRequiredEntry {
   declaration: String
 }
 
-data health_required_entries: List<HealthRequiredEntry> = [
+data health_required_entries: std.types.List<HealthRequiredEntry> = [
   HealthRequiredEntry { home: "gunbc.fleet.fleet_health_observe", declaration: "observe_host_health" },
   HealthRequiredEntry { home: "gunbc.fleet.fleet_health_observe", declaration: "health_redfish_read" },
   HealthRequiredEntry { home: "gunbc.auth.netrc_binding", declaration: "with_private_netrc_binding" },
@@ -71,18 +56,18 @@ type HealthHomeObservation {
   home: String
   read: Bool
   atoms_scanned: Int
-  forbidden_found: List<String>
-  declarations: List<String>
+  forbidden_found: std.types.List<String>
+  declarations: std.types.List<String>
 }
 
 type HealthScanState {
   scanned: Int
-  found: List<String>
+  found: std.types.List<String>
 }
 
 fn health_scan_meet(state: HealthScanState, text: String) -> HealthScanState {
-  if contains(xs: forbidden_spellings, item: text, eq: fn(a, b) { a == b }) {
-    if contains(xs: state.found, item: text, eq: fn(a, b) { a == b }) {
+  if std.algebra.contains(xs: forbidden_spellings, item: text, eq: fn(a, b) { a == b }) {
+    if std.algebra.contains(xs: state.found, item: text, eq: fn(a, b) { a == b }) {
       HealthScanState { scanned: state.scanned + 1, found: state.found }
     } else {
       HealthScanState { scanned: state.scanned + 1, found: Cons { head: text, tail: state.found } }
@@ -92,19 +77,19 @@ fn health_scan_meet(state: HealthScanState, text: String) -> HealthScanState {
   }
 }
 
-fn health_scan_below(node: Node, state: HealthScanState) -> HealthScanState {
-  let with_own = fold(atom_identities_in_node(node: node), init: state, f: fn(acc, sym) {
-    health_scan_meet(state: acc, text: symbol_lexeme(sym: sym))
+fn health_scan_below(node: v2.std.node.Node, state: HealthScanState) -> HealthScanState {
+  let with_own = fold(v2.std.fn_index.atom_identities_in_node(node: node), init: state, f: fn(acc, sym) {
+    health_scan_meet(state: acc, text: v2.std.node.symbol_lexeme(sym: sym))
   })
   fold(node.children, init: with_own, f: fn(acc, edge) {
     health_scan_below(node: edge.target, state: acc)
   })
 }
 
-fn health_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
+fn health_binding_names(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
   fold(bindings, init: [], f: fn(acc, binding) {
-    if declaration_names_value(declaration: binding.declaration) {
-      Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+    if v2.compiler.lexical_scope.declaration_names_value(declaration: binding.declaration) {
+      Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
     } else {
       acc
     }
@@ -112,18 +97,18 @@ fn health_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
 }
 
 
-fn health_scan_read(root: Node, bindings: List<ModuleRootBinding>) -> HealthScanState {
+fn health_scan_read(root: v2.std.node.Node, bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> HealthScanState {
   let with_names = fold(bindings, init: HealthScanState { scanned: 0, found: [] }, f: fn(acc, binding) {
-    health_scan_meet(state: acc, text: symbol_lexeme(sym: binding.name))
+    health_scan_meet(state: acc, text: v2.std.node.symbol_lexeme(sym: binding.name))
   })
   health_scan_below(node: root, state: with_names)
 }
 
-fn health_observe_read(home: String, read: HomeModuleRead) -> HealthHomeObservation {
+fn health_observe_read(home: String, read: v2.compiler.module_file_read.HomeModuleRead) -> HealthHomeObservation {
   match read {
-    HomeModuleUnread { home: h, file: _, cause: _ } =>
+    v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: _ } =>
       HealthHomeObservation { home: h, read: false, atoms_scanned: 0, forbidden_found: [], declarations: [] }
-    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: bindings } => {
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: bindings } => {
       let scan = health_scan_read(root: root, bindings: bindings)
       HealthHomeObservation {
         home: h,
@@ -136,48 +121,48 @@ fn health_observe_read(home: String, read: HomeModuleRead) -> HealthHomeObservat
   }
 }
 
-fn health_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HealthHomeObservation {
-  health_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
+fn health_observe_home(home: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> HealthHomeObservation {
+  health_observe_read(home: home, read: v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: lex))
 }
 
 fn health_observe_supplied(
   home: String,
   file: String,
   text: String,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> HealthHomeObservation {
-  health_observe_read(home: home, read: home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex))
+  health_observe_read(home: home, read: v2.compiler.module_file_read.home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex))
 }
 
-fn health_pool_observations(prepared: PreparedGrammar, lex: PreparedLexRules) -> List<HealthHomeObservation> {
+fn health_pool_observations(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.types.List<HealthHomeObservation> {
   fold(health_closure_modules, init: [], f: fn(acc, home) {
     Cons { head: health_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 
-fn health_pool_is_complete(observations: List<HealthHomeObservation>) -> Bool {
-  for_all(xs: health_required_entries, predicate: fn(required) {
+fn health_pool_is_complete(observations: std.types.List<HealthHomeObservation>) -> Bool {
+  std.algebra.for_all(xs: health_required_entries, predicate: fn(required) {
     any(xs: observations, predicate: fn(observation) {
       observation.home == required.home
         && observation.read
-        && contains(xs: observation.declarations, item: required.declaration, eq: fn(a, b) { a == b })
+        && std.algebra.contains(xs: observation.declarations, item: required.declaration, eq: fn(a, b) { a == b })
     })
   })
 }
 
 test fn no_mutation_is_reachable_from_the_health_entry() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let pool = health_pool_observations(prepared: prepared, lex: lex)
       length(xs: pool) == 12
-        && for_all(xs: pool, predicate: fn(observation) { observation.read })
-        && for_all(xs: pool, predicate: fn(observation) {
+        && std.algebra.for_all(xs: pool, predicate: fn(observation) { observation.read })
+        && std.algebra.for_all(xs: pool, predicate: fn(observation) {
           observation.atoms_scanned > 0
         })
-        && for_all(xs: pool, predicate: fn(observation) {
+        && std.algebra.for_all(xs: pool, predicate: fn(observation) {
           length(xs: observation.forbidden_found) == 0
         })
         && health_pool_is_complete(observations: pool)
@@ -185,7 +170,7 @@ test fn no_mutation_is_reachable_from_the_health_entry() -> Bool {
   }
 }
 
-fn health_supplied_home(home: String, read: Bool, atoms_scanned: Int, forbidden_found: List<String>, declarations: List<String>) -> HealthHomeObservation {
+fn health_supplied_home(home: String, read: Bool, atoms_scanned: Int, forbidden_found: std.types.List<String>, declarations: std.types.List<String>) -> HealthHomeObservation {
   HealthHomeObservation {
     home: home,
     read: read,
@@ -200,10 +185,10 @@ data health_benign_probe_source: String = "module test.claim.fleet.health_suppli
 data health_body_atom_probe_source: String = "module test.claim.fleet.health_supplied_body_atom_probe\n\nfn benign_health_dial(sample: Int) -> Int {\n  SshShell(sample)\n}\n"
 
 test fn the_same_derivation_finds_the_fixtures_bare_call_mutations() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let benign = health_observe_supplied(
         home: "test.claim.fleet.health_supplied_benign_probe",
         file: "test/claim/fleet/health_supplied_benign_probe.dag",
@@ -223,19 +208,19 @@ test fn the_same_derivation_finds_the_fixtures_bare_call_mutations() -> Bool {
         && benign.atoms_scanned > 0
         && length(xs: benign.forbidden_found) == 0
         && planted.atoms_scanned > benign.atoms_scanned
-        && contains(xs: planted.forbidden_found, item: "SshShell", eq: fn(a, b) {
+        && std.algebra.contains(xs: planted.forbidden_found, item: "SshShell", eq: fn(a, b) {
              a == b
            })
     }
   }
 }
 
-data health_required_probe_pool_missing: List<HealthHomeObservation> = [
+data health_required_probe_pool_missing: std.types.List<HealthHomeObservation> = [
   health_supplied_home("gunbc.fleet.fleet_health", true, 24, [], ["fleet_health_entry"]),
   health_supplied_home("gunbc.fleet.fleet_health_observe", true, 24, [], ["observe_host_health", "health_redfish_read"])
 ]
 
-data health_required_probe_pool_complete: List<HealthHomeObservation> = [
+data health_required_probe_pool_complete: std.types.List<HealthHomeObservation> = [
   health_supplied_home("gunbc.fleet.fleet_health", true, 24, [], ["fleet_health_entry"]),
   health_supplied_home("gunbc.fleet.fleet_health_observe", true, 24, [], ["observe_host_health", "health_redfish_read"]),
   health_supplied_home("gunbc.auth.netrc_binding", true, 24, [], ["with_private_netrc_binding"]),
@@ -255,10 +240,10 @@ data health_service_callee_probe_source: String = "module product.credential_vau
 data health_service_hop_home: String = "product.credential_vault"
 
 test fn a_service_call_mutation_is_invisible_to_this_instrument() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let caller = health_observe_supplied(
         home: "test.claim.fleet.health_supplied_service_caller_probe",
         file: "test/claim/fleet/health_supplied_service_caller_probe.dag",
@@ -278,8 +263,8 @@ test fn a_service_call_mutation_is_invisible_to_this_instrument() -> Bool {
         && callee.read
         && caller.atoms_scanned > 0
         && length(xs: caller.forbidden_found) == 0
-        && for_all(xs: forbidden_spellings, predicate: fn(spelling) {
-          !string_contains(s: health_service_caller_probe_source, pattern: spelling)
+        && std.algebra.for_all(xs: forbidden_spellings, predicate: fn(spelling) {
+          !std.algebra.string_contains(s: health_service_caller_probe_source, pattern: spelling)
         })
         && callee.atoms_scanned > 0
         && any(xs: callee.forbidden_found, predicate: fn(spelling) { spelling == "mint_bmc_credential" })
@@ -293,32 +278,32 @@ data service_ops_source: String = "module test.claim.fleet.service_op_ops_fixtur
 
 data service_unresolved_source: String = "module test.claim.fleet.service_op_unresolved_fixture\n\nservice health.Read {\n  operation Query {\n    output {\n      out: String\n    }\n  }\n}\n\nfn read_out() -> String {\n  test.claim.fleet.service_op_unresolved_fixture.health.Read.Query()\n}\n\nfn missing_out() -> String {\n  test.claim.fleet.service_op_unresolved_fixture.health.Missing.Query()\n}\n"
 
-fn service_ops_observe(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleServiceOperationRead {
-  match home_module_normalized_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
-    Rejected { diagnostics: _ } => NotEstablished { cause: "keyed normalize refused the supplied home" }
-    Accepted { value: tree, diagnostics: _ } =>
-      module_service_operation_identities(tree: tree, lm: dag_language_model())
+fn service_ops_observe(home: String, file: String, text: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.lens.service_operation_visibility.ModuleServiceOperationRead {
+  match v2.compiler.module_file_read.home_module_normalized_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.lens.service_operation_visibility.NotEstablished { cause: "keyed normalize refused the supplied home" }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      v2.lens.service_operation_visibility.module_service_operation_identities(tree: tree, lm: v2.extdeps.languages.dag.dag_language_model())
   }
 }
 
-fn candidate_declaring_service(c: ServiceOperationCandidate) -> String {
-  match c { Established { declaring_service: s, operation: _ } => s RealizationUnknown { declaring_service: s, operation: _ } => s Unrealizable { declaring_service: s, operation: _ } => s }
+fn candidate_declaring_service(c: v2.lens.service_operation_visibility.ServiceOperationCandidate) -> String {
+  match c { v2.lens.service_operation_visibility.Established { declaring_service: s, operation: _ } => s v2.lens.service_operation_visibility.RealizationUnknown { declaring_service: s, operation: _ } => s v2.lens.service_operation_visibility.Unrealizable { declaring_service: s, operation: _ } => s }
 }
-fn candidate_operation(c: ServiceOperationCandidate) -> String {
-  match c { Established { declaring_service: _, operation: o } => o RealizationUnknown { declaring_service: _, operation: o } => o Unrealizable { declaring_service: _, operation: o } => o }
+fn candidate_operation(c: v2.lens.service_operation_visibility.ServiceOperationCandidate) -> String {
+  match c { v2.lens.service_operation_visibility.Established { declaring_service: _, operation: o } => o v2.lens.service_operation_visibility.RealizationUnknown { declaring_service: _, operation: o } => o v2.lens.service_operation_visibility.Unrealizable { declaring_service: _, operation: o } => o }
 }
-fn candidate_is_established(c: ServiceOperationCandidate) -> Bool {
-  match c { Established { declaring_service: _, operation: _ } => true RealizationUnknown { declaring_service: _, operation: _ } => false Unrealizable { declaring_service: _, operation: _ } => false }
+fn candidate_is_established(c: v2.lens.service_operation_visibility.ServiceOperationCandidate) -> Bool {
+  match c { v2.lens.service_operation_visibility.Established { declaring_service: _, operation: _ } => true v2.lens.service_operation_visibility.RealizationUnknown { declaring_service: _, operation: _ } => false v2.lens.service_operation_visibility.Unrealizable { declaring_service: _, operation: _ } => false }
 }
-fn candidate_carries_identity(c: ServiceOperationCandidate) -> Bool {
+fn candidate_carries_identity(c: v2.lens.service_operation_visibility.ServiceOperationCandidate) -> Bool {
   candidate_declaring_service(c: c) != "" && candidate_operation(c: c) != ""
 }
 
 test fn same_spelled_operations_of_different_services_are_kept_apart() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       match service_ops_observe(
         home: "test.claim.fleet.service_op_pair_fixture",
         file: "test/claim/fleet/service_op_pair_fixture.dag",
@@ -326,25 +311,25 @@ test fn same_spelled_operations_of_different_services_are_kept_apart() -> Bool {
         prepared: prepared,
         lex: lex
       ) {
-        ReadComplete { candidates: cands } =>
+        v2.lens.service_operation_visibility.ReadComplete { candidates: cands } =>
           length(xs: cands) == 2
-            && for_all(xs: cands, predicate: fn(c) { candidate_carries_identity(c: c) })
-            && for_all(xs: cands, predicate: fn(c) { candidate_operation(c: c) == "Query" })
+            && std.algebra.for_all(xs: cands, predicate: fn(c) { candidate_carries_identity(c: c) })
+            && std.algebra.for_all(xs: cands, predicate: fn(c) { candidate_operation(c: c) == "Query" })
             && any(xs: cands, predicate: fn(c) { candidate_declaring_service(c: c) == "test.claim.fleet.service_op_pair_fixture.health.Read" })
             && any(xs: cands, predicate: fn(c) { candidate_declaring_service(c: c) == "test.claim.fleet.service_op_pair_fixture.health.Write" })
             && length(xs: cands) == 2
             && any(xs: cands, predicate: fn(a) { any(xs: cands, predicate: fn(b) { candidate_declaring_service(c: a) != candidate_declaring_service(c: b) }) })
-        NotEstablished { cause: _ } => false
+        v2.lens.service_operation_visibility.NotEstablished { cause: _ } => false
       }
     }
   }
 }
 
 test fn read_and_mutation_of_one_service_are_told_apart_by_identity() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       match service_ops_observe(
         home: "test.claim.fleet.service_op_ops_fixture",
         file: "test/claim/fleet/service_op_ops_fixture.dag",
@@ -352,23 +337,23 @@ test fn read_and_mutation_of_one_service_are_told_apart_by_identity() -> Bool {
         prepared: prepared,
         lex: lex
       ) {
-        ReadComplete { candidates: cands } =>
+        v2.lens.service_operation_visibility.ReadComplete { candidates: cands } =>
           length(xs: cands) == 2
-            && for_all(xs: cands, predicate: fn(c) { candidate_carries_identity(c: c) })
-            && for_all(xs: cands, predicate: fn(c) { candidate_declaring_service(c: c) == "test.claim.fleet.service_op_ops_fixture.vault.Custody" })
+            && std.algebra.for_all(xs: cands, predicate: fn(c) { candidate_carries_identity(c: c) })
+            && std.algebra.for_all(xs: cands, predicate: fn(c) { candidate_declaring_service(c: c) == "test.claim.fleet.service_op_ops_fixture.vault.Custody" })
             && any(xs: cands, predicate: fn(c) { candidate_operation(c: c) == "Read" })
             && any(xs: cands, predicate: fn(c) { candidate_operation(c: c) == "Write" })
-        NotEstablished { cause: _ } => false
+        v2.lens.service_operation_visibility.NotEstablished { cause: _ } => false
       }
     }
   }
 }
 
 test fn an_unresolved_operation_is_never_credited_as_admitted() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       match service_ops_observe(
         home: "test.claim.fleet.service_op_unresolved_fixture",
         file: "test/claim/fleet/service_op_unresolved_fixture.dag",
@@ -376,36 +361,36 @@ test fn an_unresolved_operation_is_never_credited_as_admitted() -> Bool {
         prepared: prepared,
         lex: lex
       ) {
-        ReadComplete { candidates: _ } => false
-        NotEstablished { cause: cause } => cause != ""
+        v2.lens.service_operation_visibility.ReadComplete { candidates: _ } => false
+        v2.lens.service_operation_visibility.NotEstablished { cause: cause } => cause != ""
       }
     }
   }
 }
 
-fn service_ops_real_home_roots(prepared: PreparedGrammar, lex: PreparedLexRules) -> List<NormalizedTree> {
-  match home_module_normalized_read(home: health_entry_module, prepared: prepared, lex: lex) {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: tree, diagnostics: _ } => Cons { head: tree, tail: [] }
+fn service_ops_real_home_roots(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.types.List<v2.compiler.normalized_tree.NormalizedTree> {
+  match v2.compiler.module_file_read.home_module_normalized_read(home: health_entry_module, prepared: prepared, lex: lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => Cons { head: tree, tail: [] }
   }
 }
 
 test fn no_service_operation_is_credited_over_the_real_fleet_home() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let roots = service_ops_real_home_roots(prepared: prepared, lex: lex)
       length(xs: roots) == 1
-        && match module_service_operation_identities_over_roots(
-             home: qualified_name_from_dotted_string(dotted: health_entry_module),
+        && match v2.lens.service_operation_visibility.module_service_operation_identities_over_roots(
+             home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: health_entry_module),
              roots: roots,
-             lm: dag_language_model()
+             lm: v2.extdeps.languages.dag.dag_language_model()
            ) {
-             ReadComplete { candidates: cands } =>
-               for_all(xs: cands, predicate: fn(c) { candidate_carries_identity(c: c) })
+             v2.lens.service_operation_visibility.ReadComplete { candidates: cands } =>
+               std.algebra.for_all(xs: cands, predicate: fn(c) { candidate_carries_identity(c: c) })
                  && !any(xs: cands, predicate: fn(c) { candidate_is_established(c: c) })
-             NotEstablished { cause: cause } =>
+             v2.lens.service_operation_visibility.NotEstablished { cause: cause } =>
                cause != ""
            }
     }

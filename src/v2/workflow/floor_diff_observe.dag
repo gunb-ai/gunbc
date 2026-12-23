@@ -1,86 +1,5 @@
 module v2.workflow.floor_diff_observe
 
-import gunbc.ci.ci_diff_policy {
-  DiffMode,
-  DiffPolicy,
-  DiffMergeBase,
-  DiffTwoDot,
-  gunbc_ci_diff_policy
-}
-import gunbc.diff_baseline {
-  CiDiffEvent,
-  DiffBaseline,
-  DiffBaselineResolution,
-  BaselineSelected,
-  BaselineRefused,
-  BaselineSourceConflict,
-  PushBefore,
-  PushBeforeInput,
-  PushBeforeSha,
-  PushBeforeZeroShaInput,
-  PushBeforeInputRefused,
-  ExactReplayBoundary,
-  MergeTarget,
-  MergeGroupBaseInput,
-  MergeGroupBaseSha,
-  MergeGroupBaseInputRefused,
-  resolve_diff_baseline,
-  diff_baseline_ref,
-  diff_baseline_diff_base,
-  diff_baseline_diff_head,
-  DiffBaselineKind,
-  diff_baseline_kind
-}
-import std.types { String, NonEmptyStr, GitRef, FilePath, Map }
-import std.algebra { empty_map, map_insert, map_lookup, string_contains }
-import std.optional { Absent, Present }
-import v2.workflow.floor_discovery_row { FloorMarkedSource }
-import v2.workflow.floor_marked_fact {
-  FloorMarkedFact,
-  FloorMarkedFactDuplicated,
-  FloorMarkedFactSupplied,
-  floor_marked_fact_duplicated_reason,
-  floor_marked_fact_index,
-  floor_marked_fact_missing_reason
-}
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.git {
-  GitDiffNameStatusComplete,
-  GitDiffNameStatusTruncated,
-  GitDiffRange,
-  TwoDot,
-  ThreeDot,
-  git_diff_name_status_parse,
-  git_diff_status_entries_touched_paths,
-  git_diff_status_entries_departed_paths,
-  git_diff_status_entries_any_unknown,
-  git_diff_name_status_field_separator,
-  git_remote_ref_parts
-}
-import extdeps.github.actions { github_event_name_env, github_base_ref_env, github_event_name_push, github_event_name_merge_group, github_event_path_env }
-import extdeps.github.actions_environment { github_sha_variable_name }
-import extdeps.github.merge_group_event {
-  merge_group_base_from_event_path,
-  MergeGroupBaseObserved,
-  MergeGroupBaseAbsent,
-  MergeGroupBaseMalformed,
-  MergeGroupEventPayloadReadRefused
-}
-import extdeps.github.push_event {
-  push_before_from_event_path,
-  PushBeforeObserved,
-  PushBeforeAbsent,
-  PushBeforeZeroSha,
-  PushBeforeMalformed,
-  PushEventPayloadReadRefused
-}
-import gunbc.git_diff_change_window {
-  gunbc_diff_window_path_env,
-  git_diff_window_from_path,
-  GitDiffWindowObservation
-}
-import extdeps.shell
 
 type FloorUnifiedDiffResult
   = UnifiedDiffOk { text: String }
@@ -104,7 +23,7 @@ fn floor_verify_base_ref(base: String) -> FloorBaseRefVerdict {
 fn floor_base_ref_verdict(base: String, resolve_success: Bool, resolve_stderr: String) -> FloorBaseRefVerdict {
   if resolve_success {
     BaseRefVerified { name: base }
-  } else if string_contains(s: resolve_stderr, pattern: "not a git repository") {
+  } else if std.algebra.string_contains(s: resolve_stderr, pattern: "not a git repository") {
     BaseRefStoreUnusable { name: base }
   } else {
     BaseRefAbsent { name: base, stderr: resolve_stderr }
@@ -112,7 +31,7 @@ fn floor_base_ref_verdict(base: String, resolve_success: Bool, resolve_stderr: S
 }
 
 fn floor_base_ref_verdict_observed(base: String) -> FloorBaseRefVerdict {
-  let resolved = git.Inspect.ResolveRefCommit(ref: base as GitRef)
+  let resolved = extdeps.git.inspect.git.Inspect.ResolveRefCommit(ref: base as std.types.GitRef)
   floor_base_ref_verdict(
     base: base,
     resolve_success: resolved.success,
@@ -138,64 +57,64 @@ fn floor_base_ref_store_reason(name: String) -> String {
   ], "")
 }
 
-fn floor_env_override_or(env_name: NonEmptyStr, default: String) -> String {
-  let env = shell.Env.Get(name: env_name)
+fn floor_env_override_or(env_name: std.types.NonEmptyStr, default: String) -> String {
+  let env = extdeps.shell.shell.Env.Get(name: env_name)
   match env.value {
-    Present { value: raw } => raw
-    Absent => default
+    std.optional.Present { value: raw } => raw
+    std.optional.Absent => default
   }
 }
 
-fn floor_env_optional(env_name: NonEmptyStr) -> String? {
-  shell.Env.Get(name: env_name).value
+fn floor_env_optional(env_name: std.types.NonEmptyStr) -> String? {
+  extdeps.shell.shell.Env.Get(name: env_name).value
 }
 
-fn floor_push_before_refusal(prefix: String, detail: String) -> PushBeforeInput {
-  PushBeforeInputRefused { reason: concat(concat(prefix, detail), "; halting the floor (AFFECTED-SET REFUSAL)") }
+fn floor_push_before_refusal(prefix: String, detail: String) -> gunbc.diff_baseline.PushBeforeInput {
+  gunbc.diff_baseline.PushBeforeInputRefused { reason: concat(concat(prefix, detail), "; halting the floor (AFFECTED-SET REFUSAL)") }
 }
 
-fn floor_observe_push_before_input(event_name: String) -> PushBeforeInput? {
-  if event_name != github_event_name_push {
+fn floor_observe_push_before_input(event_name: String) -> gunbc.diff_baseline.PushBeforeInput? {
+  if event_name != extdeps.github.actions.github_event_name_push {
     none
   } else {
-    match floor_env_optional(env_name: github_event_path_env) {
-      Absent =>
-        Present {
+    match floor_env_optional(env_name: extdeps.github.actions.github_event_path_env) {
+      std.optional.Absent =>
+        std.optional.Present {
           value: floor_push_before_refusal(
             prefix: "push event but GITHUB_EVENT_PATH is unset — ",
             detail: "cannot read before SHA from event payload"
           )
         }
-      Present { value: path } =>
+      std.optional.Present { value: path } =>
         if path == "" {
-          Present {
+          std.optional.Present {
             value: floor_push_before_refusal(
               prefix: "push event but GITHUB_EVENT_PATH is empty — ",
               detail: "cannot read before SHA from event payload"
             )
           }
         } else {
-          match push_before_from_event_path(path: path) {
-            PushBeforeObserved { sha: sha } =>
-              Present { value: PushBeforeSha { sha: sha as String } }
-            PushBeforeAbsent { detail: detail } =>
-              Present {
+          match extdeps.github.push_event.push_before_from_event_path(path: path) {
+            extdeps.github.push_event.PushBeforeObserved { sha: sha } =>
+              std.optional.Present { value: gunbc.diff_baseline.PushBeforeSha { sha: sha as String } }
+            extdeps.github.push_event.PushBeforeAbsent { detail: detail } =>
+              std.optional.Present {
                 value: floor_push_before_refusal(
                   prefix: "push event before SHA absent — ",
                   detail: detail
                 )
               }
-            PushBeforeZeroSha =>
-              Present { value: PushBeforeZeroShaInput }
-            PushBeforeMalformed { detail: detail } =>
-              Present {
+            extdeps.github.push_event.PushBeforeZeroSha =>
+              std.optional.Present { value: gunbc.diff_baseline.PushBeforeZeroShaInput }
+            extdeps.github.push_event.PushBeforeMalformed { detail: detail } =>
+              std.optional.Present {
                 value: floor_push_before_refusal(
                   prefix: "push event before SHA malformed — ",
                   detail: detail
                 )
               }
-            PushEventPayloadReadRefused { path: event_path, cause: cause } =>
-              Present {
+            extdeps.github.push_event.PushEventPayloadReadRefused { path: event_path, cause: cause } =>
+              std.optional.Present {
                 value: floor_push_before_refusal(
                   prefix: concat(
                     "push event payload unreadable at ",
@@ -210,55 +129,55 @@ fn floor_observe_push_before_input(event_name: String) -> PushBeforeInput? {
   }
 }
 
-fn floor_merge_group_base_refusal(detail: String) -> MergeGroupBaseInput {
-  MergeGroupBaseInputRefused {
+fn floor_merge_group_base_refusal(detail: String) -> gunbc.diff_baseline.MergeGroupBaseInput {
+  gunbc.diff_baseline.MergeGroupBaseInputRefused {
     reason: concat(concat("merge_group event base_sha unobservable — ", detail), "; halting the floor (AFFECTED-SET REFUSAL)")
   }
 }
 
-fn floor_observe_merge_group_base_input(event_name: String) -> MergeGroupBaseInput? {
-  if event_name != github_event_name_merge_group {
+fn floor_observe_merge_group_base_input(event_name: String) -> gunbc.diff_baseline.MergeGroupBaseInput? {
+  if event_name != extdeps.github.actions.github_event_name_merge_group {
     none
   } else {
-    match floor_env_optional(env_name: github_event_path_env) {
-      Absent => Present { value: floor_merge_group_base_refusal(detail: "GITHUB_EVENT_PATH is unset") }
-      Present { value: path } =>
+    match floor_env_optional(env_name: extdeps.github.actions.github_event_path_env) {
+      std.optional.Absent => std.optional.Present { value: floor_merge_group_base_refusal(detail: "GITHUB_EVENT_PATH is unset") }
+      std.optional.Present { value: path } =>
         if path == "" {
-          Present { value: floor_merge_group_base_refusal(detail: "GITHUB_EVENT_PATH is empty") }
+          std.optional.Present { value: floor_merge_group_base_refusal(detail: "GITHUB_EVENT_PATH is empty") }
         } else {
-          match merge_group_base_from_event_path(path: path) {
-            MergeGroupBaseObserved { sha: sha } => Present { value: MergeGroupBaseSha { sha: sha as String } }
-            MergeGroupBaseAbsent { detail: d } => Present { value: floor_merge_group_base_refusal(detail: d) }
-            MergeGroupBaseMalformed { detail: d } => Present { value: floor_merge_group_base_refusal(detail: d) }
-            MergeGroupEventPayloadReadRefused { path: p, cause: c } =>
-              Present { value: floor_merge_group_base_refusal(detail: join(["payload unreadable at ", p, ": ", c], "")) }
+          match extdeps.github.merge_group_event.merge_group_base_from_event_path(path: path) {
+            extdeps.github.merge_group_event.MergeGroupBaseObserved { sha: sha } => std.optional.Present { value: gunbc.diff_baseline.MergeGroupBaseSha { sha: sha as String } }
+            extdeps.github.merge_group_event.MergeGroupBaseAbsent { detail: d } => std.optional.Present { value: floor_merge_group_base_refusal(detail: d) }
+            extdeps.github.merge_group_event.MergeGroupBaseMalformed { detail: d } => std.optional.Present { value: floor_merge_group_base_refusal(detail: d) }
+            extdeps.github.merge_group_event.MergeGroupEventPayloadReadRefused { path: p, cause: c } =>
+              std.optional.Present { value: floor_merge_group_base_refusal(detail: join(["payload unreadable at ", p, ": ", c], "")) }
           }
         }
     }
   }
 }
 
-fn floor_observe_diff_window() -> GitDiffWindowObservation? {
-  match floor_env_optional(env_name: gunbc_diff_window_path_env) {
-    Absent => none
-    Present { value: path } =>
+fn floor_observe_diff_window() -> gunbc.git_diff_change_window.GitDiffWindowObservation? {
+  match floor_env_optional(env_name: gunbc.git_diff_change_window.gunbc_diff_window_path_env) {
+    std.optional.Absent => none
+    std.optional.Present { value: path } =>
       if path == "" {
         none
       } else {
-        Present { value: git_diff_window_from_path(path: path) }
+        std.optional.Present { value: gunbc.git_diff_change_window.git_diff_window_from_path(path: path) }
       }
   }
 }
 
-fn floor_observe_ci_diff_event() -> CiDiffEvent {
-  let event_name = floor_env_override_or(env_name: github_event_name_env, default: "")
+fn floor_observe_ci_diff_event() -> gunbc.diff_baseline.CiDiffEvent {
+  let event_name = floor_env_override_or(env_name: extdeps.github.actions.github_event_name_env, default: "")
   let override_ref = floor_env_optional(env_name: floor_ci_diff_base_env_name)
-  let base_ref = floor_env_optional(env_name: github_base_ref_env)
+  let base_ref = floor_env_optional(env_name: extdeps.github.actions.github_base_ref_env)
   let push_before = floor_observe_push_before_input(event_name: event_name)
-  let head_sha = floor_env_optional(env_name: github_sha_variable_name as NonEmptyStr)
+  let head_sha = floor_env_optional(env_name: extdeps.github.actions_environment.github_sha_variable_name as std.types.NonEmptyStr)
   let diff_window = floor_observe_diff_window()
   let merge_group_base = floor_observe_merge_group_base_input(event_name: event_name)
-  CiDiffEvent {
+  gunbc.diff_baseline.CiDiffEvent {
     override_ref: override_ref,
     event_name: event_name,
     base_ref: base_ref,
@@ -269,51 +188,51 @@ fn floor_observe_ci_diff_event() -> CiDiffEvent {
   }
 }
 
-fn floor_resolve_baseline(policy: DiffPolicy) -> DiffBaselineResolution {
-  let push_parent = policy.base as GitRef
-  match git_remote_ref_parts(ref: push_parent) {
-    Present { value: parts } =>
-      resolve_diff_baseline(
+fn floor_resolve_baseline(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> gunbc.diff_baseline.DiffBaselineResolution {
+  let push_parent = policy.base as std.types.GitRef
+  match extdeps.git.git_remote_ref_parts(ref: push_parent) {
+    std.optional.Present { value: parts } =>
+      gunbc.diff_baseline.resolve_diff_baseline(
         event: floor_observe_ci_diff_event(),
         push_parent_ref: push_parent,
         default_remote_name: parts.remote
       )
-    Absent => BaselineRefused { reason: "diff policy base ref names no remote" }
+    std.optional.Absent => gunbc.diff_baseline.BaselineRefused { reason: "diff policy base ref names no remote" }
   }
 }
 
-fn floor_resolved_head(policy: DiffPolicy) -> String {
-  floor_env_override_or(env_name: "GUNBC_CI_DIFF_HEAD" as NonEmptyStr, default: policy.head)
+fn floor_resolved_head(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> String {
+  floor_env_override_or(env_name: "GUNBC_CI_DIFF_HEAD" as std.types.NonEmptyStr, default: policy.head)
 }
 
-data floor_ci_diff_base_env_name: NonEmptyStr = "GUNBC_CI_DIFF_BASE"
+data floor_ci_diff_base_env_name: std.types.NonEmptyStr = "GUNBC_CI_DIFF_BASE"
 
-fn floor_diff_mode_for_baseline(baseline: DiffBaseline, policy: DiffPolicy) -> DiffMode {
+fn floor_diff_mode_for_baseline(baseline: gunbc.diff_baseline.DiffBaseline, policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> gunbc.ci.ci_diff_policy.DiffMode {
   match baseline {
-    PushBefore { ref: _ } => DiffTwoDot
-    ExactReplayBoundary { base: _, head: _, observed_relation: _ } => DiffTwoDot
-    MergeTarget { ref: _ } => policy.mode
+    gunbc.diff_baseline.PushBefore { ref: _ } => gunbc.ci.ci_diff_policy.DiffTwoDot
+    gunbc.diff_baseline.ExactReplayBoundary { base: _, head: _, observed_relation: _ } => gunbc.ci.ci_diff_policy.DiffTwoDot
+    gunbc.diff_baseline.MergeTarget { ref: _ } => policy.mode
     PushParent { ref: _ } => policy.mode
-    MergeGroupBase { ref: _ } => DiffTwoDot
+    MergeGroupBase { ref: _ } => gunbc.ci.ci_diff_policy.DiffTwoDot
     OperatorOverride { ref: _ } => policy.mode
   }
 }
 
-fn floor_git_diff_range_of_mode(mode: DiffMode) -> GitDiffRange {
+fn floor_git_diff_range_of_mode(mode: gunbc.ci.ci_diff_policy.DiffMode) -> extdeps.git.GitDiffRange {
   match mode {
-    DiffMergeBase => ThreeDot
-    DiffTwoDot => TwoDot
+    gunbc.ci.ci_diff_policy.DiffMergeBase => extdeps.git.ThreeDot
+    gunbc.ci.ci_diff_policy.DiffTwoDot => extdeps.git.TwoDot
   }
 }
 
-fn floor_run_git_diff_unified(base: String, head: String, mode: DiffMode) -> FloorUnifiedDiffResult {
+fn floor_run_git_diff_unified(base: String, head: String, mode: gunbc.ci.ci_diff_policy.DiffMode) -> FloorUnifiedDiffResult {
   match floor_verify_base_ref(base: base) {
     BaseRefAbsent { name: name, stderr: stderr } =>
       UnifiedBaseRefUnresolvable { base_ref: name, reason: floor_base_ref_absent_reason(name: name, stderr: stderr) }
     BaseRefStoreUnusable { name: name } =>
       UnifiedBaseRefUnresolvable { base_ref: name, reason: floor_base_ref_store_reason(name: name) }
     BaseRefVerified { name: _ } => {
-      let result = git.Core.DiffUnified0(base: base, head: head, range: floor_git_diff_range_of_mode(mode: mode))
+      let result = extdeps.git.git.Core.DiffUnified0(base: base, head: head, range: floor_git_diff_range_of_mode(mode: mode))
       if result.success {
         UnifiedDiffOk { text: result.diff }
       } else {
@@ -323,14 +242,14 @@ fn floor_run_git_diff_unified(base: String, head: String, mode: DiffMode) -> Flo
   }
 }
 
-fn floor_observe_git_diff_unified(policy: DiffPolicy) -> FloorUnifiedDiffResult {
-  let unified_injection = shell.Env.Get(name: "GUNBC_CI_DIFF_UNIFIED" as NonEmptyStr)
+fn floor_observe_git_diff_unified(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> FloorUnifiedDiffResult {
+  let unified_injection = extdeps.shell.shell.Env.Get(name: "GUNBC_CI_DIFF_UNIFIED" as std.types.NonEmptyStr)
   match unified_injection.value {
-    Present { value: injected } => UnifiedDiffOk { text: injected }
-    Absent =>
+    std.optional.Present { value: injected } => UnifiedDiffOk { text: injected }
+    std.optional.Absent =>
       match floor_resolve_baseline(policy: policy) {
-        BaselineRefused { reason: reason } => UnifiedDiffFail { reason: reason }
-        BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
+        gunbc.diff_baseline.BaselineRefused { reason: reason } => UnifiedDiffFail { reason: reason }
+        gunbc.diff_baseline.BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
           UnifiedDiffFail {
             reason: join([
               "baseline source conflict — ",
@@ -340,10 +259,10 @@ fn floor_observe_git_diff_unified(policy: DiffPolicy) -> FloorUnifiedDiffResult 
               "; halting the floor (AFFECTED-SET REFUSAL)",
             ], ""),
           }
-        BaselineSelected { baseline: baseline } =>
+        gunbc.diff_baseline.BaselineSelected { baseline: baseline } =>
           floor_run_git_diff_unified(
-            base: diff_baseline_diff_base(b: baseline),
-            head: diff_baseline_diff_head(
+            base: gunbc.diff_baseline.diff_baseline_diff_base(b: baseline),
+            head: gunbc.diff_baseline.diff_baseline_diff_head(
               b: baseline,
               default_head: floor_resolved_head(policy: policy)
             ),
@@ -354,17 +273,17 @@ fn floor_observe_git_diff_unified(policy: DiffPolicy) -> FloorUnifiedDiffResult 
 }
 
 fn floor_observe_git_diff_unified_for_ci() -> FloorUnifiedDiffResult {
-  floor_observe_git_diff_unified(policy: gunbc_ci_diff_policy)
+  floor_observe_git_diff_unified(policy: gunbc.ci.ci_diff_policy.gunbc_ci_diff_policy)
 }
 
 type FloorDiffBaselineReadout
   = BaselineReadout { ref: String, event_name: String }
   | BaselineReadoutRefused { reason: String }
 
-fn floor_observe_diff_baseline_readout(policy: DiffPolicy) -> FloorDiffBaselineReadout {
+fn floor_observe_diff_baseline_readout(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> FloorDiffBaselineReadout {
   match floor_resolve_baseline(policy: policy) {
-    BaselineRefused { reason: reason } => BaselineReadoutRefused { reason: reason }
-    BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
+    gunbc.diff_baseline.BaselineRefused { reason: reason } => BaselineReadoutRefused { reason: reason }
+    gunbc.diff_baseline.BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
       BaselineReadoutRefused {
         reason: join([
           "baseline source conflict — ",
@@ -374,16 +293,16 @@ fn floor_observe_diff_baseline_readout(policy: DiffPolicy) -> FloorDiffBaselineR
           "; halting the floor (AFFECTED-SET REFUSAL)",
         ], ""),
       }
-    BaselineSelected { baseline: baseline } =>
+    gunbc.diff_baseline.BaselineSelected { baseline: baseline } =>
       BaselineReadout {
-        ref: diff_baseline_ref(b: baseline) as String,
+        ref: gunbc.diff_baseline.diff_baseline_ref(b: baseline) as String,
         event_name: floor_observe_ci_diff_event().event_name
       }
   }
 }
 
 fn floor_observe_diff_baseline_readout_for_ci() -> FloorDiffBaselineReadout {
-  floor_observe_diff_baseline_readout(policy: gunbc_ci_diff_policy)
+  floor_observe_diff_baseline_readout(policy: gunbc.ci.ci_diff_policy.gunbc_ci_diff_policy)
 }
 
 data floor_diff_comparison_readout_law: String = "THE PROJECTION A DECIDING CONSUMER MUST TAKE, and the defect that produced it. The baseline readout above answers 'which ref' and nothing else, which is exactly enough to LOCATE a diagnostic and not nearly enough to COMPARE two trees. gunbc#7953 took that lossy projection into the frozen-roster monotonicity gate and then reconstructed the missing half in Rust by imposing merge-base on every arm — deleting the origin/main source fork and immediately re-forking the RELATION instead. That is a fail-open, not a cosmetic slip: PushBefore and ExactReplayBoundary are exact two-dot comparisons, so a non-fast-forward push whose before SHA is not an ancestor gets compared against the common ancestor instead, and a frozen row REINTRODUCED by that push reads as no addition at all. Executed counterexample: roster A=\{X\}, push before B=\{\} (X removed), pushed head H=\{X\} off A; the true two-dot answer H minus B is \{X\} and must refuse, while merge-base(B,H)=A gives H minus A=\{\} and passes real growth.
@@ -394,33 +313,33 @@ type FloorDiffComparisonReadout
   = DirectComparison {
       base: String,
       head: String,
-      kind: DiffBaselineKind
+      kind: gunbc.diff_baseline.DiffBaselineKind
     }
   | MergeBaseComparison {
       base: String,
       head: String,
-      kind: DiffBaselineKind
+      kind: gunbc.diff_baseline.DiffBaselineKind
     }
   | ComparisonReadoutRefused { reason: String }
 
 fn floor_comparison_of_mode(
-  mode: DiffMode,
+  mode: gunbc.ci.ci_diff_policy.DiffMode,
   base: String,
   head: String,
-  kind: DiffBaselineKind
+  kind: gunbc.diff_baseline.DiffBaselineKind
 ) -> FloorDiffComparisonReadout {
   match mode {
-    DiffTwoDot =>
+    gunbc.ci.ci_diff_policy.DiffTwoDot =>
       DirectComparison { base: base, head: head, kind: kind }
-    DiffMergeBase =>
+    gunbc.ci.ci_diff_policy.DiffMergeBase =>
       MergeBaseComparison { base: base, head: head, kind: kind }
   }
 }
 
-fn floor_observe_diff_comparison_readout(policy: DiffPolicy) -> FloorDiffComparisonReadout {
+fn floor_observe_diff_comparison_readout(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> FloorDiffComparisonReadout {
   match floor_resolve_baseline(policy: policy) {
-    BaselineRefused { reason: reason } => ComparisonReadoutRefused { reason: reason }
-    BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
+    gunbc.diff_baseline.BaselineRefused { reason: reason } => ComparisonReadoutRefused { reason: reason }
+    gunbc.diff_baseline.BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
       ComparisonReadoutRefused {
         reason: join([
           "baseline source conflict — ",
@@ -430,51 +349,51 @@ fn floor_observe_diff_comparison_readout(policy: DiffPolicy) -> FloorDiffCompari
           "; halting the floor (AFFECTED-SET REFUSAL)",
         ], ""),
       }
-    BaselineSelected { baseline: baseline } =>
+    gunbc.diff_baseline.BaselineSelected { baseline: baseline } =>
       floor_comparison_of_mode(
         mode: floor_diff_mode_for_baseline(baseline: baseline, policy: policy),
-        base: diff_baseline_diff_base(b: baseline),
-        head: diff_baseline_diff_head(
+        base: gunbc.diff_baseline.diff_baseline_diff_base(b: baseline),
+        head: gunbc.diff_baseline.diff_baseline_diff_head(
           b: baseline,
           default_head: floor_resolved_head(policy: policy)
         ),
-        kind: diff_baseline_kind(b: baseline)
+        kind: gunbc.diff_baseline.diff_baseline_kind(b: baseline)
       )
   }
 }
 
 fn floor_observe_diff_comparison_readout_for_ci() -> FloorDiffComparisonReadout {
-  floor_observe_diff_comparison_readout(policy: gunbc_ci_diff_policy)
+  floor_observe_diff_comparison_readout(policy: gunbc.ci.ci_diff_policy.gunbc_ci_diff_policy)
 }
 
 fn floor_name_status_from_raw(raw: String) -> FloorNameStatusDiffResult {
-  match git_diff_name_status_parse(raw: raw) {
-    GitDiffNameStatusTruncated { pending: _, entries: _ } =>
+  match extdeps.git.git_diff_name_status_parse(raw: raw) {
+    extdeps.git.GitDiffNameStatusTruncated { pending: _, entries: _ } =>
       NameStatusDiffFail { reason: "git diff --name-status -z observation ended mid-record (truncated stream)" }
-    GitDiffNameStatusComplete { entries: entries } =>
-      if git_diff_status_entries_any_unknown(entries: entries) {
+    extdeps.git.GitDiffNameStatusComplete { entries: entries } =>
+      if extdeps.git.git_diff_status_entries_any_unknown(entries: entries) {
         NameStatusDiffFail { reason: "unrecognized git diff --name-status status letter in observation" }
       } else {
         NameStatusDiffOk {
-          changed_paths: git_diff_status_entries_touched_paths(entries: entries),
-          departed_paths: git_diff_status_entries_departed_paths(entries: entries)
+          changed_paths: extdeps.git.git_diff_status_entries_touched_paths(entries: entries),
+          departed_paths: extdeps.git.git_diff_status_entries_departed_paths(entries: entries)
         }
       }
   }
 }
 
 fn floor_decode_injected_name_status(injected: String) -> String {
-  join(split(s: injected, delimiter: "\\000"), git_diff_name_status_field_separator)
+  join(split(s: injected, delimiter: "\\000"), extdeps.git.git_diff_name_status_field_separator)
 }
 
-fn floor_run_git_diff_name_status(base: String, head: String, mode: DiffMode) -> FloorNameStatusDiffResult {
+fn floor_run_git_diff_name_status(base: String, head: String, mode: gunbc.ci.ci_diff_policy.DiffMode) -> FloorNameStatusDiffResult {
   match floor_verify_base_ref(base: base) {
     BaseRefAbsent { name: name, stderr: stderr } =>
       NameStatusBaseRefUnresolvable { base_ref: name, reason: floor_base_ref_absent_reason(name: name, stderr: stderr) }
     BaseRefStoreUnusable { name: name } =>
       NameStatusBaseRefUnresolvable { base_ref: name, reason: floor_base_ref_store_reason(name: name) }
     BaseRefVerified { name: _ } => {
-      let result = git.Core.DiffNameStatus(
+      let result = extdeps.git.git.Core.DiffNameStatus(
         base: base,
         head: head,
         range: floor_git_diff_range_of_mode(mode: mode)
@@ -488,15 +407,15 @@ fn floor_run_git_diff_name_status(base: String, head: String, mode: DiffMode) ->
   }
 }
 
-fn floor_observe_git_diff_name_status(policy: DiffPolicy) -> FloorNameStatusDiffResult {
-  let name_status_injection = shell.Env.Get(name: "GUNBC_CI_DIFF_NAME_STATUS" as NonEmptyStr)
+fn floor_observe_git_diff_name_status(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> FloorNameStatusDiffResult {
+  let name_status_injection = extdeps.shell.shell.Env.Get(name: "GUNBC_CI_DIFF_NAME_STATUS" as std.types.NonEmptyStr)
   match name_status_injection.value {
-    Present { value: injected } =>
+    std.optional.Present { value: injected } =>
       floor_name_status_from_raw(raw: floor_decode_injected_name_status(injected: injected))
-    Absent =>
+    std.optional.Absent =>
       match floor_resolve_baseline(policy: policy) {
-        BaselineRefused { reason: reason } => NameStatusDiffFail { reason: reason }
-        BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
+        gunbc.diff_baseline.BaselineRefused { reason: reason } => NameStatusDiffFail { reason: reason }
+        gunbc.diff_baseline.BaselineSourceConflict { window_detail: detail, override_ref: override_ref } =>
           NameStatusDiffFail {
             reason: join([
               "baseline source conflict — ",
@@ -506,10 +425,10 @@ fn floor_observe_git_diff_name_status(policy: DiffPolicy) -> FloorNameStatusDiff
               "; halting the floor (AFFECTED-SET REFUSAL)",
             ], ""),
           }
-        BaselineSelected { baseline: baseline } =>
+        gunbc.diff_baseline.BaselineSelected { baseline: baseline } =>
           floor_run_git_diff_name_status(
-            base: diff_baseline_diff_base(b: baseline),
-            head: diff_baseline_diff_head(
+            base: gunbc.diff_baseline.diff_baseline_diff_base(b: baseline),
+            head: gunbc.diff_baseline.diff_baseline_diff_head(
               b: baseline,
               default_head: floor_resolved_head(policy: policy)
             ),
@@ -520,7 +439,7 @@ fn floor_observe_git_diff_name_status(policy: DiffPolicy) -> FloorNameStatusDiff
 }
 
 fn floor_observe_git_diff_name_status_for_ci() -> FloorNameStatusDiffResult {
-  floor_observe_git_diff_name_status(policy: gunbc_ci_diff_policy)
+  floor_observe_git_diff_name_status(policy: gunbc.ci.ci_diff_policy.gunbc_ci_diff_policy)
 }
 
 type FloorBasePathTestDecls {
@@ -532,15 +451,15 @@ type FloorBaseTestDeclCensus
   = BaseTestDeclCensus { rows: List<FloorBasePathTestDecls> }
   | BaseTestDeclCensusRefused { reason: String }
 
-fn floor_base_paths_present(paths_nul: String) -> Map<String, Bool> {
+fn floor_base_paths_present(paths_nul: String) -> std.types.Map<String, Bool> {
   fold(
-    split(s: paths_nul, delimiter: git_diff_name_status_field_separator),
-    init: empty_map(),
+    split(s: paths_nul, delimiter: extdeps.git.git_diff_name_status_field_separator),
+    init: std.algebra.empty_map(),
     f: fn(acc, p) {
       if p == "" {
         acc
       } else {
-        map_insert(m: acc, key: p, value: true)
+        std.algebra.map_insert(m: acc, key: p, value: true)
       }
     }
   )
@@ -552,14 +471,14 @@ type FloorBaseFileRead
   | BaseFileReadRefused { reason: String }
 
 fn floor_run_base_file_read(base: String, path: String) -> FloorBaseFileRead {
-  let listed = git.Inspect.ListTreePathsAtRevision(ref: base as GitRef)
+  let listed = extdeps.git.inspect.git.Inspect.ListTreePathsAtRevision(ref: base as std.types.GitRef)
   if !listed.success {
     BaseFileReadRefused { reason: listed.stderr }
   } else {
-    match map_lookup(m: floor_base_paths_present(paths_nul: listed.paths_nul), key: path) {
-      Absent => BaseFileAbsent
-      Present { value: _ } => {
-        let shown = git.Core.Show(ref: base as GitRef, path: path as FilePath)
+    match std.algebra.map_lookup(m: floor_base_paths_present(paths_nul: listed.paths_nul), key: path) {
+      std.optional.Absent => BaseFileAbsent
+      std.optional.Present { value: _ } => {
+        let shown = extdeps.git.git.Core.Show(ref: base as std.types.GitRef, path: path as std.types.FilePath)
         if shown.success {
           BaseFileRead { content: shown.content }
         } else {
@@ -588,39 +507,39 @@ fn floor_base_census_acc_append(
 fn floor_base_census_step(
   acc: FloorBaseTestDeclCensus,
   base: String,
-  paths_present: Map<String, Bool>,
+  paths_present: std.types.Map<String, Bool>,
   path: String,
-  marked_index: Map<String, FloorMarkedFact>
+  marked_index: std.types.Map<String, v2.workflow.floor_marked_fact.FloorMarkedFact>
 ) -> FloorBaseTestDeclCensus {
   match acc {
     BaseTestDeclCensusRefused { reason: reason } =>
       BaseTestDeclCensusRefused { reason: reason }
     BaseTestDeclCensus { rows: _ } =>
-      match map_lookup(m: paths_present, key: path) {
-        Absent => floor_base_census_acc_append(acc: acc, path: path, names: [])
-        Present { value: _ } =>
-          match map_lookup(m: marked_index, key: path) {
-            Absent =>
+      match std.algebra.map_lookup(m: paths_present, key: path) {
+        std.optional.Absent => floor_base_census_acc_append(acc: acc, path: path, names: [])
+        std.optional.Present { value: _ } =>
+          match std.algebra.map_lookup(m: marked_index, key: path) {
+            std.optional.Absent =>
               BaseTestDeclCensusRefused {
                 reason: join([
-                  floor_marked_fact_missing_reason(repo_path: path),
+                  v2.workflow.floor_marked_fact.floor_marked_fact_missing_reason(repo_path: path),
                   " at the base ",
                   base,
                   ", which lists the path; halting the floor (BASE-DECLARATION-CENSUS REFUSAL)",
                 ], "")
               }
-            Present { value: fact } =>
+            std.optional.Present { value: fact } =>
               match fact {
-                FloorMarkedFactDuplicated =>
+                v2.workflow.floor_marked_fact.FloorMarkedFactDuplicated =>
                   BaseTestDeclCensusRefused {
                     reason: join([
-                      floor_marked_fact_duplicated_reason(repo_path: path),
+                      v2.workflow.floor_marked_fact.floor_marked_fact_duplicated_reason(repo_path: path),
                       " at the base ",
                       base,
                       "; halting the floor (BASE-DECLARATION-CENSUS REFUSAL)",
                     ], "")
                   }
-                FloorMarkedFactSupplied { marked: names } =>
+                v2.workflow.floor_marked_fact.FloorMarkedFactSupplied { marked: names } =>
                   floor_base_census_acc_append(acc: acc, path: path, names: names)
               }
           }
@@ -634,7 +553,7 @@ fn floor_base_test_decl_census_from_listing(
   listing_success: Bool,
   listing_stderr: String,
   paths_nul: String,
-  base_marked: List<FloorMarkedSource>
+  base_marked: List<v2.workflow.floor_discovery_row.FloorMarkedSource>
 ) -> FloorBaseTestDeclCensus {
   let empty = fold(paths, init: true, f: fn(_acc, _path) { false })
   if empty {
@@ -651,7 +570,7 @@ fn floor_base_test_decl_census_from_listing(
     }
   } else {
     let paths_present = floor_base_paths_present(paths_nul: paths_nul)
-    let marked_index = floor_marked_fact_index(marked_sources: base_marked)
+    let marked_index = v2.workflow.floor_marked_fact.floor_marked_fact_index(marked_sources: base_marked)
     fold(paths, init: BaseTestDeclCensus { rows: [] }, f: fn(acc, path) {
       floor_base_census_step(
         acc: acc,
@@ -667,13 +586,13 @@ fn floor_base_test_decl_census_from_listing(
 fn floor_run_base_test_decl_census(
   base: String,
   paths: List<String>,
-  base_marked: List<FloorMarkedSource>
+  base_marked: List<v2.workflow.floor_discovery_row.FloorMarkedSource>
 ) -> FloorBaseTestDeclCensus {
   let empty = fold(paths, init: true, f: fn(_acc, _path) { false })
   if empty {
     BaseTestDeclCensus { rows: [] }
   } else {
-    let listed = git.Inspect.ListTreePathsAtRevision(ref: base as GitRef)
+    let listed = extdeps.git.inspect.git.Inspect.ListTreePathsAtRevision(ref: base as std.types.GitRef)
     floor_base_test_decl_census_from_listing(
       base: base,
       paths: paths,

@@ -1,20 +1,6 @@
 module v2.lens.synthesis
-import v2.std.node { NodeOccurrence }
 
-import v2.lens.common.construction_justification {
-  ConstructionJustification,
-  WallAfterGrounding,
-  OutsideModeledGuarantee,
-  EquivalenceRelationNotRepresented,
-  modeled_outside_boundary,
-  declaration_inventory_authority
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { SingleAuthority }
-import v2.std.report { Report, SynthesisGapDecisionTree, SynthesisGapInformationTheoretic }
-import v2.lens.application { AdvisoryLens }
 
-import v2.lens.complexity { ComplexityBound, Established, Incomplete, complexity_lens }
 
 
 type LowerBoundTechnique
@@ -26,18 +12,18 @@ type LowerBoundTechnique
 
 type DeclaredRelationBound {
   technique: LowerBoundTechnique
-  lower_bound: ComplexityBound
+  lower_bound: v2.lens.complexity.ComplexityBound
   relation_locus: Locus
 }
 
 type SynthesisOutcome
   = SynthesisGap {
-      realization_cost: ComplexityBound
+      realization_cost: v2.lens.complexity.ComplexityBound
       lower_bound: DeclaredRelationBound
-      report: Report
+      report: v2.std.report.Report
     }
   | SynthesisOptimal {
-      realization_cost: ComplexityBound
+      realization_cost: v2.lens.complexity.ComplexityBound
       lower_bound: DeclaredRelationBound
     }
   | SynthesisNoTechnique {
@@ -57,7 +43,7 @@ fn decision_tree_declared_bound(n: Node) -> DeclaredRelationBound {
     technique: DecisionTree,
     lower_bound: sized_complexity(
       class: SizedLinearithmicClass,
-      variables: single_complexity_variable(size_var: SizeVariable { source: NodeOccurrence { node: n } })
+      variables: single_complexity_variable(size_var: SizeVariable { source: v2.std.node.NodeOccurrence { node: n } })
     ),
     relation_locus: node_locus(node: n)
   }
@@ -68,13 +54,13 @@ fn information_theoretic_declared_bound(n: Node) -> DeclaredRelationBound {
     technique: InformationTheoretic,
     lower_bound: sized_complexity(
       class: SizedLinearClass,
-      variables: single_complexity_variable(size_var: SizeVariable { source: NodeOccurrence { node: n } })
+      variables: single_complexity_variable(size_var: SizeVariable { source: v2.std.node.NodeOccurrence { node: n } })
     ),
     relation_locus: node_locus(node: n)
   }
 }
 
-fn assess_decision_tree(n: Node, realization: ComplexityBound) -> SynthesisOutcome {
+fn assess_decision_tree(n: Node, realization: v2.lens.complexity.ComplexityBound) -> SynthesisOutcome {
   if asymptotic_class_dominates(
     a: complexity_bound_class(b: realization),
     b: ClassLinearithmic
@@ -82,8 +68,8 @@ fn assess_decision_tree(n: Node, realization: ComplexityBound) -> SynthesisOutco
     SynthesisGap {
       realization_cost: realization,
       lower_bound: decision_tree_declared_bound(n: n),
-      report: Report {
-        reason: SynthesisGapDecisionTree,
+      report: v2.std.report.Report {
+        reason: v2.std.report.SynthesisGapDecisionTree,
         at: node_locus(node: n)
       }
     }
@@ -95,7 +81,7 @@ fn assess_decision_tree(n: Node, realization: ComplexityBound) -> SynthesisOutco
   }
 }
 
-fn assess_information_theoretic(n: Node, realization: ComplexityBound) -> SynthesisOutcome {
+fn assess_information_theoretic(n: Node, realization: v2.lens.complexity.ComplexityBound) -> SynthesisOutcome {
   if asymptotic_class_dominates(
     a: complexity_bound_class(b: realization),
     b: ClassLinear
@@ -112,8 +98,8 @@ fn assess_information_theoretic(n: Node, realization: ComplexityBound) -> Synthe
       SynthesisGap {
         realization_cost: realization,
         lower_bound: information_theoretic_declared_bound(n: n),
-        report: Report {
-          reason: SynthesisGapInformationTheoretic,
+        report: v2.std.report.Report {
+          reason: v2.std.report.SynthesisGapInformationTheoretic,
           at: node_locus(node: n)
         }
       }
@@ -126,7 +112,7 @@ fn assess_information_theoretic(n: Node, realization: ComplexityBound) -> Synthe
   }
 }
 
-fn outcome_to_reports(outcome: SynthesisOutcome) -> List<Report> {
+fn outcome_to_reports(outcome: SynthesisOutcome) -> List<v2.std.report.Report> {
   match outcome {
     SynthesisGap { realization_cost: _, lower_bound: _, report: r } =>
       Cons { head: r, tail: std.algebra.Empty }
@@ -143,7 +129,7 @@ fn outcome_to_diagnostics(outcome: SynthesisOutcome) -> List<Diagnostic> {
   }
 }
 
-fn synthesis_lens_known_reports(n: Node, declared_technique: LowerBoundTechnique, realization: ComplexityBound) -> List<Report> {
+fn synthesis_lens_known_reports(n: Node, declared_technique: LowerBoundTechnique, realization: v2.lens.complexity.ComplexityBound) -> List<v2.std.report.Report> {
   match declared_technique {
     DecisionTree =>
       outcome_to_reports(outcome: assess_decision_tree(n: n, realization: realization))
@@ -158,32 +144,32 @@ fn synthesis_lens_known_reports(n: Node, declared_technique: LowerBoundTechnique
   }
 }
 
-fn synthesis_lens(n: Node, declared_technique: LowerBoundTechnique) -> List<Report> {
-  let realization = complexity_lens(n: n)
+fn synthesis_lens(n: Node, declared_technique: LowerBoundTechnique) -> List<v2.std.report.Report> {
+  let realization = v2.lens.complexity.complexity_lens(n: n)
   match realization {
-    Incomplete { diagnostic: _ } => std.algebra.Empty
-    Established { bound: bound } =>
+    v2.lens.complexity.Incomplete { diagnostic: _ } => std.algebra.Empty
+    v2.lens.complexity.Established { bound: bound } =>
       synthesis_lens_known_reports(n: n, declared_technique: declared_technique, realization: bound)
   }
 }
 
-fn decision_tree_synthesis_lens_read(n: Node) -> List<Report> {
+fn decision_tree_synthesis_lens_read(n: Node) -> List<v2.std.report.Report> {
   synthesis_lens(n: n, declared_technique: DecisionTree)
 }
 
-data decision_tree_synthesis_advisory_lens: AdvisoryLens = AdvisoryLens {
+data decision_tree_synthesis_advisory_lens: v2.lens.application.AdvisoryLens = v2.lens.application.AdvisoryLens {
   read: decision_tree_synthesis_lens_read
 }
 
-fn information_theoretic_synthesis_lens_read(n: Node) -> List<Report> {
+fn information_theoretic_synthesis_lens_read(n: Node) -> List<v2.std.report.Report> {
   synthesis_lens(n: n, declared_technique: InformationTheoretic)
 }
 
-data information_theoretic_synthesis_advisory_lens: AdvisoryLens = AdvisoryLens {
+data information_theoretic_synthesis_advisory_lens: v2.lens.application.AdvisoryLens = v2.lens.application.AdvisoryLens {
   read: information_theoretic_synthesis_lens_read
 }
 
-fn synthesis_lens_known_diagnostics(n: Node, declared_technique: LowerBoundTechnique, realization: ComplexityBound) -> List<Diagnostic> {
+fn synthesis_lens_known_diagnostics(n: Node, declared_technique: LowerBoundTechnique, realization: v2.lens.complexity.ComplexityBound) -> List<Diagnostic> {
   match declared_technique {
     DecisionTree =>
       outcome_to_diagnostics(outcome: assess_decision_tree(n: n, realization: realization))
@@ -199,37 +185,37 @@ fn synthesis_lens_known_diagnostics(n: Node, declared_technique: LowerBoundTechn
 }
 
 fn synthesis_lens_diagnostics(n: Node, declared_technique: LowerBoundTechnique) -> List<Diagnostic> {
-  let realization = complexity_lens(n: n)
+  let realization = v2.lens.complexity.complexity_lens(n: n)
   match realization {
-    Incomplete { diagnostic: d } => Cons { head: d, tail: std.algebra.Empty }
-    Established { bound: bound } =>
+    v2.lens.complexity.Incomplete { diagnostic: d } => Cons { head: d, tail: std.algebra.Empty }
+    v2.lens.complexity.Established { bound: bound } =>
       synthesis_lens_known_diagnostics(n: n, declared_technique: declared_technique, realization: bound)
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
 
-data synthesis_rice_residual_boundary: ConstructionJustification = ConstructionJustification {
-  class: OutsideModeledGuarantee {
-    boundary: modeled_outside_boundary(
-      subject: DeclarationRef {
+data synthesis_rice_residual_boundary: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.OutsideModeledGuarantee {
+    boundary: v2.lens.common.construction_justification.modeled_outside_boundary(
+      subject: std.decl_ref.DeclarationRef {
         module_path: "v2.lens.synthesis",
         decl_name: "synthesis_lens",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
-      required_capability: DeclarationRef {
+      required_capability: std.decl_ref.DeclarationRef {
         module_path: "v2.lens.synthesis",
         decl_name: "unrestricted_cheaper_equivalent",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
-      capability_inventory_authority: declaration_inventory_authority,
-      boundary_kind: EquivalenceRelationNotRepresented {
-        relation: DeclarationRef {
+      capability_inventory_authority: v2.lens.common.construction_justification.declaration_inventory_authority,
+      boundary_kind: v2.lens.common.construction_justification.EquivalenceRelationNotRepresented {
+        relation: std.decl_ref.DeclarationRef {
           module_path: "v2.lens.synthesis",
           decl_name: "unrestricted_cheaper_equivalent",
-          field: WholeDeclaration
+          field: std.decl_ref.WholeDeclaration
         }
       }
     )

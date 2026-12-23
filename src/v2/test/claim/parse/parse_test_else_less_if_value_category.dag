@@ -1,121 +1,108 @@
 module v2.test.claim.parse.parse_test_else_less_if_value_category
 
-import v2.compiler.body_lowering_fold {
-  body_lower_admitted_guard_optional,
-  body_lower_else_less_if_parts_optional,
-  body_lower_if_expr
-}
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
 
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data elif_guard_source: String = "{\n  if c { return a }\n  b\n}"
 data elif_value_source: String = "if c { a }"
 
-fn elif_parse_as(text: String, production: Symbol) -> Optional<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: prepared, diagnostics: _ } =>
+fn elif_parse_as(text: String, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
-        PreparedVoidGrammar => Absent
-        PreparedModeled { modeled: modeled } =>
-          match tokenize_prepared(text: text, file: ^elif_probe, prepared: dag_prepared_lex()) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: token_stream, diagnostics: _ } =>
-              match parse_production_prepared(
+        v2.compiler.parse.PreparedVoidGrammar => std.optional.Absent
+        v2.compiler.parse.PreparedModeled { modeled: modeled } =>
+          match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^elif_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: token_stream, diagnostics: _ } =>
+              match v2.compiler.parse.parse_production_prepared(
                 tokens: token_stream.all,
                 validated: modeled.validated,
                 analysis: modeled.analysis,
                 production_name: production
               ) {
-                Rejected { diagnostics: _ } => Absent
-                Accepted { value: artifact, diagnostics: _ } => elif_some(node: artifact.tree)
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => elif_some(node: artifact.tree)
               }
           }
       }
   }
 }
 
-fn elif_emitted(node: Node) -> Symbol {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } => id
-    Absent => ^elif_no_production
+fn elif_emitted(node: v2.std.node.Node) -> v2.std.node.Symbol {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } => id
+    std.optional.Absent => ^elif_no_production
   }
 }
 
-fn elif_is_else_less_if(node: Node) -> Bool {
+fn elif_is_else_less_if(node: v2.std.node.Node) -> Bool {
   if elif_emitted(node: node) == ^dag_surface_if_expr {
-    match body_lower_else_less_if_parts_optional(if_shell: node) {
-      Present { value: _ } => true
-      Absent => false
+    match v2.compiler.body_lowering_fold.body_lower_else_less_if_parts_optional(if_shell: node) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
   } else {
     false
   }
 }
 
-fn elif_count_else_less_ifs(root: Node) -> Int {
+fn elif_count_else_less_ifs(root: v2.std.node.Node) -> Int {
   let here = if elif_is_else_less_if(node: root) { 1 } else { 0 }
   fold(root.children, init: here, f: fn(acc, e) { acc + elif_count_else_less_ifs(root: e.target) })
 }
 
-fn elif_first(root: Node, pick: fn(Node) -> Bool) -> Optional<Node> {
+fn elif_first(root: v2.std.node.Node, pick: fn(v2.std.node.Node) -> Bool) -> std.optional.Optional<v2.std.node.Node> {
   if pick(root) {
     elif_some(node: root)
   } else {
     fold(root.children, init: elif_none(), f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => elif_first(root: e.target, pick: pick)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => elif_first(root: e.target, pick: pick)
       }
     })
   }
 }
 
-fn elif_none() -> Optional<Node> { Absent }
+fn elif_none() -> std.optional.Optional<v2.std.node.Node> { std.optional.Absent }
 
-fn elif_some(node: Node) -> Optional<Node> { Present { value: node } }
+fn elif_some(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> { std.optional.Present { value: node } }
 
-fn elif_one_route(parsed: Optional<Node>) -> Bool {
+fn elif_one_route(parsed: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match parsed {
-    Present { value: tree } => elif_count_else_less_ifs(root: tree) == 1
-    Absent => false
+    std.optional.Present { value: tree } => elif_count_else_less_ifs(root: tree) == 1
+    std.optional.Absent => false
   }
 }
 
-fn elif_guard_admitted(parsed: Optional<Node>) -> Bool {
+fn elif_guard_admitted(parsed: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match parsed {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match elif_first(root: tree, pick: fn(n) { elif_emitted(node: n) == ^dag_surface_stmt }) {
-        Absent => false
-        Present { value: stmt } =>
-          match body_lower_admitted_guard_optional(stmt: stmt) {
-            Present { value: _ } => true
-            Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: stmt } =>
+          match v2.compiler.body_lowering_fold.body_lower_admitted_guard_optional(stmt: stmt) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
       }
   }
 }
 
-fn elif_value_if_expr_admits(parsed: Optional<Node>) -> Bool {
+fn elif_value_if_expr_admits(parsed: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match parsed {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match elif_first(root: tree, pick: fn(n) { elif_is_else_less_if(node: n) }) {
-        Absent => false
-        Present { value: if_shell } =>
-          match body_lower_if_expr(shell: if_shell) {
-            Accepted { value: _, diagnostics: _ } => true
-            Rejected { diagnostics: _ } => false
+        std.optional.Absent => false
+        std.optional.Present { value: if_shell } =>
+          match v2.compiler.body_lowering_fold.body_lower_if_expr(shell: if_shell) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
       }
   }

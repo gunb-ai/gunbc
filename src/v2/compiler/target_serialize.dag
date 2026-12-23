@@ -1,300 +1,94 @@
 module v2.compiler.target_serialize
 
-import std.types { Bool, List }
-import std.occurrence_identity {
-  OccurrenceSynthetic,
-  authored_occurrence_of
-}
-import v2.compiler.inferred_tree {
-  InferredFacts,
-  no_inferred_facts
-}
-import v2.compiler.infer { infer_nullary_zero_param_coproduct_arm_use, infer_nullary_zero_param_coproduct_arm_declared }
-import v2.extdeps.languages.dag {
-  dag_surface_operator_canonicalization_member,
-  dag_value_expression_projection,
-  dag_surface_edge_label,
-}
-import extdeps.communication.medium {
-  Medium
-}
-import v2.compiler.target_carriers {
-  target_source_medium
-}
-import v2.std.compilers.target_model {
-  TargetBodiedArrowStatementScaffold,
-  TargetModel,
-  TargetValueExpression,
-  bodied_arrow_scaffold_from_grammar_relation_row,
-  canonical_operation_from_wire_node,
-  target_bodied_arrow_compose_statement_tokens,
-  target_project_arrow_body_to_value_expression,
-  target_project_realized_closure,
-  target_project_bind_let,
-  target_project_branch_bool_if_else,
-  target_project_match,
-  target_value_expr_branch_bool_gate,
-  target_value_expr_match_gate,
-  arrow_domain_binder_names,
-  FunctionTypeAtItemReturn,
-  target_value_expr_project_body_subexpression,
-  target_value_expression_binding_ref,
-  target_value_expression_conditional,
-  target_project_transform_primitive_apply_in_arrow_scope,
-  target_project_transform_callable_apply_in_arrow_scope,
-  ResolvedDeclarationChannel,
-  target_transform_operator_child,
-  target_value_expr_arrow_has_value_expression_body,
-  target_value_expr_diagnostic,
-  target_value_expression_projection_from_target,
-  target_value_expression_tokens_from_target,
-  TypeExprKindAuthority,
-  TypeExprKindNotEmitted
-}
-import v2.compiler.wrap_decision {
-  wrap_decision_gate
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  node_locus,
-  Outcome,
-  None,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  bind_outcome_accepted,
-  diagnostics_merge,
-  diagnostics_singleton,
-  outcome_accepted,
-  outcome_rejected,
-  rejected_with_pending,
-  diagnostics_fatal_reason
-}
-import v2.std.node { positional_child_target_nodes,
-  Atom,
-  BranchConditionSlot,
-  BranchElseSlot,
-  BranchThenSlot,
-  branch_slot_target,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  StructuralLabel,
-  Symbol,
-  TypeNode,
-  declaration_reference_body_marked,
-  node_subtree_count,
-  node_subtree_nodes,
-  node_same_occurrence,
-  Match,
-  MatchArmSlot,
-  MatchArmPatternEdge,
-  match_role_slots,
-  child_slot_target,
-  Arrow,
-  Branch,
-  ComputationNode,
-  Disj,
-  ComputationBody,
-  Bind,
-  DeclarationReferenceBody,
-  DirectAtomBody,
-  FunctionValueBody,
-  LexicalReferenceBody,
-  ParameterReferenceBody,
-  RecordConstructBody,
-  UnsupportedArrowBody,
-  Instantiation,
-  classify_arrow_body_form,
-  symbol_intern_lexeme,
-  symbol_lexeme
-}
-import v2.std.qualified_name {
-  declaration_reference_path_optional,
-  qualified_name_init,
-  qualified_name_last_segment
-}
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index }
-import v2.std.type_binder {
-  type_param_names
-}
-import v2.std.node_query { find_core_child, find_arrow_body_child, find_named_child, find_labeled_child }
-import v2.std.compilers.target_model {
-  ConcreteSyntaxToken,
-  ConcreteSyntaxLayoutItem,
-  LayoutToken,
-  LayoutNest,
-  TargetValueExpression,
-  TargetFunctionTypeShape,
-  TargetGenericApply,
-  TargetSumTypeShape,
-  TargetTypeExprArrowParamSlot,
-  TargetTypeExpression,
-  TargetTypeExpressionProjection,
-  TargetTypeExprAtom,
-  TargetTypeExprArrow,
-  TargetTypeExprOptionalInstantiation,
-  TargetTypeExprInstantiation,
-  TargetTypeExprRecord,
-  TargetTypeExprSum,
-  target_type_expr_arrow_labeled_codomain,
-  target_type_expr_arrow_labeled_param_slots,
-  target_type_expr_arrow_wire_shape,
-  TargetTypeExprArrowLabeledWire,
-  TargetTypeExprArrowPositionalWire,
-  target_type_expr_emitted_labeled_slot_edges,
-  target_type_expr_emitted_labeled_slot_nodes,
-  target_type_expr_emitted_wire_decode,
-  target_type_expr_emitted_kind,
-  type_expression_projection_from_target,
-  lex_rules_literal,
-  bound_tokens_source_text_with_transforms,
-  TargetText,
-  text_atom,
-  target_text_seq,
-  target_text_empty,
-  target_text_is_empty,
-  render_target_text,
-  token_text_from_decoded,
-  LexLiteralIndex,
-  lex_literal_index,
-  target_text_nested,
-  concrete_syntax_token_from_node,
-  target_binding_spelling_lookup,
-  serialize_type_expr_arrow_param_spelling
-}
-import v2.std.compilers.target_model {
-  TargetFunctionSignatureRealization,
-  FunctionBoundarySite,
-  FunctionBoundaryParam,
-  FunctionBoundaryReturn,
-  target_function_signature_realization_lookup_in_catalog_node,
-  TargetOwnershipUseSite,
-  TargetReferenceLayerTokens,
-  OwnershipAtFunctionReturn,
-  OwnershipAtFunctionParameter,
-  WrapByValue,
-  WrapByReference,
-  WrapDecisionGate,
-  WrapGateInapplicable,
-  WrapGateDecided,
-  target_reference_layer_tokens_from_node,
-  target_reference_layer_apply_type_emitted,
-  import_value_from_carrier,
-  module_import_projection_from_target,
-  target_import_to_concrete_tokens
-}
-import v2.std.witness { map_get_checked }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import std.algebra { list_map, list_find_first, Empty, PartialFunction, list_snoc_item, fold_list, is_empty, list_tail, list_at_optional, collection_concat_shape, collection_count_shape, map_lookup }
-import v2.std.text {
-  String,
-  string_eq
-}
-import v2.std.grammar {
-  grammar_relation_row_reverse_parse_selection,
-  node_atom_identity_optional
-}
 
-type TargetNodeTree = Node
+type TargetNodeTree = v2.std.node.Node
 
 type TargetBundleChildLookup
   = BundleChildMissing
-  | BundleChildFound { value: Node }
+  | BundleChildFound { value: v2.std.node.Node }
   | BundleChildDuplicate
   | BundleChildInvalidEdge
 
-fn target_translation_rules_budget(target: TargetModel) -> Outcome<Int> {
-  bind_outcome(
+fn target_translation_rules_budget(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<Int> {
+  v2.std.diagnostic.bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
     f: fn(rules) {
-      Accepted {
-        value: node_subtree_count(n: rules),
-        diagnostics: None
+      v2.std.diagnostic.Accepted {
+        value: v2.std.node.node_subtree_count(n: rules),
+        diagnostics: v2.std.diagnostic.None
       }
     }
   )
 }
 
-fn translate_serialize_measure(target: TargetModel, emitted: Node) -> Outcome<Int> {
-  bind_outcome(
+fn translate_serialize_measure(target: v2.std.compilers.target_model.TargetModel, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Int> {
+  v2.std.diagnostic.bind_outcome(
     o: target_translation_rules_budget(target: target),
     f: fn(rules_budget) {
-      Accepted {
-        value: node_subtree_count(n: emitted) + rules_budget + 1,
-        diagnostics: None
+      v2.std.diagnostic.Accepted {
+        value: v2.std.node.node_subtree_count(n: emitted) + rules_budget + 1,
+        diagnostics: v2.std.diagnostic.None
       }
     }
   )
 }
 type TokenSequenceItemKind
-  = TokenSequenceConcreteToken { token: ConcreteSyntaxToken }
+  = TokenSequenceConcreteToken { token: v2.std.compilers.target_model.ConcreteSyntaxToken }
   | TokenSequenceNonterminal
-  | TokenSequenceNestedBlock { unit: Symbol, tokens: List<Node> }
+  | TokenSequenceNestedBlock { unit: v2.std.node.Symbol, tokens: std.types.List<v2.std.node.Node> }
 
-fn translate_target_bundle_malformed_diagnostic(target: TargetModel) -> Diagnostic {
-  Diagnostic {
+fn translate_target_bundle_malformed_diagnostic(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_target_bundle_malformed,
-    at: node_locus(node: target.bundle),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: target.bundle),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 fn translate_target_bundle_duplicate_edge_diagnostic(
-  target: TargetModel,
-  edge_name: Symbol
-) -> Diagnostic {
-  Diagnostic {
+  target: v2.std.compilers.target_model.TargetModel,
+  edge_name: v2.std.node.Symbol
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_target_bundle_duplicate_edge,
-    at: node_locus(node: target.bundle),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: target.bundle),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 fn target_bundle_child_lookup_step(
   acc: TargetBundleChildLookup,
-  e: Edge,
-  edge_name: Symbol
+  e: v2.std.node.Edge,
+  edge_name: v2.std.node.Symbol
 ) -> TargetBundleChildLookup {
   match acc {
     BundleChildInvalidEdge => acc
     BundleChildDuplicate => acc
     BundleChildMissing =>
       match e.label {
-        Authored { name: n } =>
+        v2.std.node.Authored { name: n } =>
           if n == edge_name {
             BundleChildFound { value: e.target }
           } else {
             acc
           }
-        StructuralLabel { label: _ } => BundleChildInvalidEdge
-        Positional => BundleChildInvalidEdge
+        v2.std.node.StructuralLabel { label: _ } => BundleChildInvalidEdge
+        v2.std.node.Positional => BundleChildInvalidEdge
       }
     BundleChildFound { value: _ } =>
       match e.label {
-        Authored { name: n } =>
+        v2.std.node.Authored { name: n } =>
           if n == edge_name {
             BundleChildDuplicate
           } else {
             acc
           }
-        StructuralLabel { label: _ } => BundleChildInvalidEdge
-        Positional => BundleChildInvalidEdge
+        v2.std.node.StructuralLabel { label: _ } => BundleChildInvalidEdge
+        v2.std.node.Positional => BundleChildInvalidEdge
       }
   }
 }
-fn conj_named_child(parent: Node, edge_name: Symbol) -> Outcome<Node> {
+fn conj_named_child(parent: v2.std.node.Node, edge_name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match parent.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         parent.children,
         init: BundleChildMissing,
@@ -303,191 +97,191 @@ fn conj_named_child(parent: Node, edge_name: Symbol) -> Outcome<Node> {
         }
       ) {
         BundleChildFound { value: child } =>
-          Accepted { value: child, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: child, diagnostics: v2.std.diagnostic.None }
         BundleChildMissing =>
-          outcome_rejected(translate_conj_named_child_missing_diagnostic(parent: parent))
+          v2.std.diagnostic.outcome_rejected(translate_conj_named_child_missing_diagnostic(parent: parent))
         BundleChildDuplicate =>
-          outcome_rejected(
-            Diagnostic {
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.diagnostic.Diagnostic {
               reason: ^translate_target_bundle_duplicate_edge,
-              at: node_locus(node: parent),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: parent),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }
           )
         BundleChildInvalidEdge =>
-          outcome_rejected(translate_conj_invalid_edge_diagnostic(parent: parent))
+          v2.std.diagnostic.outcome_rejected(translate_conj_invalid_edge_diagnostic(parent: parent))
       }
-    TypeNode { connective: Atom { identity: _ } } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Disj } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Arrow } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Instantiation } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    ComputationNode { behavior: _ } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
   }
 }
-fn translate_grammar_inverse_not_realized_diagnostic(emitted: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_grammar_inverse_not_realized_diagnostic(emitted: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_grammar_inverse_not_realized,
-    at: node_locus(node: emitted),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: emitted),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_grammar_relation_row_not_found_diagnostic(emitted: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_grammar_relation_row_not_found_diagnostic(emitted: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_grammar_relation_row_not_found,
-    at: node_locus(node: emitted),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: emitted),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_conj_invalid_edge_diagnostic(parent: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_conj_invalid_edge_diagnostic(parent: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_conj_invalid_edge,
-    at: node_locus(node: parent),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: parent),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_conj_named_child_missing_diagnostic(parent: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_conj_named_child_missing_diagnostic(parent: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_conj_named_child_missing,
-    at: node_locus(node: parent),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: parent),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_concrete_token_class_missing_diagnostic(token: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_concrete_token_class_missing_diagnostic(token: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_concrete_token_class_missing,
-    at: node_locus(node: token),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: token),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_concrete_token_kind_invalid_diagnostic(token: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_concrete_token_kind_invalid_diagnostic(token: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_concrete_token_kind_invalid,
-    at: node_locus(node: token),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: token),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_serialize_recursion_limit_exhausted_diagnostic(emitted: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_serialize_recursion_limit_exhausted_diagnostic(emitted: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_serialize_recursion_limit_exhausted,
-    at: node_locus(node: emitted),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: emitted),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn grammar_relation_row_tokens_root(row: Node) -> Outcome<Node> {
+fn grammar_relation_row_tokens_root(row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   conj_named_child(parent: row, edge_name: ^grammar_relation_field_tokens)
 }
-fn grammar_relation_row_for_emitted(rules: Node, emitted: Node) -> Outcome<Node> {
-  match grammar_relation_row_reverse_parse_selection(rules: rules, emitted: emitted) {
-    Accepted { value: row, diagnostics: d } =>
-      Accepted { value: row, diagnostics: d }
-    Rejected { diagnostics: r } =>
-      if diagnostics_fatal_reason(d: r) == ^grammar_relation_row_backward_selection_ambiguous {
-        Rejected { diagnostics: r }
+fn grammar_relation_row_for_emitted(rules: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.grammar.grammar_relation_row_reverse_parse_selection(rules: rules, emitted: emitted) {
+    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: row, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^grammar_relation_row_backward_selection_ambiguous {
+        v2.std.diagnostic.Rejected { diagnostics: r }
       } else {
-        outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
+        v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
       }
   }
 }
 
-fn grammar_relation_row_with_bodied_scaffold(rules: Node) -> Outcome<Node> {
+fn grammar_relation_row_with_bodied_scaffold(rules: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match rules.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         rules.children,
-        init: Rejected {
-          diagnostics: diagnostics_singleton(
+        init: (v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.diagnostics_singleton(
             d: translate_grammar_relation_row_not_found_diagnostic(
               emitted: rules
             )
           )
-        },
+        }),
         f: fn(acc, e) {
           match acc {
-            Accepted { value: _, diagnostics: _ } =>
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
               match e.label {
-                Authored { name: _ } =>
-                  match find_named_child(
+                v2.std.node.Authored { name: _ } =>
+                  match v2.std.node_query.find_named_child(
                     root: e.target,
                     name: ^grammar_relation_field_bodied_scaffold
                   ) {
-                    Accepted { value: _, diagnostics: _ } =>
-                      outcome_rejected(
+                    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+                      v2.std.diagnostic.outcome_rejected(
                         translate_grammar_inverse_not_realized_diagnostic(emitted: rules)
                       )
-                    Rejected { diagnostics: _ } => acc
+                    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
                   }
-                StructuralLabel { label: _ } => acc
-                Positional => acc
+                v2.std.node.StructuralLabel { label: _ } => acc
+                v2.std.node.Positional => acc
               }
-            Rejected { diagnostics: _ } =>
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
               match e.label {
-                Authored { name: _ } =>
-                  match find_named_child(
+                v2.std.node.Authored { name: _ } =>
+                  match v2.std.node_query.find_named_child(
                     root: e.target,
                     name: ^grammar_relation_field_bodied_scaffold
                   ) {
-                    Accepted { value: _, diagnostics: d } =>
-                      Accepted { value: e.target, diagnostics: d }
-                    Rejected { diagnostics: _ } => acc
+                    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
+                      (v2.std.diagnostic.Accepted { value: e.target, diagnostics: d })
+                    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
                   }
-                StructuralLabel { label: _ } => acc
-                Positional => acc
+                v2.std.node.StructuralLabel { label: _ } => acc
+                v2.std.node.Positional => acc
               }
           }
         }
       ) {
-        Accepted { value: row, diagnostics: d } =>
-          Accepted { value: row, diagnostics: d }
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
+          v2.std.diagnostic.Accepted { value: row, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
-    TypeNode { connective: Atom { identity: _ } } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
-    TypeNode { connective: Disj } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
-    TypeNode { connective: Arrow } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
-    TypeNode { connective: Instantiation } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
-    ComputationNode { behavior: _ } =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: rules))
   }
 }
 
 fn grammar_relation_row_for_bodied_arrow_serialize(
-  rules: Node,
-  emitted: Node
-) -> Outcome<TargetBodiedArrowStatementScaffold> {
-  bind_outcome(
+  rules: v2.std.node.Node,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetBodiedArrowStatementScaffold> {
+  v2.std.diagnostic.bind_outcome(
     o: grammar_relation_row_with_bodied_scaffold(rules: rules),
     f: fn(row) {
-      bodied_arrow_scaffold_from_grammar_relation_row(row: row)
+      v2.std.compilers.target_model.bodied_arrow_scaffold_from_grammar_relation_row(row: row)
     }
   )
 }
 
-fn conj_positional_targets(parent: Node) -> Outcome<List<Node>> {
+fn conj_positional_targets(parent: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
   match parent.kind {
-    TypeNode { connective: Conj } =>
-      Accepted {
-        value: positional_child_target_nodes(node: parent),
-        diagnostics: None
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      v2.std.diagnostic.Accepted {
+        value: v2.std.node.positional_child_target_nodes(node: parent),
+        diagnostics: v2.std.diagnostic.None
       }
-    TypeNode { connective: Atom { identity: _ } } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Disj } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Arrow } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    TypeNode { connective: Instantiation } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
-    ComputationNode { behavior: _ } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
+    v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: parent))
   }
 }
-fn optional_named_child_ignoring_positional(parent: Node, edge_name: Symbol) -> Outcome<Node?> {
+fn optional_named_child_ignoring_positional(parent: v2.std.node.Node, edge_name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node?> {
 
   match parent.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         parent.children,
         init: BundleChildMissing,
@@ -497,121 +291,121 @@ fn optional_named_child_ignoring_positional(parent: Node, edge_name: Symbol) -> 
             BundleChildDuplicate => acc
             BundleChildMissing =>
               match e.label {
-                Authored { name: n } =>
+                v2.std.node.Authored { name: n } =>
                   if n == edge_name {
                     BundleChildFound { value: e.target }
                   } else {
                     acc
                   }
-                StructuralLabel { label: _ } => acc
-                Positional => acc
+                v2.std.node.StructuralLabel { label: _ } => acc
+                v2.std.node.Positional => acc
               }
             BundleChildFound { value: _ } =>
               match e.label {
-                Authored { name: n } =>
+                v2.std.node.Authored { name: n } =>
                   if n == edge_name {
                     BundleChildDuplicate
                   } else {
                     acc
                   }
-                StructuralLabel { label: _ } => acc
-                Positional => acc
+                v2.std.node.StructuralLabel { label: _ } => acc
+                v2.std.node.Positional => acc
               }
           }
         }
       ) {
         BundleChildFound { value: child } =>
-          Accepted { value: Present { value: child }, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: std.optional.Present { value: child }, diagnostics: v2.std.diagnostic.None }
         BundleChildMissing =>
-          Accepted { value: Absent, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
         BundleChildDuplicate =>
-          outcome_rejected(
-            Diagnostic {
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.diagnostic.Diagnostic {
               reason: ^translate_target_bundle_duplicate_edge,
-              at: node_locus(node: parent),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: parent),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }
           )
         BundleChildInvalidEdge =>
-          outcome_rejected(translate_conj_invalid_edge_diagnostic(parent: parent))
+          v2.std.diagnostic.outcome_rejected(translate_conj_invalid_edge_diagnostic(parent: parent))
       }
-    TypeNode { connective: Atom { identity: _ } } =>
-      Accepted { value: Absent, diagnostics: None }
-    TypeNode { connective: Disj } =>
-      Accepted { value: Absent, diagnostics: None }
-    TypeNode { connective: Arrow } =>
-      Accepted { value: Absent, diagnostics: None }
-    TypeNode { connective: Instantiation } =>
-      Accepted { value: Absent, diagnostics: None }
-    ComputationNode { behavior: _ } =>
-      Accepted { value: Absent, diagnostics: None }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
   }
 }
-fn concrete_token_class_child(parent: Node) -> Outcome<Node?> {
+fn concrete_token_class_child(parent: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node?> {
   optional_named_child_ignoring_positional(
     parent: parent,
     edge_name: ^concrete_syntax_token_field_class
   )
 }
-fn concrete_token_kind_child(parent: Node) -> Outcome<Node?> {
+fn concrete_token_kind_child(parent: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node?> {
   optional_named_child_ignoring_positional(
     parent: parent,
     edge_name: ^concrete_syntax_token_field_kind
   )
 }
-fn token_sequence_item_kind(item: Node) -> Outcome<TokenSequenceItemKind> {
+fn token_sequence_item_kind(item: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TokenSequenceItemKind> {
   match optional_named_child_ignoring_positional(parent: item, edge_name: ^grammar_nested_block_tokens) {
-    Accepted { value: Present { value: tokens_node }, diagnostics: _ } =>
-      bind_outcome(
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: tokens_node }, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
         o: conj_named_child(parent: item, edge_name: ^grammar_nested_block_unit),
         f: fn(unit_node) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: node_atom_identity(node: unit_node),
             f: fn(unit) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: grammar_tokens_node_targets(tokens_node: tokens_node),
-                f: fn(inner) { Accepted { value: TokenSequenceNestedBlock { unit: unit, tokens: inner }, diagnostics: None } }
+                f: fn(inner) { v2.std.diagnostic.Accepted { value: TokenSequenceNestedBlock { unit: unit, tokens: inner }, diagnostics: v2.std.diagnostic.None } }
               )
             }
           )
         }
       )
-    Accepted { value: Absent, diagnostics: _ } => token_sequence_item_kind_flat(item: item)
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => token_sequence_item_kind_flat(item: item)
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-fn token_sequence_item_kind_flat(item: Node) -> Outcome<TokenSequenceItemKind> {
-  bind_outcome(
+fn token_sequence_item_kind_flat(item: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TokenSequenceItemKind> {
+  v2.std.diagnostic.bind_outcome(
     o: concrete_token_class_child(parent: item),
     f: fn(class_node) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: concrete_token_kind_child(parent: item),
         f: fn(kind_node) {
           match class_node {
-            Present { value: _ } =>
+            std.optional.Present { value: _ } =>
               match kind_node {
-                Present { value: _ } =>
+                std.optional.Present { value: _ } =>
 
-                  bind_outcome(
-                    o: concrete_syntax_token_from_node(token: item),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.concrete_syntax_token_from_node(token: item),
                     f: fn(decoded) {
-                      Accepted { value: TokenSequenceConcreteToken { token: decoded }, diagnostics: None }
+                      v2.std.diagnostic.Accepted { value: TokenSequenceConcreteToken { token: decoded }, diagnostics: v2.std.diagnostic.None }
                     }
                   )
-                Absent =>
-                  outcome_rejected(
+                std.optional.Absent =>
+                  v2.std.diagnostic.outcome_rejected(
                     translate_concrete_token_kind_invalid_diagnostic(token: item)
                   )
               }
-            Absent =>
+            std.optional.Absent =>
               match kind_node {
-                Present { value: _ } =>
-                  outcome_rejected(
+                std.optional.Present { value: _ } =>
+                  v2.std.diagnostic.outcome_rejected(
                     translate_concrete_token_class_missing_diagnostic(token: item)
                   )
-                Absent =>
-                  Accepted { value: TokenSequenceNonterminal, diagnostics: None }
+                std.optional.Absent =>
+                  v2.std.diagnostic.Accepted { value: TokenSequenceNonterminal, diagnostics: v2.std.diagnostic.None }
               }
           }
         }
@@ -621,87 +415,87 @@ fn token_sequence_item_kind_flat(item: Node) -> Outcome<TokenSequenceItemKind> {
 }
 
 
-fn grammar_tokens_fold_list_targets(remaining: Int, node: Node) -> Outcome<List<Node>> {
-  grammar_tokens_fold_list_targets_into(remaining: remaining, node: node, acc: Empty)
+fn grammar_tokens_fold_list_targets(remaining: Int, node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  grammar_tokens_fold_list_targets_into(remaining: remaining, node: node, acc: std.algebra.Empty)
 }
 
-fn grammar_tokens_fold_list_targets_into(remaining: Int, node: Node, acc: List<Node>) -> Outcome<List<Node>> {
+fn grammar_tokens_fold_list_targets_into(remaining: Int, node: v2.std.node.Node, acc: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
   if remaining <= 0 {
-    outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
+    v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
   } else {
     match node.kind {
-      TypeNode { connective: Conj } =>
-        if is_empty(xs: node.children) {
-          Accepted { value: acc, diagnostics: None }
+      v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+        if std.algebra.is_empty(xs: node.children) {
+          v2.std.diagnostic.Accepted { value: acc, diagnostics: v2.std.diagnostic.None }
         } else {
           match conj_named_child(parent: node, edge_name: ^fold_list_node_head) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: head, diagnostics: _ } =>
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: head, diagnostics: _ } =>
               match conj_named_child(parent: node, edge_name: ^fold_list_node_tail) {
-                Rejected { diagnostics: r } => Rejected { diagnostics: r }
-                Accepted { value: tail, diagnostics: _ } =>
-                  grammar_tokens_fold_list_targets_into(remaining: remaining - 1, node: tail, acc: list_snoc_item(xs: acc, item: head))
+                v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+                v2.std.diagnostic.Accepted { value: tail, diagnostics: _ } =>
+                  grammar_tokens_fold_list_targets_into(remaining: remaining - 1, node: tail, acc: std.algebra.list_snoc_item(xs: acc, item: head))
               }
           }
         }
-      TypeNode { connective: Atom { identity: _ } } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
-      TypeNode { connective: Disj } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
-      TypeNode { connective: Arrow } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
-      TypeNode { connective: Instantiation } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
-      ComputationNode { behavior: _ } => outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
+      v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
+      v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
+      v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
+      v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
     }
   }
 }
 
 
-fn grammar_tokens_node_targets(tokens_node: Node) -> Outcome<List<Node>> {
-  bind_outcome(
+fn grammar_tokens_node_targets(tokens_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  v2.std.diagnostic.bind_outcome(
     o: optional_named_child_ignoring_positional(
       parent: tokens_node,
       edge_name: ^fold_list_node_head
     ),
     f: fn(maybe_head) {
       match maybe_head {
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           grammar_tokens_fold_list_targets(
-            remaining: node_subtree_count(n: tokens_node),
+            remaining: v2.std.node.node_subtree_count(n: tokens_node),
             node: tokens_node
           )
-        Absent =>
+        std.optional.Absent =>
           conj_positional_targets(parent: tokens_node)
       }
     }
   )
 }
 fn serialize_concrete_syntax_layout_to_source_string(
-  target: TargetModel,
-  items: List<ConcreteSyntaxLayoutItem>
-) -> Outcome<TargetText> {
-  fold_list(
+  target: v2.std.compilers.target_model.TargetModel,
+  items: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxLayoutItem>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  std.algebra.fold_list(
     xs: items,
-    empty: Accepted { value: target_text_empty, diagnostics: None },
+    empty: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
     cons: fn(acc, item) {
       match acc {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: partial, diagnostics: ad } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: partial, diagnostics: ad } =>
           match serialize_concrete_syntax_layout_item(target: target, item: item) {
-            Accepted { value: text, diagnostics: td } =>
-              Accepted {
-                value: target_text_seq(acc: partial, next: text),
-                diagnostics: diagnostics_merge(outer: ad, inner: td)
+            v2.std.diagnostic.Accepted { value: text, diagnostics: td } =>
+              v2.std.diagnostic.Accepted {
+                value: v2.std.compilers.target_model.target_text_seq(acc: partial, next: text),
+                diagnostics: v2.std.diagnostic.diagnostics_merge(outer: ad, inner: td)
               }
-            Rejected { diagnostics: r } =>
-              Rejected { diagnostics: rejected_with_pending(pending: ad, rejected: r) }
+            v2.std.diagnostic.Rejected { diagnostics: r } =>
+              v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: ad, rejected: r) }
           }
       }
     }
   )
 }
 
-fn serialize_concrete_syntax_layout_item(target: TargetModel, item: ConcreteSyntaxLayoutItem) -> Outcome<TargetText> {
+fn serialize_concrete_syntax_layout_item(target: v2.std.compilers.target_model.TargetModel, item: v2.std.compilers.target_model.ConcreteSyntaxLayoutItem) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   match item {
-    LayoutToken { token: tok } => serialize_concrete_syntax_tokens_to_source_string(target: target, tokens: [tok])
-    LayoutNest { unit: unit, items: inner } =>
+    v2.std.compilers.target_model.LayoutToken { token: tok } => serialize_concrete_syntax_tokens_to_source_string(target: target, tokens: [tok])
+    v2.std.compilers.target_model.LayoutNest { unit: unit, items: inner } =>
       nest_by_spelled_unit(
         target: target,
         unit: unit,
@@ -710,24 +504,24 @@ fn serialize_concrete_syntax_layout_item(target: TargetModel, item: ConcreteSynt
   }
 }
 
-fn nest_by_spelled_unit(target: TargetModel, unit: Symbol, body: fn() -> Outcome<TargetText>) -> Outcome<TargetText> {
-  match map_get_checked(target.binding_spellings, unit) {
-    Accepted { value: Present { value: unit_spelling }, diagnostics: _ } =>
-      bind_outcome(
+fn nest_by_spelled_unit(target: v2.std.compilers.target_model.TargetModel, unit: v2.std.node.Symbol, body: fn() -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText>) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  match v2.std.witness.map_get_checked(target.binding_spellings, unit) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: unit_spelling }, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
         o: body(),
-        f: fn(text) { outcome_accepted(value: target_text_nested(unit: unit_spelling, body: text)) }
+        f: fn(text) { v2.std.diagnostic.outcome_accepted(value: v2.std.compilers.target_model.target_text_nested(unit: unit_spelling, body: text)) }
       )
-    Accepted { value: Absent, diagnostics: _ } =>
-      outcome_rejected(translate_layout_unit_unspelled_diagnostic(unit: unit))
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_rejected(translate_layout_unit_unspelled_diagnostic(unit: unit))
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn serialize_concrete_syntax_tokens_to_source_string(
-  target: TargetModel,
-  tokens: List<ConcreteSyntaxToken>
-) -> Outcome<TargetText> {
-  bound_tokens_source_text_with_transforms(
+  target: v2.std.compilers.target_model.TargetModel,
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.compilers.target_model.bound_tokens_source_text_with_transforms(
     tokens: tokens,
     lex: target.lex,
     binding_spellings: target.binding_spellings,
@@ -736,32 +530,32 @@ fn serialize_concrete_syntax_tokens_to_source_string(
 }
 
 fn translate_declared_callable_callee(
-  operator_child: Node,
-  resolved_declarations: Optional<ResolvedDeclarationChannel>
-) -> Outcome<Symbol> {
+  operator_child: v2.std.node.Node,
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
   match resolved_declarations {
-    Absent =>
-      outcome_rejected(
-        d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_channel_absent, node: operator_child)
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
+        d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_channel_absent, node: operator_child)
       )
-    Present { value: channel } =>
-      match authored_occurrence_of(identity: operator_child.occurrence_id) {
-        Absent =>
-          outcome_rejected(
-            d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+    std.optional.Present { value: channel } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: operator_child.occurrence_id) {
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
           )
-        Present { value: occurrence } =>
-          match map_lookup(m: channel.declarations, key: occurrence) {
-            Absent =>
-              outcome_rejected(
-                d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+        std.optional.Present { value: occurrence } =>
+          match std.algebra.map_lookup(m: channel.declarations, key: occurrence) {
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
+                d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
               )
-            Present { value: declaration } =>
-              if string_eq(a: declaration.module_path as String, b: channel.emitting_module) {
-                outcome_accepted(value: symbol_intern_lexeme(lexeme: declaration.decl_name as String))
+            std.optional.Present { value: declaration } =>
+              if (declaration.module_path as String) == channel.emitting_module {
+                v2.std.diagnostic.outcome_accepted(value: v2.std.node.symbol_intern_lexeme(lexeme: declaration.decl_name as String))
               } else {
-                outcome_rejected(
-                  d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_foreign_declaration, node: operator_child)
+                v2.std.diagnostic.outcome_rejected(
+                  d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_foreign_declaration, node: operator_child)
                 )
               }
           }
@@ -770,29 +564,29 @@ fn translate_declared_callable_callee(
 }
 
 fn translate_project_transform_surface_or_callable_in_arrow_scope(
-  arrow: Node,
-  body: Node,
-  operator_child: Node,
-  target: TargetModel,
-  resolved_declarations: Optional<ResolvedDeclarationChannel>
-) -> Outcome<TargetValueExpression> {
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  operator_child: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match operator_child.kind {
-    TypeNode { connective: Atom { identity: op_sym } } =>
-      match dag_surface_operator_canonicalization_member(surface_token: op_sym) {
-        Accepted { value: canonical_op, diagnostics: _ } =>
-          target_project_transform_primitive_apply_in_arrow_scope(
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: op_sym } } =>
+      match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: op_sym) {
+        v2.std.diagnostic.Accepted { value: canonical_op, diagnostics: _ } =>
+          v2.std.compilers.target_model.target_project_transform_primitive_apply_in_arrow_scope(
             arrow: arrow,
             body: body,
             canonical_op: canonical_op,
             target: target
           )
 
-        Rejected { diagnostics: _ } =>
-          target_project_transform_callable_apply_in_arrow_scope(
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          v2.std.compilers.target_model.target_project_transform_callable_apply_in_arrow_scope(
             arrow: arrow,
             body: body,
             target: target,
-            source_bool_form: dag_value_expression_projection().bool_literal_form,
+            source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
             handle_transform: fn(a, b, t) {
               translate_project_transform_in_arrow_scope(
                 arrow: a,
@@ -801,27 +595,27 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
                 resolved_declarations: resolved_declarations
               )
             },
-            declared_callee: optional_absent()
+            declared_callee: std.optional.optional_absent()
           )
       }
-    TypeNode { connective: Conj } =>
-      match declaration_reference_path_optional(node: operator_child) {
-        Absent =>
-          outcome_rejected(
-            d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: operator_child) {
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child)
           )
-        Present { value: _ } =>
-          bind_outcome(
+        std.optional.Present { value: _ } =>
+          v2.std.diagnostic.bind_outcome(
             o: translate_declared_callable_callee(
               operator_child: operator_child,
               resolved_declarations: resolved_declarations
             ),
             f: fn(callee) {
-              target_project_transform_callable_apply_in_arrow_scope(
+              v2.std.compilers.target_model.target_project_transform_callable_apply_in_arrow_scope(
                 arrow: arrow,
                 body: body,
                 target: target,
-                source_bool_form: dag_value_expression_projection().bool_literal_form,
+                source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
                 handle_transform: fn(a, b, t) {
                   translate_project_transform_in_arrow_scope(
                     arrow: a,
@@ -830,37 +624,37 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
                     resolved_declarations: resolved_declarations
                   )
                 },
-                declared_callee: optional_present(value: callee)
+                declared_callee: std.optional.optional_present(value: callee)
               )
             }
           )
       }
-    TypeNode { connective: Disj } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
-    TypeNode { connective: Arrow } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
-    TypeNode { connective: Instantiation } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
-    ComputationNode { behavior: _ } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
+    v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
   }
 }
 
 fn translate_project_transform_in_arrow_scope(
-  arrow: Node,
-  body: Node,
-  target: TargetModel,
-  resolved_declarations: Optional<ResolvedDeclarationChannel>
-) -> Outcome<TargetValueExpression> {
-  bind_outcome(
-    o: target_transform_operator_child(node: body),
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_transform_operator_child(node: body),
     f: fn(operator_child) {
-      match canonical_operation_from_wire_node(wire: operator_child) {
-        Accepted { value: canonical_op, diagnostics: _ } =>
-          target_project_transform_primitive_apply_in_arrow_scope(
+      match v2.std.compilers.target_model.canonical_operation_from_wire_node(wire: operator_child) {
+        v2.std.diagnostic.Accepted { value: canonical_op, diagnostics: _ } =>
+          v2.std.compilers.target_model.target_project_transform_primitive_apply_in_arrow_scope(
             arrow: arrow,
             body: body,
             canonical_op: canonical_op,
             target: target
           )
 
-        Rejected { diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
           translate_project_transform_surface_or_callable_in_arrow_scope(
             arrow: arrow,
             body: body,
@@ -873,51 +667,51 @@ fn translate_project_transform_in_arrow_scope(
   )
 }
 
-fn translate_generic_arrow_not_rendered_diagnostic(arrow: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_generic_arrow_not_rendered_diagnostic(arrow: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_reason_generic_arrow_not_rendered,
-    at: node_locus(node: arrow),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: arrow),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn emit_declaration_reference_facts_absent_diagnostic(body: Node) -> Diagnostic {
-  Diagnostic {
+fn emit_declaration_reference_facts_absent_diagnostic(body: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_declaration_reference_inferred_facts_absent,
-    at: node_locus(node: body),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: body),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn emit_declaration_reference_not_nullary_arm_diagnostic(body: Node) -> Diagnostic {
-  Diagnostic {
+fn emit_declaration_reference_not_nullary_arm_diagnostic(body: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_declaration_reference_not_nullary_coproduct_arm,
-    at: node_locus(node: body),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: body),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn emit_nullary_coproduct_arm_path_absent_diagnostic(body: Node) -> Diagnostic {
-  Diagnostic {
+fn emit_nullary_coproduct_arm_path_absent_diagnostic(body: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_nullary_coproduct_arm_path_absent,
-    at: node_locus(node: body),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: body),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn nullary_coproduct_arm_binding_spelling(body: Node) -> Optional<Symbol> {
-  match declaration_reference_path_optional(node: body) {
-    Absent => Absent
-    Present { value: path } =>
-      match qualified_name_last_segment(qn: path) {
-        Absent => Absent
-        Present { value: leaf } =>
-          match qualified_name_last_segment(qn: qualified_name_init(qn: path)) {
-            Absent => Present { value: leaf }
-            Present { value: parent } =>
-              Present {
-                value: symbol_intern_lexeme(
-                  lexeme: concat(symbol_lexeme(sym: parent), concat("::", symbol_lexeme(sym: leaf)))
+fn nullary_coproduct_arm_binding_spelling(body: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: body) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: path } =>
+      match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: leaf } =>
+          match v2.std.qualified_name.qualified_name_last_segment(qn: v2.std.qualified_name.qualified_name_init(qn: path)) {
+            std.optional.Absent => std.optional.Present { value: leaf }
+            std.optional.Present { value: parent } =>
+              std.optional.Present {
+                value: v2.std.node.symbol_intern_lexeme(
+                  lexeme: concat(v2.std.node.symbol_lexeme(sym: parent), concat("::", v2.std.node.symbol_lexeme(sym: leaf)))
                 )
               }
           }
@@ -925,61 +719,61 @@ fn nullary_coproduct_arm_binding_spelling(body: Node) -> Optional<Symbol> {
   }
 }
 
-fn inferred_facts_for_projected_node(node_facts: PartialFunction<Node, InferredFacts>, node: Node) -> Optional<InferredFacts> {
+fn inferred_facts_for_projected_node(node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   node_facts.lookup(node)
 }
 
-fn project_nullary_arm_binding(node: Node) -> Outcome<TargetValueExpression> {
+fn project_nullary_arm_binding(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match nullary_coproduct_arm_binding_spelling(body: node) {
-    Present { value: binding } =>
-      outcome_accepted(target_value_expression_binding_ref(binding: binding))
-    Absent =>
-      outcome_rejected(d: emit_nullary_coproduct_arm_path_absent_diagnostic(body: node))
+    std.optional.Present { value: binding } =>
+      v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: binding))
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(d: emit_nullary_coproduct_arm_path_absent_diagnostic(body: node))
   }
 }
 
-fn match_arm_pattern_nodes(arrow: Node) -> List<Node> {
+fn match_arm_pattern_nodes(arrow: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   fold(
-    node_subtree_nodes(root: arrow),
-    init: Empty,
+    v2.std.node.node_subtree_nodes(root: arrow),
+    init: std.algebra.Empty,
     f: fn(acc, candidate) {
       match candidate.kind {
-        ComputationNode { behavior: Match } =>
+        v2.std.node.ComputationNode { behavior: v2.std.node.Match } =>
           fold(
-            match_role_slots(n: candidate, role: MatchArmSlot),
+            v2.std.node.match_role_slots(n: candidate, role: v2.std.node.MatchArmSlot),
             init: acc,
             f: fn(inner, slot) {
-              match find_core_child(root: child_slot_target(slot: slot), marker: MatchArmPatternEdge) {
-                Accepted { value: arm_pattern, diagnostics: _ } => list_snoc_item(xs: inner, item: arm_pattern)
-                Rejected { diagnostics: _ } => inner
+              match v2.std.node_query.find_core_child(root: v2.std.node.child_slot_target(slot: slot), marker: v2.std.node.MatchArmPatternEdge) {
+                v2.std.diagnostic.Accepted { value: arm_pattern, diagnostics: _ } => std.algebra.list_snoc_item(xs: inner, item: arm_pattern)
+                v2.std.diagnostic.Rejected { diagnostics: _ } => inner
               }
             }
           )
-        ComputationNode { behavior: _ } => acc
-        TypeNode { connective: _ } => acc
+        v2.std.node.ComputationNode { behavior: _ } => acc
+        v2.std.node.TypeNode { connective: _ } => acc
       }
     }
   )
 }
 
-fn node_is_match_arm_pattern(patterns: List<Node>, node: Node) -> Bool {
-  match list_find_first(xs: patterns, predicate: fn(arm_pattern) { node_same_occurrence(a: arm_pattern, b: node) }) {
-    Present { value: _ } => true
-    Absent => false
+fn node_is_match_arm_pattern(patterns: std.types.List<v2.std.node.Node>, node: v2.std.node.Node) -> Bool {
+  match std.algebra.list_find_first(xs: patterns, predicate: fn(arm_pattern) { v2.std.node.node_same_occurrence(a: arm_pattern, b: node) }) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn project_nested_node_with_facts(
-  arrow: Node,
-  node: Node,
-  target: TargetModel,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  patterns: List<Node>,
-  resolved_declarations: Optional<ResolvedDeclarationChannel>
-) -> Outcome<TargetValueExpression> {
+  arrow: v2.std.node.Node,
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  patterns: std.types.List<v2.std.node.Node>,
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match node.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations, patterns: patterns) {
         project_nullary_arm_binding(node: node)
       } else {
@@ -994,40 +788,40 @@ fn project_nested_node_with_facts(
           }
         )
       }
-    ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    TypeNode { connective: Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    TypeNode { connective: Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    TypeNode { connective: Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    TypeNode { connective: Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    v2.std.node.ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
   }
 }
 
 fn project_nested_pattern_without_facts(
-  node: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  patterns: List<Node>
+  node: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  patterns: std.types.List<v2.std.node.Node>
 ) -> Bool {
   match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
-    Present { value: _ } => false
-    Absent =>
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
       node_is_match_arm_pattern(patterns: patterns, node: node)
-        && declaration_reference_body_marked(target: node)
-        && infer_nullary_zero_param_coproduct_arm_declared(node: node, index: declarations)
+        && v2.std.node.declaration_reference_body_marked(target: node)
+        && v2.compiler.infer.infer_nullary_zero_param_coproduct_arm_declared(node: node, index: declarations)
   }
 }
 
 fn project_value_node_from_inferred_facts(
-  arrow: Node,
-  node: Node,
-  target: TargetModel,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
-) -> Outcome<TargetValueExpression> {
+  arrow: v2.std.node.Node,
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
-    Present { value: facts } =>
-      if infer_nullary_zero_param_coproduct_arm_use(
+    std.optional.Present { value: facts } =>
+      if v2.compiler.infer.infer_nullary_zero_param_coproduct_arm_use(
         node: node,
         index: declarations,
         facts: facts
@@ -1043,7 +837,7 @@ fn project_value_node_from_inferred_facts(
           handle_transform: handle_transform
         )
       }
-    Absent =>
+    std.optional.Absent =>
       project_value_node_structurally(
         arrow: arrow,
         node: node,
@@ -1056,26 +850,26 @@ fn project_value_node_from_inferred_facts(
 }
 
 fn project_occupancy_carrier_from_inferred_facts(
-  arrow: Node,
-  occupancy: Node,
-  target: TargetModel,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
-) -> Outcome<TargetValueExpression> {
-  match fold_list(
-    xs: positional_child_target_nodes(node: occupancy),
-    empty: Absent,
-    cons: fn(_acc, child) { Present { value: child } }
+  arrow: v2.std.node.Node,
+  occupancy: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match std.algebra.fold_list(
+    xs: v2.std.node.positional_child_target_nodes(node: occupancy),
+    empty: std.optional.Absent,
+    cons: fn(_acc, child) { (std.optional.Present { value: child }) }
   ) {
-    Absent =>
-      outcome_rejected(
-        d: target_value_expr_diagnostic(
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
+        d: v2.std.compilers.target_model.target_value_expr_diagnostic(
           reason: ^target_value_expr_reason_arrow_body_form_unsupported,
           node: occupancy
         )
       )
-    Present { value: inner } =>
+    std.optional.Present { value: inner } =>
       project_value_node_from_inferred_facts(
         arrow: arrow,
         node: inner,
@@ -1088,41 +882,41 @@ fn project_occupancy_carrier_from_inferred_facts(
 }
 
 fn project_branch_from_inferred_facts(
-  arrow: Node,
-  body: Node,
-  target: TargetModel,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
-) -> Outcome<TargetValueExpression> {
-  match branch_slot_target(n: body, slot: BranchConditionSlot) {
-    Absent =>
-      outcome_rejected(
-        d: target_value_expr_diagnostic(
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match v2.std.node.branch_slot_target(n: body, slot: v2.std.node.BranchConditionSlot) {
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
+        d: v2.std.compilers.target_model.target_value_expr_diagnostic(
           reason: ^target_value_expr_reason_transform_shape_invalid,
           node: body
         )
       )
-    Present { value: cond } =>
-      match branch_slot_target(n: body, slot: BranchThenSlot) {
-        Absent =>
-          outcome_rejected(
-            d: target_value_expr_diagnostic(
+    std.optional.Present { value: cond } =>
+      match v2.std.node.branch_slot_target(n: body, slot: v2.std.node.BranchThenSlot) {
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            d: v2.std.compilers.target_model.target_value_expr_diagnostic(
               reason: ^target_value_expr_reason_transform_shape_invalid,
               node: body
             )
           )
-        Present { value: then_arm } =>
-          match branch_slot_target(n: body, slot: BranchElseSlot) {
-            Absent =>
-              outcome_rejected(
-                d: target_value_expr_diagnostic(
+        std.optional.Present { value: then_arm } =>
+          match v2.std.node.branch_slot_target(n: body, slot: v2.std.node.BranchElseSlot) {
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
+                d: v2.std.compilers.target_model.target_value_expr_diagnostic(
                   reason: ^target_value_expr_reason_branch_else_less_as_value,
                   node: body
                 )
               )
-            Present { value: else_arm } =>
-              bind_outcome(
+            std.optional.Present { value: else_arm } =>
+              v2.std.diagnostic.bind_outcome(
                 o: project_value_node_from_inferred_facts(
                   arrow: arrow,
                   node: cond,
@@ -1132,7 +926,7 @@ fn project_branch_from_inferred_facts(
                   handle_transform: handle_transform
                 ),
                 f: fn(projected_cond) {
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: project_value_node_from_inferred_facts(
                       arrow: arrow,
                       node: then_arm,
@@ -1142,7 +936,7 @@ fn project_branch_from_inferred_facts(
                       handle_transform: handle_transform
                     ),
                     f: fn(projected_then) {
-                      bind_outcome(
+                      v2.std.diagnostic.bind_outcome(
                         o: project_value_node_from_inferred_facts(
                           arrow: arrow,
                           node: else_arm,
@@ -1152,8 +946,8 @@ fn project_branch_from_inferred_facts(
                           handle_transform: handle_transform
                         ),
                         f: fn(projected_else) {
-                          outcome_accepted(
-                            target_value_expression_conditional(
+                          v2.std.diagnostic.outcome_accepted(
+                            v2.std.compilers.target_model.target_value_expression_conditional(
                               condition: projected_cond,
                               then_arm: projected_then,
                               else_arm: projected_else
@@ -1171,15 +965,15 @@ fn project_branch_from_inferred_facts(
 }
 
 fn project_value_node_structurally(
-  arrow: Node,
-  node: Node,
-  target: TargetModel,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
-) -> Outcome<TargetValueExpression> {
+  arrow: v2.std.node.Node,
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match node.kind {
-    ComputationNode { behavior: Branch } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } =>
       project_branch_from_inferred_facts(
         arrow: arrow,
         body: node,
@@ -1188,163 +982,163 @@ fn project_value_node_structurally(
         declarations: declarations,
         handle_transform: handle_transform
       )
-    TypeNode { connective: Conj } =>
-      if declaration_reference_body_marked(target: node) {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      if v2.std.node.declaration_reference_body_marked(target: node) {
         match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
-          Absent =>
-            outcome_rejected(d: emit_declaration_reference_facts_absent_diagnostic(body: node))
-          Present { value: _ } =>
-            outcome_rejected(d: emit_declaration_reference_not_nullary_arm_diagnostic(body: node))
+          std.optional.Absent =>
+            v2.std.diagnostic.outcome_rejected(d: emit_declaration_reference_facts_absent_diagnostic(body: node))
+          std.optional.Present { value: _ } =>
+            v2.std.diagnostic.outcome_rejected(d: emit_declaration_reference_not_nullary_arm_diagnostic(body: node))
         }
       } else {
-        target_value_expr_project_body_subexpression(
+        v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
           arrow: arrow,
           node: node,
           target: target,
-          source_bool_form: dag_value_expression_projection().bool_literal_form,
+          source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
           handle_transform: handle_transform
         )
       }
-    ComputationNode { behavior: _ } =>
-      target_value_expr_project_body_subexpression(
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
         arrow: arrow,
         node: node,
         target: target,
-        source_bool_form: dag_value_expression_projection().bool_literal_form,
+        source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
         handle_transform: handle_transform
       )
-    TypeNode { connective: Atom { identity: _ } } =>
-      target_value_expr_project_body_subexpression(
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
         arrow: arrow,
         node: node,
         target: target,
-        source_bool_form: dag_value_expression_projection().bool_literal_form,
+        source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
         handle_transform: handle_transform
       )
-    TypeNode { connective: Disj } =>
-      target_value_expr_project_body_subexpression(
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
         arrow: arrow,
         node: node,
         target: target,
-        source_bool_form: dag_value_expression_projection().bool_literal_form,
+        source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
         handle_transform: handle_transform
       )
-    TypeNode { connective: Arrow } =>
-      target_value_expr_project_body_subexpression(
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
         arrow: arrow,
         node: node,
         target: target,
-        source_bool_form: dag_value_expression_projection().bool_literal_form,
+        source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
         handle_transform: handle_transform
       )
-    TypeNode { connective: Instantiation } =>
-      target_value_expr_project_body_subexpression(
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
         arrow: arrow,
         node: node,
         target: target,
-        source_bool_form: dag_value_expression_projection().bool_literal_form,
+        source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
         handle_transform: handle_transform
       )
   }
 }
 
 fn project_arrow_body_from_inferred_facts(
-  arrow: Node,
-  target: TargetModel,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
-) -> Outcome<TargetValueExpression> {
-  match find_arrow_body_child(root: arrow) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: body, diagnostics: _ } =>
-      match classify_arrow_body_form(target: body) {
-        FunctionValueBody =>
-          target_project_realized_closure(
+  arrow: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match v2.std.node_query.find_arrow_body_child(root: arrow) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      match v2.std.node.classify_arrow_body_form(target: body) {
+        v2.std.node.FunctionValueBody =>
+          v2.std.compilers.target_model.target_project_realized_closure(
             closure: body,
-            position: FunctionTypeAtItemReturn,
-            enclosing: arrow_domain_binder_names(arrow: arrow),
+            position: v2.std.compilers.target_model.FunctionTypeAtItemReturn,
+            enclosing: v2.std.compilers.target_model.arrow_domain_binder_names(arrow: arrow),
             target: target,
-            source_bool_form: dag_value_expression_projection().bool_literal_form,
+            source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
             handle_transform: handle_transform
           )
-        DirectAtomBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
-        RecordConstructBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
-        DeclarationReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
-        ParameterReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
-        LexicalReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
-        ComputationBody { behavior: Bind } =>
-          target_project_bind_let(
+        v2.std.node.DirectAtomBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        v2.std.node.RecordConstructBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        v2.std.node.DeclarationReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        v2.std.node.ParameterReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        v2.std.node.LexicalReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        v2.std.node.ComputationBody { behavior: v2.std.node.Bind } =>
+          v2.std.compilers.target_model.target_project_bind_let(
             arrow: arrow,
             body: body,
-            tail_return: optional_present(value: FunctionTypeAtItemReturn),
+            tail_return: std.optional.optional_present(value: v2.std.compilers.target_model.FunctionTypeAtItemReturn),
             target: target,
-            source_bool_form: dag_value_expression_projection().bool_literal_form,
+            source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
             handle_transform: handle_transform
           )
-        ComputationBody { behavior: Branch } =>
-          if target_value_expr_branch_bool_gate(node: body, source_bool_form: dag_value_expression_projection().bool_literal_form) {
-            target_project_branch_bool_if_else(
+        v2.std.node.ComputationBody { behavior: v2.std.node.Branch } =>
+          if v2.std.compilers.target_model.target_value_expr_branch_bool_gate(node: body, source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form) {
+            v2.std.compilers.target_model.target_project_branch_bool_if_else(
               arrow: arrow,
               body: body,
-              tail_return: optional_present(value: FunctionTypeAtItemReturn),
+              tail_return: std.optional.optional_present(value: v2.std.compilers.target_model.FunctionTypeAtItemReturn),
               target: target,
-              source_bool_form: dag_value_expression_projection().bool_literal_form,
+              source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
               handle_transform: handle_transform
             )
           } else {
             project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
           }
-        ComputationBody { behavior: Match } =>
-          if target_value_expr_match_gate(node: body) {
-            target_project_match(
+        v2.std.node.ComputationBody { behavior: v2.std.node.Match } =>
+          if v2.std.compilers.target_model.target_value_expr_match_gate(node: body) {
+            v2.std.compilers.target_model.target_project_match(
               arrow: arrow,
               body: body,
-              tail_return: optional_present(value: FunctionTypeAtItemReturn),
+              tail_return: std.optional.optional_present(value: v2.std.compilers.target_model.FunctionTypeAtItemReturn),
               target: target,
-              source_bool_form: dag_value_expression_projection().bool_literal_form,
+              source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
               handle_transform: handle_transform
             )
           } else {
             project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
           }
-        ComputationBody { behavior: _ } => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
-        UnsupportedArrowBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        v2.std.node.ComputationBody { behavior: _ } => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        v2.std.node.UnsupportedArrowBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
       }
   }
 }
 
 fn target_serialize_bodied_arrow_from_model(
-  target: TargetModel,
-  emitted: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex
-) -> Outcome<TargetText> {
-  if count(type_param_names(n: emitted)) > 0 {
-    outcome_rejected(d: translate_generic_arrow_not_rendered_diagnostic(arrow: emitted))
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  if count(v2.std.type_binder.type_param_names(n: emitted)) > 0 {
+    v2.std.diagnostic.outcome_rejected(d: translate_generic_arrow_not_rendered_diagnostic(arrow: emitted))
   } else {
-    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, node_facts: node_facts, declarations: declarations, resolved_declarations: optional_absent())
+    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, node_facts: node_facts, declarations: declarations, resolved_declarations: std.optional.optional_absent())
   }
 }
 
 fn target_serialize_bodied_arrow_with_scaffolded_header(
-  target: TargetModel,
-  emitted: Node,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  resolved_declarations: Optional<ResolvedDeclarationChannel>
-) -> Outcome<TargetText> {
-  bind_outcome(
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
     f: fn(rules) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: grammar_relation_row_for_bodied_arrow_serialize(rules: rules, emitted: emitted),
         f: fn(scaffold) {
-          bind_outcome(
-            o: target_value_expression_projection_from_target(target: target),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_value_expression_projection_from_target(target: target),
             f: fn(projection) {
               let arm_patterns = match_arm_pattern_nodes(arrow: emitted)
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: project_arrow_body_from_inferred_facts(
                   arrow: emitted,
                   target: target,
@@ -1355,8 +1149,8 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
                   }
                 ),
                 f: fn(expr) {
-                  bind_outcome(
-                    o: target_value_expression_tokens_from_target(
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.target_value_expression_tokens_from_target(
                       expr: expr,
                       target: target,
                       projection: projection
@@ -1364,7 +1158,7 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
                     f: fn(body_tokens) {
                       serialize_concrete_syntax_tokens_to_source_string(
                         target: target,
-                        tokens: target_bodied_arrow_compose_statement_tokens(
+                        tokens: v2.std.compilers.target_model.target_bodied_arrow_compose_statement_tokens(
                           scaffold: scaffold,
                           body: body_tokens
                         )
@@ -1383,35 +1177,35 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
 
 fn target_serialize_relation_row_from_model_bounded(
   remaining: Int,
-  target: TargetModel,
-  emitted: Node
-) -> Outcome<TargetText> {
-  target_serialize_relation_row_with_lex_bounded(remaining, target, lex_literal_index(rules: target.lex), emitted)
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  target_serialize_relation_row_with_lex_bounded(remaining, target, v2.std.compilers.target_model.lex_literal_index(rules: target.lex), emitted)
 }
 
 fn target_serialize_relation_row_with_lex_bounded(
   remaining: Int,
-  target: TargetModel,
-  lex: LexLiteralIndex,
-  emitted: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  lex: v2.std.compilers.target_model.LexLiteralIndex,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
-  } else if target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
-    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: no_inferred_facts(), declarations: empty_symbol_index())
+  } else if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
+    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: v2.compiler.inferred_tree.no_inferred_facts(), declarations: v2.std.symbol_index.empty_symbol_index())
   } else {
-    bind_outcome(
+    v2.std.diagnostic.bind_outcome(
       o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
       f: fn(rules) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: grammar_relation_row_for_emitted(rules: rules, emitted: emitted),
           f: fn(row) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: grammar_relation_row_tokens_root(row: row),
               f: fn(tokens_root) {
-                bind_outcome(
+                v2.std.diagnostic.bind_outcome(
                   o: grammar_tokens_node_targets(tokens_node: tokens_root),
                   f: fn(tokens) {
                     serialize_relation_row_tokens_bounded(remaining: remaining, target: target, lex: lex, tokens: tokens)
@@ -1426,17 +1220,17 @@ fn target_serialize_relation_row_with_lex_bounded(
   }
 }
 
-fn target_serialize_derived_row_bounded(remaining: Int, target: TargetModel, row: Node) -> Outcome<TargetText> {
+fn target_serialize_derived_row_bounded(remaining: Int, target: v2.std.compilers.target_model.TargetModel, row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(translate_serialize_recursion_limit_exhausted_diagnostic(emitted: row))
+    v2.std.diagnostic.outcome_rejected(translate_serialize_recursion_limit_exhausted_diagnostic(emitted: row))
   } else {
-    bind_outcome(
+    v2.std.diagnostic.bind_outcome(
       o: grammar_relation_row_tokens_root(row: row),
       f: fn(tokens_root) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: grammar_tokens_node_targets(tokens_node: tokens_root),
           f: fn(tokens) {
-            serialize_relation_row_tokens_bounded(remaining: remaining, target: target, lex: lex_literal_index(rules: target.lex), tokens: tokens)
+            serialize_relation_row_tokens_bounded(remaining: remaining, target: target, lex: v2.std.compilers.target_model.lex_literal_index(rules: target.lex), tokens: tokens)
           }
         )
       }
@@ -1444,22 +1238,22 @@ fn target_serialize_derived_row_bounded(remaining: Int, target: TargetModel, row
   }
 }
 
-fn serialize_relation_row_tokens_bounded(remaining: Int, target: TargetModel, lex: LexLiteralIndex, tokens: List<Node>) -> Outcome<TargetText> {
-  fold_list(
+fn serialize_relation_row_tokens_bounded(remaining: Int, target: v2.std.compilers.target_model.TargetModel, lex: v2.std.compilers.target_model.LexLiteralIndex, tokens: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  std.algebra.fold_list(
     xs: tokens,
-    empty: Accepted { value: target_text_empty, diagnostics: None },
+    empty: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
     cons: fn(acc, token_node) {
       match acc {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: partial, diagnostics: ad } =>
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: partial, diagnostics: ad } =>
           match token_item_to_source_bounded(remaining, token_node, target, lex) {
-            Accepted { value: source, diagnostics: td } =>
-              Accepted {
-                value: target_text_seq(acc: partial, next: source),
-                diagnostics: diagnostics_merge(outer: ad, inner: td)
+            v2.std.diagnostic.Accepted { value: source, diagnostics: td } =>
+              v2.std.diagnostic.Accepted {
+                value: v2.std.compilers.target_model.target_text_seq(acc: partial, next: source),
+                diagnostics: v2.std.diagnostic.diagnostics_merge(outer: ad, inner: td)
               }
-            Rejected { diagnostics: r } =>
-              Rejected { diagnostics: rejected_with_pending(pending: ad, rejected: r) }
+            v2.std.diagnostic.Rejected { diagnostics: r } =>
+              v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: ad, rejected: r) }
           }
       }
     }
@@ -1468,11 +1262,11 @@ fn serialize_relation_row_tokens_bounded(remaining: Int, target: TargetModel, le
 
 fn serialize_relation_row_nested_bounded(
   remaining: Int,
-  target: TargetModel,
-  lex: LexLiteralIndex,
-  unit: Symbol,
-  tokens: List<Node>
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  lex: v2.std.compilers.target_model.LexLiteralIndex,
+  unit: v2.std.node.Symbol,
+  tokens: std.types.List<v2.std.node.Node>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   nest_by_spelled_unit(
     target: target,
     unit: unit,
@@ -1480,37 +1274,37 @@ fn serialize_relation_row_nested_bounded(
   )
 }
 
-fn translate_layout_unit_unspelled_diagnostic(unit: Symbol) -> Diagnostic {
-  Diagnostic {
+fn translate_layout_unit_unspelled_diagnostic(unit: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_layout_unit_unspelled,
-    at: node_locus(node: Node {
-      kind: TypeNode { connective: Atom { identity: unit } },
+    at: v2.std.diagnostic.node_locus(node: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: unit } },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn node_atom_identity(node: Node) -> Outcome<Symbol> {
-  match node_atom_identity_optional(node: node) {
-    Present { value: id } =>
-      Accepted { value: id, diagnostics: None }
-    Absent =>
-      outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
+fn node_atom_identity(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: id } =>
+      v2.std.diagnostic.Accepted { value: id, diagnostics: v2.std.diagnostic.None }
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(translate_grammar_inverse_not_realized_diagnostic(emitted: node))
   }
 }
 fn token_item_to_source_bounded(
   remaining: Int,
-  item: Node,
-  target: TargetModel,
-  lex: LexLiteralIndex
-) -> Outcome<TargetText> {
-  bind_outcome(
+  item: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  lex: v2.std.compilers.target_model.LexLiteralIndex
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
     o: token_sequence_item_kind(item: item),
     f: fn(item_kind) {
       match item_kind {
         TokenSequenceConcreteToken { token: decoded } =>
-          token_text_from_decoded(target: target, lex: lex, decoded: decoded)
+          v2.std.compilers.target_model.token_text_from_decoded(target: target, lex: lex, decoded: decoded)
         TokenSequenceNestedBlock { unit: unit, tokens: inner } =>
           serialize_relation_row_nested_bounded(remaining - 1, target, lex, unit, inner)
         TokenSequenceNonterminal =>
@@ -1521,24 +1315,24 @@ fn token_item_to_source_bounded(
 }
 fn target_serialize_source_from_model_bounded(
   remaining: Int,
-  target: TargetModel,
-  emitted: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
-  } else if target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
-    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: no_inferred_facts(), declarations: empty_symbol_index())
+  } else if v2.std.compilers.target_model.target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
+    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: v2.compiler.inferred_tree.no_inferred_facts(), declarations: v2.std.symbol_index.empty_symbol_index())
   } else if is_dag_import_carrier(emitted: emitted) {
-    bind_outcome(
-      o: module_import_projection_from_target(target: target),
+    v2.std.diagnostic.bind_outcome(
+      o: v2.std.compilers.target_model.module_import_projection_from_target(target: target),
       f: fn(projection) {
-        bind_outcome(
-          o: import_value_from_carrier(carrier: emitted),
+        v2.std.diagnostic.bind_outcome(
+          o: v2.std.compilers.target_model.import_value_from_carrier(carrier: emitted),
           f: fn(import_value) {
-            bind_outcome(
-              o: target_import_to_concrete_tokens(
+            v2.std.diagnostic.bind_outcome(
+              o: v2.std.compilers.target_model.target_import_to_concrete_tokens(
                 import_value: import_value,
                 projection: projection
               ),
@@ -1554,10 +1348,10 @@ fn target_serialize_source_from_model_bounded(
       }
     )
   } else {
-    match target_type_expr_emitted_kind(node: emitted) {
-      TypeExprKindAuthority { value: _ } =>
-        bind_outcome(
-          o: type_expression_projection_from_target(target: target),
+    match v2.std.compilers.target_model.target_type_expr_emitted_kind(node: emitted) {
+      v2.std.compilers.target_model.TypeExprKindAuthority { value: _ } =>
+        v2.std.diagnostic.bind_outcome(
+          o: v2.std.compilers.target_model.type_expression_projection_from_target(target: target),
           f: fn(projection) {
             serialize_type_expr_emitted_bounded(
               remaining: remaining - 1,
@@ -1567,26 +1361,26 @@ fn target_serialize_source_from_model_bounded(
             )
           }
         )
-      TypeExprKindNotEmitted =>
+      v2.std.compilers.target_model.TypeExprKindNotEmitted =>
         target_serialize_relation_row_from_model_bounded(remaining - 1, target, emitted)
       TypeExprKindAuthorityInvalid =>
-        outcome_rejected(
+        v2.std.diagnostic.outcome_rejected(
           translate_type_expr_kind_authority_invalid_diagnostic(node: emitted)
         )
     }
   }
 }
 fn target_serialize_source_from_model(
-  target: TargetModel,
-  emitted: Node
-) -> Outcome<Medium<String>> {
-  bind_outcome(
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: translate_serialize_measure(target: target, emitted: emitted),
     f: fn(measure) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: target_serialize_source_from_model_bounded(measure, target, emitted),
         f: fn(text) {
-          target_source_medium(text: render_target_text(t: text), target: target)
+          v2.compiler.target_carriers.target_source_medium(text: v2.std.compilers.target_model.render_target_text(t: text), target: target)
         }
       )
     }
@@ -1594,27 +1388,27 @@ fn target_serialize_source_from_model(
 }
 
 fn target_serialize_source_from_selected_row(
-  target: TargetModel,
-  emitted: Node,
-  row: Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node,
+  row: v2.std.node.Node,
   rules_budget: Int
-) -> Outcome<Medium<String>> {
-  let measure = node_subtree_count(n: emitted) + rules_budget + 1
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  let measure = v2.std.node.node_subtree_count(n: emitted) + rules_budget + 1
   if measure - 1 <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
   } else {
-    bind_outcome(
+    v2.std.diagnostic.bind_outcome(
       o: grammar_relation_row_tokens_root(row: row),
       f: fn(tokens_root) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: grammar_tokens_node_targets(tokens_node: tokens_root),
           f: fn(tokens) {
-            bind_outcome(
-              o: serialize_relation_row_tokens_bounded(remaining: measure - 1, target: target, lex: lex_literal_index(rules: target.lex), tokens: tokens),
+            v2.std.diagnostic.bind_outcome(
+              o: serialize_relation_row_tokens_bounded(remaining: measure - 1, target: target, lex: v2.std.compilers.target_model.lex_literal_index(rules: target.lex), tokens: tokens),
               f: fn(text) {
-                target_source_medium(text: render_target_text(t: text), target: target)
+                v2.compiler.target_carriers.target_source_medium(text: v2.std.compilers.target_model.render_target_text(t: text), target: target)
               }
             )
           }
@@ -1623,9 +1417,9 @@ fn target_serialize_source_from_selected_row(
     )
   }
 }
-fn target_bundle_child(target: TargetModel, edge_name: Symbol) -> Outcome<Node> {
+fn target_bundle_child(target: v2.std.compilers.target_model.TargetModel, edge_name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match target.bundle.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         target.bundle.children,
         init: BundleChildMissing,
@@ -1634,34 +1428,34 @@ fn target_bundle_child(target: TargetModel, edge_name: Symbol) -> Outcome<Node> 
         }
       ) {
         BundleChildFound { value: child } =>
-          Accepted { value: child, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: child, diagnostics: v2.std.diagnostic.None }
         BundleChildMissing =>
-          outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+          v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
         BundleChildDuplicate =>
-          outcome_rejected(
+          v2.std.diagnostic.outcome_rejected(
             translate_target_bundle_duplicate_edge_diagnostic(
               target: target,
               edge_name: edge_name
             )
           )
         BundleChildInvalidEdge =>
-          outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+          v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
       }
-    TypeNode { connective: Atom { identity: _ } } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    TypeNode { connective: Disj } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    TypeNode { connective: Arrow } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    TypeNode { connective: Instantiation } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    ComputationNode { behavior: _ } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
   }
 }
-fn target_bundle_optional_child(target: TargetModel, edge_name: Symbol) -> Outcome<Node?> {
+fn target_bundle_optional_child(target: v2.std.compilers.target_model.TargetModel, edge_name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node?> {
   match target.bundle.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         target.bundle.children,
         init: BundleChildMissing,
@@ -1670,70 +1464,70 @@ fn target_bundle_optional_child(target: TargetModel, edge_name: Symbol) -> Outco
         }
       ) {
         BundleChildFound { value: child } =>
-          Accepted { value: Present { value: child }, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: std.optional.Present { value: child }, diagnostics: v2.std.diagnostic.None }
         BundleChildMissing =>
-          Accepted { value: Absent, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: v2.std.diagnostic.None }
         BundleChildDuplicate =>
-          outcome_rejected(
+          v2.std.diagnostic.outcome_rejected(
             translate_target_bundle_duplicate_edge_diagnostic(
               target: target,
               edge_name: edge_name
             )
           )
         BundleChildInvalidEdge =>
-          outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+          v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
       }
-    TypeNode { connective: Atom { identity: _ } } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    TypeNode { connective: Disj } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    TypeNode { connective: Arrow } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    TypeNode { connective: Instantiation } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
-    ComputationNode { behavior: _ } =>
-      outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(translate_target_bundle_malformed_diagnostic(target: target))
   }
 }
-fn translate_type_expression_shape_missing_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_type_expression_shape_missing_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_type_expression_shape_missing,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn translate_type_expr_kind_authority_invalid_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn translate_type_expr_kind_authority_invalid_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^translate_type_expr_kind_authority_invalid,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 type TypeExprHeadTail {
-  head: Node
-  tail: List<Node>
+  head: v2.std.node.Node
+  tail: std.types.List<v2.std.node.Node>
 }
 type TypeExprArrowSplit {
-  inputs: List<Node>
-  output: Node
+  inputs: std.types.List<v2.std.node.Node>
+  output: v2.std.node.Node
 }
 fn type_expr_arrow_split_from_types(
-  types: List<Node>,
-  node: Node
-) -> Outcome<TypeExprArrowSplit> {
-  bind_outcome(
+  types: std.types.List<v2.std.node.Node>,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<TypeExprArrowSplit> {
+  v2.std.diagnostic.bind_outcome(
     o: list_head_and_tail(xs: types, node: node),
     f: fn(split) {
-      if is_empty(xs: split.tail) {
-        outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+      if std.algebra.is_empty(xs: split.tail) {
+        v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
       } else {
-        outcome_accepted(
-          fold_list(
+        v2.std.diagnostic.outcome_accepted(
+          std.algebra.fold_list(
             xs: split.tail,
-            empty: TypeExprArrowSplit { inputs: Empty, output: split.head },
+            empty: TypeExprArrowSplit { inputs: std.algebra.Empty, output: split.head },
             cons: fn(acc, t) {
               TypeExprArrowSplit {
-                inputs: list_snoc_item(xs: acc.inputs, item: acc.output),
+                inputs: std.algebra.list_snoc_item(xs: acc.inputs, item: acc.output),
                 output: t
               }
             }
@@ -1743,98 +1537,98 @@ fn type_expr_arrow_split_from_types(
     }
   )
 }
-fn list_head_and_tail(xs: List<Node>, node: Node) -> Outcome<TypeExprHeadTail> {
-  match list_at_optional(xs: xs, index: 0) {
-    Absent =>
-      outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
-    Present { value: head } =>
-      match list_tail(xs: xs) {
-        Absent =>
-          outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
-        Present { value: t } =>
-          Accepted { value: TypeExprHeadTail { head: head, tail: t }, diagnostics: None }
+fn list_head_and_tail(xs: std.types.List<v2.std.node.Node>, node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TypeExprHeadTail> {
+  match std.algebra.list_at_optional(xs: xs, index: 0) {
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+    std.optional.Present { value: head } =>
+      match std.algebra.list_tail(xs: xs) {
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+        std.optional.Present { value: t } =>
+          v2.std.diagnostic.Accepted { value: TypeExprHeadTail { head: head, tail: t }, diagnostics: v2.std.diagnostic.None }
       }
   }
 }
 
 fn type_expr_atom_binding_from_positional(
-  targets: List<Node>,
-  node: Node
-) -> Outcome<Symbol> {
-  bind_outcome(
+  targets: std.types.List<v2.std.node.Node>,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  v2.std.diagnostic.bind_outcome(
     o: list_head_and_tail(xs: targets, node: node),
     f: fn(split) {
-      if is_empty(xs: split.tail) {
-        match node_atom_identity_optional(node: split.head) {
-          Present { value: id } =>
-            Accepted { value: id, diagnostics: None }
-          Absent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+      if std.algebra.is_empty(xs: split.tail) {
+        match v2.std.grammar.node_atom_identity_optional(node: split.head) {
+          std.optional.Present { value: id } =>
+            v2.std.diagnostic.Accepted { value: id, diagnostics: v2.std.diagnostic.None }
+          std.optional.Absent => v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
         }
       } else {
-        outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+        v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
       }
     }
   )
 }
-fn type_expr_atom_binding(node: Node) -> Outcome<Symbol> {
+fn type_expr_atom_binding(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
   type_expr_atom_binding_from_positional(
-    targets: positional_child_target_nodes(node: node),
+    targets: v2.std.node.positional_child_target_nodes(node: node),
     node: node
   )
 }
 
-fn type_expr_spelling_for_atom(target: TargetModel, node: Node) -> Outcome<TargetText> {
-  bind_outcome(
+fn type_expr_spelling_for_atom(target: v2.std.compilers.target_model.TargetModel, node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
     o: type_expr_atom_binding(node: node),
     f: fn(binding) {
-      bind_outcome(
-        o: target_binding_spelling_lookup(target: target, binding: binding),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_binding_spelling_lookup(target: target, binding: binding),
         f: fn(spelling) {
-          outcome_accepted(text_atom(lexeme: spelling))
+          v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.text_atom(lexeme: spelling))
         }
       )
     }
   )
 }
 
-fn serialize_type_expr_record_field_label(target: TargetModel, edge: Edge) -> Outcome<TargetText> {
+fn serialize_type_expr_record_field_label(target: v2.std.compilers.target_model.TargetModel, edge: v2.std.node.Edge) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   match edge.label {
-    Authored { name: label } =>
-      bind_outcome(
-        o: target_binding_spelling_lookup(target: target, binding: label),
+    v2.std.node.Authored { name: label } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_binding_spelling_lookup(target: target, binding: label),
         f: fn(spelling) {
-          outcome_accepted(text_atom(lexeme: spelling))
+          v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.text_atom(lexeme: spelling))
         }
       )
-    StructuralLabel { label: _ } =>
-      outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: edge.target))
-    Positional =>
-      outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: edge.target))
+    v2.std.node.StructuralLabel { label: _ } =>
+      v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: edge.target))
+    v2.std.node.Positional =>
+      v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: edge.target))
   }
 }
 
-fn serialize_type_expr_emitted_positional_head_tail(node: Node) -> Outcome<TypeExprHeadTail> {
+fn serialize_type_expr_emitted_positional_head_tail(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TypeExprHeadTail> {
   list_head_and_tail(
-    xs: positional_child_target_nodes(node: node),
+    xs: v2.std.node.positional_child_target_nodes(node: node),
     node: node
   )
 }
 fn serialize_type_expr_generic_apply_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetGenericApply,
-  node: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetGenericApply,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: node)
     )
   } else {
-    bind_outcome(
+    v2.std.diagnostic.bind_outcome(
       o: serialize_type_expr_emitted_positional_head_tail(node: node),
       f: fn(split) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: serialize_type_expr_emitted_bounded(
             remaining: remaining - 1,
             target: target,
@@ -1842,10 +1636,10 @@ fn serialize_type_expr_generic_apply_bounded(
             emitted: split.head
           ),
           f: fn(head_source) {
-            bind_outcome(
-              o: lex_rules_literal(target: target, token_class: form.open),
+            v2.std.diagnostic.bind_outcome(
+              o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.open),
               f: fn(open_source) {
-                bind_outcome(
+                v2.std.diagnostic.bind_outcome(
                   o: serialize_type_expr_args_bounded(
                     remaining: remaining - 1,
                     target: target,
@@ -1855,18 +1649,18 @@ fn serialize_type_expr_generic_apply_bounded(
                     anchor: node
                   ),
                   f: fn(args_source) {
-                    bind_outcome(
-                      o: lex_rules_literal(target: target, token_class: form.close),
+                    v2.std.diagnostic.bind_outcome(
+                      o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.close),
                       f: fn(close_source) {
-                        Accepted {
-                          value: target_text_seq(
-                            acc: target_text_seq(
-                              acc: target_text_seq(acc: head_source, next: text_atom(lexeme: open_source)),
+                        v2.std.diagnostic.Accepted {
+                          value: v2.std.compilers.target_model.target_text_seq(
+                            acc: v2.std.compilers.target_model.target_text_seq(
+                              acc: v2.std.compilers.target_model.target_text_seq(acc: head_source, next: v2.std.compilers.target_model.text_atom(lexeme: open_source)),
                               next: args_source
                             ),
-                            next: text_atom(lexeme: close_source)
+                            next: v2.std.compilers.target_model.text_atom(lexeme: close_source)
                           ),
-                          diagnostics: None
+                          diagnostics: v2.std.diagnostic.None
                         }
                       }
                     )
@@ -1882,25 +1676,25 @@ fn serialize_type_expr_generic_apply_bounded(
 }
 fn serialize_type_expr_args_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetGenericApply,
-  args: List<Node>,
-  anchor: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetGenericApply,
+  args: std.types.List<v2.std.node.Node>,
+  anchor: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: anchor)
     )
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: args,
-      empty: Accepted { value: target_text_empty, diagnostics: None },
+      empty: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
       cons: fn(acc, arg) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: acc,
           f: fn(source) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: serialize_type_expr_emitted_bounded(
                 remaining: remaining - 1,
                 target: target,
@@ -1908,15 +1702,15 @@ fn serialize_type_expr_args_bounded(
                 emitted: arg
               ),
               f: fn(arg_source) {
-                if target_text_is_empty(t: source) {
-                  outcome_accepted(arg_source)
+                if v2.std.compilers.target_model.target_text_is_empty(t: source) {
+                  v2.std.diagnostic.outcome_accepted(arg_source)
                 } else {
-                  bind_outcome(
-                    o: lex_rules_literal(target: target, token_class: form.separator),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.separator),
                     f: fn(sep_source) {
-                      outcome_accepted(
-                        target_text_seq(
-                          acc: target_text_seq(acc: source, next: text_atom(lexeme: sep_source)),
+                      v2.std.diagnostic.outcome_accepted(
+                        v2.std.compilers.target_model.target_text_seq(
+                          acc: v2.std.compilers.target_model.target_text_seq(acc: source, next: v2.std.compilers.target_model.text_atom(lexeme: sep_source)),
                           next: arg_source
                         )
                       )
@@ -1933,25 +1727,25 @@ fn serialize_type_expr_args_bounded(
 }
 fn serialize_type_expr_separated_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  separator: Symbol,
-  items: List<Node>,
-  anchor: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  separator: v2.std.node.Symbol,
+  items: std.types.List<v2.std.node.Node>,
+  anchor: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: anchor)
     )
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: items,
-      empty: Accepted { value: target_text_empty, diagnostics: None },
+      empty: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
       cons: fn(acc, item) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: acc,
           f: fn(source) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: serialize_type_expr_emitted_bounded(
                 remaining: remaining - 1,
                 target: target,
@@ -1959,15 +1753,15 @@ fn serialize_type_expr_separated_bounded(
                 emitted: item
               ),
               f: fn(item_source) {
-                if target_text_is_empty(t: source) {
-                  outcome_accepted(item_source)
+                if v2.std.compilers.target_model.target_text_is_empty(t: source) {
+                  v2.std.diagnostic.outcome_accepted(item_source)
                 } else {
-                  bind_outcome(
-                    o: lex_rules_literal(target: target, token_class: separator),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: separator),
                     f: fn(sep_source) {
-                      outcome_accepted(
-                        target_text_seq(
-                          acc: target_text_seq(acc: source, next: text_atom(lexeme: sep_source)),
+                      v2.std.diagnostic.outcome_accepted(
+                        v2.std.compilers.target_model.target_text_seq(
+                          acc: v2.std.compilers.target_model.target_text_seq(acc: source, next: v2.std.compilers.target_model.text_atom(lexeme: sep_source)),
                           next: item_source
                         )
                       )
@@ -1985,32 +1779,32 @@ fn serialize_type_expr_separated_bounded(
 
 fn serialize_type_expr_record_fields_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  separator: Symbol,
-  field_label_separator: Symbol,
-  fields: List<Edge>,
-  anchor: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  separator: v2.std.node.Symbol,
+  field_label_separator: v2.std.node.Symbol,
+  fields: std.types.List<v2.std.node.Edge>,
+  anchor: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: anchor)
     )
   } else {
     fold(
       fields,
-      init: Accepted { value: target_text_empty, diagnostics: None },
+      init: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
       f: fn(acc, field) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: acc,
           f: fn(source) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: serialize_type_expr_record_field_label(target: target, edge: field),
               f: fn(label_source) {
-                bind_outcome(
-                  o: lex_rules_literal(target: target, token_class: field_label_separator),
+                v2.std.diagnostic.bind_outcome(
+                  o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: field_label_separator),
                   f: fn(label_sep_source) {
-                    bind_outcome(
+                    v2.std.diagnostic.bind_outcome(
                       o: serialize_type_expr_emitted_bounded(
                         remaining: remaining - 1,
                         target: target,
@@ -2018,19 +1812,19 @@ fn serialize_type_expr_record_fields_bounded(
                         emitted: field.target
                       ),
                       f: fn(field_type_source) {
-                        let field_source = target_text_seq(
-                          acc: target_text_seq(acc: label_source, next: text_atom(lexeme: label_sep_source)),
+                        let field_source = v2.std.compilers.target_model.target_text_seq(
+                          acc: v2.std.compilers.target_model.target_text_seq(acc: label_source, next: v2.std.compilers.target_model.text_atom(lexeme: label_sep_source)),
                           next: field_type_source
                         )
-                        if target_text_is_empty(t: source) {
-                          outcome_accepted(field_source)
+                        if v2.std.compilers.target_model.target_text_is_empty(t: source) {
+                          v2.std.diagnostic.outcome_accepted(field_source)
                         } else {
-                          bind_outcome(
-                            o: lex_rules_literal(target: target, token_class: separator),
+                          v2.std.diagnostic.bind_outcome(
+                            o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: separator),
                             f: fn(sep_source) {
-                              outcome_accepted(
-                                target_text_seq(
-                                  acc: target_text_seq(acc: source, next: text_atom(lexeme: sep_source)),
+                              v2.std.diagnostic.outcome_accepted(
+                                v2.std.compilers.target_model.target_text_seq(
+                                  acc: v2.std.compilers.target_model.target_text_seq(acc: source, next: v2.std.compilers.target_model.text_atom(lexeme: sep_source)),
                                   next: field_source
                                 )
                               )
@@ -2052,20 +1846,20 @@ fn serialize_type_expr_record_fields_bounded(
 
 fn serialize_type_expr_record_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetGenericApply,
-  node: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetGenericApply,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   match form.field_label_separator {
-    Present { value: field_label_separator } =>
-      bind_outcome(
-        o: target_type_expr_emitted_labeled_slot_edges(node: node),
+    std.optional.Present { value: field_label_separator } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_type_expr_emitted_labeled_slot_edges(node: node),
         f: fn(fields) {
-          bind_outcome(
-            o: lex_rules_literal(target: target, token_class: form.open),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.open),
             f: fn(open_source) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: serialize_type_expr_record_fields_bounded(
                   remaining: remaining - 1,
                   target: target,
@@ -2076,15 +1870,15 @@ fn serialize_type_expr_record_bounded(
                   anchor: node
                 ),
                 f: fn(fields_source) {
-                  bind_outcome(
-                    o: lex_rules_literal(target: target, token_class: form.close),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.close),
                     f: fn(close_source) {
-                      Accepted {
-                        value: target_text_seq(
-                          acc: target_text_seq(acc: text_atom(lexeme: open_source), next: fields_source),
-                          next: text_atom(lexeme: close_source)
+                      v2.std.diagnostic.Accepted {
+                        value: v2.std.compilers.target_model.target_text_seq(
+                          acc: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: open_source), next: fields_source),
+                          next: v2.std.compilers.target_model.text_atom(lexeme: close_source)
                         ),
-                        diagnostics: None
+                        diagnostics: v2.std.diagnostic.None
                       }
                     }
                   )
@@ -2094,18 +1888,18 @@ fn serialize_type_expr_record_bounded(
           )
         }
       )
-    Absent => outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(translate_type_expression_shape_missing_diagnostic(node: node))
   }
 }
 fn serialize_type_expr_sum_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetSumTypeShape,
-  node: Node
-) -> Outcome<TargetText> {
-  bind_outcome(
-    o: target_type_expr_emitted_labeled_slot_nodes(node: node),
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetSumTypeShape,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_type_expr_emitted_labeled_slot_nodes(node: node),
     f: fn(variants) {
       serialize_type_expr_separated_bounded(
         remaining: remaining - 1,
@@ -2120,35 +1914,35 @@ fn serialize_type_expr_sum_bounded(
 }
 fn serialize_type_expr_arrow_param_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetFunctionTypeShape,
-  slot: TargetTypeExprArrowParamSlot
-) -> Outcome<TargetText> {
-  bind_outcome(
-    o: serialize_type_expr_arrow_param_spelling(
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetFunctionTypeShape,
+  slot: v2.std.compilers.target_model.TargetTypeExprArrowParamSlot
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.serialize_type_expr_arrow_param_spelling(
       target: target,
       label: slot.label
     ),
     f: fn(name_source) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: serialize_type_expr_boundary_bounded(
           remaining: remaining - 1,
           target: target,
           projection: projection,
-          boundary_site: FunctionBoundaryParam,
+          boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam,
           emitted: slot.type_expr
         ),
         f: fn(type_source) {
-          bind_outcome(
-            o: lex_rules_literal(target: target, token_class: form.param_type_separator),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.param_type_separator),
             f: fn(separator_source) {
-              Accepted {
-                value: target_text_seq(
-                  acc: target_text_seq(acc: text_atom(lexeme: name_source), next: text_atom(lexeme: separator_source)),
+              v2.std.diagnostic.Accepted {
+                value: v2.std.compilers.target_model.target_text_seq(
+                  acc: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: name_source), next: v2.std.compilers.target_model.text_atom(lexeme: separator_source)),
                   next: type_source
                 ),
-                diagnostics: None
+                diagnostics: v2.std.diagnostic.None
               }
             }
           )
@@ -2160,25 +1954,25 @@ fn serialize_type_expr_arrow_param_bounded(
 
 fn serialize_type_expr_arrow_params_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetFunctionTypeShape,
-  params: List<TargetTypeExprArrowParamSlot>,
-  anchor: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetFunctionTypeShape,
+  params: std.types.List<v2.std.compilers.target_model.TargetTypeExprArrowParamSlot>,
+  anchor: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: anchor)
     )
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: params,
-      empty: Accepted { value: target_text_empty, diagnostics: None },
+      empty: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
       cons: fn(acc, slot) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: acc,
           f: fn(source) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: serialize_type_expr_arrow_param_bounded(
                 remaining: remaining - 1,
                 target: target,
@@ -2187,15 +1981,15 @@ fn serialize_type_expr_arrow_params_bounded(
                 slot: slot
               ),
               f: fn(param_source) {
-                if target_text_is_empty(t: source) {
-                  outcome_accepted(param_source)
+                if v2.std.compilers.target_model.target_text_is_empty(t: source) {
+                  v2.std.diagnostic.outcome_accepted(param_source)
                 } else {
-                  bind_outcome(
-                    o: lex_rules_literal(target: target, token_class: form.param_list_separator),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.param_list_separator),
                     f: fn(separator_source) {
-                      outcome_accepted(
-                        target_text_seq(
-                          acc: target_text_seq(acc: source, next: text_atom(lexeme: separator_source)),
+                      v2.std.diagnostic.outcome_accepted(
+                        v2.std.compilers.target_model.target_text_seq(
+                          acc: v2.std.compilers.target_model.target_text_seq(acc: source, next: v2.std.compilers.target_model.text_atom(lexeme: separator_source)),
                           next: param_source
                         )
                       )
@@ -2213,21 +2007,21 @@ fn serialize_type_expr_arrow_params_bounded(
 
 fn serialize_type_expr_arrow_named_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetFunctionTypeShape,
-  node: Node
-) -> Outcome<TargetText> {
-  bind_outcome(
-    o: target_type_expr_arrow_labeled_param_slots(node: node),
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetFunctionTypeShape,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_type_expr_arrow_labeled_param_slots(node: node),
     f: fn(params) {
-      bind_outcome(
-        o: target_type_expr_arrow_labeled_codomain(node: node),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_type_expr_arrow_labeled_codomain(node: node),
         f: fn(codomain) {
-          bind_outcome(
-            o: lex_rules_literal(target: target, token_class: form.open),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.open),
             f: fn(open_source) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: serialize_type_expr_arrow_params_bounded(
                   remaining: remaining - 1,
                   target: target,
@@ -2237,33 +2031,33 @@ fn serialize_type_expr_arrow_named_bounded(
                   anchor: node
                 ),
                 f: fn(params_source) {
-                  bind_outcome(
-                    o: lex_rules_literal(target: target, token_class: form.close),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.close),
                     f: fn(close_source) {
-                      bind_outcome(
-                        o: lex_rules_literal(target: target, token_class: form.arrow),
+                      v2.std.diagnostic.bind_outcome(
+                        o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.arrow),
                         f: fn(arrow_source) {
-                          bind_outcome(
+                          v2.std.diagnostic.bind_outcome(
                             o: serialize_type_expr_boundary_bounded(
                               remaining: remaining - 1,
                               target: target,
                               projection: projection,
-                              boundary_site: FunctionBoundaryReturn,
+                              boundary_site: v2.std.compilers.target_model.FunctionBoundaryReturn,
                               emitted: codomain
                             ),
                             f: fn(codomain_source) {
-                              Accepted {
-                                value: target_text_seq(
-                                  acc: target_text_seq(
-                                    acc: target_text_seq(
-                                      acc: target_text_seq(acc: text_atom(lexeme: open_source), next: params_source),
-                                      next: text_atom(lexeme: close_source)
+                              v2.std.diagnostic.Accepted {
+                                value: v2.std.compilers.target_model.target_text_seq(
+                                  acc: v2.std.compilers.target_model.target_text_seq(
+                                    acc: v2.std.compilers.target_model.target_text_seq(
+                                      acc: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: open_source), next: params_source),
+                                      next: v2.std.compilers.target_model.text_atom(lexeme: close_source)
                                     ),
-                                    next: text_atom(lexeme: arrow_source)
+                                    next: v2.std.compilers.target_model.text_atom(lexeme: arrow_source)
                                   ),
                                   next: codomain_source
                                 ),
-                                diagnostics: None
+                                diagnostics: v2.std.diagnostic.None
                               }
                             }
                           )
@@ -2283,32 +2077,32 @@ fn serialize_type_expr_arrow_named_bounded(
 
 fn serialize_type_expr_arrow_input_wrapped(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetFunctionTypeShape,
-  input_node: Node
-) -> Outcome<TargetText> {
-  bind_outcome(
-    o: lex_rules_literal(target: target, token_class: form.open),
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetFunctionTypeShape,
+  input_node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.open),
     f: fn(open_source) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: serialize_type_expr_boundary_bounded(
           remaining: remaining - 1,
           target: target,
           projection: projection,
-          boundary_site: FunctionBoundaryParam,
+          boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam,
           emitted: input_node
         ),
         f: fn(input_source) {
-          bind_outcome(
-            o: lex_rules_literal(target: target, token_class: form.close),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.close),
             f: fn(close_source) {
-              Accepted {
-                value: target_text_seq(
-                  acc: target_text_seq(acc: text_atom(lexeme: open_source), next: input_source),
-                  next: text_atom(lexeme: close_source)
+              v2.std.diagnostic.Accepted {
+                value: v2.std.compilers.target_model.target_text_seq(
+                  acc: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: open_source), next: input_source),
+                  next: v2.std.compilers.target_model.text_atom(lexeme: close_source)
                 ),
-                diagnostics: None
+                diagnostics: v2.std.diagnostic.None
               }
             }
           )
@@ -2319,25 +2113,25 @@ fn serialize_type_expr_arrow_input_wrapped(
 }
 fn serialize_type_expr_arrow_inputs_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetFunctionTypeShape,
-  inputs: List<Node>,
-  anchor: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetFunctionTypeShape,
+  inputs: std.types.List<v2.std.node.Node>,
+  anchor: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: anchor)
     )
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: inputs,
-      empty: Accepted { value: target_text_empty, diagnostics: None },
+      empty: v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.target_text_empty, diagnostics: v2.std.diagnostic.None },
       cons: fn(acc, input_node) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: acc,
           f: fn(source) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: serialize_type_expr_arrow_input_wrapped(
                 remaining: remaining - 1,
                 target: target,
@@ -2346,15 +2140,15 @@ fn serialize_type_expr_arrow_inputs_bounded(
                 input_node: input_node
               ),
               f: fn(input_source) {
-                if target_text_is_empty(t: source) {
-                  outcome_accepted(input_source)
+                if v2.std.compilers.target_model.target_text_is_empty(t: source) {
+                  v2.std.diagnostic.outcome_accepted(input_source)
                 } else {
-                  bind_outcome(
-                    o: lex_rules_literal(target: target, token_class: form.arrow),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.arrow),
                     f: fn(arrow_source) {
-                      outcome_accepted(
-                        target_text_seq(
-                          acc: target_text_seq(acc: source, next: text_atom(lexeme: arrow_source)),
+                      v2.std.diagnostic.outcome_accepted(
+                        v2.std.compilers.target_model.target_text_seq(
+                          acc: v2.std.compilers.target_model.target_text_seq(acc: source, next: v2.std.compilers.target_model.text_atom(lexeme: arrow_source)),
                           next: input_source
                         )
                       )
@@ -2371,14 +2165,14 @@ fn serialize_type_expr_arrow_inputs_bounded(
 }
 fn serialize_type_expr_arrow_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  form: TargetFunctionTypeShape,
-  node: Node
-) -> Outcome<TargetText> {
-  match target_type_expr_arrow_wire_shape(node: node) {
-    Accepted { value: TargetTypeExprArrowLabeledWire, diagnostics: d } =>
-      bind_outcome_accepted(
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  form: v2.std.compilers.target_model.TargetFunctionTypeShape,
+  node: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  match v2.std.compilers.target_model.target_type_expr_arrow_wire_shape(node: node) {
+    v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.TargetTypeExprArrowLabeledWire, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome_accepted(
         od: d,
         inner: serialize_type_expr_arrow_named_bounded(
           remaining: remaining,
@@ -2388,16 +2182,16 @@ fn serialize_type_expr_arrow_bounded(
           node: node
         )
       )
-    Accepted { value: TargetTypeExprArrowPositionalWire, diagnostics: d } =>
-      bind_outcome_accepted(
+    v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.TargetTypeExprArrowPositionalWire, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome_accepted(
         od: d,
-        inner: bind_outcome(
+        inner: v2.std.diagnostic.bind_outcome(
           o: type_expr_arrow_split_from_types(
-            types: positional_child_target_nodes(node: node),
+            types: v2.std.node.positional_child_target_nodes(node: node),
             node: node
           ),
           f: fn(split) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: serialize_type_expr_arrow_inputs_bounded(
                 remaining: remaining - 1,
                 target: target,
@@ -2407,24 +2201,24 @@ fn serialize_type_expr_arrow_bounded(
                 anchor: node
               ),
               f: fn(inputs_source) {
-                bind_outcome(
-                  o: lex_rules_literal(target: target, token_class: form.arrow),
+                v2.std.diagnostic.bind_outcome(
+                  o: v2.std.compilers.target_model.lex_rules_literal(target: target, token_class: form.arrow),
                   f: fn(arrow_source) {
-                    bind_outcome(
+                    v2.std.diagnostic.bind_outcome(
                       o: serialize_type_expr_boundary_bounded(
                         remaining: remaining - 1,
                         target: target,
                         projection: projection,
-                        boundary_site: FunctionBoundaryReturn,
+                        boundary_site: v2.std.compilers.target_model.FunctionBoundaryReturn,
                         emitted: split.output
                       ),
                       f: fn(output_source) {
-                        Accepted {
-                          value: target_text_seq(
-                            acc: target_text_seq(acc: inputs_source, next: text_atom(lexeme: arrow_source)),
+                        v2.std.diagnostic.Accepted {
+                          value: v2.std.compilers.target_model.target_text_seq(
+                            acc: v2.std.compilers.target_model.target_text_seq(acc: inputs_source, next: v2.std.compilers.target_model.text_atom(lexeme: arrow_source)),
                             next: output_source
                           ),
-                          diagnostics: None
+                          diagnostics: v2.std.diagnostic.None
                         }
                       }
                     )
@@ -2435,19 +2229,19 @@ fn serialize_type_expr_arrow_bounded(
           }
         )
       )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 fn serialize_type_expr_emitted_wire_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  wire: TargetTypeExpression
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  wire: v2.std.compilers.target_model.TargetTypeExpression
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   match wire.kind {
-    TargetTypeExprAtom =>
+    v2.std.compilers.target_model.TargetTypeExprAtom =>
       type_expr_spelling_for_atom(target: target, node: wire.node)
-    TargetTypeExprInstantiation =>
+    v2.std.compilers.target_model.TargetTypeExprInstantiation =>
       serialize_type_expr_generic_apply_bounded(
         remaining: remaining - 1,
         target: target,
@@ -2455,7 +2249,7 @@ fn serialize_type_expr_emitted_wire_bounded(
         form: projection.instantiation_form,
         node: wire.node
       )
-    TargetTypeExprOptionalInstantiation =>
+    v2.std.compilers.target_model.TargetTypeExprOptionalInstantiation =>
       serialize_type_expr_generic_apply_bounded(
         remaining: remaining - 1,
         target: target,
@@ -2463,7 +2257,7 @@ fn serialize_type_expr_emitted_wire_bounded(
         form: projection.optional_instantiation_form,
         node: wire.node
       )
-    TargetTypeExprRecord =>
+    v2.std.compilers.target_model.TargetTypeExprRecord =>
       serialize_type_expr_record_bounded(
         remaining: remaining - 1,
         target: target,
@@ -2471,7 +2265,7 @@ fn serialize_type_expr_emitted_wire_bounded(
         form: projection.conj_form,
         node: wire.node
       )
-    TargetTypeExprSum =>
+    v2.std.compilers.target_model.TargetTypeExprSum =>
       serialize_type_expr_sum_bounded(
         remaining: remaining - 1,
         target: target,
@@ -2479,7 +2273,7 @@ fn serialize_type_expr_emitted_wire_bounded(
         form: projection.disj_form,
         node: wire.node
       )
-    TargetTypeExprArrow =>
+    v2.std.compilers.target_model.TargetTypeExprArrow =>
       serialize_type_expr_arrow_bounded(
         remaining: remaining - 1,
         target: target,
@@ -2491,17 +2285,17 @@ fn serialize_type_expr_emitted_wire_bounded(
 }
 fn serialize_type_expr_emitted_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  emitted: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
   } else {
-    bind_outcome(
-      o: target_type_expr_emitted_wire_decode(node: emitted, projection: projection),
+    v2.std.diagnostic.bind_outcome(
+      o: v2.std.compilers.target_model.target_type_expr_emitted_wire_decode(node: emitted, projection: projection),
       f: fn(wire) {
         serialize_type_expr_emitted_wire_bounded(
           remaining: remaining,
@@ -2514,33 +2308,33 @@ fn serialize_type_expr_emitted_bounded(
   }
 }
 fn translate_reference_layer_tokens_from_target(
-  target: TargetModel
-) -> Outcome<TargetReferenceLayerTokens> {
-  bind_outcome(
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetReferenceLayerTokens> {
+  v2.std.diagnostic.bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_reference_layer_tokens),
-    f: fn(bundle) { target_reference_layer_tokens_from_node(node: bundle) }
+    f: fn(bundle) { v2.std.compilers.target_model.target_reference_layer_tokens_from_node(node: bundle) }
   )
 }
 
 fn translate_apply_wrap_gate_to_type_shell(
-  shell: Node,
-  gate: WrapDecisionGate,
-  target: TargetModel
-) -> Outcome<Node> {
+  shell: v2.std.node.Node,
+  gate: v2.std.compilers.target_model.WrapDecisionGate,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match gate {
-    WrapGateInapplicable => outcome_accepted(shell)
-    WrapGateDecided { decision } =>
+    v2.std.compilers.target_model.WrapGateInapplicable => v2.std.diagnostic.outcome_accepted(shell)
+    v2.std.compilers.target_model.WrapGateDecided { decision } =>
       match decision {
-        WrapByValue => outcome_accepted(shell)
-        WrapByReference { layer } =>
-          bind_outcome(
-            o: type_expression_projection_from_target(target: target),
+        v2.std.compilers.target_model.WrapByValue => v2.std.diagnostic.outcome_accepted(shell)
+        v2.std.compilers.target_model.WrapByReference { layer } =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.type_expression_projection_from_target(target: target),
             f: fn(projection) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: translate_reference_layer_tokens_from_target(target: target),
                 f: fn(tokens) {
-                  outcome_accepted(
-                    target_reference_layer_apply_type_emitted(
+                  v2.std.diagnostic.outcome_accepted(
+                    v2.std.compilers.target_model.target_reference_layer_apply_type_emitted(
                       inner: shell,
                       layer: layer,
                       projection: projection,
@@ -2556,11 +2350,11 @@ fn translate_apply_wrap_gate_to_type_shell(
 }
 
 fn translate_apply_use_site_ownership_to_projected_type(
-  projected: Node,
-  source_carrier: Node,
-  target: TargetModel,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<Node> {
+  projected: v2.std.node.Node,
+  source_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   translate_apply_use_site_ownership_to_type_shell(
     shell: projected,
     source_carrier: source_carrier,
@@ -2570,79 +2364,79 @@ fn translate_apply_use_site_ownership_to_projected_type(
 }
 
 fn translate_apply_use_site_ownership_to_type_shell(
-  shell: Node,
-  source_carrier: Node,
-  target: TargetModel,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<Node> {
-  match wrap_decision_gate(
+  shell: v2.std.node.Node,
+  source_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.wrap_decision.wrap_decision_gate(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site
   ) {
-    Accepted { value: gate, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: gate, diagnostics: _ } =>
       translate_apply_wrap_gate_to_type_shell(
         shell: shell,
         gate: gate,
         target: target
       )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn translate_outcome_is_signature_realization_miss(
-  diagnostics: NonEmptyDiagnostics
+  diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
 ) -> Bool {
-  diagnostics_fatal_reason(d: diagnostics) == ^target_function_signature_realization_lookup_miss
+  v2.std.diagnostic.diagnostics_fatal_reason(d: diagnostics) == ^target_function_signature_realization_lookup_miss
 }
 
-fn translate_boundary_source_carrier_node(binding: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: binding } },
+fn translate_boundary_source_carrier_node(binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: binding } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
 fn function_boundary_site_to_ownership_use_site(
-  boundary_site: FunctionBoundarySite
-) -> TargetOwnershipUseSite {
+  boundary_site: v2.std.compilers.target_model.FunctionBoundarySite
+) -> v2.std.compilers.target_model.TargetOwnershipUseSite {
   match boundary_site {
-    FunctionBoundaryParam => OwnershipAtFunctionParameter
-    FunctionBoundaryReturn => OwnershipAtFunctionReturn
+    v2.std.compilers.target_model.FunctionBoundaryParam => v2.std.compilers.target_model.OwnershipAtFunctionParameter
+    v2.std.compilers.target_model.FunctionBoundaryReturn => v2.std.compilers.target_model.OwnershipAtFunctionReturn
   }
 }
 
 fn translate_target_function_signature_realization_for_boundary(
-  target: TargetModel,
-  emitted: Node,
-  boundary_site: FunctionBoundarySite
-) -> Outcome<Optional<TargetFunctionSignatureRealization>> {
+  target: v2.std.compilers.target_model.TargetModel,
+  emitted: v2.std.node.Node,
+  boundary_site: v2.std.compilers.target_model.FunctionBoundarySite
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.compilers.target_model.TargetFunctionSignatureRealization>> {
   match target_bundle_optional_child(
     target: target,
     edge_name: ^target_model_edge_signature_realizations
   ) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: optional_catalog, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: optional_catalog, diagnostics: _ } =>
       match optional_catalog {
-        Absent => outcome_accepted(optional_absent())
-        Present { value: catalog } =>
-          bind_outcome(
+        std.optional.Absent => v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
+        std.optional.Present { value: catalog } =>
+          v2.std.diagnostic.bind_outcome(
             o: type_expr_atom_binding(node: emitted),
             f: fn(binding) {
-              match target_function_signature_realization_lookup_in_catalog_node(
+              match v2.std.compilers.target_model.target_function_signature_realization_lookup_in_catalog_node(
                 catalog: catalog,
                 source_carrier: translate_boundary_source_carrier_node(binding: binding),
                 boundary_site: boundary_site,
                 host_target_model: target
               ) {
-                Accepted { value: row, diagnostics: _ } =>
-                  outcome_accepted(optional_present(row))
-                Rejected { diagnostics: r } =>
+                v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
+                  v2.std.diagnostic.outcome_accepted(std.optional.optional_present(row))
+                v2.std.diagnostic.Rejected { diagnostics: r } =>
                   if translate_outcome_is_signature_realization_miss(diagnostics: r) {
-                    outcome_accepted(optional_absent())
+                    v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
                   } else {
-                    Rejected { diagnostics: r }
+                    v2.std.diagnostic.Rejected { diagnostics: r }
                   }
               }
             }
@@ -2653,31 +2447,31 @@ fn translate_target_function_signature_realization_for_boundary(
 
 fn serialize_type_expr_boundary_atom_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  boundary_site: FunctionBoundarySite,
-  emitted: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  boundary_site: v2.std.compilers.target_model.FunctionBoundarySite,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   match translate_target_function_signature_realization_for_boundary(
     target: target,
     emitted: emitted,
     boundary_site: boundary_site
   ) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: optional_row, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: optional_row, diagnostics: _ } =>
       match optional_row {
-        Present { value: row } =>
+        std.optional.Present { value: row } =>
           serialize_type_expr_emitted_bounded(
             remaining: remaining - 1,
             target: target,
             projection: projection,
             emitted: row.signature_type_form.node
           )
-        Absent =>
-          bind_outcome(
+        std.optional.Absent =>
+          v2.std.diagnostic.bind_outcome(
             o: type_expr_atom_binding(node: emitted),
             f: fn(binding) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: translate_apply_use_site_ownership_to_projected_type(
                   projected: emitted,
                   source_carrier: translate_boundary_source_carrier_node(binding: binding),
@@ -2703,21 +2497,21 @@ fn serialize_type_expr_boundary_atom_bounded(
 
 fn serialize_type_expr_boundary_bounded(
   remaining: Int,
-  target: TargetModel,
-  projection: TargetTypeExpressionProjection,
-  boundary_site: FunctionBoundarySite,
-  emitted: Node
-) -> Outcome<TargetText> {
+  target: v2.std.compilers.target_model.TargetModel,
+  projection: v2.std.compilers.target_model.TargetTypeExpressionProjection,
+  boundary_site: v2.std.compilers.target_model.FunctionBoundarySite,
+  emitted: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
   if remaining <= 0 {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
   } else {
-    bind_outcome(
-      o: target_type_expr_emitted_wire_decode(node: emitted, projection: projection),
+    v2.std.diagnostic.bind_outcome(
+      o: v2.std.compilers.target_model.target_type_expr_emitted_wire_decode(node: emitted, projection: projection),
       f: fn(wire) {
         match wire.kind {
-          TargetTypeExprAtom =>
+          v2.std.compilers.target_model.TargetTypeExprAtom =>
             serialize_type_expr_boundary_atom_bounded(
               remaining: remaining,
               target: target,
@@ -2725,21 +2519,21 @@ fn serialize_type_expr_boundary_bounded(
               boundary_site: boundary_site,
               emitted: emitted
             )
-          TargetTypeExprInstantiation => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
-          TargetTypeExprOptionalInstantiation => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
-          TargetTypeExprRecord => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
-          TargetTypeExprSum => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
-          TargetTypeExprArrow => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
+          v2.std.compilers.target_model.TargetTypeExprInstantiation => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
+          v2.std.compilers.target_model.TargetTypeExprOptionalInstantiation => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
+          v2.std.compilers.target_model.TargetTypeExprRecord => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
+          v2.std.compilers.target_model.TargetTypeExprSum => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
+          v2.std.compilers.target_model.TargetTypeExprArrow => serialize_type_expr_emitted_wire_bounded(remaining: remaining, target: target, projection: projection, wire: wire)
         }
       }
     )
   }
 }
 
-fn is_dag_import_carrier(emitted: Node) -> Bool {
-  match find_labeled_child(root: emitted, label: dag_surface_edge_label(edge: ^dag_surface_import_decl)) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+fn is_dag_import_carrier(emitted: v2.std.node.Node) -> Bool {
+  match v2.std.node_query.find_labeled_child(root: emitted, label: v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_import_decl)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

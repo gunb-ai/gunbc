@@ -1,51 +1,42 @@
 module test.claim.printer_plate_cycler_witness
-import std.types { Bool, List, Int }
-import product.printing.print_recipe { PrintRecipe }
-import product.placement_supply { PhysicalAsset }
-import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
-import gunbc.fleet.fleet_physical_inventory { ams_01_asset }
-import product.printed_chassis.manufacturing_manifest { owned_printer_inventory }
-import product.printing.print_recipe { plate_job_refusal, a1_mini_pla_prototype_v1, print_recipe_from_wire, recipe_needs_plate_cycler, recipe_process_overrides, a1_mini_petg_functional_v2, a1_mini_petg_functional_v2_platecycler }
-import gunbc.fleet.printer_plate_cycler { PlateCyclerReading, plate_cycler_readings, pair_recipe_with_printer, PlateCyclerPaired, PlateCyclerMismatch, PlateCyclerPairing }
-import extdeps.languages.json.emit { serialize_json, json_object }
 
-fn paired(p: PlateCyclerPairing) -> Bool { match p { PlateCyclerPaired => true PlateCyclerMismatch { cause: _ } => false } }
+fn paired(p: gunbc.fleet.printer_plate_cycler.PlateCyclerPairing) -> Bool { match p { gunbc.fleet.printer_plate_cycler.PlateCyclerPaired => true gunbc.fleet.printer_plate_cycler.PlateCyclerMismatch { cause: _ } => false } }
 
 test fn the_cycler_recipe_is_v2_with_the_cycler_machine_gcode() -> Bool {
-  let c = a1_mini_petg_functional_v2_platecycler
-  let v2 = a1_mini_petg_functional_v2
-  (match print_recipe_from_wire(s: "a1-mini-petg-functional-v2-platecycler") { Present { value: r } => recipe_needs_plate_cycler(r: r) Absent => false }) &&
-  !recipe_needs_plate_cycler(r: v2) &&
+  let c = product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler
+  let v2 = product.printing.print_recipe.a1_mini_petg_functional_v2
+  (match product.printing.print_recipe.print_recipe_from_wire(s: "a1-mini-petg-functional-v2-platecycler") { Present { value: r } => product.printing.print_recipe.recipe_needs_plate_cycler(r: r) Absent => false }) &&
+  !product.printing.print_recipe.recipe_needs_plate_cycler(r: v2) &&
   c.machine == v2.machine && c.filament == v2.filament && c.process == v2.process &&
-  serialize_json(v: json_object(members: recipe_process_overrides(r: c))) == serialize_json(v: json_object(members: recipe_process_overrides(r: v2)))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: product.printing.print_recipe.recipe_process_overrides(r: c))) == extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: product.printing.print_recipe.recipe_process_overrides(r: v2)))
 }
 
 test fn the_live_readings_pair_each_printer_with_its_recipe() -> Bool {
-  let inv = owned_printer_inventory
-  paired(p: pair_recipe_with_printer(readings: plate_cycler_readings, inventory: inv, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01)) &&
-  !paired(p: pair_recipe_with_printer(readings: plate_cycler_readings, inventory: inv, recipe: a1_mini_petg_functional_v2, printer: printer_01)) &&
-  paired(p: pair_recipe_with_printer(readings: plate_cycler_readings, inventory: inv, recipe: a1_mini_petg_functional_v2, printer: printer_02)) &&
-  !paired(p: pair_recipe_with_printer(readings: plate_cycler_readings, inventory: inv, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_02))
+  let inv = product.printed_chassis.manufacturing_manifest.owned_printer_inventory
+  paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: gunbc.fleet.printer_plate_cycler.plate_cycler_readings, inventory: inv, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler, printer: gunbc.fleet.fleet_asset_identity.printer_01)) &&
+  !paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: gunbc.fleet.printer_plate_cycler.plate_cycler_readings, inventory: inv, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2, printer: gunbc.fleet.fleet_asset_identity.printer_01)) &&
+  paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: gunbc.fleet.printer_plate_cycler.plate_cycler_readings, inventory: inv, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2, printer: gunbc.fleet.fleet_asset_identity.printer_02)) &&
+  !paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: gunbc.fleet.printer_plate_cycler.plate_cycler_readings, inventory: inv, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler, printer: gunbc.fleet.fleet_asset_identity.printer_02))
 }
 
 test fn with_no_reading_the_cycler_recipe_refuses() -> Bool {
-  let none_read: List<PlateCyclerReading> = []
-  !paired(p: pair_recipe_with_printer(readings: none_read, inventory: owned_printer_inventory, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01)) &&
-  paired(p: pair_recipe_with_printer(readings: none_read, inventory: owned_printer_inventory, recipe: a1_mini_petg_functional_v2, printer: printer_01))
+  let none_read: std.types.List<gunbc.fleet.printer_plate_cycler.PlateCyclerReading> = []
+  !paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: none_read, inventory: product.printed_chassis.manufacturing_manifest.owned_printer_inventory, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler, printer: gunbc.fleet.fleet_asset_identity.printer_01)) &&
+  paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: none_read, inventory: product.printed_chassis.manufacturing_manifest.owned_printer_inventory, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2, printer: gunbc.fleet.fleet_asset_identity.printer_01))
 }
 
 test fn a_reading_on_a_printer_the_cycler_does_not_fit_refuses() -> Bool {
-  let wrong: List<PhysicalAsset> = [PhysicalAsset { identity: printer_01, catalog: ams_01_asset.catalog, physical_serial: none, procurement: none }]
-  let read = [PlateCyclerReading { printer: printer_01, read_on: "2026-12-13" }]
-  !paired(p: pair_recipe_with_printer(readings: read, inventory: wrong, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01)) &&
-  paired(p: pair_recipe_with_printer(readings: read, inventory: owned_printer_inventory, recipe: a1_mini_petg_functional_v2_platecycler, printer: printer_01))
+  let wrong: std.types.List<product.placement_supply.PhysicalAsset> = [product.placement_supply.PhysicalAsset { identity: gunbc.fleet.fleet_asset_identity.printer_01, catalog: gunbc.fleet.fleet_physical_inventory.ams_01_asset.catalog, physical_serial: none, procurement: none }]
+  let read = [gunbc.fleet.printer_plate_cycler.PlateCyclerReading { printer: gunbc.fleet.fleet_asset_identity.printer_01, read_on: "2026-12-13" }]
+  !paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: read, inventory: wrong, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler, printer: gunbc.fleet.fleet_asset_identity.printer_01)) &&
+  paired(p: gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: read, inventory: product.printed_chassis.manufacturing_manifest.owned_printer_inventory, recipe: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler, printer: gunbc.fleet.fleet_asset_identity.printer_01))
 }
 
-fn admitted(n: Int, r: PrintRecipe) -> Bool { match plate_job_refusal(plate_count: n, recipe: r) { Absent => true Present { value: _ } => false } }
+fn admitted(n: Int, r: product.printing.print_recipe.PrintRecipe) -> Bool { match product.printing.print_recipe.plate_job_refusal(plate_count: n, recipe: r) { Absent => true Present { value: _ } => false } }
 
 test fn several_plates_are_one_job_only_under_the_cycler_recipe_and_its_tray() -> Bool {
-  admitted(n: 1, r: a1_mini_petg_functional_v2) && admitted(n: 1, r: a1_mini_pla_prototype_v1) && admitted(n: 1, r: a1_mini_petg_functional_v2_platecycler) &&
-  admitted(n: 3, r: a1_mini_petg_functional_v2_platecycler) && admitted(n: 10, r: a1_mini_petg_functional_v2_platecycler) &&
-  !admitted(n: 2, r: a1_mini_petg_functional_v2) && !admitted(n: 2, r: a1_mini_pla_prototype_v1) &&
-  !admitted(n: 11, r: a1_mini_petg_functional_v2_platecycler) && !admitted(n: 0, r: a1_mini_petg_functional_v2_platecycler)
+  admitted(n: 1, r: product.printing.print_recipe.a1_mini_petg_functional_v2) && admitted(n: 1, r: product.printing.print_recipe.a1_mini_pla_prototype_v1) && admitted(n: 1, r: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler) &&
+  admitted(n: 3, r: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler) && admitted(n: 10, r: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler) &&
+  !admitted(n: 2, r: product.printing.print_recipe.a1_mini_petg_functional_v2) && !admitted(n: 2, r: product.printing.print_recipe.a1_mini_pla_prototype_v1) &&
+  !admitted(n: 11, r: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler) && !admitted(n: 0, r: product.printing.print_recipe.a1_mini_petg_functional_v2_platecycler)
 }

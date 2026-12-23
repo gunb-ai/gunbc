@@ -1,30 +1,24 @@
 module product.printed_chassis.power_cassette
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat, nat_sub, NatSubtraction, NatDifference, NatSubtrahendExceedsMinuend }
-import std.measure { Watt, watt, watt_count, Gram }
-import extdeps.power.eighty_plus { EfficiencyRating }
-import product.node_power_envelope { efficiency_percent, PsuAdequacy, PsuAdequate, PsuUndersized, PsuUndecidable, psu_adequacy_for_load }
-import std.measure { percent_count }
 
 type PowerCassettePlacement = TopOfColumn | BottomOfColumn | BesideColumn
 
 type PowerCassette {
-  nodes_fed: Nat
+  nodes_fed: std.nat.Nat
   placement: PowerCassettePlacement
-  supply_rated_output: Watt
-  supply_efficiency: EfficiencyRating
-  mass: Gram
+  supply_rated_output: std.measure.Watt
+  supply_efficiency: extdeps.power.eighty_plus.EfficiencyRating
+  mass: std.measure.Gram
 }
 
-fn station_adequacy(station: PowerCassette, node_dc_loads: List<Watt>) -> PsuAdequacy {
-  let total = fold(node_dc_loads, init: 0, f: (acc, w) => acc + watt_count(w: w))
-  psu_adequacy_for_load(load: watt(count: total), rated: station.supply_rated_output)
+fn station_adequacy(station: PowerCassette, node_dc_loads: std.types.List<std.measure.Watt>) -> product.node_power_envelope.PsuAdequacy {
+  let total = fold(node_dc_loads, init: 0, f: (acc, w) => acc + std.measure.watt_count(w: w))
+  product.node_power_envelope.psu_adequacy_for_load(load: std.measure.watt(count: total), rated: station.supply_rated_output)
 }
 
-fn station_wall_draw(station: PowerCassette, node_dc_loads: List<Watt>) -> Watt {
-  let total = fold(node_dc_loads, init: 0, f: (acc, w) => acc + watt_count(w: w))
-  watt(count: total * 100 / percent_count(p: efficiency_percent(e: station.supply_efficiency)))
+fn station_wall_draw(station: PowerCassette, node_dc_loads: std.types.List<std.measure.Watt>) -> std.measure.Watt {
+  let total = fold(node_dc_loads, init: 0, f: (acc, w) => acc + std.measure.watt_count(w: w))
+  std.measure.watt(count: total * 100 / std.measure.percent_count(p: product.node_power_envelope.efficiency_percent(e: station.supply_efficiency)))
 }
 
 type EarthObligation
@@ -34,7 +28,7 @@ type EarthObligation
   | NoPrintedPolymerInEarthPath
   | NodeCassetteRemovalLeavesEarthIntact
 
-data power_cassette_earth_obligations: List<EarthObligation> = [
+data power_cassette_earth_obligations: std.types.List<EarthObligation> = [
   SupplyEnclosureBondedToInletEarth,
   DcReturnBondingRequiresSelectedSupplyDesign,
   NoMainsPartOutsidePowerCassette,
@@ -42,11 +36,11 @@ data power_cassette_earth_obligations: List<EarthObligation> = [
   NodeCassetteRemovalLeavesEarthIntact,
 ]
 
-data no_units: Nat = 0
-fn nodes_above(node_count: Nat, node_index_from_bottom: Nat) -> Nat {
-  match nat_sub(a: node_count, b: node_index_from_bottom + 1) { NatDifference { value: v } => v NatSubtrahendExceedsMinuend => no_units }
+data no_units: std.nat.Nat = 0
+fn nodes_above(node_count: std.nat.Nat, node_index_from_bottom: std.nat.Nat) -> std.nat.Nat {
+  match std.nat.nat_sub(a: node_count, b: node_index_from_bottom + 1) { std.nat.NatDifference { value: v } => v std.nat.NatSubtrahendExceedsMinuend => no_units }
 }
-fn units_lifted_to_pop(station: PowerCassette, node_count: Nat, node_index_from_bottom: Nat) -> Nat {
+fn units_lifted_to_pop(station: PowerCassette, node_count: std.nat.Nat, node_index_from_bottom: std.nat.Nat) -> std.nat.Nat {
   let nodes_above = nodes_above(node_count: node_count, node_index_from_bottom: node_index_from_bottom)
   match station.placement {
     TopOfColumn => nodes_above + 1
@@ -56,7 +50,7 @@ fn units_lifted_to_pop(station: PowerCassette, node_count: Nat, node_index_from_
 }
 
 type StationTelemetryRoute
-  = MonitoredByOneNodePsuSmbus { node_index_from_bottom: Nat }
+  = MonitoredByOneNodePsuSmbus { node_index_from_bottom: std.nat.Nat }
   | StationUnmonitored
 
 data station_telemetry_default: StationTelemetryRoute = StationUnmonitored

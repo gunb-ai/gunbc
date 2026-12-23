@@ -1,42 +1,33 @@
 module test.claim.long.root_d_checkpoint_scalar_declared_arity_witness
 
-import std.types { is_container_type }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_declared_arity_leaf_is_not_a_checkpoint_scalar() -> CompileFixtureRow {
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module("module root_d.witness_arity\n\ntype Witness<C>\n  = Holds { value: C }\n  | Violates { reason: String }\n\nfn root_d_probe<T>(w: Witness<T>) -> Witness<T> {\n  w\n}\n")),
+fn w_declared_arity_leaf_is_not_a_checkpoint_scalar() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module root_d.witness_arity\n\ntype Witness<C>\n  = Holds { value: C }\n  | Violates { reason: String }\n\nfn root_d_probe<T>(w: Witness<T>) -> Witness<T> {\n  w\n}\n")),
     "src/root_d_witness_arity.rs",
     ["Witness<T>"],
     ["-> Rc<Witness> {", "-> Witness {"]
   )
 }
 
-fn w_arity_zero_checkpoint_scalar_still_strips_phantom_arguments() -> CompileFixtureRow {
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module("module root_d.checkpoint_scalar\nimport std.integer { Int8 }\n\nfn root_d_scalar_probe(value: Int8) -> Int8 {\n  value\n}\n")),
+fn w_arity_zero_checkpoint_scalar_still_strips_phantom_arguments() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module root_d.checkpoint_scalar\nimport std.integer { Int8 }\n\nfn root_d_scalar_probe(value: Int8) -> Int8 {\n  value\n}\n")),
     "src/std_integer.rs",
     ["Compose<i64,"],
     ["i64<"]
   )
 }
 
-test data root_d_checkpoint_scalar_declared_arity_witness_holds: CompileFixtureRow =
-  rows_all([
+test data root_d_checkpoint_scalar_declared_arity_witness_holds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     w_declared_arity_leaf_is_not_a_checkpoint_scalar(),
     w_arity_zero_checkpoint_scalar_still_strips_phantom_arguments()
   ])
 
 test fn w_arity_authority_answers_for_both_fixtures() -> Bool {
-  is_container_type(name: "Witness")
-    && !is_container_type(name: "Int")
+  std.types.is_container_type(name: "Witness")
+    && !std.types.is_container_type(name: "Int")
 }

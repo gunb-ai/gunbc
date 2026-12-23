@@ -1,14 +1,9 @@
 module gunbc.recurring_failure_mode.a_field_read_on_an_unestablished_element_type_is_accepted_through_its_slot
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_field_read_on_an_unestablished_element_type_is_accepted_through_its_slot: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_field_read_on_an_unestablished_element_type_is_accepted_through_its_slot" as NonEmptyStr,
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "a generic binding that an uninformative actual (the [] or empty_map() placeholder) never takes first-wins, so the read sees either its established element type or the placeholder the existing guard refuses -- bright-pike-492's unify_lambda_solves follow-up after gunbc#14750 -- with this specimen's undeclared-field read enrolled as a RED and its declared-field read as the positive control." } },
+data a_field_read_on_an_unestablished_element_type_is_accepted_through_its_slot: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_field_read_on_an_unestablished_element_type_is_accepted_through_its_slot" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundBelowTheLadder, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "a generic binding that an uninformative actual (the [] or empty_map() placeholder) never takes first-wins, so the read sees either its established element type or the placeholder the existing guard refuses -- bright-pike-492's unify_lambda_solves follow-up after gunbc#14750 -- with this specimen's undeclared-field read enrolled as a RED and its declared-field read as the positive control." } },
 
   receipts: [
     "INVALID STATE: a value whose element type no one established -- a List typed by an empty `[]` literal, whose element slot holds the inference placeholder TypeVariable(empty_list_element) -- reaches a field read through a generic callee's lambda, and v1.compiler.infer ACCEPTS the read whether or not any record declares the field. The guard written for exactly this case (is_never_constrained_enclosing_generic_base: deferring a read of empty_list_element 'would accept a field of a type nobody established') never sees it, because the substitution binds the callee's type variable to the application's element SLOT node, which is not itself a type variable.",
@@ -22,7 +17,7 @@ data a_field_read_on_an_unestablished_element_type_is_accepted_through_its_slot:
     "RUNG: found BELOW THE LADDER on the seed path (a silent acceptance) and still there. CEILING: STRUCTURALLY GUARANTEED -- the receiver's unsolved element type is a modeled state (TypeVariable empty_list_element) and the field read is decidable against it: once the binding carries either the established element type or the placeholder itself, the existing guard (is_never_constrained_enclosing_generic_base) refuses an undeclared read, so no Accepted program contains one. Not structurally impossible: the source can still write the read. NEXT TRIGGER: the rung field.",
   ],
   evidence: [
-    decl_ref(module_path: "v1.compiler.infer", decl_name: "unify_generics"),
-    decl_ref(module_path: "v1.compiler.infer", decl_name: "is_never_constrained_enclosing_generic_base"),
+    std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "unify_generics"),
+    std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "is_never_constrained_enclosing_generic_base"),
   ],
 }

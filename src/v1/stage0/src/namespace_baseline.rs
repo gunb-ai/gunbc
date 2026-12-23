@@ -30,6 +30,12 @@ pub fn git_stdout(workspace: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// This malformed input is read as data by
+/// unit_variant_binding_authority_witness, which checks the duplicate-arm
+/// diagnostic and its exact source location. Its siblings are valid modules.
+pub(super) const DUPLICATE_ARM_FIXTURE: &str =
+    "dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag";
+
 /// Whether a repository path is one the head sweep would have parsed. The two exclusions mirror
 /// `run_dag_parse_sweep`'s: build output, and the parser's deliberately malformed fixtures. A
 /// base file the head sweep would not read must not enter the base index, or the two sides are
@@ -52,6 +58,7 @@ pub fn in_sweep_scope(rel: &str) -> bool {
             .any(|root| rel.starts_with(&format!("{root}/")))
         && !rel.contains("/target/")
         && !rel.contains("/tests/fixtures/")
+        && rel != DUPLICATE_ARM_FIXTURE
 }
 
 /// The two sides of a diff, at file grain: which head paths the change touched, and which base

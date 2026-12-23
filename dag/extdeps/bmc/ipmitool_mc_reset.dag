@@ -1,42 +1,35 @@
 module extdeps.bmc.ipmitool_mc_reset
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { string_contains, trim }
-import std.integer { int_to_decimal_string }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.ipmi { extdeps_intel_ipmi_spec_citation }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool/blob/IPMITOOL_1_8_19/lib/ipmi_mc.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmitool_mc_reset",
       decl_name: "IpmitoolMcResetColdReply",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [extdeps_intel_ipmi_spec_citation]
+  further_citations: [extdeps.bmc.ipmi.extdeps_intel_ipmi_spec_citation]
 }
 
 data ipmitool_mc_reset_cold_sent_line: String = "Sent cold reset command to MC"
 
 type IpmitoolMcResetColdReply
   = McResetColdReportedSent
-  | McResetColdExitedNonzero { exit_code: Int, detail: NonEmptyStr }
+  | McResetColdExitedNonzero { exit_code: Int, detail: std.types.NonEmptyStr }
   | McResetColdUnrecognised { stdout: String }
 
 fn ipmitool_mc_reset_cold_reply_of(success: Bool, exit_code: Int, stdout: String, stderr: String) -> IpmitoolMcResetColdReply {
   if success {
-    if string_contains(s: stdout, pattern: ipmitool_mc_reset_cold_sent_line) {
+    if std.algebra.string_contains(s: stdout, pattern: ipmitool_mc_reset_cold_sent_line) {
       McResetColdReportedSent
     } else {
       McResetColdUnrecognised { stdout: stdout }
@@ -44,7 +37,7 @@ fn ipmitool_mc_reset_cold_reply_of(success: Bool, exit_code: Int, stdout: String
   } else {
     McResetColdExitedNonzero {
       exit_code: exit_code,
-      detail: join(["ipmitool mc reset cold exited ", int_to_decimal_string(value: exit_code), "; stderr: ", trim(s: stderr)], "") as NonEmptyStr,
+      detail: join(["ipmitool mc reset cold exited ", std.integer.int_to_decimal_string(value: exit_code), "; stderr: ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr,
     }
   }
 }
@@ -53,6 +46,6 @@ fn ipmitool_mc_reset_cold_reply_text(reply: IpmitoolMcResetColdReply) -> String 
   match reply {
     McResetColdReportedSent => "ipmitool reported sending (its sent line; not evidence the request reached the controller)"
     McResetColdExitedNonzero { exit_code: _, detail: d } => concat("ipmitool exited nonzero, effect unknown: ", d as String)
-    McResetColdUnrecognised { stdout: s } => concat("ipmitool exited 0 without its sent line, effect unknown; stdout: ", trim(s: s))
+    McResetColdUnrecognised { stdout: s } => concat("ipmitool exited 0 without its sent line, effect unknown; stdout: ", std.algebra.trim(s: s))
   }
 }

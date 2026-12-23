@@ -1,13 +1,5 @@
 module test.fixture.rest_exchange_replay_probe
 
-import std.types { Bool, Int, List, String }
-import std.serialization { Text }
-import extdeps.github.workflow_runs { WorkflowRunList }
-import extdeps.cloud.gcp.gcp { WifProviderWire, WifProviderListWire, WifPoolWire }
-import extdeps.transports.rest { RestResult }
-import extdeps.cloud.packet_ai { PacketAiStorefrontProduct, PacketAiStorefrontProducts }
-import extdeps.cloud.vast_ai { VastAiOffer, VastAiOffers }
-import extdeps.github.pulls { PullRequest }
 
 type WireFileShape {
   encoding: String
@@ -44,7 +36,7 @@ service test.RestReplay {
       text: String
     }
     readonly
-    transport rest { method: GET, path: "/answer", response_format: Text }
+    transport rest { method: GET, path: "/answer", response_format: std.serialization.Text }
     response { 200 => String }
   }
 
@@ -59,11 +51,11 @@ service test.RestReplay {
 
   operation RootArray {
     output {
-      pulls: List<Int>
+      pulls: std.types.List<Int>
     }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => List<Int> }
+    response { 200 => std.types.List<Int> }
   }
 
   operation RootFile {
@@ -86,48 +78,48 @@ service test.RestReplay {
 
   operation WorkflowRunsPage {
     output {
-      runs: WorkflowRunList
+      runs: extdeps.github.workflow_runs.WorkflowRunList
     }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => WorkflowRunList }
+    response { 200 => extdeps.github.workflow_runs.WorkflowRunList }
   }
 
   operation StorefrontProductsPage {
-    output { products: List<PacketAiStorefrontProduct> from "data" }
+    output { products: std.types.List<extdeps.cloud.packet_ai.PacketAiStorefrontProduct> from "data" }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => PacketAiStorefrontProducts }
+    response { 200 => extdeps.cloud.packet_ai.PacketAiStorefrontProducts }
   }
 
   operation WifProvidersPage {
-    output { providers: List<WifProviderWire>? from "workloadIdentityPoolProviders" }
+    output { providers: std.types.List<extdeps.cloud.gcp.gcp.WifProviderWire>? from "workloadIdentityPoolProviders" }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => WifProviderListWire }
+    response { 200 => extdeps.cloud.gcp.gcp.WifProviderListWire }
   }
 
   operation WifPool {
     output { pool_name: String from "name", display_name: String? from "displayName", disabled: Bool?, state: String? }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => WifPoolWire }
+    response { 200 => extdeps.cloud.gcp.gcp.WifPoolWire }
   }
 
   operation VastOffersPage {
-    output { offers: List<VastAiOffer> from "offers" }
+    output { offers: std.types.List<extdeps.cloud.vast_ai.VastAiOffer> from "offers" }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => VastAiOffers }
+    response { 200 => extdeps.cloud.vast_ai.VastAiOffers }
   }
 
   operation PullRequestPage {
     output {
-      pull: PullRequest
+      pull: extdeps.github.pulls.PullRequest
     }
     readonly
     transport rest { method: GET, path: "/answer" }
-    response { 200 => PullRequest }
+    response { 200 => extdeps.github.pulls.PullRequest }
   }
 
   operation VerifiedFlag {

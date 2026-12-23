@@ -1,23 +1,16 @@
 module test.claim.parse_test_grammar_program_routes
 
-import v2.compiler.body_lowering_fold { body_lower_call_arg_capture_is_named, body_lower_find_captured }
-import v2.test.claim.parse.parse_test_declaration_choice_route { route_parse_at, route_shells }
-import v2.extdeps.languages.dag { ParseSubtreeAbsent, ParseSubtreeFound }
-import std.algebra { length }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn gpr_arg_is_named(text: String) -> Symbol {
-  match route_parse_at(text: text, production: ^dag_production_arg) {
-    Rejected { diagnostics: _ } => ^gpr_refused
-    Accepted { value: tree, diagnostics: _ } =>
-      match body_lower_find_captured(root: tree, emitted: ^dag_surface_arg) {
-        ParseSubtreeAbsent => ^gpr_unfound
-        ParseSubtreeFound { captured: arg } =>
-          if body_lower_call_arg_capture_is_named(arg_capture: arg) { ^gpr_named } else { ^gpr_positional }
+fn gpr_arg_is_named(text: String) -> v2.std.node.Symbol {
+  match v2.test.claim.parse.parse_test_declaration_choice_route.route_parse_at(text: text, production: ^dag_production_arg) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^gpr_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.body_lowering_fold.body_lower_find_captured(root: tree, emitted: ^dag_surface_arg) {
+        v2.extdeps.languages.dag.ParseSubtreeAbsent => ^gpr_unfound
+        v2.extdeps.languages.dag.ParseSubtreeFound { captured: arg } =>
+          if v2.compiler.body_lowering_fold.body_lower_call_arg_capture_is_named(arg_capture: arg) { ^gpr_named } else { ^gpr_positional }
       }
   }
 }
@@ -31,19 +24,19 @@ test fn a_bare_argument_takes_the_positional_route_holds() -> Bool {
 }
 
 test fn an_expression_arm_body_takes_the_statement_body_route_holds() -> Bool {
-  match route_parse_at(text: "S { node: node } => node", production: ^dag_production_match_arm) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      (length(xs: route_shells(n: tree, emitted: ^dag_surface_match_arm_stmt_body, acc: [])) == 1)
-        && (length(xs: route_shells(n: tree, emitted: ^dag_surface_empty_block_body, acc: [])) == 0)
+  match v2.test.claim.parse.parse_test_declaration_choice_route.route_parse_at(text: "S { node: node } => node", production: ^dag_production_match_arm) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      (std.algebra.length(xs: v2.test.claim.parse.parse_test_declaration_choice_route.route_shells(n: tree, emitted: ^dag_surface_match_arm_stmt_body, acc: [])) == 1)
+        && (std.algebra.length(xs: v2.test.claim.parse.parse_test_declaration_choice_route.route_shells(n: tree, emitted: ^dag_surface_empty_block_body, acc: [])) == 0)
   }
 }
 
 test fn if_then_else_takes_the_then_form_route_holds() -> Bool {
-  match route_parse_at(text: "if c then a else b", production: ^dag_production_if_expr) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      (length(xs: route_shells(n: tree, emitted: ^dag_surface_if_expr, acc: [])) == 1)
-        && (length(xs: route_shells(n: tree, emitted: ^dag_surface_fn_body, acc: [])) == 0)
+  match v2.test.claim.parse.parse_test_declaration_choice_route.route_parse_at(text: "if c then a else b", production: ^dag_production_if_expr) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      (std.algebra.length(xs: v2.test.claim.parse.parse_test_declaration_choice_route.route_shells(n: tree, emitted: ^dag_surface_if_expr, acc: [])) == 1)
+        && (std.algebra.length(xs: v2.test.claim.parse.parse_test_declaration_choice_route.route_shells(n: tree, emitted: ^dag_surface_fn_body, acc: [])) == 0)
   }
 }

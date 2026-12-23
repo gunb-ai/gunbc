@@ -1,16 +1,14 @@
 module test.claim.shell.shell_dag_cron_entry_line_builder_witness
 
-import std.types { Bool, String, List }
-import gunbc.tools.cron_tag { build_cron_entry_line, cron_tag_marker }
 
-data shell_control_words: List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
+data shell_control_words: std.types.List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
 
 fn line_carries_no_shell_control_word(line: String) -> Bool {
   !any(shell_control_words, w => string_contains(s: line, pattern: w))
 }
 
 test fn benign_entry_renders_its_declared_fields() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log",
@@ -18,11 +16,11 @@ test fn benign_entry_renders_its_declared_fields() -> Bool {
   )
   string_contains(s: line, pattern: "*/15 * * * *")
     && string_contains(s: line, pattern: "systemd-run --user --scope true")
-    && string_contains(s: line, pattern: cron_tag_marker(tag: "review-agent"))
+    && string_contains(s: line, pattern: gunbc.tools.cron_tag.cron_tag_marker(tag: "review-agent"))
 }
 
 test fn benign_entry_carries_no_shell_control_word() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log",
@@ -32,7 +30,7 @@ test fn benign_entry_carries_no_shell_control_word() -> Bool {
 }
 
 test fn adversarial_schedule_field_renders_no_shell_control_word() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "0 3 * * *; shutdown -h now",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log",
@@ -42,7 +40,7 @@ test fn adversarial_schedule_field_renders_no_shell_control_word() -> Bool {
 }
 
 test fn adversarial_command_field_renders_no_shell_control_word() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "echo done && rm -rf /tmp/review-agent-state",
     log_path: "/var/log/review-agent.log",
@@ -52,7 +50,7 @@ test fn adversarial_command_field_renders_no_shell_control_word() -> Bool {
 }
 
 test fn adversarial_log_path_field_renders_no_shell_control_word() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log 2>/dev/null",
@@ -62,7 +60,7 @@ test fn adversarial_log_path_field_renders_no_shell_control_word() -> Bool {
 }
 
 test fn adversarial_tag_field_renders_no_shell_control_word() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log",

@@ -1,105 +1,77 @@
 module test.claim.host.memory_multiple_findings_witness
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.integer { UInt8 }
-import std.decl_ref { decl_ref, declaration_ref_eq }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused, GoalDiverged, GoalIndeterminate, GoalSatisfied }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelPopulationRole, mt_collins_channel_population_roles, PopulationRolesResolved, PopulationRolesRefused,
-}
-import extdeps.firmware.tianocore_edk2.sdram_spd_ddr4 { SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT }
-import gunbc.host.memory_configuration {
-  MemoryConfiguration, MemoryPlatform, PositionedMemoryModule, MemoryDeliveryVariant, MemoryPackageEvidence, ObservedMemoryModule,
-  MemoryOperatingObligation, MemoryPackageMixture, MemoryCatalogBinding, MemorySocketCapacity, MemoryBoot, MemoryClassSupport, MemorySpecificPartQualification, MemoryTraining, MemoryFirmwareScopeCoverage,
-  memory_module_label,
-}
-import gunbc.host.memory_observation { MemoryEvaluationEvidence, MemoryMixtureFinding, ConfigurationQualificationReceipt }
-import gunbc.host.memory_configuration_evaluation {
-  MemoryConfigurationAssessment, evaluate_memory_configuration, memory_read_mixture_findings,
-  MemoryCapturedMixtureConflict, MemoryProcurementCondition,
-}
-import gunbc.host.mtcollins_memory_change { mtcollins_witnessed_configuration, mtcollins_memory_module, mtcollins_training_mixture_finding }
-import gunbc.host.mtcollins_3ds_memory_change {
-  mtcollins_3ds_configuration, mtcollins_3ds_collector, mtcollins_two_capture_evidence, mtcollins_samsung_observed_part,
-}
-import test.claim.host.memory_change_evaluation_witness { memory_test_payload, memory_test_has_unknown, memory_test_recipe, memory_test_market }
-import product.build_fulfillment { SupplyRow, CompatibilityRefutedForPlatform, memory_screened_rows, NodeRecipe, resolve_build, LineRefused, MemoryProposalNotAdmitted }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, File }
-import gunbc.host.host_memory_qualification { HostMemoryStanding, ClassSupportedByBoard, ListedInVendorAvl, TrainingOperational, BootReachedOperatingSystem }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn multiple_test_cycle(configuration: MemoryConfiguration) -> String {
+fn multiple_test_cycle(configuration: gunbc.host.memory_configuration.MemoryConfiguration) -> String {
   concat("NOTICE:  DRAM FW version 210525\nDRAM populated DIMMs:\n",
     join(map(configuration.population, dimm => concat("  SK", to_string(dimm.position.socket), " MC", to_string(dimm.position.controller), " S0: ",
-      if declaration_ref_eq(a: dimm.part, b: mtcollins_samsung_observed_part) { "RDIMM[ce:80] 3DS 64GB 2133 ECC 8R x4 RCD[b3:80] " } else { "" },
-      memory_module_label(dimm: dimm) as String)), "\n"),
+      if std.decl_ref.declaration_ref_eq(a: dimm.part, b: gunbc.host.mtcollins_3ds_memory_change.mtcollins_samsung_observed_part) { "RDIMM[ce:80] 3DS 64GB 2133 ECC 8R x4 RCD[b3:80] " } else { "" },
+      gunbc.host.memory_configuration.memory_module_label(dimm: dimm) as String)), "\n"),
     "\nERR: CHANNEL Mismatch Byte 6 SLOT0[00] EXP[b2] @MCU[4]\nERROR:   SK[0]: 00110010\nERROR:   Non-identical DIMM mixture NOT supported!\n")
 }
 
-fn multiple_test_evidence(roles: List<MtCollinsChannelPopulationRole>) -> MemoryEvaluationEvidence {
-  let second = mtcollins_3ds_configuration(roles: roles)
+fn multiple_test_evidence(roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> gunbc.host.memory_observation.MemoryEvaluationEvidence {
+  let second = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
   let cycle = multiple_test_cycle(configuration: second)
-  mtcollins_two_capture_evidence(first_configuration: mtcollins_witnessed_configuration(roles: roles), second_configuration: second,
-    first_capture: ObservationEstablished { observed: memory_test_payload(fixture_roles: roles) },
-    second_capture: ObservationEstablished { observed: concat(cycle, cycle) })
+  gunbc.host.mtcollins_3ds_memory_change.mtcollins_two_capture_evidence(first_configuration: gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: roles), second_configuration: second,
+    first_capture: std.goal_assessment.ObservationEstablished { observed: test.claim.host.memory_change_evaluation_witness.memory_test_payload(fixture_roles: roles) },
+    second_capture: std.goal_assessment.ObservationEstablished { observed: concat(cycle, cycle) })
 }
 
-fn multiple_test_with_mixtures(evidence: MemoryEvaluationEvidence, mixtures: List<ObservationAttempt<MemoryMixtureFinding, NonEmptyStr>>) -> MemoryEvaluationEvidence {
-  MemoryEvaluationEvidence { revision: "controlled collection change", mixtures: mixtures,
+fn multiple_test_with_mixtures(evidence: gunbc.host.memory_observation.MemoryEvaluationEvidence, mixtures: std.types.List<std.goal_assessment.ObservationAttempt<gunbc.host.memory_observation.MemoryMixtureFinding, std.types.NonEmptyStr>>) -> gunbc.host.memory_observation.MemoryEvaluationEvidence {
+  gunbc.host.memory_observation.MemoryEvaluationEvidence { revision: "controlled collection change", mixtures: mixtures,
     qualifications: evidence.qualifications, training_failures: evidence.training_failures }
 }
 
-fn multiple_test_package(configuration: MemoryConfiguration, byte: UInt8, optional_zero: Bool) -> MemoryConfiguration {
-  MemoryConfiguration { platform: configuration.platform, population: map(configuration.population, dimm =>
-    if declaration_ref_eq(a: dimm.part, b: mtcollins_samsung_observed_part) {
-      PositionedMemoryModule { position: dimm.position, part: dimm.part, identity: dimm.identity, origin: dimm.origin,
-        alternatives: map(if optional_zero { [byte, 0] } else { [byte] }, b => MemoryDeliveryVariant {
-          identity: concat("hypothetical SPD ", to_string(b)) as NonEmptyStr,
-          package: Present { value: MemoryPackageEvidence { value: SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT { Data: b },
-            source: decl_ref(module_path: "test.claim.host.memory_multiple_findings_witness", decl_name: "multiple_test_package") } }, register_vendor: none,
+fn multiple_test_package(configuration: gunbc.host.memory_configuration.MemoryConfiguration, byte: std.integer.UInt8, optional_zero: Bool) -> gunbc.host.memory_configuration.MemoryConfiguration {
+  gunbc.host.memory_configuration.MemoryConfiguration { platform: configuration.platform, population: map(configuration.population, dimm =>
+    if std.decl_ref.declaration_ref_eq(a: dimm.part, b: gunbc.host.mtcollins_3ds_memory_change.mtcollins_samsung_observed_part) {
+      gunbc.host.memory_configuration.PositionedMemoryModule { position: dimm.position, part: dimm.part, identity: dimm.identity, origin: dimm.origin,
+        alternatives: map(if optional_zero { [byte, 0] } else { [byte] }, b => gunbc.host.memory_configuration.MemoryDeliveryVariant {
+          identity: concat("hypothetical SPD ", to_string(b)) as std.types.NonEmptyStr,
+          package: Present { value: gunbc.host.memory_configuration.MemoryPackageEvidence { value: extdeps.firmware.tianocore_edk2.sdram_spd_ddr4.SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT { Data: b },
+            source: std.decl_ref.decl_ref(module_path: "test.claim.host.memory_multiple_findings_witness", decl_name: "multiple_test_package") } }, register_vendor: none,
         }),
       }
     } else { dimm }
   ) }
 }
 
-fn multiple_test_violates(a: MemoryConfigurationAssessment, obligation: MemoryOperatingObligation) -> Bool {
+fn multiple_test_violates(a: gunbc.host.memory_configuration_evaluation.MemoryConfigurationAssessment, obligation: gunbc.host.memory_configuration.MemoryOperatingObligation) -> Bool {
   any(a.results, r => r.obligation == obligation && match r.assessment {
-    GoalDiverged { deviations: _ } => true
-    GoalIndeterminate { known_deviations, unknowns: _ } => count(known_deviations) > 0
+    std.goal_assessment.GoalDiverged { deviations: _ } => true
+    std.goal_assessment.GoalIndeterminate { known_deviations, unknowns: _ } => count(known_deviations) > 0
     _ => false
   })
 }
 
-fn multiple_test_satisfies(a: MemoryConfigurationAssessment, obligation: MemoryOperatingObligation) -> Bool {
-  any(a.results, r => r.obligation == obligation && match r.assessment { GoalSatisfied { evidence: _ } => true, _ => false })
+fn multiple_test_satisfies(a: gunbc.host.memory_configuration_evaluation.MemoryConfigurationAssessment, obligation: gunbc.host.memory_configuration.MemoryOperatingObligation) -> Bool {
+  any(a.results, r => r.obligation == obligation && match r.assessment { std.goal_assessment.GoalSatisfied { evidence: _ } => true, _ => false })
 }
 
 test fn w_actual_byte_must_match_cited_capture() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let configuration = mtcollins_3ds_configuration(roles: roles)
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let configuration = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
       let cycle = multiple_test_cycle(configuration: configuration)
-      let collector = mtcollins_3ds_collector(configuration: configuration, payload: concat(cycle, cycle))
-      all([0, 1], actual => match mtcollins_training_mixture_finding(actual_byte: actual, expected_byte: 178,
+      let collector = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_collector(configuration: configuration, payload: concat(cycle, cycle))
+      all([0, 1], actual => match gunbc.host.mtcollins_memory_change.mtcollins_training_mixture_finding(actual_byte: actual, expected_byte: 178,
         attempt: "controlled actual-byte recognition", configuration: configuration, collector: collector) {
-        ObservationEstablished { observed } => actual == 0 && observed.actual_byte == 0 && observed.expected_byte == 178
-        ObservationRefused { cause: _ } => actual == 1
+        std.goal_assessment.ObservationEstablished { observed } => actual == 0 && observed.actual_byte == 0 && observed.expected_byte == 178
+        std.goal_assessment.ObservationRefused { cause: _ } => actual == 1
       })
     }
   }
 }
 
 test fn w_both_observations_survive_with_distinct_values_and_sources() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let read = memory_read_mixture_findings(evidence: multiple_test_evidence(roles: roles))
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let read = gunbc.host.memory_configuration_evaluation.memory_read_mixture_findings(evidence: multiple_test_evidence(roles: roles))
       count(read.findings) == 2 && all([145, 178], expected => any(read.findings, finding => finding.expected_byte == expected && finding.actual_byte == 0))
         && count(filter(read.findings, a => any(read.findings, b => a.collector.source != b.collector.source && a.attempt != b.attempt))) == 2
     }
@@ -107,20 +79,20 @@ test fn w_both_observations_survive_with_distinct_values_and_sources() -> Bool {
 }
 
 test fn w_both_captured_configurations_are_rejected_without_catalog_suffix_invention() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
       let evidence = multiple_test_evidence(roles: roles)
-      let first = evaluate_memory_configuration(configuration: mtcollins_witnessed_configuration(roles: roles), evidence: evidence, additional: [])
-      let second = evaluate_memory_configuration(configuration: mtcollins_3ds_configuration(roles: roles), evidence: evidence, additional: [])
-      multiple_test_violates(a: first, obligation: MemoryPackageMixture)
-        && multiple_test_violates(a: second, obligation: MemoryPackageMixture)
-        && multiple_test_violates(a: second, obligation: MemorySocketCapacity)
-        && memory_test_has_unknown(a: second, obligation: MemoryCatalogBinding)
-        && memory_test_has_unknown(a: second, obligation: MemoryBoot)
-        && any(second.results, r => r.obligation == MemoryPackageMixture && match r.assessment {
-          GoalDiverged { deviations } => match deviations.head {
-            MemoryCapturedMixtureConflict { finding } => finding.expected_byte == 178 && finding.actual_byte == 0 && finding.mismatch_position.controller == 4
+      let first = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: roles), evidence: evidence, additional: [])
+      let second = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), evidence: evidence, additional: [])
+      multiple_test_violates(a: first, obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
+        && multiple_test_violates(a: second, obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
+        && multiple_test_violates(a: second, obligation: gunbc.host.memory_configuration.MemorySocketCapacity)
+        && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: second, obligation: gunbc.host.memory_configuration.MemoryCatalogBinding)
+        && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: second, obligation: gunbc.host.memory_configuration.MemoryBoot)
+        && any(second.results, r => r.obligation == gunbc.host.memory_configuration.MemoryPackageMixture && match r.assessment {
+          std.goal_assessment.GoalDiverged { deviations } => match deviations.head {
+            gunbc.host.memory_configuration_evaluation.MemoryCapturedMixtureConflict { finding } => finding.expected_byte == 178 && finding.actual_byte == 0 && finding.mismatch_position.controller == 4
             _ => false
           }
           _ => false
@@ -130,37 +102,37 @@ test fn w_both_captured_configurations_are_rejected_without_catalog_suffix_inven
 }
 
 test fn w_each_observed_pair_rejects_through_the_production_variant_evaluator() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => all([145, 178], byte => {
-      let a = evaluate_memory_configuration(configuration: multiple_test_package(configuration: mtcollins_3ds_configuration(roles: roles), byte: byte, optional_zero: false),
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => all([145, 178], byte => {
+      let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: multiple_test_package(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), byte: byte, optional_zero: false),
         evidence: multiple_test_evidence(roles: roles), additional: [])
-      multiple_test_violates(a: a, obligation: MemoryPackageMixture) && !memory_test_has_unknown(a: a, obligation: MemoryPackageMixture)
+      multiple_test_violates(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture) && !test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
     })
   }
 }
 
 test fn w_unobserved_byte_pair_is_not_generalized_into_a_rejection() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let a = evaluate_memory_configuration(configuration: multiple_test_package(configuration: mtcollins_3ds_configuration(roles: roles), byte: 179, optional_zero: false),
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: multiple_test_package(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), byte: 179, optional_zero: false),
         evidence: multiple_test_evidence(roles: roles), additional: [])
-      memory_test_has_unknown(a: a, obligation: MemoryPackageMixture) && !multiple_test_violates(a: a, obligation: MemoryPackageMixture)
+      test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture) && !multiple_test_violates(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
     }
   }
 }
 
 test fn w_duplicate_findings_do_not_turn_delivery_uncertainty_into_certain_rejection() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
       let e = multiple_test_evidence(roles: roles)
-      let a = evaluate_memory_configuration(configuration: multiple_test_package(configuration: mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: true),
+      let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: multiple_test_package(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: true),
         evidence: multiple_test_with_mixtures(evidence: e, mixtures: concat(e.mixtures, e.mixtures)), additional: [])
-      !multiple_test_violates(a: a, obligation: MemoryPackageMixture) && any(a.results, r => r.obligation == MemoryPackageMixture && match r.assessment {
-        GoalIndeterminate { known_deviations: _, unknowns } => any(concat([unknowns.head], unknowns.tail), u => match u {
-          MemoryProcurementCondition { counterexample: _, condition: _ } => true
+      !multiple_test_violates(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture) && any(a.results, r => r.obligation == gunbc.host.memory_configuration.MemoryPackageMixture && match r.assessment {
+        std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns } => any(concat([unknowns.head], unknowns.tail), u => match u {
+          gunbc.host.memory_configuration_evaluation.MemoryProcurementCondition { counterexample: _, condition: _ } => true
           _ => false
         })
         _ => false
@@ -170,124 +142,124 @@ test fn w_duplicate_findings_do_not_turn_delivery_uncertainty_into_certain_rejec
 }
 
 test fn w_reordering_findings_preserves_the_decision() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
       let e = multiple_test_evidence(roles: roles)
-      all([e.mixtures, reverse(e.mixtures)], mixtures => multiple_test_violates(a: evaluate_memory_configuration(
-        configuration: multiple_test_package(configuration: mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false),
-        evidence: multiple_test_with_mixtures(evidence: e, mixtures: mixtures), additional: []), obligation: MemoryPackageMixture))
+      all([e.mixtures, reverse(e.mixtures)], mixtures => multiple_test_violates(a: gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(
+        configuration: multiple_test_package(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false),
+        evidence: multiple_test_with_mixtures(evidence: e, mixtures: mixtures), additional: []), obligation: gunbc.host.memory_configuration.MemoryPackageMixture))
     }
   }
 }
 
 test fn w_empty_finding_collection_cannot_answer_package_or_scope_coverage() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
       let e = multiple_test_evidence(roles: roles)
-      let a = evaluate_memory_configuration(configuration: mtcollins_witnessed_configuration(roles: roles),
+      let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: roles),
         evidence: multiple_test_with_mixtures(evidence: e, mixtures: []), additional: [])
-      memory_test_has_unknown(a: a, obligation: MemoryPackageMixture) && memory_test_has_unknown(a: a, obligation: MemoryFirmwareScopeCoverage)
+      test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture) && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryFirmwareScopeCoverage)
     }
   }
 }
 
 test fn w_failed_second_capture_preserves_first_finding_without_proving_the_new_pair() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let first = mtcollins_witnessed_configuration(roles: roles)
-      let second = mtcollins_3ds_configuration(roles: roles)
-      let e = mtcollins_two_capture_evidence(first_configuration: first, second_configuration: second,
-        first_capture: ObservationEstablished { observed: memory_test_payload(fixture_roles: roles) },
-        second_capture: ObservationRefused { cause: "controlled failed hash read" })
-      count(memory_read_mixture_findings(evidence: e).findings) == 1
-        && multiple_test_violates(a: evaluate_memory_configuration(configuration: first, evidence: e, additional: []), obligation: MemoryPackageMixture)
-        && memory_test_has_unknown(a: evaluate_memory_configuration(configuration: multiple_test_package(configuration: second, byte: 178, optional_zero: false), evidence: e, additional: []), obligation: MemoryPackageMixture)
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let first = gunbc.host.mtcollins_memory_change.mtcollins_witnessed_configuration(roles: roles)
+      let second = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
+      let e = gunbc.host.mtcollins_3ds_memory_change.mtcollins_two_capture_evidence(first_configuration: first, second_configuration: second,
+        first_capture: std.goal_assessment.ObservationEstablished { observed: test.claim.host.memory_change_evaluation_witness.memory_test_payload(fixture_roles: roles) },
+        second_capture: std.goal_assessment.ObservationRefused { cause: "controlled failed hash read" })
+      count(gunbc.host.memory_configuration_evaluation.memory_read_mixture_findings(evidence: e).findings) == 1
+        && multiple_test_violates(a: gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: first, evidence: e, additional: []), obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
+        && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: multiple_test_package(configuration: second, byte: 178, optional_zero: false), evidence: e, additional: []), obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
     }
   }
 }
 
 test fn w_each_captured_cycle_must_cover_the_whole_claimed_inventory() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let configuration = mtcollins_3ds_configuration(roles: roles)
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let configuration = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
       let partial = concat(multiple_test_cycle(configuration: configuration),
         "NOTICE:  DRAM FW version 210525\nDRAM populated DIMMs:\nERROR:   Non-identical DIMM mixture NOT supported!\n")
-      match mtcollins_training_mixture_finding(actual_byte: 0, expected_byte: 178, attempt: "controlled partial second cycle", configuration: configuration,
-        collector: mtcollins_3ds_collector(configuration: configuration, payload: partial)) {
-        ObservationRefused { cause: _ } => true
-        ObservationEstablished { observed: _ } => false
+      match gunbc.host.mtcollins_memory_change.mtcollins_training_mixture_finding(actual_byte: 0, expected_byte: 178, attempt: "controlled partial second cycle", configuration: configuration,
+        collector: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_collector(configuration: configuration, payload: partial)) {
+        std.goal_assessment.ObservationRefused { cause: _ } => true
+        std.goal_assessment.ObservationEstablished { observed: _ } => false
       }
     }
   }
 }
 
 test fn w_one_cycle_or_banner_only_cannot_claim_two_complete_stimuli() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let configuration = mtcollins_3ds_configuration(roles: roles)
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let configuration = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
       all([multiple_test_cycle(configuration: configuration), "[SOL Session operational]\n[SOL Session operational]\n"], payload =>
-        match mtcollins_training_mixture_finding(actual_byte: 0, expected_byte: 178, attempt: "controlled insufficient stimuli", configuration: configuration,
-          collector: mtcollins_3ds_collector(configuration: configuration, payload: payload)) {
-          ObservationRefused { cause: _ } => true
-          ObservationEstablished { observed: _ } => false
+        match gunbc.host.mtcollins_memory_change.mtcollins_training_mixture_finding(actual_byte: 0, expected_byte: 178, attempt: "controlled insufficient stimuli", configuration: configuration,
+          collector: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_collector(configuration: configuration, payload: payload)) {
+          std.goal_assessment.ObservationRefused { cause: _ } => true
+          std.goal_assessment.ObservationEstablished { observed: _ } => false
         })
     }
   }
 }
 
 test fn w_socket_capacity_is_independent_of_package_binding_and_boot() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let source = mtcollins_3ds_configuration(roles: roles)
-      let candidates = filter(source.population, dimm => declaration_ref_eq(a: dimm.part, b: mtcollins_samsung_observed_part))
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let source = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
+      let candidates = filter(source.population, dimm => std.decl_ref.declaration_ref_eq(a: dimm.part, b: gunbc.host.mtcollins_3ds_memory_change.mtcollins_samsung_observed_part))
       all(candidates, samsung => {
-        let uniform = MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
-          if dimm.position.socket == 0 { PositionedMemoryModule { position: dimm.position, part: samsung.part, identity: samsung.identity,
+        let uniform = gunbc.host.memory_configuration.MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
+          if dimm.position.socket == 0 { gunbc.host.memory_configuration.PositionedMemoryModule { position: dimm.position, part: samsung.part, identity: samsung.identity,
             alternatives: samsung.alternatives, origin: samsung.origin } } else { dimm }) }
-        let a = evaluate_memory_configuration(configuration: uniform, evidence: multiple_test_evidence(roles: roles), additional: [])
-        multiple_test_satisfies(a: a, obligation: MemorySocketCapacity) && memory_test_has_unknown(a: a, obligation: MemoryCatalogBinding)
-          && memory_test_has_unknown(a: a, obligation: MemoryBoot) && memory_test_has_unknown(a: a, obligation: MemoryPackageMixture)
+        let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: uniform, evidence: multiple_test_evidence(roles: roles), additional: [])
+        multiple_test_satisfies(a: a, obligation: gunbc.host.memory_configuration.MemorySocketCapacity) && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryCatalogBinding)
+          && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryBoot) && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
       })
     }
   }
 }
 
 test fn w_missing_observed_capacity_is_unresolved() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let source = mtcollins_3ds_configuration(roles: roles)
-      let configuration = MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
-        PositionedMemoryModule { position: dimm.position, part: dimm.part, origin: dimm.origin, alternatives: dimm.alternatives,
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let source = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
+      let configuration = gunbc.host.memory_configuration.MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
+        gunbc.host.memory_configuration.PositionedMemoryModule { position: dimm.position, part: dimm.part, origin: dimm.origin, alternatives: dimm.alternatives,
           identity: match dimm.identity {
-            ObservedMemoryModule { printed_part, capacity: _, source, missing_catalog_binding } => ObservedMemoryModule {
+            gunbc.host.memory_configuration.ObservedMemoryModule { printed_part, capacity: _, source, missing_catalog_binding } => gunbc.host.memory_configuration.ObservedMemoryModule {
               printed_part: printed_part, capacity: none, source: source, missing_catalog_binding: missing_catalog_binding }
             _ => dimm.identity
           },
         }) }
-      memory_test_has_unknown(a: evaluate_memory_configuration(configuration: configuration, evidence: multiple_test_evidence(roles: roles), additional: []), obligation: MemorySocketCapacity)
+      test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: configuration, evidence: multiple_test_evidence(roles: roles), additional: []), obligation: gunbc.host.memory_configuration.MemorySocketCapacity)
     }
   }
 }
 
 test fn w_second_configuration_withholds_actual_production_fulfillment() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let template = memory_test_recipe(fixture_roles: roles, configuration: mtcollins_3ds_configuration(roles: roles), production: true)
-      let recipe = NodeRecipe { label: template.label, sockets: template.sockets, processor: template.processor,
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let template = test.claim.host.memory_change_evaluation_witness.memory_test_recipe(fixture_roles: roles, configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), production: true)
+      let recipe = product.build_fulfillment.NodeRecipe { label: template.label, sockets: template.sockets, processor: template.processor,
         processor_label: template.processor_label, baseboard: template.baseboard, baseboard_label: template.baseboard_label,
         memory: template.memory, memory_evidence: multiple_test_evidence(roles: roles), memory_purchase: template.memory_purchase, inclusions: template.inclusions }
-      let resolved = resolve_build(recipe: recipe, rows: [])
+      let resolved = product.build_fulfillment.resolve_build(recipe: recipe, rows: [])
       count(resolved.lines) > 0 && all(resolved.lines, line => match line {
-        LineRefused { line: _, cause: MemoryProposalNotAdmitted { assessment, reason: _ } } =>
-          count(assessment.final_configuration.evidence.mixtures) == 2 && multiple_test_violates(a: assessment.final_configuration, obligation: MemoryPackageMixture)
+        product.build_fulfillment.LineRefused { line: _, cause: product.build_fulfillment.MemoryProposalNotAdmitted { assessment, reason: _ } } =>
+          count(assessment.final_configuration.evidence.mixtures) == 2 && multiple_test_violates(a: assessment.final_configuration, obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
         _ => false
       })
     }
@@ -295,66 +267,66 @@ test fn w_second_configuration_withholds_actual_production_fulfillment() -> Bool
 }
 
 test fn w_changed_firmware_does_not_reuse_either_observed_pair() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let original = multiple_test_package(configuration: mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false)
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let original = multiple_test_package(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false)
       let p = original.platform
-      let configuration = MemoryConfiguration { platform: MemoryPlatform { host: p.host, board: p.board, board_part: p.board_part,
+      let configuration = gunbc.host.memory_configuration.MemoryConfiguration { platform: gunbc.host.memory_configuration.MemoryPlatform { host: p.host, board: p.board, board_part: p.board_part,
         processor: p.processor, firmware: "unobserved replacement firmware", settings: p.settings }, population: original.population }
-      let a = evaluate_memory_configuration(configuration: configuration, evidence: multiple_test_evidence(roles: roles), additional: [])
-      memory_test_has_unknown(a: a, obligation: MemoryPackageMixture) && !multiple_test_violates(a: a, obligation: MemoryPackageMixture)
-        && memory_test_has_unknown(a: a, obligation: MemoryFirmwareScopeCoverage)
+      let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: configuration, evidence: multiple_test_evidence(roles: roles), additional: [])
+      test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture) && !multiple_test_violates(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture)
+        && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryFirmwareScopeCoverage)
     }
   }
 }
 
 test fn w_moving_the_mixture_to_an_unobserved_socket_rechecks_scope() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let source = multiple_test_package(configuration: mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false)
-      let samples = filter(source.population, dimm => declaration_ref_eq(a: dimm.part, b: mtcollins_samsung_observed_part))
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let source = multiple_test_package(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false)
+      let samples = filter(source.population, dimm => std.decl_ref.declaration_ref_eq(a: dimm.part, b: gunbc.host.mtcollins_3ds_memory_change.mtcollins_samsung_observed_part))
       count(samples) == 4 && all(samples, sample => {
-        let moved = MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
+        let moved = gunbc.host.memory_configuration.MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
           if dimm.position.socket == 1 && dimm.position.controller < 4 {
-            PositionedMemoryModule { position: dimm.position, part: sample.part, identity: sample.identity,
+            gunbc.host.memory_configuration.PositionedMemoryModule { position: dimm.position, part: sample.part, identity: sample.identity,
               alternatives: sample.alternatives, origin: sample.origin }
-          } else { mtcollins_memory_module(position: dimm.position, ads: false) }) }
-        let a = evaluate_memory_configuration(configuration: moved, evidence: multiple_test_evidence(roles: roles), additional: [])
-        multiple_test_satisfies(a: a, obligation: MemoryPackageMixture) && memory_test_has_unknown(a: a, obligation: MemoryFirmwareScopeCoverage)
+          } else { gunbc.host.mtcollins_memory_change.mtcollins_memory_module(position: dimm.position, ads: false) }) }
+        let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: moved, evidence: multiple_test_evidence(roles: roles), additional: [])
+        multiple_test_satisfies(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture) && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryFirmwareScopeCoverage)
       })
     }
   }
 }
 
 test fn w_uniform_hypothetical_b2_clears_only_the_known_package_scope() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let source = multiple_test_package(configuration: mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false)
-      let samples = filter(source.population, dimm => declaration_ref_eq(a: dimm.part, b: mtcollins_samsung_observed_part))
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let source = multiple_test_package(configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), byte: 178, optional_zero: false)
+      let samples = filter(source.population, dimm => std.decl_ref.declaration_ref_eq(a: dimm.part, b: gunbc.host.mtcollins_3ds_memory_change.mtcollins_samsung_observed_part))
       count(samples) == 4 && all(samples, sample => {
-        let uniform = MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
-          if dimm.position.socket == 0 { PositionedMemoryModule { position: dimm.position, part: sample.part, identity: sample.identity,
+        let uniform = gunbc.host.memory_configuration.MemoryConfiguration { platform: source.platform, population: map(source.population, dimm =>
+          if dimm.position.socket == 0 { gunbc.host.memory_configuration.PositionedMemoryModule { position: dimm.position, part: sample.part, identity: sample.identity,
             alternatives: sample.alternatives, origin: sample.origin } } else { dimm }) }
-        let a = evaluate_memory_configuration(configuration: uniform, evidence: multiple_test_evidence(roles: roles), additional: [])
-        multiple_test_satisfies(a: a, obligation: MemoryPackageMixture) && multiple_test_satisfies(a: a, obligation: MemorySocketCapacity)
-          && memory_test_has_unknown(a: a, obligation: MemoryCatalogBinding) && memory_test_has_unknown(a: a, obligation: MemoryBoot)
+        let a = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: uniform, evidence: multiple_test_evidence(roles: roles), additional: [])
+        multiple_test_satisfies(a: a, obligation: gunbc.host.memory_configuration.MemoryPackageMixture) && multiple_test_satisfies(a: a, obligation: gunbc.host.memory_configuration.MemorySocketCapacity)
+          && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryCatalogBinding) && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: a, obligation: gunbc.host.memory_configuration.MemoryBoot)
       })
     }
   }
 }
 
 test fn w_unknown_catalog_binding_preserves_an_existing_supplier_refusal() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let recipe = memory_test_recipe(fixture_roles: roles, configuration: mtcollins_3ds_configuration(roles: roles), production: true)
-      let rows = map(memory_test_market(recipe: recipe), row => SupplyRow { part: row.part,
-        compatibility: CompatibilityRefutedForPlatform { reason: "independent supplier/platform refusal" }, owned: row.owned, market: row.market })
-      count(rows) > 0 && all(memory_screened_rows(recipe: recipe, rows: rows), row => match row.compatibility {
-        CompatibilityRefutedForPlatform { reason } => reason == "independent supplier/platform refusal"
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let recipe = test.claim.host.memory_change_evaluation_witness.memory_test_recipe(fixture_roles: roles, configuration: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles), production: true)
+      let rows = map(test.claim.host.memory_change_evaluation_witness.memory_test_market(recipe: recipe), row => product.build_fulfillment.SupplyRow { part: row.part,
+        compatibility: product.build_fulfillment.CompatibilityRefutedForPlatform { reason: "independent supplier/platform refusal" }, owned: row.owned, market: row.market })
+      count(rows) > 0 && all(product.build_fulfillment.memory_screened_rows(recipe: recipe, rows: rows), row => match row.compatibility {
+        product.build_fulfillment.CompatibilityRefutedForPlatform { reason } => reason == "independent supplier/platform refusal"
         _ => false
       })
     }
@@ -362,29 +334,29 @@ test fn w_unknown_catalog_binding_preserves_an_existing_supplier_refusal() -> Bo
 }
 
 test fn w_printed_token_standings_cannot_qualify_unbound_modules() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => false
-    PopulationRolesResolved { roles } => {
-      let configuration = mtcollins_3ds_configuration(roles: roles)
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let configuration = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
       let cycle = multiple_test_cycle(configuration: configuration)
       let evidence = multiple_test_evidence(roles: roles)
-      let changed = MemoryEvaluationEvidence { revision: "controlled printed-token qualification",
+      let changed = gunbc.host.memory_observation.MemoryEvaluationEvidence { revision: "controlled printed-token qualification",
         mixtures: evidence.mixtures, training_failures: [],
-        qualifications: [ConfigurationQualificationReceipt { configuration: configuration,
-          collector: mtcollins_3ds_collector(configuration: configuration, payload: concat(cycle, cycle)),
-          standings: map(configuration.population, dimm => HostMemoryStanding {
-            host: configuration.platform.host, part_number: memory_module_label(dimm: dimm), population: [dimm.position.connector],
-            class_support: ClassSupportedByBoard,
-            part_qualification: ListedInVendorAvl {
-              avl_authority: ExternalAuthority { uri: Uri { scheme: File, locator: "dag/test/claim/host/memory_multiple_findings_witness.dag" } },
+        qualifications: [gunbc.host.memory_observation.ConfigurationQualificationReceipt { configuration: configuration,
+          collector: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_collector(configuration: configuration, payload: concat(cycle, cycle)),
+          standings: map(configuration.population, dimm => gunbc.host.host_memory_qualification.HostMemoryStanding {
+            host: configuration.platform.host, part_number: gunbc.host.memory_configuration.memory_module_label(dimm: dimm), population: [dimm.position.connector],
+            class_support: gunbc.host.host_memory_qualification.ClassSupportedByBoard,
+            part_qualification: gunbc.host.host_memory_qualification.ListedInVendorAvl {
+              avl_authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.File, locator: "dag/test/claim/host/memory_multiple_findings_witness.dag" } },
               avl_issue: "controlled printed-token claim",
             },
-            training: TrainingOperational { dimm_mask: "controlled" }, boot: BootReachedOperatingSystem, observed_at: 0,
+            training: gunbc.host.host_memory_qualification.TrainingOperational { dimm_mask: "controlled" }, boot: gunbc.host.host_memory_qualification.BootReachedOperatingSystem, observed_at: 0,
           }),
         }] }
-      let assessed = evaluate_memory_configuration(configuration: configuration, evidence: changed, additional: [])
-      fold([MemoryClassSupport, MemorySpecificPartQualification, MemoryTraining, MemoryBoot], init: true,
-        f: (ok, obligation) => ok && memory_test_has_unknown(a: assessed, obligation: obligation)
+      let assessed = gunbc.host.memory_configuration_evaluation.evaluate_memory_configuration(configuration: configuration, evidence: changed, additional: [])
+      fold([gunbc.host.memory_configuration.MemoryClassSupport, gunbc.host.memory_configuration.MemorySpecificPartQualification, gunbc.host.memory_configuration.MemoryTraining, gunbc.host.memory_configuration.MemoryBoot], init: true,
+        f: (ok, obligation) => ok && test.claim.host.memory_change_evaluation_witness.memory_test_has_unknown(a: assessed, obligation: obligation)
           && !multiple_test_satisfies(a: assessed, obligation: obligation))
     }
   }

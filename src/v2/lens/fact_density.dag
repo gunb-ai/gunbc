@@ -1,16 +1,8 @@
 module v2.lens.fact_density
 
-import std.nat { Nat, Succ, Zero }
-import v2.std.cardinality { NonZeroNat }
-import v2.std.node { Authored, StructuralLabel }
-import v2.extdeps.languages.dag { dag_node_is_module_surface }
-import v2.lens.common.construction_justification { ConstructionJustification }
 
-import v2.std.witness { Holds }
-import v2.std.diagnostic { outcome_accepted, outcome_rejected, node_locus }
-import v2.lens.common.construction_justification { ConstructionJustification }
 
-fn symbol_is_kernel_ambient(s: Symbol) -> Bool {
+fn symbol_is_kernel_ambient(s: v2.std.node.Symbol) -> Bool {
   s == ^fact_density_kernel_ambient_string ||
     s == ^fact_density_kernel_ambient_int ||
     s == ^fact_density_kernel_ambient_bool ||
@@ -20,29 +12,29 @@ fn symbol_is_kernel_ambient(s: Symbol) -> Bool {
 }
 
 type SourceSpecReadFact
-  = NamedFieldFacts { density: NonZeroNat }
+  = NamedFieldFacts { density: v2.std.cardinality.NonZeroNat }
   | KernelAmbientAtom
   | NoFact
   | NotATypeCarrier
 
-fn named_fact_count(children: List<Edge>) -> Nat {
-  fold(children, init: Zero, f: fn(acc, e) {
+fn named_fact_count(children: List<v2.std.node.Edge>) -> std.nat.Nat {
+  fold(children, init: std.nat.Zero, f: fn(acc, e) {
     match e.label {
-      Authored { name: _ } => Succ { prev: acc }
-      StructuralLabel { label: _ } => acc
+      v2.std.node.Authored { name: _ } => std.nat.Succ { prev: acc }
+      v2.std.node.StructuralLabel { label: _ } => acc
       Positional => acc
     }
   })
 }
 
-fn density_fact(named_facts: Nat) -> SourceSpecReadFact {
+fn density_fact(named_facts: std.nat.Nat) -> SourceSpecReadFact {
   match named_facts {
-    Zero => NoFact
-    Succ { prev: p } => NamedFieldFacts { density: NonZeroNat { prev: p } }
+    std.nat.Zero => NoFact
+    std.nat.Succ { prev: p } => NamedFieldFacts { density: v2.std.cardinality.NonZeroNat { prev: p } }
   }
 }
 
-fn connective_is_kernel_ambient_atom(c: Connective) -> Bool {
+fn connective_is_kernel_ambient_atom(c: v2.std.node.Connective) -> Bool {
   match c {
     Atom { identity: id } => symbol_is_kernel_ambient(s: id)
     Conj => false
@@ -52,7 +44,7 @@ fn connective_is_kernel_ambient_atom(c: Connective) -> Bool {
   }
 }
 
-fn connective_spec_fact(c: Connective, named_facts: Nat) -> SourceSpecReadFact {
+fn connective_spec_fact(c: v2.std.node.Connective, named_facts: std.nat.Nat) -> SourceSpecReadFact {
   if connective_is_kernel_ambient_atom(c: c) {
     KernelAmbientAtom
   } else {
@@ -60,8 +52,8 @@ fn connective_spec_fact(c: Connective, named_facts: Nat) -> SourceSpecReadFact {
   }
 }
 
-fn carrier_spec_fact(carrier: Node) -> SourceSpecReadFact {
-  if dag_node_is_module_surface(node: carrier) {
+fn carrier_spec_fact(carrier: v2.std.node.Node) -> SourceSpecReadFact {
+  if v2.extdeps.languages.dag.dag_node_is_module_surface(node: carrier) {
     NotATypeCarrier
   } else {
     match carrier.kind {
@@ -72,22 +64,22 @@ fn carrier_spec_fact(carrier: Node) -> SourceSpecReadFact {
   }
 }
 
-fn fact_density_hollow_alias_gate(node: Node) -> Outcome<Witness<Node>> {
+fn fact_density_hollow_alias_gate(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Witness<v2.std.node.Node>> {
   match carrier_spec_fact(carrier: node) {
     NoFact =>
-      outcome_rejected(
-        Diagnostic {
+      v2.std.diagnostic.outcome_rejected(
+        v2.std.diagnostic.Diagnostic {
           reason: ^fact_density_hollow_alias_locus,
-          at: node_locus(node: node),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: node),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }
       )
-    NotATypeCarrier => outcome_accepted(value: Holds { value: node })
-    KernelAmbientAtom => outcome_accepted(value: Holds { value: node })
-    NamedFieldFacts { density: _ } => outcome_accepted(value: Holds { value: node })
+    NotATypeCarrier => v2.std.diagnostic.outcome_accepted(value: v2.std.witness.Holds { value: node })
+    KernelAmbientAtom => v2.std.diagnostic.outcome_accepted(value: v2.std.witness.Holds { value: node })
+    NamedFieldFacts { density: _ } => v2.std.diagnostic.outcome_accepted(value: v2.std.witness.Holds { value: node })
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SubstrateMandatoryTag }
 }

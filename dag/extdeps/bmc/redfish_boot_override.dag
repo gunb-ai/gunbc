@@ -1,100 +1,82 @@
 module extdeps.bmc.redfish_boot_override
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit { JsonValue }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string, json_field_string_list,
-}
-import extdeps.bmc.types {
-  RedfishBootSourceOverrideTarget, BootTargetNone, BootTargetPxe, BootTargetHdd, BootTargetCd, BootTargetUsb,
-  BootTargetBiosSetup, BootTargetDiags, BootTargetUefiHttp,
-  RedfishBootSourceOverrideEnabled, BootOverrideDisabled, BootOverrideOnce, BootOverrideContinuous,
-  RedfishBootSourceOverrideMode, BootOverrideModeLegacy, BootOverrideModeUefi,
-  redfish_boot_target_wire, redfish_boot_override_enabled_wire, redfish_boot_override_mode_wire,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/ComputerSystem.json"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.redfish_boot_override",
       decl_name: "RedfishBootOverrideReading",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data redfish_boot_targets_modeled: List<RedfishBootSourceOverrideTarget> = [
-  BootTargetNone, BootTargetPxe, BootTargetHdd, BootTargetCd, BootTargetUsb, BootTargetBiosSetup, BootTargetDiags, BootTargetUefiHttp,
+data redfish_boot_targets_modeled: std.types.List<extdeps.bmc.types.RedfishBootSourceOverrideTarget> = [
+  extdeps.bmc.types.BootTargetNone, extdeps.bmc.types.BootTargetPxe, extdeps.bmc.types.BootTargetHdd, extdeps.bmc.types.BootTargetCd, extdeps.bmc.types.BootTargetUsb, extdeps.bmc.types.BootTargetBiosSetup, extdeps.bmc.types.BootTargetDiags, extdeps.bmc.types.BootTargetUefiHttp,
 ]
 
-data redfish_boot_enabled_modeled: List<RedfishBootSourceOverrideEnabled> = [BootOverrideDisabled, BootOverrideOnce, BootOverrideContinuous]
+data redfish_boot_enabled_modeled: std.types.List<extdeps.bmc.types.RedfishBootSourceOverrideEnabled> = [extdeps.bmc.types.BootOverrideDisabled, extdeps.bmc.types.BootOverrideOnce, extdeps.bmc.types.BootOverrideContinuous]
 
-data redfish_boot_modes_modeled: List<RedfishBootSourceOverrideMode> = [BootOverrideModeLegacy, BootOverrideModeUefi]
+data redfish_boot_modes_modeled: std.types.List<extdeps.bmc.types.RedfishBootSourceOverrideMode> = [extdeps.bmc.types.BootOverrideModeLegacy, extdeps.bmc.types.BootOverrideModeUefi]
 
-fn redfish_boot_target_of_wire(wire: String) -> RedfishBootSourceOverrideTarget? {
-  first(filter(redfish_boot_targets_modeled, t => (redfish_boot_target_wire(t: t) as String) == wire))
+fn redfish_boot_target_of_wire(wire: String) -> extdeps.bmc.types.RedfishBootSourceOverrideTarget? {
+  first(filter(redfish_boot_targets_modeled, t => (extdeps.bmc.types.redfish_boot_target_wire(t: t) as String) == wire))
 }
 
-fn redfish_boot_enabled_of_wire(wire: String) -> RedfishBootSourceOverrideEnabled? {
-  first(filter(redfish_boot_enabled_modeled, e => (redfish_boot_override_enabled_wire(e: e) as String) == wire))
+fn redfish_boot_enabled_of_wire(wire: String) -> extdeps.bmc.types.RedfishBootSourceOverrideEnabled? {
+  first(filter(redfish_boot_enabled_modeled, e => (extdeps.bmc.types.redfish_boot_override_enabled_wire(e: e) as String) == wire))
 }
 
-fn redfish_boot_mode_of_wire(wire: String) -> RedfishBootSourceOverrideMode? {
-  first(filter(redfish_boot_modes_modeled, m => (redfish_boot_override_mode_wire(m: m) as String) == wire))
+fn redfish_boot_mode_of_wire(wire: String) -> extdeps.bmc.types.RedfishBootSourceOverrideMode? {
+  first(filter(redfish_boot_modes_modeled, m => (extdeps.bmc.types.redfish_boot_override_mode_wire(m: m) as String) == wire))
 }
 
 type RedfishBootOverrideReading {
-  enabled: RedfishBootSourceOverrideEnabled
-  mode: RedfishBootSourceOverrideMode?
-  target: RedfishBootSourceOverrideTarget
-  allowable_targets: List<RedfishBootSourceOverrideTarget>
-  allowable_unmodeled: List<String>
+  enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled
+  mode: extdeps.bmc.types.RedfishBootSourceOverrideMode?
+  target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
+  allowable_targets: std.types.List<extdeps.bmc.types.RedfishBootSourceOverrideTarget>
+  allowable_unmodeled: std.types.List<String>
 }
 
-fn modeled_targets(tokens: List<String>) -> List<RedfishBootSourceOverrideTarget> {
+fn modeled_targets(tokens: std.types.List<String>) -> std.types.List<extdeps.bmc.types.RedfishBootSourceOverrideTarget> {
   flat_map(tokens, t => match redfish_boot_target_of_wire(wire: t) {
-    Present { value: x } => [x]
-    Absent => []
+    std.optional.Present { value: x } => [x]
+    std.optional.Absent => []
   })
 }
 
-fn unmodeled_tokens(tokens: List<String>) -> List<String> {
+fn unmodeled_tokens(tokens: std.types.List<String>) -> std.types.List<String> {
   filter(tokens, t => match redfish_boot_target_of_wire(wire: t) {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
 }
 
-fn boot_override_of_boot_object(boot: JsonValue) -> ObservationAttempt<RedfishBootOverrideReading, NonEmptyStr> {
-  match json_field_string(obj: boot, key: "BootSourceOverrideEnabled") {
-    FieldAbsent => ObservationRefused { cause: "Boot carries no BootSourceOverrideEnabled" }
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-    FieldRead { value: e } => match redfish_boot_enabled_of_wire(wire: e) {
-      Absent => ObservationRefused { cause: concat("BootSourceOverrideEnabled is not a modeled member: ", e) as NonEmptyStr }
-      Present { value: enabled } => match json_field_string(obj: boot, key: "BootSourceOverrideTarget") {
-        FieldAbsent => ObservationRefused { cause: "Boot carries no BootSourceOverrideTarget" }
-        FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-        FieldRead { value: t } => match redfish_boot_target_of_wire(wire: t) {
-          Absent => ObservationRefused { cause: concat("BootSourceOverrideTarget is not a modeled member: ", t) as NonEmptyStr }
-          Present { value: target } => match json_field_string_list(obj: boot, key: "BootSourceOverrideTarget@Redfish.AllowableValues") {
-            FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-            FieldAbsent => mode_then(boot: boot, enabled: enabled, target: target, allowable: [])
-            FieldRead { value: tokens } => mode_then(boot: boot, enabled: enabled, target: target, allowable: tokens)
+fn boot_override_of_boot_object(boot: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<RedfishBootOverrideReading, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field_string(obj: boot, key: "BootSourceOverrideEnabled") {
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "Boot carries no BootSourceOverrideEnabled" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: e } => match redfish_boot_enabled_of_wire(wire: e) {
+      std.optional.Absent => std.goal_assessment.ObservationRefused { cause: concat("BootSourceOverrideEnabled is not a modeled member: ", e) as std.types.NonEmptyStr }
+      std.optional.Present { value: enabled } => match extdeps.languages.json.parse.json_field_string(obj: boot, key: "BootSourceOverrideTarget") {
+        extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "Boot carries no BootSourceOverrideTarget" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+        extdeps.languages.json.parse.FieldRead { value: t } => match redfish_boot_target_of_wire(wire: t) {
+          std.optional.Absent => std.goal_assessment.ObservationRefused { cause: concat("BootSourceOverrideTarget is not a modeled member: ", t) as std.types.NonEmptyStr }
+          std.optional.Present { value: target } => match extdeps.languages.json.parse.json_field_string_list(obj: boot, key: "BootSourceOverrideTarget@Redfish.AllowableValues") {
+            extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+            extdeps.languages.json.parse.FieldAbsent => mode_then(boot: boot, enabled: enabled, target: target, allowable: [])
+            extdeps.languages.json.parse.FieldRead { value: tokens } => mode_then(boot: boot, enabled: enabled, target: target, allowable: tokens)
           }
         }
       }
@@ -102,28 +84,28 @@ fn boot_override_of_boot_object(boot: JsonValue) -> ObservationAttempt<RedfishBo
   }
 }
 
-fn mode_then(boot: JsonValue, enabled: RedfishBootSourceOverrideEnabled, target: RedfishBootSourceOverrideTarget, allowable: List<String>) -> ObservationAttempt<RedfishBootOverrideReading, NonEmptyStr> {
-  match json_field_string(obj: boot, key: "BootSourceOverrideMode") {
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-    FieldAbsent => ObservationEstablished { observed: RedfishBootOverrideReading { enabled: enabled, mode: none, target: target, allowable_targets: modeled_targets(tokens: allowable), allowable_unmodeled: unmodeled_tokens(tokens: allowable) } }
-    FieldRead { value: m } => match redfish_boot_mode_of_wire(wire: m) {
-      Absent => ObservationRefused { cause: concat("BootSourceOverrideMode is not a modeled member: ", m) as NonEmptyStr }
-      Present { value: mode } => ObservationEstablished { observed: RedfishBootOverrideReading { enabled: enabled, mode: Present { value: mode }, target: target, allowable_targets: modeled_targets(tokens: allowable), allowable_unmodeled: unmodeled_tokens(tokens: allowable) } }
+fn mode_then(boot: extdeps.languages.json.emit.JsonValue, enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled, target: extdeps.bmc.types.RedfishBootSourceOverrideTarget, allowable: std.types.List<String>) -> std.goal_assessment.ObservationAttempt<RedfishBootOverrideReading, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field_string(obj: boot, key: "BootSourceOverrideMode") {
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationEstablished { observed: RedfishBootOverrideReading { enabled: enabled, mode: none, target: target, allowable_targets: modeled_targets(tokens: allowable), allowable_unmodeled: unmodeled_tokens(tokens: allowable) } }
+    extdeps.languages.json.parse.FieldRead { value: m } => match redfish_boot_mode_of_wire(wire: m) {
+      std.optional.Absent => std.goal_assessment.ObservationRefused { cause: concat("BootSourceOverrideMode is not a modeled member: ", m) as std.types.NonEmptyStr }
+      std.optional.Present { value: mode } => std.goal_assessment.ObservationEstablished { observed: RedfishBootOverrideReading { enabled: enabled, mode: std.optional.Present { value: mode }, target: target, allowable_targets: modeled_targets(tokens: allowable), allowable_unmodeled: unmodeled_tokens(tokens: allowable) } }
     }
   }
 }
 
-fn redfish_boot_override_of_system(body: String) -> ObservationAttempt<RedfishBootOverrideReading, NonEmptyStr> {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } => ObservationRefused { cause: concat("the ComputerSystem body is not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
-    JsonDocumentParsed { value: doc } => redfish_boot_override_of_system_object(doc: doc)
+fn redfish_boot_override_of_system(body: String) -> std.goal_assessment.ObservationAttempt<RedfishBootOverrideReading, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => std.goal_assessment.ObservationRefused { cause: concat("the ComputerSystem body is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => redfish_boot_override_of_system_object(doc: doc)
   }
 }
 
-fn redfish_boot_override_of_system_object(doc: JsonValue) -> ObservationAttempt<RedfishBootOverrideReading, NonEmptyStr> {
-  match json_field(obj: doc, key: "Boot") {
-    FieldAbsent => ObservationRefused { cause: "the ComputerSystem publishes no Boot object" }
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-    FieldRead { value: boot } => boot_override_of_boot_object(boot: boot)
+fn redfish_boot_override_of_system_object(doc: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<RedfishBootOverrideReading, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: "Boot") {
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "the ComputerSystem publishes no Boot object" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: boot } => boot_override_of_boot_object(boot: boot)
   }
 }

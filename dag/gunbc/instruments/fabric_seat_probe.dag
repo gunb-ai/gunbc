@@ -1,152 +1,122 @@
 module gunbc.instruments.fabric_seat_probe
 
-import std.types { String, Bool, Int, NonEmptyStr, FilePath }
-import std.durable_compare_and_set { cas_generation_count }
-import std.nat { Nat }
-import std.algebra { trim }
-import std.measure { Measure }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.hostname
-import extdeps.tools.sleep
-import product.capacity.pool { NoReplenishment, pool_of }
-import product.capacity.event_chain { PartitionId, ChainWalked, ChainIncomplete, ChainBudgetExhausted }
-import product.capacity.pool_events {
-  SeatRequest, PoolFolded, PoolFoldRefused, pool_fold, SeatProposed, SeatRefused, propose_acquire,
-}
-import std.resource_release_law { QuiescenceRequired }
-import product.capacity.lease { LeasePolicy }
-import gunbc.harness.harness_wire { OpenAiChatCompletionsShape }
-import gunbc.harness.harness_seat { harness_turn_request,
-  HarnessSeatBound, HarnessSeatPending, HarnessSeatRefused, HarnessHostedBound, HarnessOperatorBound, harness_bind_seat, HarnessSeatReleased, HarnessHostedCredentialRemoved,
-  HarnessSeatReleaseRefused, harness_release_seat, harness_seat_release_wire, harness_now_epoch,
-  AnyAdmittedModel,
-}
-import gunbc.serving.turn_admission { InteractiveQualitySensitive, serving_co_tenancy_class_wire }
-import gunbc.harness.harness_cli { harness_seat_policy, harness_cli_admission }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageServed }
-import gunbc.fabric.fabric_event_log {
-  SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused, fabric_seat_acquire, seat_acquisition_wire,
-  PartitionReadOk, PartitionReadRefused, event_log_read_partition, EventAppended, EventAppendStale, EventAppendRefused,
-  event_log_append, event_log_refusal_wire, head_loss_wire,
-}
 
-fn fabric_seat_probe(receipt: NonEmptyStr) -> ProcessExit {
-  let host = os.Hostname.ReadShort()
-  let short = if host.success { trim(s: host.value) } else { "" }
-  let stamp = match harness_now_epoch() { Absent => "no-clock"  Present { value: n } => to_string(n) }
-  let binding = harness_bind_seat(short_hostname: short, class: InteractiveQualitySensitive, requirement: AnyAdmittedModel, shape: OpenAiChatCompletionsShape, inputs: ["seat-probe"], actor: join(["seat-probe:", short], "") as NonEmptyStr, attempt: join(["seat-probe:", short, "@", stamp], "") as NonEmptyStr, policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
+fn fabric_seat_probe(receipt: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let host = extdeps.tools.hostname.os.Hostname.ReadShort()
+  let short = if host.success { std.algebra.trim(s: host.value) } else { "" }
+  let stamp = match gunbc.harness.harness_seat.harness_now_epoch() { Absent => "no-clock"  Present { value: n } => to_string(n) }
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: short, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, inputs: ["seat-probe"], actor: join(["seat-probe:", short], "") as std.types.NonEmptyStr, attempt: join(["seat-probe:", short, "@", stamp], "") as std.types.NonEmptyStr, policy: gunbc.harness.harness_cli.harness_seat_policy, session: none, admission: gunbc.harness.harness_cli.harness_cli_admission(), turn: none)
   match binding {
-    HarnessSeatRefused { detail: d } => exit_failure(reason: join(["seat probe: bind refused: ", d], ""))
-    HarnessSeatPending { detail: d } => exit_failure(reason: join(["seat probe: placement pending: ", d], ""))
-    HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } => exit_failure(reason: "seat probe: an any-model bind answered with a hosted binding, which harness_requirement_placement never yields")
-    HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } => exit_failure(reason: "seat probe: an any-model bind answered with the operator endpoint, which holds no seat; the probe's class is refused by its quality floor")
-    HarnessSeatBound { url: u, grant: g, partition: p, ceiling: _, replica_wire: gw, launch: launch, store: _, model: m, unit: _, class: c, seat: _ } => {
+    gunbc.harness.harness_seat.HarnessSeatRefused { detail: d } => std.process.exit_failure(reason: join(["seat probe: bind refused: ", d], ""))
+    gunbc.harness.harness_seat.HarnessSeatPending { detail: d } => std.process.exit_failure(reason: join(["seat probe: placement pending: ", d], ""))
+    gunbc.harness.harness_seat.HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } => std.process.exit_failure(reason: "seat probe: an any-model bind answered with a hosted binding, which harness_requirement_placement never yields")
+    gunbc.harness.harness_seat.HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } => std.process.exit_failure(reason: "seat probe: an any-model bind answered with the operator endpoint, which holds no seat; the probe's class is refused by its quality floor")
+    gunbc.harness.harness_seat.HarnessSeatBound { url: u, grant: g, partition: p, ceiling: _, replica_wire: gw, launch: launch, store: _, model: m, unit: _, class: c, seat: _ } => {
       let line = join([
         "host=", short, " group=", gw, " launch=", launch.process_start_field as String,
-        " class=", serving_co_tenancy_class_wire(c: c) as String, " model=", m as String,
+        " class=", gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: c) as String, " model=", m as String,
         " partition=", p as String, " url=", u,
-        " reference=", g.reference as String, " fence=", g.fence.resource as String, "@", to_string(cas_generation_count(g: g.fence.generation)),
+        " reference=", g.reference as String, " fence=", g.fence.resource as String, "@", to_string(std.durable_compare_and_set.cas_generation_count(g: g.fence.generation)),
         " granted_at=", to_string(g.granted_at), " expires_at=", to_string(g.expires_at), "\n",
       ], "")
-      let seat_release = harness_release_seat(binding: binding, reason: "seat-probe complete" as NonEmptyStr)
-      let w = Filesystem.Write(path: receipt as String, content: join([line, harness_seat_release_wire(r: seat_release), "\n"], ""))
+      let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: "seat-probe complete" as std.types.NonEmptyStr)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt as String, content: join([line, gunbc.harness.harness_seat.harness_seat_release_wire(r: seat_release), "\n"], ""))
       match seat_release {
-        HarnessHostedCredentialRemoved => exit_failure(reason: "seat probe: a fleet seat release answered as a hosted credential removal")
-        HarnessSeatReleased { partition: _ } => if w.success { ExitSuccess } else { exit_failure(reason: join(["seat probe: receipt write failed: ", w.error], "")) }
-        HarnessSeatReleaseRefused { detail: d } => exit_failure(reason: join(["seat probe: granted but release refused: ", d], ""))
+        gunbc.harness.harness_seat.HarnessHostedCredentialRemoved => std.process.exit_failure(reason: "seat probe: a fleet seat release answered as a hosted credential removal")
+        gunbc.harness.harness_seat.HarnessSeatReleased { partition: _ } => if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["seat probe: receipt write failed: ", w.error], "")) }
+        gunbc.harness.harness_seat.HarnessSeatReleaseRefused { detail: d } => std.process.exit_failure(reason: join(["seat probe: granted but release refused: ", d], ""))
       }
     }
   }
 }
 
-fn fabric_seat_collision_probe(endpoint: NonEmptyStr, partition: NonEmptyStr, receipt: NonEmptyStr) -> ProcessExit {
-  let host = os.Hostname.ReadShort()
-  let short = if host.success { trim(s: host.value) } else { "unknown" }
-  let store = FabricStorageServed { endpoint: endpoint }
-  let pool = pool_of(identity: partition, ceiling: Measure { count: 1 }, replenishment: NoReplenishment, release_law: QuiescenceRequired)
-  match harness_now_epoch() {
-    Absent => exit_failure(reason: "collision probe: clock unreadable")
+fn fabric_seat_collision_probe(endpoint: std.types.NonEmptyStr, partition: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let host = extdeps.tools.hostname.os.Hostname.ReadShort()
+  let short = if host.success { std.algebra.trim(s: host.value) } else { "unknown" }
+  let store = gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: endpoint }
+  let pool = product.capacity.pool.pool_of(identity: partition, ceiling: std.measure.Measure { count: 1 }, replenishment: product.capacity.pool.NoReplenishment, release_law: std.resource_release_law.QuiescenceRequired)
+  match gunbc.harness.harness_seat.harness_now_epoch() {
+    Absent => std.process.exit_failure(reason: "collision probe: clock unreadable")
     Present { value: now } => {
-      let outcome = fabric_seat_acquire(
+      let outcome = gunbc.fabric.fabric_event_log.fabric_seat_acquire(
         store: store,
-        partition: (partition as String) as PartitionId,
+        partition: (partition as String) as product.capacity.event_chain.PartitionId,
         root: pool,
-        actor: join(["collision-probe:", short], "") as NonEmptyStr,
-        request: SeatRequest { reference: join([short, "@", to_string(now)], "") as NonEmptyStr, amount: Measure { count: 1 }, at: now, term_seconds: 120 },
-        policy: LeasePolicy { maximum_duration_seconds: 120, release_law: QuiescenceRequired },
+        actor: join(["collision-probe:", short], "") as std.types.NonEmptyStr,
+        request: product.capacity.pool_events.SeatRequest { reference: join([short, "@", to_string(now)], "") as std.types.NonEmptyStr, amount: std.measure.Measure { count: 1 }, at: now, term_seconds: 120 },
+        policy: product.capacity.lease.LeasePolicy { maximum_duration_seconds: 120, release_law: std.resource_release_law.QuiescenceRequired },
         attempts: 3,
         budget: 256,
       )
-      let w = Filesystem.Write(path: receipt as String, content: join(["host=", short, " ", seat_acquisition_wire(a: outcome), "\n"], ""))
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt as String, content: join(["host=", short, " ", gunbc.fabric.fabric_event_log.seat_acquisition_wire(a: outcome), "\n"], ""))
       match outcome {
-        SeatGranted { grant: _, generation: _, attempts_used: _ } => ExitSuccess
-        SeatFull { wire: _, attempts_used: _ } => ExitSuccess
-        SeatContended { attempts: n, lost: l } => exit_failure(reason: join(["collision probe: contended after ", to_string(n), ": ", head_loss_wire(loss: l)], ""))
-        SeatAcquireRefused { step: s, reason: why, attempts_used: _ } => exit_failure(reason: join(["collision probe: refused at ", s, ": ", why], ""))
-        SeatStoreRefused { cause: c, attempts_used: _ } => exit_failure(reason: join(["collision probe: refused by the fabric DB: ", event_log_refusal_wire(cause: c)], ""))
+        gunbc.fabric.fabric_event_log.SeatGranted { grant: _, generation: _, attempts_used: _ } => std.process.ExitSuccess
+        gunbc.fabric.fabric_event_log.SeatFull { wire: _, attempts_used: _ } => std.process.ExitSuccess
+        gunbc.fabric.fabric_event_log.SeatContended { attempts: n, lost: l } => std.process.exit_failure(reason: join(["collision probe: contended after ", to_string(n), ": ", gunbc.fabric.fabric_event_log.head_loss_wire(loss: l)], ""))
+        gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: s, reason: why, attempts_used: _ } => std.process.exit_failure(reason: join(["collision probe: refused at ", s, ": ", why], ""))
+        gunbc.fabric.fabric_event_log.SeatStoreRefused { cause: c, attempts_used: _ } => std.process.exit_failure(reason: join(["collision probe: refused by the fabric DB: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], ""))
       }
     }
   }
 }
 
-fn wait_until_epoch(go_at: Int, max_seconds: Nat) -> Bool {
+fn wait_until_epoch(go_at: Int, max_seconds: std.nat.Nat) -> Bool {
   let reached = fold(nat_range_inclusive(lo: 1, hi: max_seconds), init: false, f: (done, _i) =>
     if done { true } else {
-      match harness_now_epoch() {
+      match gunbc.harness.harness_seat.harness_now_epoch() {
         Absent => true
-        Present { value: now } => if now >= go_at { true } else { let _s = sleep.Delay.Seconds(seconds: "1" as NonEmptyStr)  false }
+        Present { value: now } => if now >= go_at { true } else { let _s = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "1" as std.types.NonEmptyStr)  false }
       }
     })
   reached
 }
 
-fn fabric_seat_collision_probe_at(endpoint: NonEmptyStr, partition: NonEmptyStr, receipt: NonEmptyStr, go_at: NonEmptyStr) -> ProcessExit {
+fn fabric_seat_collision_probe_at(endpoint: std.types.NonEmptyStr, partition: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, go_at: std.types.NonEmptyStr) -> std.process.ProcessExit {
   match parse_int(s: go_at as String) {
-    Absent => exit_failure(reason: "collision-at: go_at is not an integer")
+    Absent => std.process.exit_failure(reason: "collision-at: go_at is not an integer")
     Present { value: go } => fabric_seat_collision_probe_from(endpoint: endpoint, partition: partition, receipt: receipt, go_at: go)
   }
 }
 
-fn fabric_seat_collision_probe_from(endpoint: NonEmptyStr, partition: NonEmptyStr, receipt: NonEmptyStr, go_at: Int) -> ProcessExit {
-  let host = os.Hostname.ReadShort()
-  let short = if host.success { trim(s: host.value) } else { "unknown" }
-  let store = FabricStorageServed { endpoint: endpoint }
-  let pool = pool_of(identity: partition, ceiling: Measure { count: 1 }, replenishment: NoReplenishment, release_law: QuiescenceRequired)
-  let pid = (partition as String) as PartitionId
-  let actor = join(["collision-probe:", short], "") as NonEmptyStr
-  match event_log_read_partition(store: store, partition: pid, budget: 256) {
-    PartitionReadRefused { cause: c } => exit_failure(reason: join(["collision-at: read refused: ", event_log_refusal_wire(cause: c)], ""))
-    PartitionReadOk { head: head, walk: walk } =>
+fn fabric_seat_collision_probe_from(endpoint: std.types.NonEmptyStr, partition: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr, go_at: Int) -> std.process.ProcessExit {
+  let host = extdeps.tools.hostname.os.Hostname.ReadShort()
+  let short = if host.success { std.algebra.trim(s: host.value) } else { "unknown" }
+  let store = gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: endpoint }
+  let pool = product.capacity.pool.pool_of(identity: partition, ceiling: std.measure.Measure { count: 1 }, replenishment: product.capacity.pool.NoReplenishment, release_law: std.resource_release_law.QuiescenceRequired)
+  let pid = (partition as String) as product.capacity.event_chain.PartitionId
+  let actor = join(["collision-probe:", short], "") as std.types.NonEmptyStr
+  match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: pid, budget: 256) {
+    gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => std.process.exit_failure(reason: join(["collision-at: read refused: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], ""))
+    gunbc.fabric.fabric_event_log.PartitionReadOk { head: head, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: _, newest_first_so_far: _ } => exit_failure(reason: "collision-at: chain incomplete")
-        ChainBudgetExhausted { at: _ } => exit_failure(reason: "collision-at: chain budget exhausted")
-        ChainWalked { oldest_first: xs } =>
-          match pool_fold(root: pool, oldest_first: xs) {
-            PoolFoldRefused { at_event: _, wire: w } => exit_failure(reason: join(["collision-at: fold refused: ", w], ""))
-            PoolFolded { pool: folded, generation: g } =>
-              match harness_now_epoch() {
-                Absent => exit_failure(reason: "collision-at: clock unreadable")
+        product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => std.process.exit_failure(reason: "collision-at: chain incomplete")
+        product.capacity.event_chain.ChainBudgetExhausted { at: _ } => std.process.exit_failure(reason: "collision-at: chain budget exhausted")
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match product.capacity.pool_events.pool_fold(root: pool, oldest_first: xs) {
+            product.capacity.pool_events.PoolFoldRefused { at_event: _, wire: w } => std.process.exit_failure(reason: join(["collision-at: fold refused: ", w], ""))
+            product.capacity.pool_events.PoolFolded { pool: folded, generation: g } =>
+              match gunbc.harness.harness_seat.harness_now_epoch() {
+                Absent => std.process.exit_failure(reason: "collision-at: clock unreadable")
                 Present { value: now } =>
-                  match propose_acquire(pool: folded, generation: g, head: head, partition: pid, actor: actor, request: SeatRequest { reference: join([short, "@", to_string(now)], "") as NonEmptyStr, amount: Measure { count: 1 }, at: now, term_seconds: 120 }) {
-                    SeatRefused { wire: w } => {
-                      let w1 = Filesystem.Write(path: receipt as String, content: join(["host=", short, " proposal refused before the race: ", w, "\n"], ""))
-                      ExitSuccess
+                  match product.capacity.pool_events.propose_acquire(pool: folded, generation: g, head: head, partition: pid, actor: actor, request: (product.capacity.pool_events.SeatRequest { reference: join([short, "@", to_string(now)], "") as std.types.NonEmptyStr, amount: (std.measure.Measure { count: 1 }), at: now, term_seconds: 120 })) {
+                    product.capacity.pool_events.SeatRefused { wire: w } => {
+                      let w1 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt as String, content: join(["host=", short, " proposal refused before the race: ", w, "\n"], ""))
+                      std.process.ExitSuccess
                     }
-                    SeatProposed { event: e, expected_head: x } => {
+                    product.capacity.pool_events.SeatProposed { event: e, expected_head: x } => {
                       let _ready = wait_until_epoch(go_at: go_at, max_seconds: 600)
-                      match event_log_append(store: store, partition: pid, event: e, expected: x) {
-                        EventAppendRefused { cause: c } => exit_failure(reason: join(["collision-at: append refused: ", event_log_refusal_wire(cause: c)], ""))
-                        EventAppended { id: h } => {
-                          let w2 = Filesystem.Write(path: receipt as String, content: join(["host=", short, " admitted first-push head=", h as String, "\n"], ""))
-                          ExitSuccess
+                      match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: pid, event: e, expected: x) {
+                        gunbc.fabric.fabric_event_log.EventAppendRefused { cause: c } => std.process.exit_failure(reason: join(["collision-at: append refused: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], ""))
+                        gunbc.fabric.fabric_event_log.EventAppended { id: h } => {
+                          let w2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt as String, content: join(["host=", short, " admitted first-push head=", h as String, "\n"], ""))
+                          std.process.ExitSuccess
                         }
-                        EventAppendStale { expected: _, observed: _ } => {
-                          let after = fabric_seat_acquire(store: store, partition: pid, root: pool, actor: actor,
-                            request: SeatRequest { reference: join([short, "@", to_string(now), "-retry"], "") as NonEmptyStr, amount: Measure { count: 1 }, at: now, term_seconds: 120 },
-                            policy: LeasePolicy { maximum_duration_seconds: 120, release_law: QuiescenceRequired }, attempts: 3, budget: 256)
-                          let w3 = Filesystem.Write(path: receipt as String, content: join(["host=", short, " STALE on first push, then ", seat_acquisition_wire(a: after), "\n"], ""))
-                          ExitSuccess
+                        gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: _ } => {
+                          let after = gunbc.fabric.fabric_event_log.fabric_seat_acquire(store: store, partition: pid, root: pool, actor: actor,
+                            request: product.capacity.pool_events.SeatRequest { reference: join([short, "@", to_string(now), "-retry"], "") as std.types.NonEmptyStr, amount: std.measure.Measure { count: 1 }, at: now, term_seconds: 120 },
+                            policy: product.capacity.lease.LeasePolicy { maximum_duration_seconds: 120, release_law: std.resource_release_law.QuiescenceRequired }, attempts: 3, budget: 256)
+                          let w3 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt as String, content: join(["host=", short, " STALE on first push, then ", gunbc.fabric.fabric_event_log.seat_acquisition_wire(a: after), "\n"], ""))
+                          std.process.ExitSuccess
                         }
                       }
                     }

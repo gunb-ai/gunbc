@@ -1,29 +1,19 @@
 module extdeps.vllm.kv_cache
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { TokenCount, Percent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_read }
-import extdeps.vllm.log_lines {
-  VllmStartupReading, VllmStartupLine, GpuKvCacheSize, MaximumConcurrency, ResolvedKvCacheFormat,
-  vllm_startup_line_prefix }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.vllm.ai/en/latest/design/kernel/mla.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.kv_cache",
       decl_name: "VllmObservedKvPool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,31 +21,31 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type VllmObservedKvPool sole_constructor {
-  tokens: TokenCount
-  captured_line: NonEmptyStr
-  observed_at_revision: VllmSourceRevision
+  tokens: std.measure.TokenCount
+  captured_line: std.types.NonEmptyStr
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision
 }
 
 type VllmKvPoolRefusal
-  = ReadingIsNotTheKvCacheSizeLine { line: VllmStartupLine }
+  = ReadingIsNotTheKvCacheSizeLine { line: extdeps.vllm.log_lines.VllmStartupLine }
 
 type VllmKvPoolAdmission
   = KvPoolAdmitted { pool: VllmObservedKvPool }
   | KvPoolRefused { cause: VllmKvPoolRefusal }
 
 fn vllm_observed_kv_pool_from_reading(
-  tokens: TokenCount,
-  reading: VllmStartupReading,
+  tokens: std.measure.TokenCount,
+  reading: extdeps.vllm.log_lines.VllmStartupReading,
 ) -> VllmKvPoolAdmission {
   match reading.line {
-    GpuKvCacheSize =>
+    extdeps.vllm.log_lines.GpuKvCacheSize =>
       KvPoolAdmitted { pool: VllmObservedKvPool {
         tokens: tokens,
         captured_line: reading.captured_text,
         observed_at_revision: reading.observed_at_revision
       } }
-    MaximumConcurrency => KvPoolRefused { cause: ReadingIsNotTheKvCacheSizeLine { line: reading.line } }
-    ResolvedKvCacheFormat => KvPoolRefused { cause: ReadingIsNotTheKvCacheSizeLine { line: reading.line } }
+    extdeps.vllm.log_lines.MaximumConcurrency => KvPoolRefused { cause: ReadingIsNotTheKvCacheSizeLine { line: reading.line } }
+    extdeps.vllm.log_lines.ResolvedKvCacheFormat => KvPoolRefused { cause: ReadingIsNotTheKvCacheSizeLine { line: reading.line } }
     MemoryProfileSummary => KvPoolRefused { cause: ReadingIsNotTheKvCacheSizeLine { line: reading.line } }
   }
 }
@@ -71,12 +61,12 @@ fn vllm_pool_reconstruction_is_authoritative(r: VllmPoolReconstruction) -> Bool 
   }
 }
 
-fn vllm_pool_reconstruction_ground(r: VllmPoolReconstruction) -> NonEmptyStr {
+fn vllm_pool_reconstruction_ground(r: VllmPoolReconstruction) -> std.types.NonEmptyStr {
   match r {
     BlockCountTimesBlockSize =>
-      "under MLA with the DeepSeek fp8 layout this reports a small fraction of the logged pool; the block accounting is not the KV accounting" as NonEmptyStr
+      "under MLA with the DeepSeek fp8 layout this reports a small fraction of the logged pool; the block accounting is not the KV accounting" as std.types.NonEmptyStr
     UtilizationTimesTotalMemory =>
-      "the utilization fraction bounds the BUDGET, not the pool; weights, the profiled activation peak and the cudagraph reservation are subtracted from it" as NonEmptyStr
+      "the utilization fraction bounds the BUDGET, not the pool; weights, the profiled activation peak and the cudagraph reservation are subtracted from it" as std.types.NonEmptyStr
   }
 }
 
@@ -91,21 +81,21 @@ fn vllm_resolved_kv_format_is_observed(f: VllmResolvedKvFormat) -> Bool {
   }
 }
 
-data vllm_fp8_ds_mla_required_pe_dim: Nat = 64
+data vllm_fp8_ds_mla_required_pe_dim: std.nat.Nat = 64
 
-fn vllm_fp8_ds_mla_kernel_admits_pe_dim(pe_dim: Nat) -> Bool {
+fn vllm_fp8_ds_mla_kernel_admits_pe_dim(pe_dim: std.nat.Nat) -> Bool {
   pe_dim == vllm_fp8_ds_mla_required_pe_dim
 }
 
 type VllmCapPoolObservation sole_constructor {
-  max_model_len: TokenCount
-  utilization: Percent
+  max_model_len: std.measure.TokenCount
+  utilization: std.measure.Percent
   pool: VllmObservedKvPool
 }
 
 fn vllm_cap_pool_observation(
-  max_model_len: TokenCount,
-  utilization: Percent,
+  max_model_len: std.measure.TokenCount,
+  utilization: std.measure.Percent,
   pool: VllmObservedKvPool,
 ) -> VllmCapPoolObservation {
   VllmCapPoolObservation {

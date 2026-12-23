@@ -1,41 +1,33 @@
 module gunbc.host.per_boot_console_pin
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.network.endpoint { SocketAddress }
-import extdeps.ssh.keys { Ed25519, ssh_key_algorithm_token, ssh_key_blob_parses_for, ssh_key_blob_sha256_fingerprint }
-import extdeps.linux.kernel_random { kernel_boot_id_of }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, ConsolePerBoot }
 
 type AnchoredHostRow {
-  host: HostIdentity
-  anchor: KnownHostKeyRow?
-  read_obligation: NonEmptyStr
-  host_key_secret: SecretRef
-  address: SocketAddress
+  host: product.host_identity.HostIdentity
+  anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow?
+  read_obligation: std.types.NonEmptyStr
+  host_key_secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  address: extdeps.network.endpoint.SocketAddress
 }
 
 type PerBootHostPin sole_constructor {
-  boot_id: NonEmptyStr
-  anchor: KnownHostKeyRow
+  boot_id: std.types.NonEmptyStr
+  anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow
 }
 
 type CheckedHostKey sole_constructor {
-  boot_id: NonEmptyStr
+  boot_id: std.types.NonEmptyStr
   key_type: String
   public_key_base64: String
   sha256_fingerprint: String
 }
 
-fn checked_host_key(boot_id: NonEmptyStr, key_type: String, key_b64: String, fingerprint: String) -> CheckedHostKey? {
-  match kernel_boot_id_of(text: boot_id as String) {
-    Absent => none
-    Present { value: boot } =>
-      if key_type == (ssh_key_algorithm_token(a: Ed25519) as String) && ssh_key_blob_parses_for(material: key_b64 as NonEmptyStr, algorithm: Ed25519) && fingerprint_names_blob(blob: key_b64, fingerprint: fingerprint) {
-        Present { value: CheckedHostKey {
-          boot_id: (boot as String) as NonEmptyStr,
+fn checked_host_key(boot_id: std.types.NonEmptyStr, key_type: String, key_b64: String, fingerprint: String) -> CheckedHostKey? {
+  match extdeps.linux.kernel_random.kernel_boot_id_of(text: boot_id as String) {
+    std.optional.Absent => none
+    std.optional.Present { value: boot } =>
+      if key_type == (extdeps.ssh.keys.ssh_key_algorithm_token(a: extdeps.ssh.keys.Ed25519) as String) && extdeps.ssh.keys.ssh_key_blob_parses_for(material: key_b64 as std.types.NonEmptyStr, algorithm: extdeps.ssh.keys.Ed25519) && fingerprint_names_blob(blob: key_b64, fingerprint: fingerprint) {
+        std.optional.Present { value: CheckedHostKey {
+          boot_id: (boot as String) as std.types.NonEmptyStr,
           key_type: key_type,
           public_key_base64: key_b64,
           sha256_fingerprint: fingerprint,
@@ -47,23 +39,23 @@ fn checked_host_key(boot_id: NonEmptyStr, key_type: String, key_b64: String, fin
 fn per_boot_pin_from_checked_key(row: AnchoredHostRow, parsed: CheckedHostKey) -> PerBootHostPin {
   PerBootHostPin {
     boot_id: parsed.boot_id,
-    anchor: KnownHostKeyRow {
+    anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
       host: row.host,
       address: row.address,
       key_type: parsed.key_type,
       public_key_base64: parsed.public_key_base64,
       sha256_fingerprint: parsed.sha256_fingerprint,
-      provenance: ConsolePerBoot {
+      provenance: gunbc.fleet.fleet_host_key_enrollment.ConsolePerBoot {
         boot_id: parsed.boot_id,
-        channel: join(["the BMC serial console (SOL), printed by the image from the host key it generated at that boot; read obligation: ", row.read_obligation as String], "") as NonEmptyStr
+        channel: join(["the BMC serial console (SOL), printed by the image from the host key it generated at that boot; read obligation: ", row.read_obligation as String], "") as std.types.NonEmptyStr
       },
     },
   }
 }
 
 fn fingerprint_names_blob(blob: String, fingerprint: String) -> Bool {
-  match ssh_key_blob_sha256_fingerprint(material: blob as NonEmptyStr) {
-    Absent => false
-    Present { value: derived } => derived == fingerprint
+  match extdeps.ssh.keys.ssh_key_blob_sha256_fingerprint(material: blob as std.types.NonEmptyStr) {
+    std.optional.Absent => false
+    std.optional.Present { value: derived } => derived == fingerprint
   }
 }

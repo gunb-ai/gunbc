@@ -1,81 +1,17 @@
 module extdeps.bmc.pid_control_decode
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decimal { ExactDecimal, canonical_exact_decimal }
-import extdeps.languages.json.emit { JsonArray, JsonBool, JsonKeyValue, JsonNull, JsonNumber, JsonObject, JsonString, JsonValue }
-import extdeps.languages.json.number {
-  JsonNumberMagnitudeOutsideCarrierRange,
-  JsonNumberExact,
-  JsonNumberOutsideExactFragment,
-  JsonNumberUsesExponent,
-  JsonNumberValueRead,
-  JsonNumberReading,
-  JsonValueIsNotANumber,
-  read_json_number_value,
-}
-import extdeps.languages.json.member_conservation {
-  ArrayElementPartition,
-  ConservationVerdict,
-  ElementConsumed,
-  ElementDisposition,
-  JsonArrayElementOccurrence,
-  array_element_occurrences,
-  element_conservation_verdict,
-  JsonMemberOccurrence,
-  MembersConserved,
-  MemberConsumed,
-  MemberDisposition,
-  MemberUnmodeled,
-  ObjectMemberPartition,
-  conservation_verdict,
-  occurrences_of_object,
-}
-import extdeps.bmc.pid_control_program {
-  BmcFanControlProgram,
-  DbusBoundsDisposition,
-  DbusBoundsIgnored,
-  DbusBoundsUnstated,
-  DbusBoundsUsed,
-  DemandCurvePoint,
-  FanTachometerSensor,
-  ProgramSensor,
-  ProgramSensorRole,
-  SensorBoundsDeclared,
-  SensorBoundsUnstated,
-  SensorDrivesOutput,
-  SensorReadOnly,
-  SensorReadingBounds,
-  SensorTimeoutDeclared,
-  SensorTimeoutUnstated,
-  ActuatorController,
-  FeedForward,
-  IntegralBounds,
-  OutputBounds,
-  PidGains,
-  SlewLimits,
-  TemperatureSensor,
-  ProgramZone,
-  ThermalDemandController,
-  decimal_celsius,
-  decimal_celsius_delta,
-  zone_demand_value,
-  decimal_milliseconds,
-  decimal_seconds,
-  phosphor_pid_control_external_authority_anchor,
-}
-import extdeps.external_authority { ExternalAuthority }
 
-data extdeps_external_authority_anchor: ExternalAuthority = phosphor_pid_control_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.bmc.pid_control_program.phosphor_pid_control_external_authority_anchor
 
 type DocumentPath {
-  text: NonEmptyStr
+  text: std.types.NonEmptyStr
 }
 
-fn document_path(text: NonEmptyStr) -> DocumentPath {
+fn document_path(text: std.types.NonEmptyStr) -> DocumentPath {
   DocumentPath { text: text }
 }
 
-fn path_field(parent: DocumentPath, field: NonEmptyStr) -> DocumentPath {
+fn path_field(parent: DocumentPath, field: std.types.NonEmptyStr) -> DocumentPath {
   DocumentPath { text: join([parent.text, ".", field], "") }
 }
 
@@ -88,48 +24,48 @@ fn path_key(parent: DocumentPath, key: String) -> DocumentPath {
 }
 
 type FieldRefusal
-  = FieldAbsent { path: DocumentPath, field: NonEmptyStr }
-  | FieldDuplicated { path: DocumentPath, field: NonEmptyStr, occurrences: Int }
-  | FieldNotAnObject { path: DocumentPath, field: NonEmptyStr }
-  | FieldNotANumber { path: DocumentPath, field: NonEmptyStr }
-  | FieldNotAString { path: DocumentPath, field: NonEmptyStr }
-  | FieldNotABool { path: DocumentPath, field: NonEmptyStr }
-  | FieldNotAnArray { path: DocumentPath, field: NonEmptyStr }
-  | FieldNumberOutsideExactFragment { path: DocumentPath, field: NonEmptyStr }
-  | FieldValueUnknown { path: DocumentPath, field: NonEmptyStr, value: String }
-  | FieldNotAnInteger { path: DocumentPath, field: NonEmptyStr }
+  = FieldAbsent { path: DocumentPath, field: std.types.NonEmptyStr }
+  | FieldDuplicated { path: DocumentPath, field: std.types.NonEmptyStr, occurrences: Int }
+  | FieldNotAnObject { path: DocumentPath, field: std.types.NonEmptyStr }
+  | FieldNotANumber { path: DocumentPath, field: std.types.NonEmptyStr }
+  | FieldNotAString { path: DocumentPath, field: std.types.NonEmptyStr }
+  | FieldNotABool { path: DocumentPath, field: std.types.NonEmptyStr }
+  | FieldNotAnArray { path: DocumentPath, field: std.types.NonEmptyStr }
+  | FieldNumberOutsideExactFragment { path: DocumentPath, field: std.types.NonEmptyStr }
+  | FieldValueUnknown { path: DocumentPath, field: std.types.NonEmptyStr, value: String }
+  | FieldNotAnInteger { path: DocumentPath, field: std.types.NonEmptyStr }
 
 type DecimalField
-  = DecimalFieldRead { value: ExactDecimal }
+  = DecimalFieldRead { value: std.decimal.ExactDecimal }
   | DecimalFieldRefused { refusal: FieldRefusal }
 
-fn members_named(value: JsonValue, key: String) -> List<JsonValue> {
+fn members_named(value: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   match value {
-    JsonObject { members: ms } => map(filter(ms, m => m.key == key), m => m.value)
-    JsonNull => []
-    JsonBool { value: _ } => []
-    JsonNumber { lexeme: _ } => []
-    JsonString { value: _ } => []
-    JsonArray { elements: _ } => []
+    extdeps.languages.json.emit.JsonObject { members: ms } => map(filter(ms, m => m.key == key), m => m.value)
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: _ } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+    extdeps.languages.json.emit.JsonString { value: _ } => []
+    extdeps.languages.json.emit.JsonArray { elements: _ } => []
   }
 }
 
-fn value_is_object(value: JsonValue) -> Bool {
+fn value_is_object(value: extdeps.languages.json.emit.JsonValue) -> Bool {
   match value {
-    JsonObject { members: _ } => true
-    JsonNull => false
-    JsonBool { value: _ } => false
-    JsonNumber { lexeme: _ } => false
-    JsonString { value: _ } => false
-    JsonArray { elements: _ } => false
+    extdeps.languages.json.emit.JsonObject { members: _ } => true
+    extdeps.languages.json.emit.JsonNull => false
+    extdeps.languages.json.emit.JsonBool { value: _ } => false
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => false
+    extdeps.languages.json.emit.JsonString { value: _ } => false
+    extdeps.languages.json.emit.JsonArray { elements: _ } => false
   }
 }
 
 type SelectedMember
-  = MemberSelected { value: JsonValue }
+  = MemberSelected { value: extdeps.languages.json.emit.JsonValue }
   | MemberSelectionRefused { refusal: FieldRefusal }
 
-fn select_member(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -> SelectedMember {
+fn select_member(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath, field: std.types.NonEmptyStr) -> SelectedMember {
   if !value_is_object(value: container) {
     MemberSelectionRefused { refusal: FieldNotAnObject { path: path, field: field } }
   } else {
@@ -147,13 +83,13 @@ fn select_member(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -
   }
 }
 
-fn decimal_of_value(value: JsonValue, path: DocumentPath, field: NonEmptyStr) -> DecimalField {
-  match read_json_number_value(v: value) {
-    JsonValueIsNotANumber => DecimalFieldRefused { refusal: FieldNotANumber { path: path, field: field } }
-    JsonNumberValueRead { reading } =>
+fn decimal_of_value(value: extdeps.languages.json.emit.JsonValue, path: DocumentPath, field: std.types.NonEmptyStr) -> DecimalField {
+  match extdeps.languages.json.number.read_json_number_value(v: value) {
+    extdeps.languages.json.number.JsonValueIsNotANumber => DecimalFieldRefused { refusal: FieldNotANumber { path: path, field: field } }
+    extdeps.languages.json.number.JsonNumberValueRead { reading } =>
       match reading {
-        JsonNumberExact { value: exact } => DecimalFieldRead { value: exact }
-        JsonNumberOutsideExactFragment { lexeme: _, refusal: _ } =>
+        extdeps.languages.json.number.JsonNumberExact { value: exact } => DecimalFieldRead { value: exact }
+        extdeps.languages.json.number.JsonNumberOutsideExactFragment { lexeme: _, refusal: _ } =>
           DecimalFieldRefused {
             refusal: FieldNumberOutsideExactFragment { path: path, field: field },
           }
@@ -161,7 +97,7 @@ fn decimal_of_value(value: JsonValue, path: DocumentPath, field: NonEmptyStr) ->
   }
 }
 
-fn decimal_field(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -> DecimalField {
+fn decimal_field(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath, field: std.types.NonEmptyStr) -> DecimalField {
   match select_member(container: container, path: path, field: field) {
     MemberSelectionRefused { refusal } => DecimalFieldRefused { refusal: refusal }
     MemberSelected { value } => decimal_of_value(value: value, path: path, field: field)
@@ -170,7 +106,7 @@ fn decimal_field(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -
 
 type CurveSide = ReadingSide | OutputSide
 
-fn curve_side_field(side: CurveSide) -> NonEmptyStr {
+fn curve_side_field(side: CurveSide) -> std.types.NonEmptyStr {
   match side {
     ReadingSide => "reading"
     OutputSide => "output"
@@ -193,25 +129,25 @@ type CurveRefusal
 type IndexedDecimal {
   index: Int
   key: String
-  magnitude: ExactDecimal
+  magnitude: std.decimal.ExactDecimal
 }
 
 type CurveSideDecode
-  = CurveSideDecoded { entries: List<IndexedDecimal> }
+  = CurveSideDecoded { entries: std.types.List<IndexedDecimal> }
   | CurveSideRefused { refusal: CurveRefusal }
 
 fn curve_key_index(key: String) -> Int? {
   parse_int(s: key)
 }
 
-fn indexed_decimal_entries_with(entries: List<IndexedDecimal>, index: Int) -> List<IndexedDecimal> {
+fn indexed_decimal_entries_with(entries: std.types.List<IndexedDecimal>, index: Int) -> std.types.List<IndexedDecimal> {
   filter(entries, entry => entry.index == index)
 }
 
 fn curve_side_fold(
   path: DocumentPath,
   side: CurveSide,
-  members: List<JsonKeyValue>,
+  members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
   acc: CurveSideDecode,
 ) -> CurveSideDecode {
   fold(members, init: acc, f: (state, member) => {
@@ -268,7 +204,7 @@ fn curve_side_fold(
   })
 }
 
-fn decode_curve_side(container: JsonValue, path: DocumentPath, side: CurveSide) -> CurveSideDecode {
+fn decode_curve_side(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath, side: CurveSide) -> CurveSideDecode {
   let field = curve_side_field(side: side)
   let hits = members_named(value: container, key: field as String)
   if hits.length() == 0 {
@@ -279,7 +215,7 @@ fn decode_curve_side(container: JsonValue, path: DocumentPath, side: CurveSide) 
     }
   } else {
     match hits.first() {
-      JsonObject { members } =>
+      extdeps.languages.json.emit.JsonObject { members } =>
         curve_side_fold(
           path: path_field(parent: path, field: field),
           side: side,
@@ -291,7 +227,7 @@ fn decode_curve_side(container: JsonValue, path: DocumentPath, side: CurveSide) 
   }
 }
 
-fn indexed_decimal_value_at(entries: List<IndexedDecimal>, index: Int) -> ExactDecimal? {
+fn indexed_decimal_value_at(entries: std.types.List<IndexedDecimal>, index: Int) -> std.decimal.ExactDecimal? {
   match indexed_decimal_entries_with(entries: entries, index: index).first() {
     Present { value: entry } => Present { value: entry.magnitude }
     Absent => none
@@ -299,10 +235,10 @@ fn indexed_decimal_value_at(entries: List<IndexedDecimal>, index: Int) -> ExactD
 }
 
 type CurveDecode
-  = CurveDecoded { points: List<DemandCurvePoint> }
+  = CurveDecoded { points: std.types.List<extdeps.bmc.pid_control_program.DemandCurvePoint> }
   | CurveRefused { refusal: CurveRefusal }
 
-fn curve_join(path: DocumentPath, readings: List<IndexedDecimal>, outputs: List<IndexedDecimal>) -> CurveDecode {
+fn curve_join(path: DocumentPath, readings: std.types.List<IndexedDecimal>, outputs: std.types.List<IndexedDecimal>) -> CurveDecode {
   let unpaired_reading = filter(readings, r => indexed_decimal_entries_with(entries: outputs, index: r.index).length() == 0)
   let unpaired_output = filter(outputs, o => indexed_decimal_entries_with(entries: readings, index: o.index).length() == 0)
   match unpaired_reading.first() {
@@ -321,10 +257,10 @@ fn curve_join(path: DocumentPath, readings: List<IndexedDecimal>, outputs: List<
                 CurveDecoded { points } =>
                   match indexed_decimal_value_at(entries: outputs, index: r.index) {
                     Present { value: output_value } => {
-                      let point: DemandCurvePoint = DemandCurvePoint {
+                      let point: extdeps.bmc.pid_control_program.DemandCurvePoint = extdeps.bmc.pid_control_program.DemandCurvePoint {
                         index: r.index,
-                        reading: decimal_celsius(value: r.magnitude),
-                        output: zone_demand_value(value: output_value),
+                        reading: extdeps.bmc.pid_control_program.decimal_celsius(value: r.magnitude),
+                        output: extdeps.bmc.pid_control_program.zone_demand_value(value: output_value),
                       }
                       CurveDecoded { points: points.append(point) }
                     }
@@ -343,7 +279,7 @@ fn curve_join(path: DocumentPath, readings: List<IndexedDecimal>, outputs: List<
   }
 }
 
-fn decode_curve(container: JsonValue, path: DocumentPath) -> CurveDecode {
+fn decode_curve(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath) -> CurveDecode {
   match decode_curve_side(container: container, path: path, side: ReadingSide) {
     CurveSideRefused { refusal } => CurveRefused { refusal: refusal }
     CurveSideDecoded { entries: readings } =>
@@ -357,38 +293,38 @@ fn decode_curve(container: JsonValue, path: DocumentPath) -> CurveDecode {
 
 type ObjectDecodeResidue {
   path: DocumentPath
-  source: List<JsonMemberOccurrence>
-  dispositions: List<MemberDisposition>
+  source: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>
+  dispositions: std.types.List<extdeps.languages.json.member_conservation.MemberDisposition>
 }
 
-fn occurrence_at(source: List<JsonMemberOccurrence>, ordinal: Int) -> List<JsonMemberOccurrence> {
+fn occurrence_at(source: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, ordinal: Int) -> std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence> {
   filter(source, occurrence => occurrence.identity.ordinal == ordinal)
 }
 
-fn occurrences_named(source: List<JsonMemberOccurrence>, key: String) -> List<JsonMemberOccurrence> {
+fn occurrences_named(source: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, key: String) -> std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence> {
   filter(source, occurrence => occurrence.member.key == key)
 }
 
-fn consumed_disposition(source: List<JsonMemberOccurrence>, key: String, role: NonEmptyStr) -> List<MemberDisposition> {
+fn consumed_disposition(source: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, key: String, role: std.types.NonEmptyStr) -> std.types.List<extdeps.languages.json.member_conservation.MemberDisposition> {
   map(occurrences_named(source: source, key: key), occurrence =>
-    MemberConsumed { occurrence: occurrence, role: role })
+    extdeps.languages.json.member_conservation.MemberConsumed { occurrence: occurrence, role: role })
 }
 
-fn unmodeled_dispositions(source: List<JsonMemberOccurrence>, consumed_keys: List<String>) -> List<MemberDisposition> {
+fn unmodeled_dispositions(source: std.types.List<extdeps.languages.json.member_conservation.JsonMemberOccurrence>, consumed_keys: std.types.List<String>) -> std.types.List<extdeps.languages.json.member_conservation.MemberDisposition> {
   map(
     filter(source, occurrence => !any(consumed_keys, key => key == occurrence.member.key)),
-    occurrence => MemberUnmodeled { occurrence: occurrence },
+    occurrence => extdeps.languages.json.member_conservation.MemberUnmodeled { occurrence: occurrence },
   )
 }
 
 fn object_partition(
   path: DocumentPath,
-  container: JsonValue,
-  consumed: List<NonEmptyStr>,
-) -> ObjectMemberPartition {
-  let source = occurrences_of_object(object_path: path.text, value: container)
+  container: extdeps.languages.json.emit.JsonValue,
+  consumed: std.types.List<std.types.NonEmptyStr>,
+) -> extdeps.languages.json.member_conservation.ObjectMemberPartition {
+  let source = extdeps.languages.json.member_conservation.occurrences_of_object(object_path: path.text, value: container)
   let consumed_keys = map(consumed, key => key as String)
-  ObjectMemberPartition {
+  extdeps.languages.json.member_conservation.ObjectMemberPartition {
     object_path: path.text,
     source: source,
     dispositions: flat_map(
@@ -405,23 +341,23 @@ type StringField
   = StringFieldRead { value: String }
   | StringFieldRefused { refusal: FieldRefusal }
 
-fn string_field(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -> StringField {
+fn string_field(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath, field: std.types.NonEmptyStr) -> StringField {
   match select_member(container: container, path: path, field: field) {
     MemberSelectionRefused { refusal } => StringFieldRefused { refusal: refusal }
     MemberSelected { value: v } =>
       match v {
-        JsonString { value: s } => StringFieldRead { value: s }
+        extdeps.languages.json.emit.JsonString { value: s } => StringFieldRead { value: s }
         other => StringFieldRefused { refusal: FieldNotAString { path: path, field: field } }
       }
   }
 }
 
 type OptionalDecimalField
-  = OptionalDecimalRead { value: ExactDecimal }
+  = OptionalDecimalRead { value: std.decimal.ExactDecimal }
   | OptionalDecimalUnstated
   | OptionalDecimalRefused { refusal: FieldRefusal }
 
-fn optional_decimal_field(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -> OptionalDecimalField {
+fn optional_decimal_field(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath, field: std.types.NonEmptyStr) -> OptionalDecimalField {
   let hits = members_named(value: container, key: field as String)
   if hits.length() == 0 {
     OptionalDecimalUnstated
@@ -438,7 +374,7 @@ type OptionalBoolField
   | OptionalBoolUnstated
   | OptionalBoolRefused { refusal: FieldRefusal }
 
-fn optional_bool_field(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -> OptionalBoolField {
+fn optional_bool_field(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath, field: std.types.NonEmptyStr) -> OptionalBoolField {
   let hits = members_named(value: container, key: field as String)
   if hits.length() == 0 {
     OptionalBoolUnstated
@@ -447,7 +383,7 @@ fn optional_bool_field(container: JsonValue, path: DocumentPath, field: NonEmpty
       MemberSelectionRefused { refusal } => OptionalBoolRefused { refusal: refusal }
       MemberSelected { value: v } =>
         match v {
-          JsonBool { value: b } => OptionalBoolRead { value: b }
+          extdeps.languages.json.emit.JsonBool { value: b } => OptionalBoolRead { value: b }
           other => OptionalBoolRefused { refusal: FieldNotABool { path: path, field: field } }
         }
     }
@@ -455,43 +391,43 @@ fn optional_bool_field(container: JsonValue, path: DocumentPath, field: NonEmpty
 }
 
 type SensorDecode
-  = SensorDecoded { sensor: ProgramSensor, partition: ObjectMemberPartition }
+  = SensorDecoded { sensor: extdeps.bmc.pid_control_program.ProgramSensor, partition: extdeps.languages.json.member_conservation.ObjectMemberPartition }
   | SensorRefused { refusal: FieldRefusal }
 
 type SensorRoleRead
-  = SensorRoleKnown { role: ProgramSensorRole }
+  = SensorRoleKnown { role: extdeps.bmc.pid_control_program.ProgramSensorRole }
   | SensorRoleUnknown
 
 fn sensor_role(value: String) -> SensorRoleRead {
   if value == "fan" {
-    SensorRoleKnown { role: FanTachometerSensor }
+    SensorRoleKnown { role: extdeps.bmc.pid_control_program.FanTachometerSensor }
   } else if value == "temp" {
-    SensorRoleKnown { role: TemperatureSensor }
+    SensorRoleKnown { role: extdeps.bmc.pid_control_program.TemperatureSensor }
   } else {
     SensorRoleUnknown
   }
 }
 
-fn sensor_bounds(minimum: OptionalDecimalField, maximum: OptionalDecimalField) -> SensorReadingBounds {
+fn sensor_bounds(minimum: OptionalDecimalField, maximum: OptionalDecimalField) -> extdeps.bmc.pid_control_program.SensorReadingBounds {
   match minimum {
     OptionalDecimalRead { value: lo } =>
       match maximum {
-        OptionalDecimalRead { value: hi } => SensorBoundsDeclared { minimum: lo, maximum: hi }
-        other => SensorBoundsUnstated
+        OptionalDecimalRead { value: hi } => extdeps.bmc.pid_control_program.SensorBoundsDeclared { minimum: lo, maximum: hi }
+        other => extdeps.bmc.pid_control_program.SensorBoundsUnstated
       }
-    other => SensorBoundsUnstated
+    other => extdeps.bmc.pid_control_program.SensorBoundsUnstated
   }
 }
 
-fn dbus_bounds_disposition(field: OptionalBoolField) -> DbusBoundsDisposition {
+fn dbus_bounds_disposition(field: OptionalBoolField) -> extdeps.bmc.pid_control_program.DbusBoundsDisposition {
   match field {
-    OptionalBoolRead { value: ignore } => if ignore { DbusBoundsIgnored } else { DbusBoundsUsed }
-    OptionalBoolUnstated => DbusBoundsUnstated
-    OptionalBoolRefused { refusal: _ } => DbusBoundsUnstated
+    OptionalBoolRead { value: ignore } => if ignore { extdeps.bmc.pid_control_program.DbusBoundsIgnored } else { extdeps.bmc.pid_control_program.DbusBoundsUsed }
+    OptionalBoolUnstated => extdeps.bmc.pid_control_program.DbusBoundsUnstated
+    OptionalBoolRefused { refusal: _ } => extdeps.bmc.pid_control_program.DbusBoundsUnstated
   }
 }
 
-data sensor_consumed_keys: List<NonEmptyStr> = [
+data sensor_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "name",
   "type",
   "readPath",
@@ -502,7 +438,7 @@ data sensor_consumed_keys: List<NonEmptyStr> = [
   "ignoreDbusMinMax",
 ]
 
-fn decode_sensor(container: JsonValue, path: DocumentPath) -> SensorDecode {
+fn decode_sensor(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath) -> SensorDecode {
   match string_field(container: container, path: path, field: "name") {
     StringFieldRefused { refusal } => SensorRefused { refusal: refusal }
     StringFieldRead { value: name } =>
@@ -519,16 +455,16 @@ fn decode_sensor(container: JsonValue, path: DocumentPath) -> SensorDecode {
                 StringFieldRefused { refusal } => SensorRefused { refusal: refusal }
                 StringFieldRead { value: read_path } => {
                   let actuation = match string_field(container: container, path: path, field: "writePath") {
-                    StringFieldRead { value: write_path } => SensorDrivesOutput { write_path: write_path }
-                    other => SensorReadOnly
+                    StringFieldRead { value: write_path } => extdeps.bmc.pid_control_program.SensorDrivesOutput { write_path: write_path }
+                    other => extdeps.bmc.pid_control_program.SensorReadOnly
                   }
                   let timeout = match optional_decimal_field(container: container, path: path, field: "timeout") {
                     OptionalDecimalRead { value: seconds } =>
-                      SensorTimeoutDeclared { seconds: decimal_seconds(value: seconds) }
-                    other => SensorTimeoutUnstated
+                      extdeps.bmc.pid_control_program.SensorTimeoutDeclared { seconds: extdeps.bmc.pid_control_program.decimal_seconds(value: seconds) }
+                    other => extdeps.bmc.pid_control_program.SensorTimeoutUnstated
                   }
                   SensorDecoded {
-                    sensor: ProgramSensor {
+                    sensor: extdeps.bmc.pid_control_program.ProgramSensor {
                       name: name,
                       role: role,
                       read_path: read_path,
@@ -572,18 +508,18 @@ fn controller_kind(value: String) -> ControllerKindRead {
 }
 
 type StringListField
-  = StringListRead { values: List<NonEmptyStr> }
+  = StringListRead { values: std.types.List<std.types.NonEmptyStr> }
   | StringListRefused { refusal: FieldRefusal }
 
-fn string_list_field(container: JsonValue, path: DocumentPath, field: NonEmptyStr) -> StringListField {
+fn string_list_field(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath, field: std.types.NonEmptyStr) -> StringListField {
   match select_member(container: container, path: path, field: field) {
     MemberSelectionRefused { refusal } => StringListRefused { refusal: refusal }
     MemberSelected { value: v } =>
       match v {
-        JsonArray { elements } => {
+        extdeps.languages.json.emit.JsonArray { elements } => {
           let strings = flat_map(elements, element =>
             match element {
-              JsonString { value: s } => [s]
+              extdeps.languages.json.emit.JsonString { value: s } => [s]
               other => []
             })
           if strings.length() == elements.length() {
@@ -602,7 +538,7 @@ type ControllerRefusal
   | ControllerCurveRefused { refusal: CurveRefusal }
   | ControllerKindNotRecognised { path: DocumentPath, value: String }
 
-data thermal_controller_consumed_keys: List<NonEmptyStr> = [
+data thermal_controller_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "name",
   "type",
   "inputs",
@@ -611,7 +547,7 @@ data thermal_controller_consumed_keys: List<NonEmptyStr> = [
   "pid",
 ]
 
-data thermal_pid_consumed_keys: List<NonEmptyStr> = [
+data thermal_pid_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "samplePeriod",
   "positiveHysteresis",
   "negativeHysteresis",
@@ -622,17 +558,17 @@ data thermal_pid_consumed_keys: List<NonEmptyStr> = [
 
 type ThermalControllerDecode
   = ThermalControllerDecoded {
-      controller: ThermalDemandController,
-      entry_partition: ObjectMemberPartition,
-      pid_partition: ObjectMemberPartition,
+      controller: extdeps.bmc.pid_control_program.ThermalDemandController,
+      entry_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition,
+      pid_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition,
     }
   | ThermalControllerRefused { refusal: ControllerRefusal }
 
 fn decode_thermal_controller(
-  container: JsonValue,
+  container: extdeps.languages.json.emit.JsonValue,
   path: DocumentPath,
-  name: NonEmptyStr,
-  inputs: List<NonEmptyStr>,
+  name: std.types.NonEmptyStr,
+  inputs: std.types.List<std.types.NonEmptyStr>,
 ) -> ThermalControllerDecode {
   let pid_path = path_field(parent: path, field: "pid")
   match select_member(container: container, path: path, field: "pid") {
@@ -674,14 +610,14 @@ fn decode_thermal_controller(
                                   ThermalControllerRefused { refusal: ControllerCurveRefused { refusal: refusal } }
                                 CurveDecoded { points } =>
                                   ThermalControllerDecoded {
-                                    controller: ThermalDemandController {
+                                    controller: extdeps.bmc.pid_control_program.ThermalDemandController {
                                       name: name,
                                       inputs: inputs,
-                                      setpoint: decimal_celsius(value: setpoint),
-                                      failsafe_output: zone_demand_value(value: failsafe),
-                                      sample_period: decimal_seconds(value: sample_period),
-                                      positive_hysteresis: decimal_celsius_delta(value: positive),
-                                      negative_hysteresis: decimal_celsius_delta(value: negative),
+                                      setpoint: extdeps.bmc.pid_control_program.decimal_celsius(value: setpoint),
+                                      failsafe_output: extdeps.bmc.pid_control_program.zone_demand_value(value: failsafe),
+                                      sample_period: extdeps.bmc.pid_control_program.decimal_seconds(value: sample_period),
+                                      positive_hysteresis: extdeps.bmc.pid_control_program.decimal_celsius_delta(value: positive),
+                                      negative_hysteresis: extdeps.bmc.pid_control_program.decimal_celsius_delta(value: negative),
                                       is_ceiling: is_ceiling,
                                       curve: points,
                                     },
@@ -706,7 +642,7 @@ fn decode_thermal_controller(
   }
 }
 
-data actuator_controller_consumed_keys: List<NonEmptyStr> = [
+data actuator_controller_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "name",
   "type",
   "inputs",
@@ -714,7 +650,7 @@ data actuator_controller_consumed_keys: List<NonEmptyStr> = [
   "pid",
 ]
 
-data actuator_pid_consumed_keys: List<NonEmptyStr> = [
+data actuator_pid_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "samplePeriod",
   "proportionalCoeff",
   "integralCoeff",
@@ -731,22 +667,22 @@ data actuator_pid_consumed_keys: List<NonEmptyStr> = [
 
 type ActuatorControllerDecode
   = ActuatorControllerDecoded {
-      controller: ActuatorController,
-      entry_partition: ObjectMemberPartition,
-      pid_partition: ObjectMemberPartition,
+      controller: extdeps.bmc.pid_control_program.ActuatorController,
+      entry_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition,
+      pid_partition: extdeps.languages.json.member_conservation.ObjectMemberPartition,
     }
   | ActuatorControllerRefused { refusal: ControllerRefusal }
 
 type DecimalTriple
-  = DecimalTripleRead { first: ExactDecimal, second: ExactDecimal, third: ExactDecimal }
+  = DecimalTripleRead { first: std.decimal.ExactDecimal, second: std.decimal.ExactDecimal, third: std.decimal.ExactDecimal }
   | DecimalTripleRefused { refusal: FieldRefusal }
 
 fn decimal_triple(
-  container: JsonValue,
+  container: extdeps.languages.json.emit.JsonValue,
   path: DocumentPath,
-  first: NonEmptyStr,
-  second: NonEmptyStr,
-  third: NonEmptyStr,
+  first: std.types.NonEmptyStr,
+  second: std.types.NonEmptyStr,
+  third: std.types.NonEmptyStr,
 ) -> DecimalTriple {
   match decimal_field(container: container, path: path, field: first) {
     DecimalFieldRefused { refusal } => DecimalTripleRefused { refusal: refusal }
@@ -764,14 +700,14 @@ fn decimal_triple(
 }
 
 type DecimalPair
-  = DecimalPairRead { first: ExactDecimal, second: ExactDecimal }
+  = DecimalPairRead { first: std.decimal.ExactDecimal, second: std.decimal.ExactDecimal }
   | DecimalPairRefused { refusal: FieldRefusal }
 
 fn decimal_pair(
-  container: JsonValue,
+  container: extdeps.languages.json.emit.JsonValue,
   path: DocumentPath,
-  first: NonEmptyStr,
-  second: NonEmptyStr,
+  first: std.types.NonEmptyStr,
+  second: std.types.NonEmptyStr,
 ) -> DecimalPair {
   match decimal_field(container: container, path: path, field: first) {
     DecimalFieldRefused { refusal } => DecimalPairRefused { refusal: refusal }
@@ -784,10 +720,10 @@ fn decimal_pair(
 }
 
 fn decode_actuator_controller(
-  container: JsonValue,
+  container: extdeps.languages.json.emit.JsonValue,
   path: DocumentPath,
-  name: NonEmptyStr,
-  inputs: List<NonEmptyStr>,
+  name: std.types.NonEmptyStr,
+  inputs: std.types.List<std.types.NonEmptyStr>,
 ) -> ActuatorControllerDecode {
   let pid_path = path_field(parent: path, field: "pid")
   match select_member(container: container, path: path, field: "pid") {
@@ -829,29 +765,29 @@ fn decode_actuator_controller(
                                   ActuatorControllerRefused { refusal: ControllerFieldRefused { refusal: refusal } }
                                 DecimalPairRead { first: slew_neg, second: slew_pos } =>
                                   ActuatorControllerDecoded {
-                                    controller: ActuatorController {
+                                    controller: extdeps.bmc.pid_control_program.ActuatorController {
                                       name: name,
                                       inputs: inputs,
                                       configured_setpoint_unused_by_runtime: setpoint,
-                                      sample_period: decimal_seconds(value: sample_period),
-                                      gains: PidGains {
+                                      sample_period: extdeps.bmc.pid_control_program.decimal_seconds(value: sample_period),
+                                      gains: extdeps.bmc.pid_control_program.PidGains {
                                         proportional: p,
                                         integral: i,
                                         derivative: d,
                                       },
-                                      feed_forward: FeedForward {
+                                      feed_forward: extdeps.bmc.pid_control_program.FeedForward {
                                         gain: ff_gain,
-                                        offset: zone_demand_value(value: ff_offset),
+                                        offset: extdeps.bmc.pid_control_program.zone_demand_value(value: ff_offset),
                                       },
-                                      integral_limits: IntegralBounds {
+                                      integral_limits: extdeps.bmc.pid_control_program.IntegralBounds {
                                         minimum: i_min,
                                         maximum: i_max,
                                       },
-                                      output_limits: OutputBounds {
-                                        minimum: zone_demand_value(value: out_min),
-                                        maximum: zone_demand_value(value: out_max),
+                                      output_limits: extdeps.bmc.pid_control_program.OutputBounds {
+                                        minimum: extdeps.bmc.pid_control_program.zone_demand_value(value: out_min),
+                                        maximum: extdeps.bmc.pid_control_program.zone_demand_value(value: out_max),
                                       },
-                                      slew: SlewLimits {
+                                      slew: extdeps.bmc.pid_control_program.SlewLimits {
                                         negative_coefficient: slew_neg,
                                         positive_coefficient: slew_pos,
                                       },
@@ -881,8 +817,8 @@ type IntegerFromDecimal
   = IntegerRead { value: Int }
   | IntegerNotIntegral
 
-fn integer_from_decimal(d: ExactDecimal) -> IntegerFromDecimal {
-  let c = canonical_exact_decimal(d: d)
+fn integer_from_decimal(d: std.decimal.ExactDecimal) -> IntegerFromDecimal {
+  let c = std.decimal.canonical_exact_decimal(d: d)
   if c.fraction_digits == 0 {
     IntegerRead { value: c.units }
   } else {
@@ -897,15 +833,15 @@ type ProgramRefusal
 
 type ZoneAccumulation
   = ZoneAccumulated {
-      thermal: List<ThermalDemandController>,
-      actuators: List<ActuatorController>,
-      partitions: List<ObjectMemberPartition>,
-      element_partitions: List<ArrayElementPartition>,
-      elements: List<ElementDisposition>,
+      thermal: std.types.List<extdeps.bmc.pid_control_program.ThermalDemandController>,
+      actuators: std.types.List<extdeps.bmc.pid_control_program.ActuatorController>,
+      partitions: std.types.List<extdeps.languages.json.member_conservation.ObjectMemberPartition>,
+      element_partitions: std.types.List<extdeps.languages.json.member_conservation.ArrayElementPartition>,
+      elements: std.types.List<extdeps.languages.json.member_conservation.ElementDisposition>,
     }
   | ZoneAccumulationRefused { refusal: ProgramRefusal }
 
-data zone_consumed_keys: List<NonEmptyStr> = [
+data zone_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "id",
   "minThermalOutput",
   "failsafePercent",
@@ -916,7 +852,7 @@ data zone_consumed_keys: List<NonEmptyStr> = [
 
 fn accumulate_controller(
   state: ZoneAccumulation,
-  occurrence: JsonArrayElementOccurrence,
+  occurrence: extdeps.languages.json.member_conservation.JsonArrayElementOccurrence,
   path: DocumentPath,
 ) -> ZoneAccumulation {
   let entry = occurrence.element
@@ -957,7 +893,7 @@ fn accumulate_controller(
                                   inputs_element_partition(entry: entry, path: path),
                                 ),
                                 elements: elements.append(
-                                  ElementConsumed { occurrence: occurrence, role: "thermal_demand_controller" },
+                                  extdeps.languages.json.member_conservation.ElementConsumed { occurrence: occurrence, role: "thermal_demand_controller" },
                                 ),
                               }
                           }
@@ -974,7 +910,7 @@ fn accumulate_controller(
                                   inputs_element_partition(entry: entry, path: path),
                                 ),
                                 elements: elements.append(
-                                  ElementConsumed { occurrence: occurrence, role: "actuator_controller" },
+                                  extdeps.languages.json.member_conservation.ElementConsumed { occurrence: occurrence, role: "actuator_controller" },
                                 ),
                               }
                           }
@@ -988,34 +924,34 @@ fn accumulate_controller(
 
 type ZoneDecode
   = ZoneDecoded {
-      zone: ProgramZone,
-      partitions: List<ObjectMemberPartition>,
-      element_partitions: List<ArrayElementPartition>,
+      zone: extdeps.bmc.pid_control_program.ProgramZone,
+      partitions: std.types.List<extdeps.languages.json.member_conservation.ObjectMemberPartition>,
+      element_partitions: std.types.List<extdeps.languages.json.member_conservation.ArrayElementPartition>,
     }
   | ZoneRefused { refusal: ProgramRefusal }
 
-fn inputs_element_partition(entry: JsonValue, path: DocumentPath) -> ArrayElementPartition {
+fn inputs_element_partition(entry: extdeps.languages.json.emit.JsonValue, path: DocumentPath) -> extdeps.languages.json.member_conservation.ArrayElementPartition {
   let inputs_path = path_field(parent: path, field: "inputs")
   let elements = match select_member(container: entry, path: path, field: "inputs") {
     MemberSelected { value: v } =>
       match v {
-        JsonArray { elements: xs } => xs
+        extdeps.languages.json.emit.JsonArray { elements: xs } => xs
         other => []
       }
     MemberSelectionRefused { refusal } => []
   }
-  let occurrences = array_element_occurrences(array_path: inputs_path.text, elements: elements)
-  ArrayElementPartition {
+  let occurrences = extdeps.languages.json.member_conservation.array_element_occurrences(array_path: inputs_path.text, elements: elements)
+  extdeps.languages.json.member_conservation.ArrayElementPartition {
     array_path: inputs_path.text,
     source: occurrences,
     dispositions: map(occurrences, occurrence =>
-      ElementConsumed { occurrence: occurrence, role: "controller_input" }),
+      extdeps.languages.json.member_conservation.ElementConsumed { occurrence: occurrence, role: "controller_input" }),
   }
 }
 
-fn decode_zone_controllers(entries: List<JsonValue>, path: DocumentPath) -> ZoneAccumulation {
+fn decode_zone_controllers(entries: std.types.List<extdeps.languages.json.emit.JsonValue>, path: DocumentPath) -> ZoneAccumulation {
   fold(
-    array_element_occurrences(array_path: path.text, elements: entries),
+    extdeps.languages.json.member_conservation.array_element_occurrences(array_path: path.text, elements: entries),
     init: ZoneAccumulated {
       thermal: [],
       actuators: [],
@@ -1032,7 +968,7 @@ fn decode_zone_controllers(entries: List<JsonValue>, path: DocumentPath) -> Zone
   )
 }
 
-fn decode_zone(container: JsonValue, path: DocumentPath) -> ZoneDecode {
+fn decode_zone(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath) -> ZoneDecode {
   match decimal_field(container: container, path: path, field: "id") {
     DecimalFieldRefused { refusal } => ZoneRefused { refusal: ProgramFieldRefused { refusal: refusal } }
     DecimalFieldRead { value: id_decimal } =>
@@ -1056,7 +992,7 @@ fn decode_zone(container: JsonValue, path: DocumentPath) -> ZoneDecode {
                       ZoneRefused { refusal: ProgramFieldRefused { refusal: refusal } }
                     MemberSelected { value: pids } =>
                       match pids {
-                        JsonArray { elements: elements_of_pids } =>
+                        extdeps.languages.json.emit.JsonArray { elements: elements_of_pids } =>
                           match decode_zone_controllers(
                             entries: elements_of_pids,
                             path: path_field(parent: path, field: "pids"),
@@ -1064,12 +1000,12 @@ fn decode_zone(container: JsonValue, path: DocumentPath) -> ZoneDecode {
                             ZoneAccumulationRefused { refusal } => ZoneRefused { refusal: refusal }
                             ZoneAccumulated { thermal, actuators, partitions, element_partitions, elements } =>
                               ZoneDecoded {
-                                zone: ProgramZone {
+                                zone: extdeps.bmc.pid_control_program.ProgramZone {
                                   id: id,
-                                  minimum_thermal_output: zone_demand_value(value: minimum),
-                                  failsafe_output: zone_demand_value(value: failsafe),
-                                  cycle_interval: decimal_milliseconds(value: cycle_ms),
-                                  update_thermals_interval: decimal_milliseconds(value: update_ms),
+                                  minimum_thermal_output: extdeps.bmc.pid_control_program.zone_demand_value(value: minimum),
+                                  failsafe_output: extdeps.bmc.pid_control_program.zone_demand_value(value: failsafe),
+                                  cycle_interval: extdeps.bmc.pid_control_program.decimal_milliseconds(value: cycle_ms),
+                                  update_thermals_interval: extdeps.bmc.pid_control_program.decimal_milliseconds(value: update_ms),
                                   thermal_demand_controllers: thermal,
                                   actuator_controllers: actuators,
                                 },
@@ -1077,9 +1013,9 @@ fn decode_zone(container: JsonValue, path: DocumentPath) -> ZoneDecode {
                                   object_partition(path: path, container: container, consumed: zone_consumed_keys),
                                 ),
                                 element_partitions: element_partitions.append(
-                                  ArrayElementPartition {
+                                  extdeps.languages.json.member_conservation.ArrayElementPartition {
                                     array_path: path_field(parent: path, field: "pids").text,
-                                    source: array_element_occurrences(
+                                    source: extdeps.languages.json.member_conservation.array_element_occurrences(
                                       array_path: path_field(parent: path, field: "pids").text,
                                       elements: elements_of_pids,
                                     ),
@@ -1103,28 +1039,28 @@ fn decode_zone(container: JsonValue, path: DocumentPath) -> ZoneDecode {
   }
 }
 
-data document_consumed_keys: List<NonEmptyStr> = ["sensors", "zones"]
+data document_consumed_keys: std.types.List<std.types.NonEmptyStr> = ["sensors", "zones"]
 
 type ProgramDecode
   = ProgramDecoded {
-      program: BmcFanControlProgram,
-      partitions: List<ObjectMemberPartition>,
-      element_partitions: List<ArrayElementPartition>,
+      program: extdeps.bmc.pid_control_program.BmcFanControlProgram,
+      partitions: std.types.List<extdeps.languages.json.member_conservation.ObjectMemberPartition>,
+      element_partitions: std.types.List<extdeps.languages.json.member_conservation.ArrayElementPartition>,
     }
   | ProgramDecodeRefused { refusal: ProgramRefusal }
-  | ProgramMembersNotConserved { verdict: ConservationVerdict }
+  | ProgramMembersNotConserved { verdict: extdeps.languages.json.member_conservation.ConservationVerdict }
 
 type SensorAccumulation
   = SensorsAccumulated {
-      sensors: List<ProgramSensor>,
-      partitions: List<ObjectMemberPartition>,
-      elements: List<ElementDisposition>,
+      sensors: std.types.List<extdeps.bmc.pid_control_program.ProgramSensor>,
+      partitions: std.types.List<extdeps.languages.json.member_conservation.ObjectMemberPartition>,
+      elements: std.types.List<extdeps.languages.json.member_conservation.ElementDisposition>,
     }
   | SensorsAccumulationRefused { refusal: FieldRefusal }
 
 fn accumulate_sensor(
   state: SensorAccumulation,
-  occurrence: JsonArrayElementOccurrence,
+  occurrence: extdeps.languages.json.member_conservation.JsonArrayElementOccurrence,
   path: DocumentPath,
 ) -> SensorAccumulation {
   match state {
@@ -1136,15 +1072,15 @@ fn accumulate_sensor(
           SensorsAccumulated {
             sensors: sensors.append(sensor),
             partitions: partitions.append(partition),
-            elements: elements.append(ElementConsumed { occurrence: occurrence, role: "sensor" }),
+            elements: elements.append(extdeps.languages.json.member_conservation.ElementConsumed { occurrence: occurrence, role: "sensor" }),
           }
       }
   }
 }
 
-fn decode_sensors(entries: List<JsonValue>, path: DocumentPath) -> SensorAccumulation {
+fn decode_sensors(entries: std.types.List<extdeps.languages.json.emit.JsonValue>, path: DocumentPath) -> SensorAccumulation {
   fold(
-    array_element_occurrences(array_path: path.text, elements: entries),
+    extdeps.languages.json.member_conservation.array_element_occurrences(array_path: path.text, elements: entries),
     init: SensorsAccumulated { sensors: [], partitions: [], elements: [] },
     f: (state, occurrence) =>
       accumulate_sensor(
@@ -1157,16 +1093,16 @@ fn decode_sensors(entries: List<JsonValue>, path: DocumentPath) -> SensorAccumul
 
 type ZonesAccumulation
   = ZonesAccumulated {
-      zones: List<ProgramZone>,
-      partitions: List<ObjectMemberPartition>,
-      element_partitions: List<ArrayElementPartition>,
-      elements: List<ElementDisposition>,
+      zones: std.types.List<extdeps.bmc.pid_control_program.ProgramZone>,
+      partitions: std.types.List<extdeps.languages.json.member_conservation.ObjectMemberPartition>,
+      element_partitions: std.types.List<extdeps.languages.json.member_conservation.ArrayElementPartition>,
+      elements: std.types.List<extdeps.languages.json.member_conservation.ElementDisposition>,
     }
   | ZonesAccumulationRefused { refusal: ProgramRefusal }
 
 fn accumulate_zone(
   state: ZonesAccumulation,
-  occurrence: JsonArrayElementOccurrence,
+  occurrence: extdeps.languages.json.member_conservation.JsonArrayElementOccurrence,
   path: DocumentPath,
 ) -> ZonesAccumulation {
   match state {
@@ -1179,15 +1115,15 @@ fn accumulate_zone(
             zones: zones.append(zone),
             partitions: flat_map([partitions, zone_partitions], group => group),
             element_partitions: flat_map([element_partitions, zone_elements], group => group),
-            elements: elements.append(ElementConsumed { occurrence: occurrence, role: "zone" }),
+            elements: elements.append(extdeps.languages.json.member_conservation.ElementConsumed { occurrence: occurrence, role: "zone" }),
           }
       }
   }
 }
 
-fn decode_zones(entries: List<JsonValue>, path: DocumentPath) -> ZonesAccumulation {
+fn decode_zones(entries: std.types.List<extdeps.languages.json.emit.JsonValue>, path: DocumentPath) -> ZonesAccumulation {
   fold(
-    array_element_occurrences(array_path: path.text, elements: entries),
+    extdeps.languages.json.member_conservation.array_element_occurrences(array_path: path.text, elements: entries),
     init: ZonesAccumulated { zones: [], partitions: [], element_partitions: [], elements: [] },
     f: (state, occurrence) =>
       accumulate_zone(
@@ -1198,38 +1134,38 @@ fn decode_zones(entries: List<JsonValue>, path: DocumentPath) -> ZonesAccumulati
   )
 }
 
-fn unconserved(verdicts: List<ConservationVerdict>) -> List<ConservationVerdict> {
+fn unconserved(verdicts: std.types.List<extdeps.languages.json.member_conservation.ConservationVerdict>) -> std.types.List<extdeps.languages.json.member_conservation.ConservationVerdict> {
   filter(
     verdicts,
     verdict =>
       match verdict {
-        MembersConserved { member_count: _ } => false
+        extdeps.languages.json.member_conservation.MembersConserved { member_count: _ } => false
         other => true
       },
   )
 }
 
-fn first_unconserved(partitions: List<ObjectMemberPartition>) -> List<ConservationVerdict> {
-  unconserved(verdicts: map(partitions, partition => conservation_verdict(partition: partition)))
+fn first_unconserved(partitions: std.types.List<extdeps.languages.json.member_conservation.ObjectMemberPartition>) -> std.types.List<extdeps.languages.json.member_conservation.ConservationVerdict> {
+  unconserved(verdicts: map(partitions, partition => extdeps.languages.json.member_conservation.conservation_verdict(partition: partition)))
 }
 
-fn first_unconserved_array(partitions: List<ArrayElementPartition>) -> List<ConservationVerdict> {
-  unconserved(verdicts: map(partitions, partition => element_conservation_verdict(partition: partition)))
+fn first_unconserved_array(partitions: std.types.List<extdeps.languages.json.member_conservation.ArrayElementPartition>) -> std.types.List<extdeps.languages.json.member_conservation.ConservationVerdict> {
+  unconserved(verdicts: map(partitions, partition => extdeps.languages.json.member_conservation.element_conservation_verdict(partition: partition)))
 }
 
-fn decode_program(document: JsonValue) -> ProgramDecode {
+fn decode_program(document: extdeps.languages.json.emit.JsonValue) -> ProgramDecode {
   let root = document_path(text: "$")
   match select_member(container: document, path: root, field: "sensors") {
     MemberSelectionRefused { refusal } => ProgramDecodeRefused { refusal: ProgramFieldRefused { refusal: refusal } }
     MemberSelected { value: sensors_value } =>
       match sensors_value {
-        JsonArray { elements: sensor_entries } =>
+        extdeps.languages.json.emit.JsonArray { elements: sensor_entries } =>
           match select_member(container: document, path: root, field: "zones") {
             MemberSelectionRefused { refusal } =>
               ProgramDecodeRefused { refusal: ProgramFieldRefused { refusal: refusal } }
             MemberSelected { value: zones_value } =>
               match zones_value {
-                JsonArray { elements: zone_entries } =>
+                extdeps.languages.json.emit.JsonArray { elements: zone_entries } =>
                   match decode_sensors(entries: sensor_entries, path: path_field(parent: root, field: "sensors")) {
                     SensorsAccumulationRefused { refusal } =>
                       ProgramDecodeRefused { refusal: ProgramSensorRefused { refusal: refusal } }
@@ -1249,17 +1185,17 @@ fn decode_program(document: JsonValue) -> ProgramDecode {
                             [
                               zone_element_partitions,
                               [
-                                ArrayElementPartition {
+                                extdeps.languages.json.member_conservation.ArrayElementPartition {
                                   array_path: path_field(parent: root, field: "sensors").text,
-                                  source: array_element_occurrences(
+                                  source: extdeps.languages.json.member_conservation.array_element_occurrences(
                                     array_path: path_field(parent: root, field: "sensors").text,
                                     elements: sensor_entries,
                                   ),
                                   dispositions: sensor_elements,
                                 },
-                                ArrayElementPartition {
+                                extdeps.languages.json.member_conservation.ArrayElementPartition {
                                   array_path: path_field(parent: root, field: "zones").text,
-                                  source: array_element_occurrences(
+                                  source: extdeps.languages.json.member_conservation.array_element_occurrences(
                                     array_path: path_field(parent: root, field: "zones").text,
                                     elements: zone_entries,
                                   ),
@@ -1278,7 +1214,7 @@ fn decode_program(document: JsonValue) -> ProgramDecode {
                                 Present { value: verdict } => ProgramMembersNotConserved { verdict: verdict }
                                 Absent =>
                                   ProgramDecoded {
-                                    program: BmcFanControlProgram { sensors: sensors, zones: zones },
+                                    program: extdeps.bmc.pid_control_program.BmcFanControlProgram { sensors: sensors, zones: zones },
                                     partitions: partitions,
                                     element_partitions: element_partitions,
                                   }

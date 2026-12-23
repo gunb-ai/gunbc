@@ -1,15 +1,6 @@
 module test.claim.qualified_uses_resource_witness
 
-import std.types { Bool, String }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
-}
 fn qualified_uses_resource_probe_source(with_rival_import: Bool) -> String {
   "module probe_qualified_uses_resource\n"
     + (if with_rival_import { "import extdeps.clock { clock_unix_millis_read, ClockUnixMillisRead }\n" } else { "" })
@@ -17,12 +8,12 @@ fn qualified_uses_resource_probe_source(with_rival_import: Bool) -> String {
     + (if with_rival_import { "fn probe_unix_read() -> ClockUnixMillisRead {\n  clock_unix_millis_read()\n}\n" } else { "" })
 }
 
-fn qualified_uses_resource_emits(with_rival_import: Bool) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(qualified_uses_resource_probe_source(with_rival_import: with_rival_import)))
+fn qualified_uses_resource_emits(with_rival_import: Bool) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(qualified_uses_resource_probe_source(with_rival_import: with_rival_import)))
 }
 
-test data w_a_qualified_uses_resource_beside_a_same_named_import_compiles: CompileFixtureRow =
-  rows_all([
-    row_with_emitted_text(qualified_uses_resource_emits(with_rival_import: true), "src/probe_qualified_uses_resource.rs", [], []),
-    row_with_emitted_text(qualified_uses_resource_emits(with_rival_import: false), "src/probe_qualified_uses_resource.rs", [], [])
+test data w_a_qualified_uses_resource_beside_a_same_named_import_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(qualified_uses_resource_emits(with_rival_import: true), "src/probe_qualified_uses_resource.rs", [], []),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(qualified_uses_resource_emits(with_rival_import: false), "src/probe_qualified_uses_resource.rs", [], [])
   ])

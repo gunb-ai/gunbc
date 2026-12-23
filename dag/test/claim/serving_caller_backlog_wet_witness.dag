@@ -1,142 +1,86 @@
 module test.claim.serving_caller_backlog_wet_witness
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, NonEmptyStr, String, List }
-import std.optional { Present, Absent }
-import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_first }
-import product.fabric.execution { ReservationRef }
-import gunbc.durable_cas_file_store { cas_file_slot_path }
-import gunbc.serving.caller_backlog {
-  LogicalWorkId, CallerBacklogSnapshot, empty_caller_backlog, waiting_record, encode_waiting, decode_waiting,
-  DurableWaitingPersisted, DurablePhasePersisted, DurablePersistIdempotent, DurablePersistRefusedTerminal,
-  DurablePersistStoreRefused, DurablePersistKeyNotSlotAddressable, DurablePersistPayloadUnencodable,
-  DurablePersistUnknownWork, DurablePersistDuplicate,
-  WaitingWireEncoded, WaitingWireUnencodable,
-  DurableResumedWaiting, DurableResumedTerminal, DurableResumeUnknownWork,
-  DurableResumeStoreUnreadable, DurableResumePayloadUndecodable, DurableResumeWorkMismatch,
-  DurableCancelled, DurableCancelAlreadyTerminal, DurableCancelUnknownWork,
-  DurableCancelStoreRefused, DurableCancelKeyNotSlotAddressable,
-  DurableAttemptCommitted, DurableAttemptFenceRefused, DurableAttemptNotWaiting,
-  DurableAttemptUnknownWork, DurableAttemptStoreRefused, DurableAttemptKeyNotSlotAddressable,
-  persist_waiting_durable, resume_waiting_durable, cancel_work_durable, commit_attempt_durable, ComputeCellFence,
-  DispatchTurnKey, logical_work_id_of, WorkIdDerived, WorkIdKeyNotOctets,
-  note_recovery_durable,
-  WorkCancelled, WorkCompleted, WorkWaiting, WorkRecoveryBoundExceeded,
-  RecoveryEvent, RecoveryProbe, RecoveryRequest,
-}
-import std.nat { Nat }
-import gunbc.serving.rented_replica { RentedReplicaIdentity }
-import gunbc.serving.replica_endpoint_launch { replica_endpoint_launch }
-import gunbc.harness.harness_reasoning_wire { DeepseekV4FlashOnVllm }
-import gunbc.serving.turn_admission { BatchQualityTolerant }
-import std.measure { Measure, Count, One }
-import product.capacity.pool { Pool }
-import product.capacity.event_chain { PartitionId }
-import product.capacity.pool_events { SeatRequest }
-import product.capacity.lease { LeasePolicy, LeaseGrant }
-import std.resource_release_law { QuiescenceRequired }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
-import test.claim.fabric.fabric_storage_fixture {
-  fabric_wet_scenario, FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_store,
-  FabricWetStoreReady, FabricWetStoreUnready, fabric_fixture_instance,
-}
-import gunbc.fabric.fabric_event_log { SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused, fabric_seat_acquire, fabric_seat_release, seat_release_wire }
-import gunbc.harness.harness_seat {
-  harness_settle_caller_turn, PlacementRound, HarnessSeatBinding, HarnessSeatBound, HarnessSeatRefused, HarnessSeatReference, HarnessCallerHold, HarnessCallerTurn, harness_complete_with_grant, HarnessCallerTurnCompleted, HarnessCallerCompletionRefused, harness_now_epoch, harness_seat_pool_root, harness_claim_seat, HarnessSeatClaimed, HarnessSeatClaimRefused,
-}
-import gunbc.serving.caller_backlog {
-  SeatRef, DurableCancelled,
-  DurableRebindUnknownWork, DurableRebindStoreRefused, DurableRebindKeyNotSlotAddressable,
-}
-import std.algebra { length }
-import std.measure { money_amount_micro }
-import extdeps.currency.currency { Usd }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.accounting.encumbrance { EncumbranceLedger }
-import product.fabric.budget { MoneyAccount, MoneyLease, money_fence_of }
 
-fn wet_cas_gen(n: Int) -> CasGeneration {
-  match cas_generation(n: n) {
-    Present { value: g } => g
-    Absent => cas_generation_first()
+fn wet_cas_gen(n: Int) -> std.durable_compare_and_set.CasGeneration {
+  match std.durable_compare_and_set.cas_generation(n: n) {
+    std.optional.Present { value: g } => g
+    std.optional.Absent => std.durable_compare_and_set.cas_generation_first()
   }
 }
 
 fn fresh_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_caller_backlog.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_caller_backlog.XXXXXX").path
 }
 
 test fn persist_then_resume_reads_the_slot_not_memory_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let persist_root = root_path as NonEmptyStr
-  let work = "logical-work-a" as LogicalWorkId
-  let reservation_written = "grant-work-a" as ReservationRef
-  let persisted = persist_waiting_durable(
+  let persist_root = root_path as std.types.NonEmptyStr
+  let work = "logical-work-a" as gunbc.serving.caller_backlog.LogicalWorkId
+  let reservation_written = "grant-work-a" as product.fabric.execution.ReservationRef
+  let persisted = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: persist_root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation_written),
   )
   let persist_record = match persisted {
-    DurableWaitingPersisted { record: r } => Present { value: r }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: r }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
-  let disk_record = waiting_record(
+  let disk_record = gunbc.serving.caller_backlog.waiting_record(
     work: work,
-    seat: seat_of(reservation: "grant-work-b" as ReservationRef),
+    seat: seat_of(reservation: "grant-work-b" as product.fabric.execution.ReservationRef),
   )
-  let disk_payload = match encode_waiting(record: disk_record) {
-    WaitingWireEncoded { payload: p } => p as String
-    WaitingWireUnencodable { reason: _ } => ""
+  let disk_payload = match gunbc.serving.caller_backlog.encode_waiting(record: disk_record) {
+    gunbc.serving.caller_backlog.WaitingWireEncoded { payload: p } => p as String
+    gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => ""
   }
-  let slot = cas_file_slot_path(root: persist_root, key: work as NonEmptyStr, generation: cas_generation_first())
-  let planted = Filesystem.Write(path: slot, content: disk_payload as String)
-  let bytes = Filesystem.Read(path: slot)
+  let slot = gunbc.durable_cas_file_store.cas_file_slot_path(root: persist_root, key: work as std.types.NonEmptyStr, generation: std.durable_compare_and_set.cas_generation_first())
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: slot, content: disk_payload as String)
+  let bytes = extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot)
   let from_bytes = if bytes.success {
-    decode_waiting(payload: bytes.content as NonEmptyStr)
+    gunbc.serving.caller_backlog.decode_waiting(payload: bytes.content as std.types.NonEmptyStr)
   } else {
     none
   }
-  let resume_root = root_path as NonEmptyStr
-  let resumed = resume_waiting_durable(root: resume_root, work: work)
+  let resume_root = root_path as std.types.NonEmptyStr
+  let resumed = gunbc.serving.caller_backlog.resume_waiting_durable(root: resume_root, work: work)
   let resume_matches_bytes = match resumed {
-    DurableResumedWaiting { record: r } =>
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } =>
       match from_bytes {
-        Absent => false
-        Present { value: expected } =>
+        std.optional.Absent => false
+        std.optional.Present { value: expected } =>
           (r.work as String) == (expected.work as String)
             && res_text(seat: r.seat) == res_text(seat: expected.seat)
             && res_text(seat: r.seat) != (reservation_written as String)
       }
-    DurableResumedTerminal { phase: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumePayloadUndecodable => false
-    DurableResumeWorkMismatch => false
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
   let not_the_persist_snapshot = match persist_record {
-    Absent => false
-    Present { value: in_memory } =>
+    std.optional.Absent => false
+    std.optional.Present { value: in_memory } =>
       match resumed {
-        DurableResumedWaiting { record: r } =>
+        gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } =>
           res_text(seat: r.seat) != res_text(seat: in_memory.seat)
-        DurableResumedTerminal { phase: _ } => false
-        DurableResumeUnknownWork => false
-        DurableResumeStoreUnreadable { detail: _ } => false
-        DurableResumePayloadUndecodable => false
-        DurableResumeWorkMismatch => false
+        gunbc.serving.caller_backlog.DurableResumedTerminal { phase: _ } => false
+        gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+        gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+        gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+        gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
       }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted.success
     && bytes.success
     && bytes.content == (disk_payload as String)
@@ -147,254 +91,254 @@ test fn persist_then_resume_reads_the_slot_not_memory_by_real_execution() -> Boo
 
 test fn persist_cancel_and_commit_resume_as_terminal_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let cancel_work = "logical-work-cancel" as LogicalWorkId
-  let commit_work = "logical-work-commit" as LogicalWorkId
-  let reservation = "grant-work-a" as ReservationRef
-  let cancel_persist = persist_waiting_durable(
+  let root = root_path as std.types.NonEmptyStr
+  let cancel_work = "logical-work-cancel" as gunbc.serving.caller_backlog.LogicalWorkId
+  let commit_work = "logical-work-commit" as gunbc.serving.caller_backlog.LogicalWorkId
+  let reservation = "grant-work-a" as product.fabric.execution.ReservationRef
+  let cancel_persist = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: cancel_work,
     seat: seat_of(reservation: reservation),
   )
-  let commit_persist = persist_waiting_durable(
+  let commit_persist = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: commit_work,
     seat: seat_of(reservation: reservation),
   )
   let cancel_snap = match cancel_persist {
-    DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
   let commit_snap = match commit_persist {
-    DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
   let cancelled = match cancel_snap {
-    Absent => false
-    Present { value: snap } =>
-      match cancel_work_durable(root: root, snapshot: snap, work: cancel_work) {
-        DurableCancelled { record: r } =>
+    std.optional.Absent => false
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.cancel_work_durable(root: root, snapshot: snap, work: cancel_work) {
+        gunbc.serving.caller_backlog.DurableCancelled { record: r } =>
           match r.phase {
-            WorkCancelled => true
-            WorkWaiting => false
-            WorkCompleted => false
-            WorkRecoveryBoundExceeded { deficit: _ } => false
+            gunbc.serving.caller_backlog.WorkCancelled => true
+            gunbc.serving.caller_backlog.WorkWaiting => false
+            gunbc.serving.caller_backlog.WorkCompleted => false
+            gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
           }
-        DurableCancelAlreadyTerminal { phase: _ } => false
-        DurableCancelUnknownWork => false
-        DurableCancelStoreRefused { detail: _ } => false
-        DurableCancelKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurableCancelAlreadyTerminal { phase: _ } => false
+        gunbc.serving.caller_backlog.DurableCancelUnknownWork => false
+        gunbc.serving.caller_backlog.DurableCancelStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurableCancelKeyNotSlotAddressable { work: _ } => false
       }
   }
-  let account = MoneyAccount {
+  let account = product.fabric.budget.MoneyAccount {
     account: "caller-backlog",
-    currency: Usd,
-    ledger: EncumbranceLedger {
-      appropriation: Appropriation { ceiling: money_amount_micro(count: 1000000) },
+    currency: extdeps.currency.currency.Usd,
+    ledger: extdeps.accounting.encumbrance.EncumbranceLedger {
+      appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 1000000) },
       entries: [],
     },
-    leases: [MoneyLease { reference: reservation, generation: 2 }],
+    leases: [product.fabric.budget.MoneyLease { reference: reservation, generation: 2 }],
   }
   let committed = match commit_snap {
-    Absent => false
-    Present { value: snap } =>
-      match commit_attempt_durable(root: root, snapshot: snap, fence: ComputeCellFence { account: account, fence: money_fence_of(account: account.account, reference: reservation, generation: wet_cas_gen(n: 2)) }, work: commit_work) {
-        DurableAttemptCommitted { record: r } =>
+    std.optional.Absent => false
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.commit_attempt_durable(root: root, snapshot: snap, fence: (gunbc.serving.caller_backlog.ComputeCellFence { account: account, fence: product.fabric.budget.money_fence_of(account: account.account, reference: reservation, generation: wet_cas_gen(n: 2)) }), work: commit_work) {
+        gunbc.serving.caller_backlog.DurableAttemptCommitted { record: r } =>
           match r.phase {
-            WorkCompleted => true
-            WorkWaiting => false
-            WorkCancelled => false
-            WorkRecoveryBoundExceeded { deficit: _ } => false
+            gunbc.serving.caller_backlog.WorkCompleted => true
+            gunbc.serving.caller_backlog.WorkWaiting => false
+            gunbc.serving.caller_backlog.WorkCancelled => false
+            gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
           }
-        DurableAttemptFenceRefused => false
-        DurableAttemptNotWaiting { phase: _ } => false
-        DurableAttemptUnknownWork => false
-        DurableAttemptStoreRefused { detail: _ } => false
-        DurableAttemptKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurableAttemptFenceRefused => false
+        gunbc.serving.caller_backlog.DurableAttemptNotWaiting { phase: _ } => false
+        gunbc.serving.caller_backlog.DurableAttemptUnknownWork => false
+        gunbc.serving.caller_backlog.DurableAttemptStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurableAttemptKeyNotSlotAddressable { work: _ } => false
       }
   }
-  let resume_root = root_path as NonEmptyStr
-  let cancel_resumed = match resume_waiting_durable(root: resume_root, work: cancel_work) {
-    DurableResumedTerminal { phase: p } =>
+  let resume_root = root_path as std.types.NonEmptyStr
+  let cancel_resumed = match gunbc.serving.caller_backlog.resume_waiting_durable(root: resume_root, work: cancel_work) {
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: p } =>
       match p {
-        WorkCancelled => true
-        WorkWaiting => false
-        WorkCompleted => false
-        WorkRecoveryBoundExceeded { deficit: _ } => false
+        gunbc.serving.caller_backlog.WorkCancelled => true
+        gunbc.serving.caller_backlog.WorkWaiting => false
+        gunbc.serving.caller_backlog.WorkCompleted => false
+        gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
       }
-    DurableResumedWaiting { record: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumePayloadUndecodable => false
-    DurableResumeWorkMismatch => false
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
-  let commit_resumed = match resume_waiting_durable(root: resume_root, work: commit_work) {
-    DurableResumedTerminal { phase: p } =>
+  let commit_resumed = match gunbc.serving.caller_backlog.resume_waiting_durable(root: resume_root, work: commit_work) {
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: p } =>
       match p {
-        WorkCompleted => true
-        WorkWaiting => false
-        WorkCancelled => false
-        WorkRecoveryBoundExceeded { deficit: _ } => false
+        gunbc.serving.caller_backlog.WorkCompleted => true
+        gunbc.serving.caller_backlog.WorkWaiting => false
+        gunbc.serving.caller_backlog.WorkCancelled => false
+        gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
       }
-    DurableResumedWaiting { record: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumePayloadUndecodable => false
-    DurableResumeWorkMismatch => false
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
-  let garbage = Filesystem.Write(
-    path: cas_file_slot_path(root: root, key: "logical-work-bad" as NonEmptyStr, generation: cas_generation_first()),
+  let garbage = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: "logical-work-bad" as std.types.NonEmptyStr, generation: std.durable_compare_and_set.cas_generation_first()),
     content: "not-a-record",
   )
-  let undecodable = match resume_waiting_durable(root: resume_root, work: "logical-work-bad" as LogicalWorkId) {
-    DurableResumePayloadUndecodable => true
-    DurableResumedWaiting { record: _ } => false
-    DurableResumedTerminal { phase: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumeWorkMismatch => false
+  let undecodable = match gunbc.serving.caller_backlog.resume_waiting_durable(root: resume_root, work: "logical-work-bad" as gunbc.serving.caller_backlog.LogicalWorkId) {
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => true
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: _ } => false
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   cancelled && committed && cancel_resumed && commit_resumed && garbage.success && undecodable && removed.success
 }
 
 test fn persist_recovery_history_survives_resume_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let work = "logical-work-recovery" as LogicalWorkId
-  let reservation = "grant-work-a" as ReservationRef
+  let root = root_path as std.types.NonEmptyStr
+  let work = "logical-work-recovery" as gunbc.serving.caller_backlog.LogicalWorkId
+  let reservation = "grant-work-a" as product.fabric.execution.ReservationRef
   let bound = 3
-  let persisted = persist_waiting_durable(
+  let persisted = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation),
   )
   let snap0 = match persisted {
-    DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
   let after_probe = match snap0 {
-    Absent => none
-    Present { value: snap } =>
-      match note_recovery_durable(
+    std.optional.Absent => none
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.note_recovery_durable(
         root: root,
         snapshot: snap,
         work: work,
-        event: RecoveryEvent { kind: RecoveryProbe, succeeded: true },
+        event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryProbe, succeeded: true }),
         bound: bound,
       ) {
-        DurablePhasePersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-        DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-        DurablePersistIdempotent { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-        DurablePersistRefusedTerminal { phase: _ } => none
-        DurablePersistStoreRefused { detail: _ } => none
-        DurablePersistKeyNotSlotAddressable { work: _ } => none
-        DurablePersistPayloadUnencodable { reason: _ } => none
-        DurablePersistUnknownWork => none
-        DurablePersistDuplicate => none
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => none
       }
   }
   let after_fail = match after_probe {
-    Absent => none
-    Present { value: snap } =>
-      match note_recovery_durable(
+    std.optional.Absent => none
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.note_recovery_durable(
         root: root,
         snapshot: snap,
         work: work,
-        event: RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+        event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false }),
         bound: bound,
       ) {
-        DurablePhasePersisted { record: r } => Present { value: r }
-        DurableWaitingPersisted { record: r } => Present { value: r }
-        DurablePersistIdempotent { record: r } => Present { value: r }
-        DurablePersistRefusedTerminal { phase: _ } => none
-        DurablePersistStoreRefused { detail: _ } => none
-        DurablePersistKeyNotSlotAddressable { work: _ } => none
-        DurablePersistPayloadUnencodable { reason: _ } => none
-        DurablePersistUnknownWork => none
-        DurablePersistDuplicate => none
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: r } => std.optional.Present { value: r }
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: r }
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: r } => std.optional.Present { value: r }
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => none
       }
   }
-  let resume_root = root_path as NonEmptyStr
-  let resumed = resume_waiting_durable(root: resume_root, work: work)
+  let resume_root = root_path as std.types.NonEmptyStr
+  let resumed = gunbc.serving.caller_backlog.resume_waiting_durable(root: resume_root, work: work)
   let history_held = match resumed {
-    DurableResumedWaiting { record: r } =>
-      length(r.recovery) == 2
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } =>
+      std.algebra.length(r.recovery) == 2
         && (match r.recovery.first() {
-          Absent => false
-          Present { value: e } => match e.kind { RecoveryProbe => e.succeeded  RecoveryRequest => false }
+          std.optional.Absent => false
+          std.optional.Present { value: e } => match e.kind { gunbc.serving.caller_backlog.RecoveryProbe => e.succeeded  gunbc.serving.caller_backlog.RecoveryRequest => false }
         })
         && (match r.recovery.skip(n: 1).first() {
-          Absent => false
-          Present { value: e } => match e.kind { RecoveryRequest => !e.succeeded  RecoveryProbe => false }
+          std.optional.Absent => false
+          std.optional.Present { value: e } => match e.kind { gunbc.serving.caller_backlog.RecoveryRequest => !e.succeeded  gunbc.serving.caller_backlog.RecoveryProbe => false }
         })
-    DurableResumedTerminal { phase: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumePayloadUndecodable => false
-    DurableResumeWorkMismatch => false
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
   let resumed_snap = match resumed {
-    DurableResumedWaiting { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurableResumedTerminal { phase: _ } => none
-    DurableResumeUnknownWork => none
-    DurableResumeStoreUnreadable { detail: _ } => none
-    DurableResumePayloadUndecodable => none
-    DurableResumeWorkMismatch => none
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => none
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => none
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => none
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => none
   }
   let bound_trips = match resumed_snap {
-    Absent => false
-    Present { value: snap } =>
-      match note_recovery_durable(
+    std.optional.Absent => false
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.note_recovery_durable(
         root: root,
         snapshot: snap,
         work: work,
-        event: RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+        event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false }),
         bound: bound,
       ) {
-        DurablePhasePersisted { record: r } =>
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: r } =>
           match r.phase {
-            WorkRecoveryBoundExceeded { deficit: d } => d.requests_failed >= 1
-            WorkWaiting => false
-            WorkCompleted => false
-            WorkCancelled => false
+            gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: d } => d.requests_failed >= 1
+            gunbc.serving.caller_backlog.WorkWaiting => false
+            gunbc.serving.caller_backlog.WorkCompleted => false
+            gunbc.serving.caller_backlog.WorkCancelled => false
           }
-        DurableWaitingPersisted { record: _ } => false
-        DurablePersistIdempotent { record: _ } => false
-        DurablePersistRefusedTerminal { phase: _ } => false
-        DurablePersistStoreRefused { detail: _ } => false
-        DurablePersistKeyNotSlotAddressable { work: _ } => false
-        DurablePersistPayloadUnencodable { reason: _ } => false
-        DurablePersistUnknownWork => false
-        DurablePersistDuplicate => false
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => false
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => false
       }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
-  match after_fail { Present { value: _ } => true  Absent => false }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
+  match after_fail { std.optional.Present { value: _ } => true  std.optional.Absent => false }
     && history_held
     && bound_trips
     && removed.success
@@ -402,317 +346,317 @@ test fn persist_recovery_history_survives_resume_by_real_execution() -> Bool {
 
 test fn persist_idempotent_observes_the_slot_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let work = "logical-work-idempotent" as LogicalWorkId
-  let reservation = "grant-idempotent" as ReservationRef
-  let first = persist_waiting_durable(
+  let root = root_path as std.types.NonEmptyStr
+  let work = "logical-work-idempotent" as gunbc.serving.caller_backlog.LogicalWorkId
+  let reservation = "grant-idempotent" as product.fabric.execution.ReservationRef
+  let first = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation),
   )
   let snap = match first {
-    DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
   let confirmed = match snap {
-    Absent => false
-    Present { value: s } =>
-      match persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation)) {
-        DurablePersistIdempotent { record: r } => (r.work as String) == (work as String)
-        DurableWaitingPersisted { record: _ } => false
-        DurablePhasePersisted { record: _ } => false
-        DurablePersistRefusedTerminal { phase: _ } => false
-        DurablePersistStoreRefused { detail: _ } => false
-        DurablePersistKeyNotSlotAddressable { work: _ } => false
-        DurablePersistPayloadUnencodable { reason: _ } => false
-        DurablePersistUnknownWork => false
-        DurablePersistDuplicate => false
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      match gunbc.serving.caller_backlog.persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation)) {
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: r } => (r.work as String) == (work as String)
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => false
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => false
       }
   }
-  let slot = cas_file_slot_path(root: root, key: work as NonEmptyStr, generation: cas_generation_first())
-  let deleted = Filesystem.Delete(path: slot)
+  let slot = gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: work as std.types.NonEmptyStr, generation: std.durable_compare_and_set.cas_generation_first())
+  let deleted = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: slot)
   let rewritten = match snap {
-    Absent => false
-    Present { value: s } =>
-      match persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation)) {
-        DurableWaitingPersisted { record: r } => (r.work as String) == (work as String)
-        DurablePersistIdempotent { record: _ } => false
-        DurablePhasePersisted { record: _ } => false
-        DurablePersistRefusedTerminal { phase: _ } => false
-        DurablePersistStoreRefused { detail: _ } => false
-        DurablePersistKeyNotSlotAddressable { work: _ } => false
-        DurablePersistPayloadUnencodable { reason: _ } => false
-        DurablePersistUnknownWork => false
-        DurablePersistDuplicate => false
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      match gunbc.serving.caller_backlog.persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation)) {
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => (r.work as String) == (work as String)
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => false
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => false
       }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
-  match snap { Present { value: _ } => true  Absent => false }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
+  match snap { std.optional.Present { value: _ } => true  std.optional.Absent => false }
     && confirmed
     && deleted.success
     && rewritten
     && removed.success
 }
 
-fn wet_account(reservation: ReservationRef, generation: Int) -> MoneyAccount {
-  MoneyAccount {
+fn wet_account(reservation: product.fabric.execution.ReservationRef, generation: Int) -> product.fabric.budget.MoneyAccount {
+  product.fabric.budget.MoneyAccount {
     account: "caller-backlog",
-    currency: Usd,
-    ledger: EncumbranceLedger {
-      appropriation: Appropriation { ceiling: money_amount_micro(count: 1000000) },
+    currency: extdeps.currency.currency.Usd,
+    ledger: extdeps.accounting.encumbrance.EncumbranceLedger {
+      appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 1000000) },
       entries: [],
     },
-    leases: [MoneyLease { reference: reservation, generation: generation }],
+    leases: [product.fabric.budget.MoneyLease { reference: reservation, generation: generation }],
   }
 }
 
 test fn stale_waiting_snapshot_cannot_commit_over_cancel_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let work = "logical-work-stale-commit" as LogicalWorkId
-  let reservation = "grant-stale-commit" as ReservationRef
-  let first = persist_waiting_durable(
+  let root = root_path as std.types.NonEmptyStr
+  let work = "logical-work-stale-commit" as gunbc.serving.caller_backlog.LogicalWorkId
+  let reservation = "grant-stale-commit" as product.fabric.execution.ReservationRef
+  let first = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation),
   )
   let waiting = match first {
-    DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
   let cancelled = match waiting {
-    Absent => false
-    Present { value: snap } =>
-      match cancel_work_durable(root: root, snapshot: snap, work: work) {
-        DurableCancelled { record: r } =>
+    std.optional.Absent => false
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.cancel_work_durable(root: root, snapshot: snap, work: work) {
+        gunbc.serving.caller_backlog.DurableCancelled { record: r } =>
           match r.phase {
-            WorkCancelled => true
-            WorkWaiting => false
-            WorkCompleted => false
-            WorkRecoveryBoundExceeded { deficit: _ } => false
+            gunbc.serving.caller_backlog.WorkCancelled => true
+            gunbc.serving.caller_backlog.WorkWaiting => false
+            gunbc.serving.caller_backlog.WorkCompleted => false
+            gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
           }
-        DurableCancelAlreadyTerminal { phase: _ } => false
-        DurableCancelUnknownWork => false
-        DurableCancelStoreRefused { detail: _ } => false
-        DurableCancelKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurableCancelAlreadyTerminal { phase: _ } => false
+        gunbc.serving.caller_backlog.DurableCancelUnknownWork => false
+        gunbc.serving.caller_backlog.DurableCancelStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurableCancelKeyNotSlotAddressable { work: _ } => false
       }
   }
   let stale_acct = wet_account(reservation: reservation, generation: 2)
   let stale_commit = match waiting {
-    Absent => false
-    Present { value: snap } =>
-      match commit_attempt_durable(
+    std.optional.Absent => false
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.commit_attempt_durable(
         root: root,
         snapshot: snap,
-        fence: ComputeCellFence { account: stale_acct, fence: money_fence_of(account: stale_acct.account, reference: reservation, generation: wet_cas_gen(n: 2)) },
+        fence: (gunbc.serving.caller_backlog.ComputeCellFence { account: stale_acct, fence: product.fabric.budget.money_fence_of(account: stale_acct.account, reference: reservation, generation: wet_cas_gen(n: 2)) }),
         work: work,
       ) {
-        DurableAttemptNotWaiting { phase: p } =>
+        gunbc.serving.caller_backlog.DurableAttemptNotWaiting { phase: p } =>
           match p {
-            WorkCancelled => true
-            WorkWaiting => false
-            WorkCompleted => false
-            WorkRecoveryBoundExceeded { deficit: _ } => false
+            gunbc.serving.caller_backlog.WorkCancelled => true
+            gunbc.serving.caller_backlog.WorkWaiting => false
+            gunbc.serving.caller_backlog.WorkCompleted => false
+            gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
           }
-        DurableAttemptCommitted { record: _ } => false
-        DurableAttemptFenceRefused => false
-        DurableAttemptUnknownWork => false
-        DurableAttemptStoreRefused { detail: _ } => false
-        DurableAttemptKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurableAttemptCommitted { record: _ } => false
+        gunbc.serving.caller_backlog.DurableAttemptFenceRefused => false
+        gunbc.serving.caller_backlog.DurableAttemptUnknownWork => false
+        gunbc.serving.caller_backlog.DurableAttemptStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurableAttemptKeyNotSlotAddressable { work: _ } => false
       }
   }
-  let still_cancelled = match resume_waiting_durable(root: root, work: work) {
-    DurableResumedTerminal { phase: p } =>
+  let still_cancelled = match gunbc.serving.caller_backlog.resume_waiting_durable(root: root, work: work) {
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: p } =>
       match p {
-        WorkCancelled => true
-        WorkWaiting => false
-        WorkCompleted => false
-        WorkRecoveryBoundExceeded { deficit: _ } => false
+        gunbc.serving.caller_backlog.WorkCancelled => true
+        gunbc.serving.caller_backlog.WorkWaiting => false
+        gunbc.serving.caller_backlog.WorkCompleted => false
+        gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
       }
-    DurableResumedWaiting { record: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumePayloadUndecodable => false
-    DurableResumeWorkMismatch => false
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   cancelled && stale_commit && still_cancelled && removed.success
 }
 
 test fn stale_recovery_cannot_truncate_or_revive_terminal_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let hist_work = "logical-work-stale-history" as LogicalWorkId
-  let term_work = "logical-work-stale-terminal" as LogicalWorkId
-  let reservation = "grant-stale-recovery" as ReservationRef
+  let root = root_path as std.types.NonEmptyStr
+  let hist_work = "logical-work-stale-history" as gunbc.serving.caller_backlog.LogicalWorkId
+  let term_work = "logical-work-stale-terminal" as gunbc.serving.caller_backlog.LogicalWorkId
+  let reservation = "grant-stale-recovery" as product.fabric.execution.ReservationRef
   let bound = 1
-  let hist_persist = persist_waiting_durable(
+  let hist_persist = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: hist_work,
     seat: seat_of(reservation: reservation),
   )
   let hist_waiting = match hist_persist {
-    DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
   let after_probe = match hist_waiting {
-    Absent => none
-    Present { value: snap } =>
-      match note_recovery_durable(
+    std.optional.Absent => none
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.note_recovery_durable(
         root: root,
         snapshot: snap,
         work: hist_work,
-        event: RecoveryEvent { kind: RecoveryProbe, succeeded: true },
+        event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryProbe, succeeded: true }),
         bound: 5,
       ) {
-        DurablePhasePersisted { record: r } => Present { value: r }
-        DurableWaitingPersisted { record: r } => Present { value: r }
-        DurablePersistIdempotent { record: r } => Present { value: r }
-        DurablePersistRefusedTerminal { phase: _ } => none
-        DurablePersistStoreRefused { detail: _ } => none
-        DurablePersistKeyNotSlotAddressable { work: _ } => none
-        DurablePersistPayloadUnencodable { reason: _ } => none
-        DurablePersistUnknownWork => none
-        DurablePersistDuplicate => none
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: r } => std.optional.Present { value: r }
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: r }
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: r } => std.optional.Present { value: r }
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => none
       }
   }
   let stale_append = match hist_waiting {
-    Absent => false
-    Present { value: snap } =>
-      match note_recovery_durable(
+    std.optional.Absent => false
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.note_recovery_durable(
         root: root,
         snapshot: snap,
         work: hist_work,
-        event: RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+        event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false }),
         bound: 5,
       ) {
-        DurablePhasePersisted { record: r } => length(r.recovery) == 2
-        DurableWaitingPersisted { record: r } => length(r.recovery) == 2
-        DurablePersistIdempotent { record: r } => length(r.recovery) == 2
-        DurablePersistRefusedTerminal { phase: _ } => false
-        DurablePersistStoreRefused { detail: _ } => false
-        DurablePersistKeyNotSlotAddressable { work: _ } => false
-        DurablePersistPayloadUnencodable { reason: _ } => false
-        DurablePersistUnknownWork => false
-        DurablePersistDuplicate => false
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: r } => std.algebra.length(r.recovery) == 2
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.algebra.length(r.recovery) == 2
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: r } => std.algebra.length(r.recovery) == 2
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => false
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => false
       }
   }
-  let history_kept = match resume_waiting_durable(root: root, work: hist_work) {
-    DurableResumedWaiting { record: r } => length(r.recovery) == 2
-    DurableResumedTerminal { phase: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumePayloadUndecodable => false
-    DurableResumeWorkMismatch => false
+  let history_kept = match gunbc.serving.caller_backlog.resume_waiting_durable(root: root, work: hist_work) {
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } => std.algebra.length(r.recovery) == 2
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
-  let term_persist = persist_waiting_durable(
+  let term_persist = gunbc.serving.caller_backlog.persist_waiting_durable(
     root: root,
-    snapshot: empty_caller_backlog,
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: term_work,
     seat: seat_of(reservation: reservation),
   )
   let term_waiting = match term_persist {
-    DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-    DurablePhasePersisted { record: _ } => none
-    DurablePersistIdempotent { record: _ } => none
-    DurablePersistRefusedTerminal { phase: _ } => none
-    DurablePersistStoreRefused { detail: _ } => none
-    DurablePersistKeyNotSlotAddressable { work: _ } => none
-    DurablePersistPayloadUnencodable { reason: _ } => none
-    DurablePersistUnknownWork => none
-    DurablePersistDuplicate => none
+    gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+    gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+    gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+    gunbc.serving.caller_backlog.DurablePersistDuplicate => none
   }
   let bound_hit = match term_waiting {
-    Absent => none
-    Present { value: snap } =>
-      match note_recovery_durable(
+    std.optional.Absent => none
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.note_recovery_durable(
         root: root,
         snapshot: snap,
         work: term_work,
-        event: RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+        event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false }),
         bound: bound,
       ) {
-        DurablePhasePersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-        DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-        DurablePersistIdempotent { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
-        DurablePersistRefusedTerminal { phase: _ } => none
-        DurablePersistStoreRefused { detail: _ } => none
-        DurablePersistKeyNotSlotAddressable { work: _ } => none
-        DurablePersistPayloadUnencodable { reason: _ } => none
-        DurablePersistUnknownWork => none
-        DurablePersistDuplicate => none
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: r } => std.optional.Present { value: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] } }
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => none
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => none
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => none
       }
   }
   let stale_revive = match term_waiting {
-    Absent => false
-    Present { value: snap } =>
-      match note_recovery_durable(
+    std.optional.Absent => false
+    std.optional.Present { value: snap } =>
+      match gunbc.serving.caller_backlog.note_recovery_durable(
         root: root,
         snapshot: snap,
         work: term_work,
-        event: RecoveryEvent { kind: RecoveryProbe, succeeded: true },
+        event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryProbe, succeeded: true }),
         bound: bound,
       ) {
-        DurablePersistRefusedTerminal { phase: p } =>
+        gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: p } =>
           match p {
-            WorkRecoveryBoundExceeded { deficit: _ } => true
-            WorkWaiting => false
-            WorkCompleted => false
-            WorkCancelled => false
+            gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => true
+            gunbc.serving.caller_backlog.WorkWaiting => false
+            gunbc.serving.caller_backlog.WorkCompleted => false
+            gunbc.serving.caller_backlog.WorkCancelled => false
           }
-        DurablePhasePersisted { record: _ } => false
-        DurableWaitingPersisted { record: _ } => false
-        DurablePersistIdempotent { record: _ } => false
-        DurablePersistStoreRefused { detail: _ } => false
-        DurablePersistKeyNotSlotAddressable { work: _ } => false
-        DurablePersistPayloadUnencodable { reason: _ } => false
-        DurablePersistUnknownWork => false
-        DurablePersistDuplicate => false
+        gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => false
+        gunbc.serving.caller_backlog.DurableWaitingPersisted { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => false
+        gunbc.serving.caller_backlog.DurablePersistUnknownWork => false
+        gunbc.serving.caller_backlog.DurablePersistDuplicate => false
       }
   }
-  let still_terminal = match resume_waiting_durable(root: root, work: term_work) {
-    DurableResumedTerminal { phase: p } =>
+  let still_terminal = match gunbc.serving.caller_backlog.resume_waiting_durable(root: root, work: term_work) {
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: p } =>
       match p {
-        WorkRecoveryBoundExceeded { deficit: _ } => true
-        WorkWaiting => false
-        WorkCompleted => false
-        WorkCancelled => false
+        gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => true
+        gunbc.serving.caller_backlog.WorkWaiting => false
+        gunbc.serving.caller_backlog.WorkCompleted => false
+        gunbc.serving.caller_backlog.WorkCancelled => false
       }
-    DurableResumedWaiting { record: _ } => false
-    DurableResumeUnknownWork => false
-    DurableResumeStoreUnreadable { detail: _ } => false
-    DurableResumePayloadUndecodable => false
-    DurableResumeWorkMismatch => false
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: _ } => false
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
-  match after_probe { Present { value: _ } => true  Absent => false }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
+  match after_probe { std.optional.Present { value: _ } => true  std.optional.Absent => false }
     && stale_append
     && history_kept
-    && match bound_hit { Present { value: _ } => true  Absent => false }
+    && match bound_hit { std.optional.Present { value: _ } => true  std.optional.Absent => false }
     && stale_revive
     && still_terminal
     && removed.success
@@ -720,92 +664,92 @@ test fn stale_recovery_cannot_truncate_or_revive_terminal_by_real_execution() ->
 
 test fn slash_bearing_dispatch_node_derives_a_persistable_resumable_work_id_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let key = DispatchTurnKey { dispatch_node: "node://session-x" as NonEmptyStr, ordinal: 3 }
-  let ok = match logical_work_id_of(key: key) {
-    WorkIdKeyNotOctets { observed: _ } => false
-    WorkIdDerived { work: work } =>
+  let root = root_path as std.types.NonEmptyStr
+  let key = gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: "node://session-x" as std.types.NonEmptyStr, ordinal: 3 }
+  let ok = match gunbc.serving.caller_backlog.logical_work_id_of(key: key) {
+    gunbc.serving.caller_backlog.WorkIdKeyNotOctets { observed: _ } => false
+    gunbc.serving.caller_backlog.WorkIdDerived { work: work } =>
       !(work as String).contains("/")
-        && (match persist_waiting_durable(
+        && (match gunbc.serving.caller_backlog.persist_waiting_durable(
           root: root,
-          snapshot: empty_caller_backlog,
+          snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
           work: work,
-          seat: seat_of(reservation: "grant-slash" as ReservationRef),
+          seat: seat_of(reservation: "grant-slash" as product.fabric.execution.ReservationRef),
         ) {
-          DurableWaitingPersisted { record: _ } => true
-          DurablePhasePersisted { record: _ } => false
-          DurablePersistIdempotent { record: _ } => false
-          DurablePersistRefusedTerminal { phase: _ } => false
-          DurablePersistStoreRefused { detail: _ } => false
-          DurablePersistKeyNotSlotAddressable { work: _ } => false
-          DurablePersistPayloadUnencodable { reason: _ } => false
-          DurablePersistUnknownWork => false
-          DurablePersistDuplicate => false
+          gunbc.serving.caller_backlog.DurableWaitingPersisted { record: _ } => true
+          gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => false
+          gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => false
+          gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: _ } => false
+          gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: _ } => false
+          gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => false
+          gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: _ } => false
+          gunbc.serving.caller_backlog.DurablePersistUnknownWork => false
+          gunbc.serving.caller_backlog.DurablePersistDuplicate => false
         })
-        && (match resume_waiting_durable(root: root, work: work) {
-          DurableResumedWaiting { record: r } => (r.work as String) == (work as String)
-          DurableResumedTerminal { phase: _ } => false
-          DurableResumeUnknownWork => false
-          DurableResumeStoreUnreadable { detail: _ } => false
-          DurableResumePayloadUndecodable => false
-          DurableResumeWorkMismatch => false
+        && (match gunbc.serving.caller_backlog.resume_waiting_durable(root: root, work: work) {
+          gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } => (r.work as String) == (work as String)
+          gunbc.serving.caller_backlog.DurableResumedTerminal { phase: _ } => false
+          gunbc.serving.caller_backlog.DurableResumeUnknownWork => false
+          gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: _ } => false
+          gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => false
+          gunbc.serving.caller_backlog.DurableResumeWorkMismatch => false
         })
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   ok && removed.success
 }
 
-fn claim_pool() -> Pool<Count, One> {
-  harness_seat_pool_root(partition: "claim-partition" as PartitionId, ceiling: 2)
+fn claim_pool() -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> {
+  gunbc.harness.harness_seat.harness_seat_pool_root(partition: "claim-partition" as product.capacity.event_chain.PartitionId, ceiling: 2)
 }
 
-fn claim_request(reference: String, at: Int) -> SeatRequest {
-  SeatRequest { reference: reference as NonEmptyStr, amount: Measure { count: 1 }, at: at, term_seconds: 600 }
+fn claim_request(reference: String, at: Int) -> product.capacity.pool_events.SeatRequest {
+  product.capacity.pool_events.SeatRequest { reference: reference as std.types.NonEmptyStr, amount: std.measure.Measure { count: 1 }, at: at, term_seconds: 600 }
 }
 
-fn claim_policy() -> LeasePolicy {
-  LeasePolicy { maximum_duration_seconds: 600, release_law: QuiescenceRequired }
+fn claim_policy() -> product.capacity.lease.LeasePolicy {
+  product.capacity.lease.LeasePolicy { maximum_duration_seconds: 600, release_law: std.resource_release_law.QuiescenceRequired }
 }
 
-fn claim_acquire(store: FabricStorageBinding, partition: PartitionId, reference: String, at: Int) -> LeaseGrant? {
-  match fabric_seat_acquire(store: store, partition: partition, root: claim_pool(), actor: "claim-witness" as NonEmptyStr,
+fn claim_acquire(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, reference: String, at: Int) -> product.capacity.lease.LeaseGrant? {
+  match gunbc.fabric.fabric_event_log.fabric_seat_acquire(store: store, partition: partition, root: claim_pool(), actor: "claim-witness" as std.types.NonEmptyStr,
     request: claim_request(reference: reference, at: at), policy: claim_policy(), attempts: 3, budget: 4096) {
-    SeatGranted { grant: g, generation: _, attempts_used: _ } => Present { value: g }
+    gunbc.fabric.fabric_event_log.SeatGranted { grant: g, generation: _, attempts_used: _ } => std.optional.Present { value: g }
     other => none
   }
 }
 
 fn claim_refused(c: HarnessSeatClaim) -> Bool {
-  match c { HarnessSeatClaimed => false  HarnessSeatClaimRefused { detail: _ } => true }
+  match c { gunbc.harness.harness_seat.HarnessSeatClaimed => false  gunbc.harness.harness_seat.HarnessSeatClaimRefused { detail: _ } => true }
 }
 
 fn claim_taken(c: HarnessSeatClaim) -> Bool {
-  match c { HarnessSeatClaimed => true  HarnessSeatClaimRefused { detail: _ } => false }
+  match c { gunbc.harness.harness_seat.HarnessSeatClaimed => true  gunbc.harness.harness_seat.HarnessSeatClaimRefused { detail: _ } => false }
 }
 
 test fn only_one_of_two_retries_claims_the_seat_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let fabric_wet = fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir.path))
-  let work = "logical-work-claim" as LogicalWorkId
-  let root = dir.path as NonEmptyStr
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let fabric_wet = test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: dir.path))
+  let work = "logical-work-claim" as gunbc.serving.caller_backlog.LogicalWorkId
+  let root = dir.path as std.types.NonEmptyStr
   let ok = if !dir.success { false } else { match fabric_wet {
-    FabricWetStoreReady { store: ops } => {
-      let store = FabricStorageLocalFiles { operations: ops }
-      let partition = "claim-partition" as PartitionId
-      let hold = HarnessCallerHold { work: work, root: root }
-      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none)
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => {
+      let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+      let partition = "claim-partition" as product.capacity.event_chain.PartitionId
+      let hold = gunbc.harness.harness_seat.HarnessCallerHold { work: work, root: root }
+      let persisted = gunbc.serving.caller_backlog.persist_waiting_durable(root: root, snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work, seat: none)
       match claim_acquire(store: store, partition: partition, reference: "seat-a", at: 100) {
-        Absent => false
-        Present { value: ga } => match claim_acquire(store: store, partition: partition, reference: "seat-b", at: 101) {
-          Absent => false
-          Present { value: gb } => {
-            let a = harness_claim_seat(hold: hold, grant: ga, store: store, partition: partition)
-            let b = harness_claim_seat(hold: hold, grant: gb, store: store, partition: partition)
-            let released = fabric_seat_release(store: store, partition: partition, root: claim_pool(), reference: "seat-a" as NonEmptyStr, reason: "done" as NonEmptyStr, at: 102, attempts: 3, budget: 4096)
+        std.optional.Absent => false
+        std.optional.Present { value: ga } => match claim_acquire(store: store, partition: partition, reference: "seat-b", at: 101) {
+          std.optional.Absent => false
+          std.optional.Present { value: gb } => {
+            let a = gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: ga, store: store, partition: partition)
+            let b = gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: gb, store: store, partition: partition)
+            let released = gunbc.fabric.fabric_event_log.fabric_seat_release(store: store, partition: partition, root: claim_pool(), reference: "seat-a" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr, at: 102, attempts: 3, budget: 4096)
             match claim_acquire(store: store, partition: partition, reference: "seat-c", at: 103) {
-              Absent => false
-              Present { value: gc } => {
-                let c = harness_claim_seat(hold: hold, grant: gc, store: store, partition: partition)
+              std.optional.Absent => false
+              std.optional.Present { value: gc } => {
+                let c = gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: gc, store: store, partition: partition)
                 claim_taken(c: a) && claim_refused(c: b) && claim_taken(c: c)
               }
             }
@@ -815,36 +759,36 @@ test fn only_one_of_two_retries_claims_the_seat_by_real_execution() -> Bool {
     }
     other => false
   } }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   ok && cleaned.success
 }
 
-fn completion_fixture(ordinal: Nat, acquired_at_offset: Int, release_before: Bool) -> String {
-  let dir = shell.Mktemp.Dir()
-  let fabric_wet = fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir.path))
-  let state_root = dir.path as NonEmptyStr
-  let turn = HarnessCallerTurn { dispatch_node: "completion-node" as NonEmptyStr, ordinal: ordinal, state_root: state_root }
+fn completion_fixture(ordinal: std.nat.Nat, acquired_at_offset: Int, release_before: Bool) -> String {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let fabric_wet = test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: dir.path))
+  let state_root = dir.path as std.types.NonEmptyStr
+  let turn = gunbc.harness.harness_seat.HarnessCallerTurn { dispatch_node: "completion-node" as std.types.NonEmptyStr, ordinal: ordinal, state_root: state_root }
   let observed = if !dir.success { "setup: no temp dir" } else { match fabric_wet {
-    FabricWetStoreReady { store: ops } => match logical_work_id_of(key: DispatchTurnKey { dispatch_node: turn.dispatch_node, ordinal: turn.ordinal }) {
-      WorkIdKeyNotOctets { observed: _ } => "setup: work id"
-      WorkIdDerived { work: work } => match harness_now_epoch() {
-        Absent => "setup: clock"
-        Present { value: now } => {
-          let store = FabricStorageLocalFiles { operations: ops }
-          let partition = "claim-partition" as PartitionId
-          let hold = HarnessCallerHold { work: work, root: state_root }
-          let persisted = persist_waiting_durable(root: state_root, snapshot: empty_caller_backlog, work: work, seat: none)
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => match gunbc.serving.caller_backlog.logical_work_id_of(key: (gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: turn.dispatch_node, ordinal: turn.ordinal })) {
+      gunbc.serving.caller_backlog.WorkIdKeyNotOctets { observed: _ } => "setup: work id"
+      gunbc.serving.caller_backlog.WorkIdDerived { work: work } => match gunbc.harness.harness_seat.harness_now_epoch() {
+        std.optional.Absent => "setup: clock"
+        std.optional.Present { value: now } => {
+          let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+          let partition = "claim-partition" as product.capacity.event_chain.PartitionId
+          let hold = gunbc.harness.harness_seat.HarnessCallerHold { work: work, root: state_root }
+          let persisted = gunbc.serving.caller_backlog.persist_waiting_durable(root: state_root, snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work, seat: none)
           match claim_acquire(store: store, partition: partition, reference: "seat-completion", at: now + acquired_at_offset) {
-            Absent => "setup: acquire"
-            Present { value: g } => match harness_claim_seat(hold: hold, grant: g, store: store, partition: partition) {
-              HarnessSeatClaimRefused { detail: d } => join(["setup: claim refused: ", d], "")
-              HarnessSeatClaimed => {
+            std.optional.Absent => "setup: acquire"
+            std.optional.Present { value: g } => match gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: g, store: store, partition: partition) {
+              gunbc.harness.harness_seat.HarnessSeatClaimRefused { detail: d } => join(["setup: claim refused: ", d], "")
+              gunbc.harness.harness_seat.HarnessSeatClaimed => {
                 let released = if release_before {
-                  seat_release_wire(r: fabric_seat_release(store: store, partition: partition, root: claim_pool(), reference: "seat-completion" as NonEmptyStr, reason: "done" as NonEmptyStr, at: now, attempts: 3, budget: 4096))
+                  gunbc.fabric.fabric_event_log.seat_release_wire(r: gunbc.fabric.fabric_event_log.fabric_seat_release(store: store, partition: partition, root: claim_pool(), reference: "seat-completion" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr, at: now, attempts: 3, budget: 4096))
                 } else { "kept" }
-                match harness_complete_with_grant(turn: turn, presented: g, store: store) {
-                  HarnessCallerTurnCompleted { record: _ } => "completed"
-                  HarnessCallerCompletionRefused { detail: _ } => "refused"
+                match gunbc.harness.harness_seat.harness_complete_with_grant(turn: turn, presented: g, store: store) {
+                  gunbc.harness.harness_seat.HarnessCallerTurnCompleted { record: _ } => "completed"
+                  gunbc.harness.harness_seat.HarnessCallerCompletionRefused { detail: _ } => "refused"
                 }
               }
             }
@@ -854,7 +798,7 @@ fn completion_fixture(ordinal: Nat, acquired_at_offset: Int, release_before: Boo
     }
     other => "setup: fabric root"
   } }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   if cleaned.success { observed } else { "setup: cleanup" }
 }
 
@@ -871,38 +815,38 @@ test fn completion_refuses_a_grant_the_partition_has_released_by_real_execution(
 }
 
 fn failover_fixture(scenario: Int) -> String {
-  let dir = shell.Mktemp.Dir()
-  let fabric_wet = fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir.path))
-  let work = "logical-work-failover" as LogicalWorkId
-  let root = dir.path as NonEmptyStr
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let fabric_wet = test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: dir.path))
+  let work = "logical-work-failover" as gunbc.serving.caller_backlog.LogicalWorkId
+  let root = dir.path as std.types.NonEmptyStr
   let observed = if !dir.success { "setup: no temp dir" } else { match fabric_wet {
-    FabricWetStoreReady { store: ops } => {
-      let store = FabricStorageLocalFiles { operations: ops }
-      let card_a = "card-a" as PartitionId
-      let card_b = "card-b" as PartitionId
-      let hold = HarnessCallerHold { work: work, root: root }
-      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none)
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => {
+      let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+      let card_a = "card-a" as product.capacity.event_chain.PartitionId
+      let card_b = "card-b" as product.capacity.event_chain.PartitionId
+      let hold = gunbc.harness.harness_seat.HarnessCallerHold { work: work, root: root }
+      let persisted = gunbc.serving.caller_backlog.persist_waiting_durable(root: root, snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work, seat: none)
       match claim_acquire(store: store, partition: card_a, reference: "seat-a", at: 100) {
-        Absent => "setup: acquire a"
-        Present { value: ga } => match harness_claim_seat(hold: hold, grant: ga, store: store, partition: card_a) {
-          HarnessSeatClaimRefused { detail: d } => join(["setup: claim a refused: ", d], "")
-          HarnessSeatClaimed => match claim_acquire(store: store, partition: card_b, reference: "seat-b1", at: 101) {
-            Absent => "setup: acquire b1"
-            Present { value: gb1 } => match claim_acquire(store: store, partition: card_b, reference: "seat-b2", at: 102) {
-              Absent => "setup: acquire b2"
-              Present { value: gb2 } =>
+        std.optional.Absent => "setup: acquire a"
+        std.optional.Present { value: ga } => match gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: ga, store: store, partition: card_a) {
+          gunbc.harness.harness_seat.HarnessSeatClaimRefused { detail: d } => join(["setup: claim a refused: ", d], "")
+          gunbc.harness.harness_seat.HarnessSeatClaimed => match claim_acquire(store: store, partition: card_b, reference: "seat-b1", at: 101) {
+            std.optional.Absent => "setup: acquire b1"
+            std.optional.Present { value: gb1 } => match claim_acquire(store: store, partition: card_b, reference: "seat-b2", at: 102) {
+              std.optional.Absent => "setup: acquire b2"
+              std.optional.Present { value: gb2 } =>
                 if scenario == 1 {
-                  if claim_refused(c: harness_claim_seat(hold: hold, grant: gb1, store: store, partition: card_b)) { "b refused while a is live" } else { "b claimed over a live seat" }
+                  if claim_refused(c: gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: gb1, store: store, partition: card_b)) { "b refused while a is live" } else { "b claimed over a live seat" }
                 } else if scenario == 2 {
-                  let released = fabric_seat_release(store: store, partition: card_a, root: claim_pool(), reference: "seat-a" as NonEmptyStr, reason: "done" as NonEmptyStr, at: 103, attempts: 3, budget: 4096)
-                  let first = harness_claim_seat(hold: hold, grant: gb1, store: store, partition: card_b)
-                  let second = harness_claim_seat(hold: hold, grant: gb2, store: store, partition: card_b)
-                  let after = resume_waiting_durable(root: root, work: work)
-                  if claim_taken(c: first) && claim_refused(c: second) && (match after { DurableResumedWaiting { record: r } => part_text(seat: r.seat) == "card-b" && res_text(seat: r.seat) == "seat-b1"  other => false }) { "exactly one retry claimed b" } else { "wrong claim outcome" }
+                  let released = gunbc.fabric.fabric_event_log.fabric_seat_release(store: store, partition: card_a, root: claim_pool(), reference: "seat-a" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr, at: 103, attempts: 3, budget: 4096)
+                  let first = gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: gb1, store: store, partition: card_b)
+                  let second = gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: gb2, store: store, partition: card_b)
+                  let after = gunbc.serving.caller_backlog.resume_waiting_durable(root: root, work: work)
+                  if claim_taken(c: first) && claim_refused(c: second) && (match after { gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } => part_text(seat: r.seat) == "card-b" && res_text(seat: r.seat) == "seat-b1"  other => false }) { "exactly one retry claimed b" } else { "wrong claim outcome" }
                 } else {
-                  let cancelled = cancel_work_durable(root: root, snapshot: empty_caller_backlog, work: work)
-                  let released = fabric_seat_release(store: store, partition: card_a, root: claim_pool(), reference: "seat-a" as NonEmptyStr, reason: "done" as NonEmptyStr, at: 103, attempts: 3, budget: 4096)
-                  if (match cancelled { DurableCancelled { record: _ } => true  other => false }) && claim_refused(c: harness_claim_seat(hold: hold, grant: gb1, store: store, partition: card_b)) { "cancelled record not revived on b" } else { "cancelled record revived or not cancelled" }
+                  let cancelled = gunbc.serving.caller_backlog.cancel_work_durable(root: root, snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work)
+                  let released = gunbc.fabric.fabric_event_log.fabric_seat_release(store: store, partition: card_a, root: claim_pool(), reference: "seat-a" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr, at: 103, attempts: 3, budget: 4096)
+                  if (match cancelled { gunbc.serving.caller_backlog.DurableCancelled { record: _ } => true  other => false }) && claim_refused(c: gunbc.harness.harness_seat.harness_claim_seat(hold: hold, grant: gb1, store: store, partition: card_b)) { "cancelled record not revived on b" } else { "cancelled record revived or not cancelled" }
                 }
             }
           }
@@ -911,7 +855,7 @@ fn failover_fixture(scenario: Int) -> String {
     }
     other => "setup: fabric root"
   } }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   if cleaned.success { observed } else { "setup: cleanup" }
 }
 
@@ -927,60 +871,60 @@ test fn a_record_cancelled_on_card_a_is_not_revived_on_card_b_by_real_execution(
   failover_fixture(scenario: 3) == "cancelled record not revived on b"
 }
 
-fn settle_bound(grant: LeaseGrant, store: FabricStorageBinding, partition: PartitionId) -> HarnessSeatBinding {
-  let replica = RentedReplicaIdentity { node: "rental-1" as NonEmptyStr, device_index: 0, served_name: "settle-witness" as NonEmptyStr }
-  HarnessSeatBound {
+fn settle_bound(grant: product.capacity.lease.LeaseGrant, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId) -> gunbc.harness.harness_seat.HarnessSeatBinding {
+  let replica = gunbc.serving.rented_replica.RentedReplicaIdentity { node: "rental-1" as std.types.NonEmptyStr, device_index: 0, served_name: "settle-witness" as std.types.NonEmptyStr }
+  gunbc.harness.harness_seat.HarnessSeatBound {
     url: "http://127.0.0.1:1",
     grant: grant,
     partition: partition,
     ceiling: 2,
     replica_wire: "settle-witness",
-    launch: replica_endpoint_launch(replica: replica, endpoint: "127.0.0.1:1" as NonEmptyStr, process_start_field: "1.0" as NonEmptyStr),
+    launch: gunbc.serving.replica_endpoint_launch.replica_endpoint_launch(replica: replica, endpoint: "127.0.0.1:1" as std.types.NonEmptyStr, process_start_field: "1.0" as std.types.NonEmptyStr),
     store: store,
-    model: "settle-model" as NonEmptyStr,
-    unit: DeepseekV4FlashOnVllm,
-    class: BatchQualityTolerant,
-    seat: HarnessSeatReference { attempt: "a" as NonEmptyStr, offer_key: "k" as NonEmptyStr, stamped_at: 100, round: 1, head: "h" as NonEmptyStr },
+    model: "settle-model" as std.types.NonEmptyStr,
+    unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm,
+    class: gunbc.serving.turn_admission.BatchQualityTolerant,
+    seat: gunbc.harness.harness_seat.HarnessSeatReference { attempt: "a" as std.types.NonEmptyStr, offer_key: "k" as std.types.NonEmptyStr, stamped_at: 100, round: 1, head: "h" as std.types.NonEmptyStr },
   }
 }
 
 test fn only_one_of_two_acquired_seats_for_one_hold_leaves_settle_bound_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let fabric_wet = fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir.path))
-  let work = "logical-work-settle" as LogicalWorkId
-  let root = dir.path as NonEmptyStr
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let fabric_wet = test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: dir.path))
+  let work = "logical-work-settle" as gunbc.serving.caller_backlog.LogicalWorkId
+  let root = dir.path as std.types.NonEmptyStr
   let ok = if !dir.success { false } else { match fabric_wet {
-    FabricWetStoreReady { store: ops } => {
-      let store = FabricStorageLocalFiles { operations: ops }
-      let partition = "claim-partition" as PartitionId
-      let hold = HarnessCallerHold { work: work, root: root }
-      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none)
-      let placed = PlacementRound { done: none, excluded: [] as List<String>, notes: [] as List<String>, retryable: false, ready: 2, recovery: [] as List<RecoveryEvent> }
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => {
+      let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+      let partition = "claim-partition" as product.capacity.event_chain.PartitionId
+      let hold = gunbc.harness.harness_seat.HarnessCallerHold { work: work, root: root }
+      let persisted = gunbc.serving.caller_backlog.persist_waiting_durable(root: root, snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work, seat: none)
+      let placed = gunbc.harness.harness_seat.PlacementRound { done: none, excluded: [] as std.types.List<String>, notes: [] as std.types.List<String>, retryable: false, ready: 2, recovery: [] as std.types.List<gunbc.serving.caller_backlog.RecoveryEvent> }
       match claim_acquire(store: store, partition: partition, reference: "seat-s1", at: 100) {
-        Absent => false
-        Present { value: g1 } => match claim_acquire(store: store, partition: partition, reference: "seat-s2", at: 101) {
-          Absent => false
-          Present { value: g2 } => {
-            let first = harness_settle_caller_turn(hold: hold, placed: placed, outcome: settle_bound(grant: g1, store: store, partition: partition))
-            let second = harness_settle_caller_turn(hold: hold, placed: placed, outcome: settle_bound(grant: g2, store: store, partition: partition))
-            (match first { HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => true  other => false })
-              && (match second { HarnessSeatRefused { detail: _ } => true  other => false })
+        std.optional.Absent => false
+        std.optional.Present { value: g1 } => match claim_acquire(store: store, partition: partition, reference: "seat-s2", at: 101) {
+          std.optional.Absent => false
+          std.optional.Present { value: g2 } => {
+            let first = gunbc.harness.harness_seat.harness_settle_caller_turn(hold: hold, placed: placed, outcome: settle_bound(grant: g1, store: store, partition: partition))
+            let second = gunbc.harness.harness_seat.harness_settle_caller_turn(hold: hold, placed: placed, outcome: settle_bound(grant: g2, store: store, partition: partition))
+            (match first { gunbc.harness.harness_seat.HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => true  other => false })
+              && (match second { gunbc.harness.harness_seat.HarnessSeatRefused { detail: _ } => true  other => false })
           }
         }
       }
     }
     other => false
   } }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   ok && cleaned.success
 }
 
-fn seat_of(reservation: ReservationRef) -> SeatRef? { Present { value: SeatRef { partition: "part-w" as PartitionId, reservation: reservation } } }
+fn seat_of(reservation: product.fabric.execution.ReservationRef) -> gunbc.serving.caller_backlog.SeatRef? { std.optional.Present { value: gunbc.serving.caller_backlog.SeatRef { partition: "part-w" as product.capacity.event_chain.PartitionId, reservation: reservation } } }
 
-fn res_text(seat: SeatRef?) -> String {
-  match seat { Absent => "<none>"  Present { value: held } => held.reservation as String }
+fn res_text(seat: gunbc.serving.caller_backlog.SeatRef?) -> String {
+  match seat { std.optional.Absent => "<none>"  std.optional.Present { value: held } => held.reservation as String }
 }
 
-fn part_text(seat: SeatRef?) -> String {
-  match seat { Absent => "<none>"  Present { value: held } => held.partition as String }
+fn part_text(seat: gunbc.serving.caller_backlog.SeatRef?) -> String {
+  match seat { std.optional.Absent => "<none>"  std.optional.Present { value: held } => held.partition as String }
 }
