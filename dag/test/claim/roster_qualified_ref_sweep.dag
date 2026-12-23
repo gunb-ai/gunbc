@@ -249,6 +249,21 @@ test fn n7_qualify_binder_algebra_rewrites_holds() -> Bool {
   }
 }
 
+test fn n7_qualify_dotted_field_type_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-dotted-field-type-rewrites",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype R {\n  x: std.types.Bool\n}\n\nfn f(xs: List<String>) -> Int {\n  length(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype R {\n  x: std.types.Bool\n}\n\nfn f(xs: List<String>) -> Int {\n  std.algebra.length(xs: xs)\n}\n",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
 test fn n7_qualify_unclassified_head_refuses_holds() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
