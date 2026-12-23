@@ -45,7 +45,8 @@ use std::rc::Rc;
 /// spelling that differs is a different root, which refuses as unmeasured rather than joining a row
 /// it resembles.
 pub use crate::gunbc_whole_corpus_compile_admission::{
-    whole_corpus_compile_root_identity_label, WholeCorpusCompileRootIdentity,
+    whole_corpus_compile_measurement_recipe, whole_corpus_compile_root_identity_label,
+    WholeCorpusCompileRootIdentity,
 };
 
 /// One projected `BudgetDeclaredForRoot` row: the identity key and the declared budget the admission compares to.
@@ -161,19 +162,10 @@ pub fn whole_corpus_compile_admission(
     ))
 }
 
-/// The remedy an unmeasured root names — the seed rendering of
-/// `gunbc.whole_corpus_compile_admission` `whole_corpus_compile_measurement_recipe`. The figures
-/// are frozen DECLARED budgets, not measurements: nothing re-measures a root, so the remedy is an
-/// authored row, never a measurement run.
-fn whole_corpus_compile_measurement_recipe(root: &WholeCorpusCompileRootIdentity) -> String {
-    format!(
-        "this root has no declared budget row; author a BudgetDeclaredForRoot row for {} with a declared \
-         peak in gunbc.whole_corpus_compile_admission whole_corpus_compile_measured_root_demands \
-         (a declared budget, not a measured peak and not proof that a whole-root compile fits), \
-         regenerate the repository's demand projection, and hand its location to the compile",
-        whole_corpus_compile_root_identity_label(Rc::new(root.clone()))
-    )
-}
+/// The remedy an unmeasured root names is `gunbc.whole_corpus_compile_admission`
+/// `whole_corpus_compile_measurement_recipe`, called here rather than restated: the figures are
+/// frozen DECLARED budgets, not measurements, and the sentence that says so belongs to the module
+/// that declares them.
 
 /// `Some(diagnostic)` on every refusal arm, `None` when admitted. Each names the disagreeing
 /// quantities or the missing fact and a remedy — a refusal proposing none is a stopped line nobody
@@ -224,7 +216,7 @@ pub fn whole_corpus_compile_refusal_diagnostic(
                  {why}. Refusing rather than admitting on another root's number or extrapolating \
                  one. Remedy: {}.",
                 whole_corpus_compile_root_identity_label(Rc::new(root.clone())),
-                whole_corpus_compile_measurement_recipe(root)
+                whole_corpus_compile_measurement_recipe(Rc::new(root.clone()))
             ))
         }
         WholeCorpusCompileAdmission::RefusedDemandsForAnotherRepository {
