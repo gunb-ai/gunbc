@@ -147,38 +147,6 @@ data jwipc_p10dre_n4i_cpld_signals: std.types.List<P10dreCpldSignal> = [
   P10dreCpldSignal { net: "CPU1_THERMTRIP_LV3_N", ball: "E15", direction: ProgrammableLogicInput, meaning: ThermalTrip { site: ProcessorSiteOne } },
 ]
 
-fn p10dre_bank_site(bank: P10dreMemoryBank) -> P10dreProcessorSite {
-  match bank {
-    BankAbc => ProcessorSiteZero
-    BankDef => ProcessorSiteZero
-    BankGhj => ProcessorSiteOne
-    BankKlm => ProcessorSiteOne
-  }
-}
-
-fn p10dre_site_socket(site: P10dreProcessorSite) -> extdeps.boards.jwipc_p10dre_n4i.P10dreProcessorSocket {
-  match site {
-    ProcessorSiteZero => extdeps.boards.jwipc_p10dre_n4i.Cpu1Socket
-    ProcessorSiteOne => extdeps.boards.jwipc_p10dre_n4i.Cpu2Socket
-  }
-}
-
-fn p10dre_supply_required_before_pwrgood(supply: P10dreSupply, site: P10dreProcessorSite) -> Bool {
-  match supply {
-    ProcessorSupply { site: s, supply: r } => (s == site) && extdeps.cpu.intel_xeon_sp_gen2_datasheet.xeon_sp_supply_stable_before_pwrgood(supply: r)
-    MemorySupply { bank: b, rail: r } => (p10dre_bank_site(bank: b) == site) && (r == Vddq)
-      && extdeps.cpu.intel_xeon_sp_gen2_datasheet.xeon_sp_supply_stable_before_pwrgood(supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccd)
-    BoardSupply { rail: _ } => false
-  }
-}
-
-fn jwipc_p10dre_n4i_goods_before_pwrgood(site: P10dreProcessorSite) -> std.types.List<P10dreCpldSignal> {
-  filter(jwipc_p10dre_n4i_cpld_signals, s => match s.meaning {
-    SupplyGood { supply: x } => p10dre_supply_required_before_pwrgood(supply: x, site: site)
-    _ => false
-  })
-}
-
 fn jwipc_p10dre_n4i_debug_leds() -> std.types.List<P10dreCpldSignal> {
   filter(jwipc_p10dre_n4i_cpld_signals, s => match s.meaning {
     DebugLed { number: _ } => true
@@ -186,8 +154,53 @@ fn jwipc_p10dre_n4i_debug_leds() -> std.types.List<P10dreCpldSignal> {
   })
 }
 
-data jwipc_p10dre_n4i_debug_led_code_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "the user manual, the CPLD V10 package and the BMC 1.36.1 release note name or drive the eight debug LEDs and none states what a pattern means: ask JWIPC support for the power sequence state each SYS_CPLD_DEBUG_LED1 to LED8 pattern stands for in the installed image",
+type DebugLedCode { lit: std.types.List<std.nat.Nat>, state: std.types.NonEmptyStr }
+
+type DebugLedCodeTable {
+  image: std.types.NonEmptyStr
+  coded_positions: std.types.List<std.nat.Nat>
+  codes: std.types.List<DebugLedCode>
+  authority: extdeps.external_authority.ExternalAuthority
+}
+
+type DebugLedReading {
+  image: std.types.NonEmptyStr
+  observed_positions: std.types.List<std.nat.Nat>
+  lit: std.types.List<std.nat.Nat>
+}
+
+data jwipc_p10dre_n4i_debug_led_code_tables: std.types.List<DebugLedCodeTable> = []
+
+data jwipc_p10dre_n4i_debug_led_code_request: std.types.NonEmptyStr = "the user manual, the CPLD V10 package and the BMC 1.36.1 release note name or drive the eight debug LEDs and none states what a pattern means: ask JWIPC support for the power sequence state each SYS_CPLD_DEBUG_LED1 to LED8 pattern stands for in the installed image"
+
+fn position_in(xs: std.types.List<std.nat.Nat>, x: std.nat.Nat) -> Bool {
+  any(xs, y => y == x)
+}
+
+fn debug_led_positions_are_valid(xs: std.types.List<std.nat.Nat>) -> Bool {
+  (count(std.list.distinct_by_key(xs: xs, key: x => to_string(x as Int))) == count(xs))
+    && all(xs, x => any(jwipc_p10dre_n4i_debug_leds(), s => match s.meaning {
+      DebugLed { number: n } => n == x
+      _ => false
+    }))
+}
+
+fn debug_led_state(tables: std.types.List<DebugLedCodeTable>, reading: DebugLedReading) -> std.types.NonEmptyStr? {
+  let readable = debug_led_positions_are_valid(xs: reading.lit)
+    && debug_led_positions_are_valid(xs: reading.observed_positions)
+    && all(reading.lit, x => position_in(xs: reading.observed_positions, x: x))
+  match std.list.sole_where(xs: tables, keep: t => readable && (t.image == reading.image) && all(t.coded_positions, p => position_in(xs: reading.observed_positions, x: p))) {
+    std.list.SoleMatchOne { value: t } => {
+      let coded = filter(reading.lit, x => position_in(xs: t.coded_positions, x: x))
+      match std.list.sole_where(xs: t.codes, keep: c => (count(c.lit) == count(coded)) && all(c.lit, x => position_in(xs: coded, x: x))) {
+        std.list.SoleMatchOne { value: c } => std.optional.Present { value: c.state }
+        std.list.SoleMatchNone => std.optional.Absent
+        std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
+      }
+    }
+    std.list.SoleMatchNone => std.optional.Absent
+    std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
+  }
 }
 
 data jwipc_p10dre_n4i_signal_meaning_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {

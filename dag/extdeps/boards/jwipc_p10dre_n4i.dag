@@ -135,8 +135,25 @@ data jwipc_p10dre_n4i_jumpers: std.types.List<P10dreJumperRow> = [
   P10dreJumperRow { designator: "JCP", setting: JumperClosed, effect: SetupPasswordCleared },
 ]
 
-fn jwipc_p10dre_n4i_jumper_for(effect: P10dreJumperEffect) -> P10dreJumperRow? {
-  std.list.first_where(jwipc_p10dre_n4i_jumpers, r => r.effect == effect)
+fn jwipc_p10dre_n4i_jumper_for(effect: P10dreJumperEffect) -> std.list.SoleMatch<P10dreJumperRow> {
+  std.list.sole_where(xs: jwipc_p10dre_n4i_jumpers, keep: r => r.effect == effect)
+}
+
+fn p10dre_jumper_setting_label(setting: P10dreJumperSetting) -> std.types.NonEmptyStr {
+  match setting {
+    JumperOpen => "open"
+    JumperClosed => "closed"
+    PinsOneTwo => "pins 1-2"
+    PinsTwoThree => "pins 2-3"
+  }
+}
+
+fn jwipc_p10dre_n4i_jumper_switch(off_effect: P10dreJumperEffect) -> extdeps.boards.types.BoardFunctionSwitch {
+  match jwipc_p10dre_n4i_jumper_for(effect: off_effect) {
+    std.list.SoleMatchOne { value: r } => extdeps.boards.types.JumperSwitch { designator: r.designator, off_position: p10dre_jumper_setting_label(setting: r.setting), citation: "manual p.18" }
+    std.list.SoleMatchNone => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+    std.list.SoleMatchRepeated { occurrences: _ } => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+  }
 }
 
 type P10dreHeldBmcReleaseNote {
@@ -169,13 +186,15 @@ type P10dreBmcLoginResetRoute
   = LoginResetByJumper { jumper: P10dreJumperRow, login: std.credentials.FactoryLogin }
   | LoginResetNotInRelease { running: extdeps.firmware.types.FirmwareSemanticVersion, added_in: extdeps.firmware.types.FirmwareSemanticVersion }
   | LoginResetJumperNotListed { effect: P10dreJumperEffect }
+  | LoginResetJumperRepeated { effect: P10dreJumperEffect, occurrences: Int }
 
 fn jwipc_p10dre_n4i_bmc_login_reset_route(running: extdeps.firmware.types.FirmwareSemanticVersion) -> P10dreBmcLoginResetRoute {
   let reset = jwipc_p10dre_n4i_bmc_login_reset
   if extdeps.firmware.types.firmware_semantic_version_at_least(observed: running, minimum: reset.added_in) {
     match jwipc_p10dre_n4i_jumper_for(effect: reset.effect) {
-      std.optional.Present { value: j } => LoginResetByJumper { jumper: j, login: reset.login }
-      std.optional.Absent => LoginResetJumperNotListed { effect: reset.effect }
+      std.list.SoleMatchOne { value: j } => LoginResetByJumper { jumper: j, login: reset.login }
+      std.list.SoleMatchNone => LoginResetJumperNotListed { effect: reset.effect }
+      std.list.SoleMatchRepeated { occurrences: n } => LoginResetJumperRepeated { effect: reset.effect, occurrences: n }
     }
   } else {
     LoginResetNotInRelease { running: running, added_in: reset.added_in }
@@ -184,10 +203,17 @@ fn jwipc_p10dre_n4i_bmc_login_reset_route(running: extdeps.firmware.types.Firmwa
 
 fn jwipc_p10dre_n4i_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {
-    extdeps.boards.types.BmcManagementFunction => extdeps.boards.types.JumperSwitch { designator: "JPB1", off_position: "closed (open is normal)", citation: "manual p.18" }
-    extdeps.boards.types.BmcGraphicsController => extdeps.boards.types.JumperSwitch { designator: "JPG1", off_position: "open (closed is normal)", citation: "manual p.18" }
+    extdeps.boards.types.BmcManagementFunction => jwipc_p10dre_n4i_jumper_switch(off_effect: ManagementControllerDisabled)
+    extdeps.boards.types.BmcGraphicsController => jwipc_p10dre_n4i_jumper_switch(off_effect: OnboardVgaDisabled)
     extdeps.boards.types.PcieErrorFirmwareFirstHandling => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
-    extdeps.boards.types.OnboardEthernetPort { port: p } => p.switch
+    extdeps.boards.types.OnboardEthernetPort { port: p } => match jwipc_p10dre_n4i_catalog.onboard_ethernet_ports {
+      extdeps.boards.types.PortRowsNotRead { obligation: _ } => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+      extdeps.boards.types.PortRowsStated { rows: xs } => match std.list.sole_where(xs: xs, keep: r => r.designator == p.designator) {
+        std.list.SoleMatchOne { value: r } => r.switch
+        std.list.SoleMatchNone => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+        std.list.SoleMatchRepeated { occurrences: _ } => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+      }
+    }
   }
 }
 
@@ -259,8 +285,4 @@ fn jwipc_p10dre_n4i_pins_carrying(connector: std.types.NonEmptyStr, signal: P10d
 
 data jwipc_p10dre_n4i_extents_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "the spec sheet states 12.01 x 13.08 in and the manual (p.3) states 15.12 x 13.2 in: measure a held board before a chassis or standoff uses either",
-}
-
-data jwipc_p10dre_n4i_bmc_family_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "the BMC 1.36.1 release note names the AST2500 and code base LTS_V12_WolfPass 2.06 without naming AMI MegaRAC: ground the family in a JWIPC or AMI document",
 }
