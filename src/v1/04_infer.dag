@@ -2874,9 +2874,13 @@ fn equality_optional_payload(n: v1.std.core.Node) -> v1.std.core.Node {
   }
 }
 
-fn equality_container_extensionality_at_reference(n: v1.std.core.Node, scope: InferScope) -> Bool? {
-  let source_indices = scope.type_env.source_indices
-  match v1.compiler.infer_env.settled_type(n: n, source_indices: source_indices, env: scope.type_env, fuel: 16) {
+type EqualityContainerRoute {
+  settled: v1.compiler.infer_env.SettledType
+  extensional: Bool
+}
+
+fn equality_container_route_at_reference(n: v1.std.core.Node, scope: InferScope) -> EqualityContainerRoute? {
+  match v1.compiler.infer_env.settled_type(n: n, source_indices: scope.type_env.source_indices, env: scope.type_env, fuel: 16) {
     Absent => none
     Present { value: settled } =>
       let module_path = settled.head.module_path as String
@@ -2886,12 +2890,23 @@ fn equality_container_extensionality_at_reference(n: v1.std.core.Node, scope: In
         Present { value: extensional } =>
           if module_path == v1.compiler.infer_types.kernel_container_carrier_module
             || std.kernel_spelling.kernel_spelling_holds_home(module_path: module_path, decl_name: decl_name) {
-            Present { value: extensional }
+            Present { value: EqualityContainerRoute { settled: settled, extensional: extensional } }
           } else {
             none
           }
       }
   }
+}
+
+fn equality_settled_reference(n: v1.std.core.Node) -> v1.std.core.Node {
+  match n.inferred {
+    Present { value: v1.std.core.Resolved { node: rt } } => rt
+    _ => n
+  }
+}
+
+fn equality_expected_exposure(formal: v1.std.core.Node, scope: InferScope) -> v1.compiler.type_head_exposure.TypeHeadExposure {
+  expected_type_head_exposure(formal: equality_settled_reference(n: formal), scope: scope)
 }
 
 fn equality_operand_walk(n: v1.std.core.Node, scope: InferScope, visited: Map<String, Bool>, depth: Int, at_root: Bool) -> EqualityWalk {
@@ -2922,10 +2937,10 @@ fn equality_operand_walk(n: v1.std.core.Node, scope: InferScope, visited: Map<St
             } else if std.types.is_kernel_type(name: leaf) {
               equality_walk_by_target()
             } else {
-              match equality_container_extensionality_at_reference(n: peeled, scope: scope) {
-                Present { value: extensional } =>
-                  if extensional {
-                    equality_container_walk(name: name, arguments: peeled.children, scope: scope, visited: visited, depth: depth)
+              match equality_container_route_at_reference(n: peeled, scope: scope) {
+                Present { value: route } =>
+                  if route.extensional {
+                    equality_container_walk(name: route.settled.head.decl_name as String, arguments: route.settled.args, scope: scope, visited: visited, depth: depth)
                   } else {
                     equality_walk_refused(r: equality_refused(carrier: name, member: "open-support carrier: extensional equality is not enumerable", member_judged: true))
                   }
@@ -2989,9 +3004,9 @@ fn equality_unresolved_leaf_walk(peeled: v1.std.core.Node, name: String, scope: 
     Present { value: v1.compiler.infer_env.GlobalBareAmbiguousBinding { candidates: cs } } =>
       match equality_ambiguous_candidate_by_identity(cs: cs, ident: type_reference_identity(n: peeled, source_indices: scope.type_env.source_indices), source_indices: scope.type_env.source_indices) {
         Present { value: rt } => equality_resolved_declaration_walk(rt: rt, peeled: peeled, name: name, scope: scope, visited: visited, depth: depth, at_root: at_root)
-        Absent => equality_walk_refused(r: equality_exposure_refusal(exposure: expected_type_head_exposure(formal: peeled, scope: scope), name: name, at_operand_root: at_root))
+        Absent => equality_walk_refused(r: equality_exposure_refusal(exposure: equality_expected_exposure(formal: peeled, scope: scope), name: name, at_operand_root: at_root))
       }
-    Absent => equality_walk_refused(r: equality_exposure_refusal(exposure: expected_type_head_exposure(formal: peeled, scope: scope), name: name, at_operand_root: at_root))
+    Absent => equality_walk_refused(r: equality_exposure_refusal(exposure: equality_expected_exposure(formal: peeled, scope: scope), name: name, at_operand_root: at_root))
   }
 }
 
@@ -3106,8 +3121,8 @@ fn equality_argument_by_target(n: v1.std.core.Node, scope: InferScope, depth: In
                 && v1.std.core.resolved_reference_is_kernel_name(node: peeled, name: v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: peeled))) {
                 equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1)
               } else {
-                match equality_container_extensionality_at_reference(n: peeled, scope: scope) {
-                  Present { value: extensional } => extensional && equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1)
+                match equality_container_route_at_reference(n: peeled, scope: scope) {
+                  Present { value: route } => route.extensional && equality_arguments_by_target(arguments: route.settled.args, scope: scope, depth: depth + 1)
                   Absent =>
                     let resolved = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: peeled, env: scope.type_env, module_name: scope.module_name)
                     if resolved.connective != v1.std.core.NoConnective || type_reference_identity(n: resolved, source_indices: source_indices) != identity {
@@ -3192,7 +3207,7 @@ fn equality_resolved_declaration_structure_core(rt: v1.std.core.Node, peeled: v1
   } else if (rt.children |> count) > 0 || type_reference_identity(n: rt, source_indices: scope.type_env.source_indices) != type_reference_identity(n: peeled, source_indices: scope.type_env.source_indices) {
     equality_operand_walk(n: rt, scope: scope, visited: visited, depth: depth + 1, at_root: at_root)
   } else {
-    equality_walk_refused(r: equality_exposure_refusal(exposure: expected_type_head_exposure(formal: peeled, scope: scope), name: name, at_operand_root: at_root))
+    equality_walk_refused(r: equality_exposure_refusal(exposure: equality_expected_exposure(formal: peeled, scope: scope), name: name, at_operand_root: at_root))
   }
 }
 
@@ -15768,36 +15783,32 @@ fn type_head_preserving_property(p: v1.std.core.Node) -> Bool {
 }
 
 fn exposure_view_for_node(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.type_head_exposure.TypeHeadExposure {
-  let subject = match n.inferred {
-    Present { value: v1.std.core.Resolved { node: rt } } => rt
-    _ => n
-  }
-  let identity = v1.compiler.infer_types.node_declaration_identity(n: subject, source_indices: source_indices)
-  let head_erasing_properties = subject.properties |> filter(p => !type_head_preserving_property(p: p))
+  let identity = v1.compiler.infer_types.node_declaration_identity(n: n, source_indices: source_indices)
+  let head_erasing_properties = n.properties |> filter(p => !type_head_preserving_property(p: p))
   match identity == "::" {
     true => v1.compiler.type_head_exposure.StuckTypeHead { cause: "declaration identity unavailable" }
-    false => match subject.type_annotation != none || (head_erasing_properties |> count) > 0 {
+    false => match n.type_annotation != none || (head_erasing_properties |> count) > 0 {
       true => v1.compiler.type_head_exposure.OpaqueTypeHead { type_identity: identity }
-      false => match subject.connective {
+      false => match n.connective {
         v1.std.core.Arrow => v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.CallableHead { type_identity: identity } }
         v1.std.core.Disj => v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.CoproductHead { type_identity: identity } }
         v1.std.core.Conj => v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ProductHead { type_identity: identity } }
-        v1.std.core.NoConnective => match (subject.children |> count) > 0 {
+        v1.std.core.NoConnective => match (n.children |> count) > 0 {
           true => {
-            let constructor_name = v1.std.core.authored_name_at(source_indices: source_indices, node: subject)
+            let constructor_name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
             match constructor_name == "" {
               true => v1.compiler.type_head_exposure.MalformedApplicationHead { cause: "application has no constructor identity" }
               false => v1.compiler.type_head_exposure.ExposedTypeHead {
                 view: v1.compiler.type_head_exposure.ApplicationHead {
                   constructor_identity: v1.compiler.type_head_exposure.type_declaration_identity_key(
-                    decl_file: v1.compiler.infer_types.node_declaration_file(n: subject), declared_name: constructor_name),
-                  argument_identities: application_argument_identities(arguments: subject.children, source_indices: source_indices)
+                    decl_file: v1.compiler.infer_types.node_declaration_file(n: n), declared_name: constructor_name),
+                  argument_identities: application_argument_identities(arguments: n.children, source_indices: source_indices)
                 }
               }
             }
           }
           false => {
-            let name = v1.std.core.authored_name_at(source_indices: source_indices, node: subject)
+            let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
             match std.types.is_kernel_type(name: name) {
               true => v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.KernelScalarHead { type_identity: identity } }
               false => v1.compiler.type_head_exposure.OpaqueTypeHead { type_identity: identity }
