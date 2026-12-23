@@ -291,3 +291,28 @@ test fn every_expectation_gets_a_plan() -> Bool {
       ) != "unknown"
   })
 }
+
+fn probe_refusal_row_plan() -> gunbc.instruments.multi_module_compile_fixture.FixtureRoutePlan {
+  gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+    check: manifest_of(count: 1, expectation: refusal_expectation(rendered: "out.dag")),
+    evidence: measure_evidence(module_path: "test.dag", content: "x")
+  )
+}
+
+test fn probe_the_refusal_row_plan_reaches_the_readout_arm() -> Bool {
+  plan_name(plan: probe_refusal_row_plan()) == "readout"
+}
+
+test fn probe_the_refusal_row_plan_carries_a_present_path() -> Bool {
+  match probe_refusal_row_plan() {
+    RouteReadout { source: _, read_from: Present { value: _ } } => true
+    _ => false
+  }
+}
+
+test fn probe_the_refusal_row_plan_carries_the_source() -> Bool {
+  match probe_refusal_row_plan() {
+    RouteReadout { source: source, read_from: _ } => source == "module a\n"
+    _ => false
+  }
+}
