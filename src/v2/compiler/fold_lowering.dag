@@ -115,7 +115,7 @@ fn fold_call_head_declaration_path(fold_call: Node) -> Optional<String> {
 }
 
 fn fold_family_roster_realization_at_path(path: String) -> Optional<FoldRealization> {
-  match collection_roster_row_at_path(path: path) {
+  match collection_roster_row_at(path: path) {
     Absent => optional_absent()
     Present { value: r } =>
       match r.form {
@@ -283,18 +283,8 @@ fn collection_roster_row_optional(head: Symbol) -> Optional<CollectionRosterRow>
   })
 }
 
-fn collection_roster_row_at_path(path: String) -> Optional<CollectionRosterRow> {
-  fold_list(xs: collection_roster_rows, empty: optional_absent(), cons: fn(acc, r) {
-    match acc {
-      Present { value: _ } => acc
-      Absent =>
-        if r.row.module_path + "." + r.row.decl_name == path { optional_present(value: r) } else { acc }
-    }
-  })
-}
-
 fn collection_roster_row_is_admitted_bare(row: DeclarationRef) -> Bool {
-  match collection_roster_row_at_path(path: row.module_path + "." + row.decl_name) {
+  match collection_roster_row_at(path: row.module_path + "." + row.decl_name) {
     Absent => false
     Present { value: _ } => true
   }

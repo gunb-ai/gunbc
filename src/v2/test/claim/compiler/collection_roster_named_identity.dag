@@ -88,7 +88,7 @@ fn crni_form_is(row_form: v2.compiler.fold_lowering.CollectionRosterForm, kind: 
 }
 
 fn crni_head_homed(path: String, leaf: String, head_lexeme: String, sig_leaf: String, expected_form: String) -> Bool {
-  match v2.compiler.fold_lowering.collection_roster_row_at_path(path: path) {
+  match v2.compiler.fold_lowering.collection_roster_row_at(path: path) {
     std.optional.Absent => false
     std.optional.Present { value: row } => {
       let ident = std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: leaf, field: std.decl_ref.WholeDeclaration }
@@ -136,7 +136,7 @@ test fn crni_concat_qualified_lowers_and_bare_parity() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: r } => r.row.decl_name == "concat"
   }
-  let sig_two_positionals = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.concat") {
+  let sig_two_positionals = match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.concat") {
     std.optional.Absent => false
     std.optional.Present { value: row } => match v2.compiler.fold_lowering.collection_roster_signature_arrow(row: row) {
       std.optional.Absent => false
@@ -183,7 +183,7 @@ test fn crni_count_bare_lowers_with_row_parity() -> Bool {
 test fn crni_foreign_count_does_not_bind_the_roster_row() -> Bool {
   let foreign_count = std.decl_ref.DeclarationRef { module_path: "some.module", decl_name: "count", field: std.decl_ref.WholeDeclaration }
   let foreign_fold_import = std.algebra.map_insert(std.algebra.empty_map(), v2.std.node.symbol_intern_lexeme(lexeme: "fold_roster_signature"), crni_qn("some.module"))
-  match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.fold") {
+  match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.fold") {
     std.optional.Absent => false
     std.optional.Present { value: row } =>
       !v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: foreign_count)
@@ -193,25 +193,25 @@ test fn crni_foreign_count_does_not_bind_the_roster_row() -> Bool {
 }
 
 test fn crni_roster_has_exactly_the_seven_declaring_paths() -> Bool {
-  let row_at_each = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.fold") {
+  let row_at_each = match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.fold") {
     std.optional.Absent => false
     std.optional.Present { value: _ } =>
-      match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.map") {
+      match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.map") {
         std.optional.Absent => false
         std.optional.Present { value: _ } =>
-          match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.all") {
+          match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.all") {
             std.optional.Absent => false
             std.optional.Present { value: _ } =>
-              match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.filter") {
+              match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.filter") {
                 std.optional.Absent => false
                 std.optional.Present { value: _ } =>
-                  match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.any") {
+                  match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.any") {
                     std.optional.Absent => false
                     std.optional.Present { value: _ } =>
-                      match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.concat") {
+                      match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.concat") {
                         std.optional.Absent => false
                         std.optional.Present { value: _ } =>
-                          match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.count") {
+                          match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.count") {
                             std.optional.Absent => false
                             std.optional.Present { value: _ } => true
                           }
@@ -228,7 +228,7 @@ test fn crni_roster_has_exactly_the_seven_declaring_paths() -> Bool {
     && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "any", field: std.decl_ref.WholeDeclaration })
     && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "concat", field: std.decl_ref.WholeDeclaration })
     && v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef { module_path: "std.algebra", decl_name: "count", field: std.decl_ref.WholeDeclaration })
-  let eighth_absent = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.flat_map") {
+  let eighth_absent = match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.flat_map") {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
@@ -236,7 +236,7 @@ test fn crni_roster_has_exactly_the_seven_declaring_paths() -> Bool {
 }
 
 test fn crni_eighth_qualified_spelling_refuses() -> Bool {
-  let no_row = match v2.compiler.fold_lowering.collection_roster_row_at_path(path: "std.algebra.flat_map") {
+  let no_row = match v2.compiler.fold_lowering.collection_roster_row_at(path: "std.algebra.flat_map") {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
