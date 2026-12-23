@@ -264,6 +264,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_enqueue_operator_follow_ups,
   belt_obligation_enqueue_pass, BeltPassRecorded, BeltPassFailed, BeltPassDeferred, BeltPassRefused,
   BeltObligationEnqueue,
+  belt_tick_observed_at, belt_tick_clock_refusal_word,
 }
 import gunbc.roadmap.roadmap_belt_obligation {
   BeltOperatorAction, OperatorDispatch, OperatorStop, OperatorPublish, OperatorIssueWrite,
@@ -1977,7 +1978,7 @@ fn interpreted_serve_probe_scratch(instance_root: String) -> RoadmapEventCarrier
   RoadmapEventCarrierScratch { path: instance_root, template: interpreted_serve_probe_scratch_template }
 }
 
-fn interpreted_serve_probe_stage_receipts(instance_root: String, observed_at: String) -> String {
+fn interpreted_serve_probe_stage_receipts(instance_root: String) -> String {
   let instance = interpreted_serve_probe_staged_instance(instance_root: instance_root)
   match roadmap_event_carrier_provision(instance: instance, scratch: interpreted_serve_probe_scratch(instance_root: instance_root)) {
     RoadmapEventCarrierRefused { step: step, detail: detail } => join(["carrier-provision: ", step, ": ", detail, "\n"], "")
@@ -1985,19 +1986,22 @@ fn interpreted_serve_probe_stage_receipts(instance_root: String, observed_at: St
       match roadmap_event_carrier_ensure(layout: layout) {
         CarrierEnsureRefused { step: step, reason: reason } => join(["carrier-ensure: ", step, ": ", reason, "\n"], "")
         CarrierReady => {
-          if !shell.Mkdir.NewOwnerOnly(path: concat(instance_root, "/receipts") as FilePath).success {
+          let staged_at = belt_tick_observed_at()
+          if staged_at == belt_tick_clock_refusal_word {
+            join(["the probe clock could not be read to stamp the staged observation: ", staged_at, "\n"], "")
+          } else if !shell.Mkdir.NewOwnerOnly(path: concat(instance_root, "/receipts") as FilePath).success {
             join(["could not create the staged receipts directory under ", instance_root, "\n"], "")
           } else {
           let snapshot = ServedObservationSnapshot {
-            observed_at: observed_at,
+            observed_at: staged_at,
             source: ServedObservationSource {
               source_head: "interpreted-serve-parity-probe",
               release_identity: "interpreted-serve-parity-probe",
               acceptance_log_head: "interpreted-serve-parity-probe",
-              acceptance_log_refusal: "interpreted-serve-parity-probe",
-              release_record_standing: "interpreted-serve-parity-probe",
-              release_record_source: "interpreted-serve-parity-probe",
-              release_record_artifact: "interpreted-serve-parity-probe",
+              acceptance_log_refusal: "",
+              release_record_standing: "unreadable",
+              release_record_source: "",
+              release_record_artifact: "",
             },
             surfaces: interpreted_serve_probe_staged_surfaces(),
           }

@@ -2256,18 +2256,6 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             };
         }
         probe_root_guard.0 = Some(std::path::PathBuf::from(minted.clone()));
-        let observed_at = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-            Ok(elapsed) => format!("{}", elapsed.as_millis()),
-            Err(cause) => {
-                let _ = std::fs::remove_dir_all(&stage_dir);
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!(
-                        "{label_name}: refused: the probe clock could not be read to stage receipts: {cause}"
-                    ),
-                };
-            }
-        };
         match crate::v1_interpreter::evaluate_entry(
             &ctx,
             STAGE_FOLD,
@@ -2275,10 +2263,6 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                 (
                     Some("instance_root".to_string()),
                     crate::v1_interpreter::str_value(minted.clone()),
-                ),
-                (
-                    Some("observed_at".to_string()),
-                    crate::v1_interpreter::str_value(observed_at),
                 ),
             ],
         ) {
