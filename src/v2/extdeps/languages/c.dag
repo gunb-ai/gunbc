@@ -256,6 +256,10 @@ fn c_list_snoc_type_owner(items: std.types.List<CTypeOwner>, item: CTypeOwner) -
   items |> list_push(item)
 }
 
+fn c_type_atoms_insert(inner: std.types.List<v2.std.node.Symbol>, sym: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
+  if any(xs: inner, predicate: fn(s) { s == sym }) { inner } else { inner |> list_push(sym) }
+}
+
 fn c_type_atoms_by_value_in_node(node: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   match node.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } => [sym]
@@ -265,11 +269,7 @@ fn c_type_atoms_by_value_in_node(node: v2.std.node.Node) -> std.types.List<v2.st
         |> fold(init: [], f: fn(acc, child) {
           c_type_atoms_by_value_in_node(node: child.target)
             |> fold(init: acc, f: fn(inner, sym) {
-              if any(xs: inner, predicate: fn(s) { s == sym }) {
-                inner
-              } else {
-                inner |> list_push(sym)
-              }
+              c_type_atoms_insert(inner: inner, sym: sym)
             })
         })
     v2.std.node.TypeNode { connective: _ } => []
