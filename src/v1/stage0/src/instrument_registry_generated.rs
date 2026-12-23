@@ -62,7 +62,73 @@ pub enum TargetProducer {
 pub const CLAIM_ROUTE_VERDICT_WORD_HELD: &str = "HELD";
 pub const CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD: &str = "DID-NOT-HOLD";
 pub const CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED: &str = "UNOBSERVED";
-pub const CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING: &str = "OperandSelectedNothing";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClaimRouteOutcomeKind {
+    word: &'static str,
+}
+
+impl ClaimRouteOutcomeKind {
+    pub fn as_str(&self) -> &'static str {
+        self.word
+    }
+}
+
+pub const CLAIM_ROUTE_OUTCOME_KIND_PASS: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind { word: "Pass" };
+pub const CLAIM_ROUTE_OUTCOME_KIND_FAIL: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind { word: "Fail" };
+pub const CLAIM_ROUTE_OUTCOME_KIND_NOT_BOOL: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind { word: "NotBool" };
+pub const CLAIM_ROUTE_OUTCOME_KIND_RUNTIME_ERROR: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind {
+    word: "RuntimeError",
+};
+pub const CLAIM_ROUTE_OUTCOME_KIND_BUDGET_INTERRUPTED: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "BudgetInterrupted",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_COMPLETED_OVER_BUDGET: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "CompletedOverBudget",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_HOST_TOOL_UNRESOLVED: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "HostToolUnresolved",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_HOST_EFFECT_REFUSED: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "HostEffectRefused",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_PANICKED: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind { word: "Panicked" };
+pub const CLAIM_ROUTE_OUTCOME_KIND_NOT_ATTEMPTED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind {
+    word: "NotAttempted",
+};
+pub const CLAIM_ROUTE_OUTCOME_KIND_EXIT_FAILURE: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind {
+    word: "ExitFailure",
+};
+pub const CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind {
+    word: "EntryMissing",
+};
+pub const CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "ClosureDiagnostics",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_RESOLVE_INFRASTRUCTURE: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "ResolveInfrastructure",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "OperandSelectedNothing",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "FixtureCheckRefused",
+    };
+pub const CLAIM_ROUTE_OUTCOME_KIND_CACHE_NAMESPACE_UNOBSERVED: ClaimRouteOutcomeKind =
+    ClaimRouteOutcomeKind {
+        word: "CacheNamespaceUnobserved",
+    };
 
 pub const CLAIM_ROUTE_EVAL_STEP_STANDING_KEY: &str = "eval_step_standing";
 pub const CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY: &str = "eval_step_budget";

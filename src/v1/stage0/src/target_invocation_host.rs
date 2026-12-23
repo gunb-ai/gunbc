@@ -23,7 +23,7 @@ use crate::gunbc_invocation_termination::{invocation_exit_status, InvocationTerm
 use crate::instrument_registry_generated::{
     claim_route_universe, emitted_crate_workspace_source_roots,
     heads_reading_differential_source_roots, self_host_source_roots, v2_native_cli_source_roots,
-    ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
+    ClaimRouteOutcomeKind, ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
     CLAIM_ROUTE_EVAL_STEP_STANDING_KEY, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS,
     CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED,
     CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES, CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING,
@@ -4005,7 +4005,7 @@ fn claim_route_fold(
     let mut verdicts = Vec::with_capacity(members.len());
     let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut duplicate = None;
-    let mut refused: Vec<(&str, &str, &str)> = Vec::new();
+    let mut refused: Vec<(&str, ClaimRouteOutcomeKind, &str)> = Vec::new();
     for (index, m) in members.iter().enumerate() {
         let label = render_label(&claim_route_member_label(m));
         if !seen.insert((m.module_path.clone(), m.function.clone())) {
@@ -4032,58 +4032,61 @@ fn claim_route_fold(
         // absent rather than fabricated. Populating it once a source location is carried on the
         // outcome is the deferred trigger, not this item.
         use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
-        let (kind, cause, code, detail): (&str, Option<String>, Option<i32>, Option<String>) =
-            match &m.outcome {
-                M::Evaluated(o) => {
-                    let cause = match o {
-                        O::RuntimeError { cause, .. } => Some(cause.token().to_string()),
-                        // The runner's own refusal of a fixture row: its token is the closed arm
-                        // name, so `cause=` is a key and `detail=` carries the located text.
-                        O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
-                        O::CacheNamespaceUnobserved { cause, .. } => {
-                            Some(cause.token().to_string())
-                        }
-                        // The cause token is the TYPED payload kind decided at the catch site, so a
-                        // non-string panic renders `non_string_payload`, never `string_payload`.
-                        O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
-                        _ => None,
-                    };
-                    let code = match o {
-                        O::ExitFailure { code, .. } => Some(*code),
-                        _ => None,
-                    };
-                    let detail = match o {
-                        O::RuntimeError { message, .. } => Some(message.clone()),
-                        O::Panicked { payload, .. } => Some(payload.clone()),
-                        O::ExitFailure { reason, .. } => reason.clone(),
-                        O::NotBool { got } => Some(got.clone()),
-                        O::NotAttempted { halted_by } => Some(halted_by.clone()),
-                        O::HostToolUnresolved { name, .. } => Some(name.clone()),
-                        O::HostEffectRefused { operation, .. } => Some(operation.clone()),
-                        O::FixtureCheckRefused { cause } => Some(cause.to_string()),
-                        O::CacheNamespaceUnobserved { detail, .. } => Some(detail.clone()),
-                        _ => None,
-                    };
-                    (cli_run::claim_outcome_kind(o), cause, code, detail)
+        let (kind, cause, code, detail): (
+            ClaimRouteOutcomeKind,
+            Option<String>,
+            Option<i32>,
+            Option<String>,
+        ) = match &m.outcome {
+            M::Evaluated(o) => {
+                let cause = match o {
+                    O::RuntimeError { cause, .. } => Some(cause.token().to_string()),
+                    // The runner's own refusal of a fixture row: its token is the closed arm
+                    // name, so `cause=` is a key and `detail=` carries the located text.
+                    O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
+                    O::CacheNamespaceUnobserved { cause, .. } => Some(cause.token().to_string()),
+                    // The cause token is the TYPED payload kind decided at the catch site, so a
+                    // non-string panic renders `non_string_payload`, never `string_payload`.
+                    O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
+                    _ => None,
+                };
+                let code = match o {
+                    O::ExitFailure { code, .. } => Some(*code),
+                    _ => None,
+                };
+                let detail = match o {
+                    O::RuntimeError { message, .. } => Some(message.clone()),
+                    O::Panicked { payload, .. } => Some(payload.clone()),
+                    O::ExitFailure { reason, .. } => reason.clone(),
+                    O::NotBool { got } => Some(got.clone()),
+                    O::NotAttempted { halted_by } => Some(halted_by.clone()),
+                    O::HostToolUnresolved { name, .. } => Some(name.clone()),
+                    O::HostEffectRefused { operation, .. } => Some(operation.clone()),
+                    O::FixtureCheckRefused { cause } => Some(cause.to_string()),
+                    O::CacheNamespaceUnobserved { detail, .. } => Some(detail.clone()),
+                    _ => None,
+                };
+                (cli_run::claim_outcome_kind(o), cause, code, detail)
+            }
+            M::Unresolved(r) => {
+                if !refused.iter().any(|(module, kind, message)| {
+                    *module == m.module_path && *kind == r.kind() && *message == r.message()
+                }) {
+                    refused.push((m.module_path.as_str(), r.kind(), r.message()));
                 }
-                M::Unresolved(r) => {
-                    if !refused.iter().any(|(module, kind, message)| {
-                        *module == m.module_path && *kind == r.kind() && *message == r.message()
-                    }) {
-                        refused.push((m.module_path.as_str(), r.kind(), r.message()));
-                    }
-                    (
-                        r.kind(),
-                        None,
-                        None,
-                        Some(format!(
-                            "module {} did not resolve; its refusal is printed once on stderr",
-                            m.module_path
-                        )),
-                    )
-                }
-            };
-        let mut line = format!("{label} {word} outcome={kind}");
+                (
+                    r.kind(),
+                    None,
+                    None,
+                    Some(format!(
+                        "module {} did not resolve; its refusal is printed once on stderr",
+                        m.module_path
+                    )),
+                )
+            }
+        };
+        let kind_word = kind.as_str();
+        let mut line = format!("{label} {word} outcome={kind_word}");
         if let Some(cause) = &cause {
             line.push_str(&format!(" cause={cause}"));
         }
@@ -4107,7 +4110,8 @@ fn claim_route_fold(
     for pattern in claim_route_unmatched_operands(patterns, members) {
         let rendered = render_target_pattern(pattern);
         lines.push(format!(
-            "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING} detail={} eval_steps=0 cpu_ms=0",
+            "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={} detail={} eval_steps=0 cpu_ms=0",
+            CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING.as_str(),
             quote_detail("the operand selected no discovered claim")
         ));
         unmatched.push(rendered);
@@ -4130,6 +4134,7 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
     let mut remaining = budget;
     let mut out = Vec::new();
     for (module, kind, message) in refused {
+        let kind_word = kind.as_str();
         let all: Vec<&str> = message.lines().collect();
         let mut shown: Vec<String> = Vec::new();
         let mut cut_first = false;
@@ -4163,7 +4168,7 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
             )
         };
         out.push(format!(
-            "claim route: module {module} did not resolve (outcome={kind}): {} line(s) of refusal, {note}",
+            "claim route: module {module} did not resolve (outcome={kind_word}): {} line(s) of refusal, {note}",
             all.len()
         ));
         out.extend(shown);
@@ -4296,7 +4301,7 @@ fn claim_eval_step_standings(
             eprintln!(
                 "claim route: eval-step standing unjudged: {} did not resolve: {}: {}",
                 REQUIRED_FLOOR_STANDING_ENTRY,
-                refusal.kind(),
+                refusal.kind().as_str(),
                 refusal.message()
             );
             return held

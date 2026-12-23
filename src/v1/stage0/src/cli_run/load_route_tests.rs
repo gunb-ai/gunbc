@@ -273,7 +273,7 @@ fn an_entry_that_does_not_resolve_keeps_its_own_refusal_cold_and_warm() {
                 let outcome = match m.outcome {
                     ClaimMemberOutcome::Evaluated(ClaimOutcome::Pass) => "held".to_string(),
                     ClaimMemberOutcome::Evaluated(other) => format!("{other:?}"),
-                    ClaimMemberOutcome::Unresolved(refusal) => refusal.kind().to_string(),
+                    ClaimMemberOutcome::Unresolved(refusal) => refusal.kind().as_str().to_string(),
                 };
                 (m.function, outcome)
             })

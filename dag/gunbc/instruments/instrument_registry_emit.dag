@@ -8,6 +8,8 @@ type InstrumentRegistryGeneration
 data instrument_target_unrenderable_sentinel: String = "TargetProducer::__GUNBC_INSTRUMENT_TARGET_UNRENDERABLE"
 data instrument_arm_unrenderable_sentinel: String = "TargetProducer::__GUNBC_INSTRUMENT_ARM_UNRENDERABLE"
 data claim_route_universe_unrenderable_sentinel: String = "__GUNBC_CLAIM_ROUTE_UNIVERSE_UNRENDERABLE"
+data claim_route_word_lower_alphabet: String = "abcdefghijklmnopqrstuvwxyz"
+data claim_route_word_upper_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 fn instrument_registry_generated_rs(bindings: std.types.List<gunbc.target_binding.TargetBinding>) -> String {
   concat(
@@ -324,11 +326,9 @@ fn claim_route_vocabulary_generated_rs() -> String {
             concat(
               concat("pub const CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED: &str = ", rust_string_literal(value: gunbc.target_invocation.claim_route_verdict_word_unobserved), ";\n"),
               concat(
-                concat(
-                  "pub const CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING: &str = ",
-                  rust_string_literal(value: gunbc.target_invocation.claim_route_outcome_kind_operand_selected_nothing),
-                ),
-                ";\n\n",
+                "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct ClaimRouteOutcomeKind \{\n    word: &\'static str,\n\}\n\nimpl ClaimRouteOutcomeKind \{\n    pub fn as_str(&self) -> &\'static str \{ self.word \}\n\}\n\n",
+                gunbc.target_invocation.claim_route_outcome_kinds.map(w => claim_route_outcome_kind_const_rust(word: w)).join(""),
+                "\n\n",
               ),
             ),
           ),
@@ -352,6 +352,52 @@ fn claim_route_vocabulary_generated_rs() -> String {
       ),
     ),
   )
+}
+
+fn claim_route_outcome_kind_const_name(word: String) -> String {
+  concat("CLAIM_ROUTE_OUTCOME_KIND_", claim_route_outcome_kind_snake(word: word, pos: 0, length: string_length(s: word), acc: ""))
+}
+
+// One const row, laid out the way rustfmt lays it out (max_width 100): rustfmt is a
+// function of the tokens, so the rendered bytes must already be its fixed point.
+// word <= 10 chars: break after `=` with the struct inline on the second line;
+// else head (through `ClaimRouteOutcomeKind \{`) <= 99: keep the head, field on its own line;
+// else break after `=` too, so the struct opens indented.
+fn claim_route_outcome_kind_const_rust(word: String) -> String {
+  let name = claim_route_outcome_kind_const_name(word: word)
+  let lit = rust_string_literal(value: word)
+  let head_len = string_length(s: concat("pub const ", concat(name, ": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{")))
+  if string_length(s: word) <= 10 {
+    concat("pub const ", concat(name, concat(": ClaimRouteOutcomeKind =\n    ClaimRouteOutcomeKind \{ word: ", concat(lit, " \};\n")))))
+  } else if head_len <= 99 {
+    concat("pub const ", concat(name, concat(": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{\n    word: ", concat(lit, concat(",\n\};\n")))))
+  } else {
+    concat("pub const ", concat(name, concat(": ClaimRouteOutcomeKind =\n    ClaimRouteOutcomeKind \{\n        word: ", concat(lit, concat(",\n    \};\n")))))
+  }
+}
+
+fn claim_route_outcome_kind_snake(word: String, pos: Int, length: Int, acc: String) -> String {
+  if pos >= length { acc }
+  else {
+    let c = char_at(s: word, pos: pos)
+    let is_upper = c >= "A" && c <= "Z"
+    let piece = if is_upper {
+      if pos == 0 { claim_route_outcome_kind_upper_at(word: word, pos: pos) }
+      else { concat("_", claim_route_outcome_kind_upper_at(word: word, pos: pos)) }
+    } else { substring(s: word, start: pos, end: pos + 1) }
+    claim_route_outcome_kind_snake(word: word, pos: pos + 1, length: length, acc: concat(acc, piece))
+  }
+}
+
+fn claim_route_outcome_kind_upper_at(word: String, pos: Int) -> String {
+  claim_route_outcome_kind_upper_walk(c: substring(s: word, start: pos, end: pos + 1), at: 0)
+}
+
+fn claim_route_outcome_kind_upper_walk(c: String, at: Int) -> String {
+  if at >= string_length(s: claim_route_word_lower_alphabet) { c }
+  else if substring(s: claim_route_word_lower_alphabet, start: at, end: at + 1) == c {
+    substring(s: claim_route_word_upper_alphabet, start: at, end: at + 1)
+  } else { claim_route_outcome_kind_upper_walk(c: c, at: at + 1) }
 }
 
 fn package_segments_of(package: extdeps.bazel.label.PackageName) -> std.types.List<String> {

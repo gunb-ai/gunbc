@@ -45,6 +45,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
+use crate::instrument_registry_generated::{
+    ClaimRouteOutcomeKind, CLAIM_ROUTE_OUTCOME_KIND_BUDGET_INTERRUPTED,
+    CLAIM_ROUTE_OUTCOME_KIND_CACHE_NAMESPACE_UNOBSERVED,
+    CLAIM_ROUTE_OUTCOME_KIND_COMPLETED_OVER_BUDGET, CLAIM_ROUTE_OUTCOME_KIND_EXIT_FAILURE,
+    CLAIM_ROUTE_OUTCOME_KIND_FAIL, CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED,
+    CLAIM_ROUTE_OUTCOME_KIND_HOST_EFFECT_REFUSED, CLAIM_ROUTE_OUTCOME_KIND_HOST_TOOL_UNRESOLVED,
+    CLAIM_ROUTE_OUTCOME_KIND_NOT_ATTEMPTED, CLAIM_ROUTE_OUTCOME_KIND_NOT_BOOL,
+    CLAIM_ROUTE_OUTCOME_KIND_PANICKED, CLAIM_ROUTE_OUTCOME_KIND_PASS,
+    CLAIM_ROUTE_OUTCOME_KIND_RUNTIME_ERROR,
+};
 use crate::module_path_index::{
     parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
 };
@@ -14913,27 +14923,23 @@ pub enum ClaimMemberOutcome {
     Unresolved(EntryResolveRefusal),
 }
 
-/// THE CLOSED OUTCOME-KIND VOCABULARY for the route's per-claim line. One name per `ClaimOutcome`
-/// variant; the line prints `outcome=<name>` and NEVER Rust `Debug` output (Debug is not a schema and
-/// changes whenever a field does). This is the SINGLE source -- it lives on the route, which is the
-/// thing that prints the line, cross-checked against
-/// `v2.workflow.floor_terminal_ledger_wire`'s `outcome_kind_roster`. `claim_batch` consumes it; it
-/// owns no copy (`gunbc.design_argument::single_authority`).
-pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
+pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> ClaimRouteOutcomeKind {
     match outcome {
-        ClaimOutcome::Pass => "Pass",
-        ClaimOutcome::Fail => "Fail",
-        ClaimOutcome::NotBool { .. } => "NotBool",
-        ClaimOutcome::RuntimeError { .. } => "RuntimeError",
-        ClaimOutcome::BudgetInterrupted { .. } => "BudgetInterrupted",
-        ClaimOutcome::CompletedOverBudget { .. } => "CompletedOverBudget",
-        ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
-        ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
-        ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
-        ClaimOutcome::CacheNamespaceUnobserved { .. } => "CacheNamespaceUnobserved",
-        ClaimOutcome::Panicked { .. } => "Panicked",
-        ClaimOutcome::NotAttempted { .. } => "NotAttempted",
-        ClaimOutcome::ExitFailure { .. } => "ExitFailure",
+        ClaimOutcome::Pass => CLAIM_ROUTE_OUTCOME_KIND_PASS,
+        ClaimOutcome::Fail => CLAIM_ROUTE_OUTCOME_KIND_FAIL,
+        ClaimOutcome::NotBool { .. } => CLAIM_ROUTE_OUTCOME_KIND_NOT_BOOL,
+        ClaimOutcome::RuntimeError { .. } => CLAIM_ROUTE_OUTCOME_KIND_RUNTIME_ERROR,
+        ClaimOutcome::BudgetInterrupted { .. } => CLAIM_ROUTE_OUTCOME_KIND_BUDGET_INTERRUPTED,
+        ClaimOutcome::CompletedOverBudget { .. } => CLAIM_ROUTE_OUTCOME_KIND_COMPLETED_OVER_BUDGET,
+        ClaimOutcome::HostToolUnresolved { .. } => CLAIM_ROUTE_OUTCOME_KIND_HOST_TOOL_UNRESOLVED,
+        ClaimOutcome::HostEffectRefused { .. } => CLAIM_ROUTE_OUTCOME_KIND_HOST_EFFECT_REFUSED,
+        ClaimOutcome::FixtureCheckRefused { .. } => CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED,
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => {
+            CLAIM_ROUTE_OUTCOME_KIND_CACHE_NAMESPACE_UNOBSERVED
+        }
+        ClaimOutcome::Panicked { .. } => CLAIM_ROUTE_OUTCOME_KIND_PANICKED,
+        ClaimOutcome::NotAttempted { .. } => CLAIM_ROUTE_OUTCOME_KIND_NOT_ATTEMPTED,
+        ClaimOutcome::ExitFailure { .. } => CLAIM_ROUTE_OUTCOME_KIND_EXIT_FAILURE,
     }
 }
 
