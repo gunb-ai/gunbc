@@ -1,0 +1,34 @@
+module gunbc.integration_concern.generic_container_equality_judged_once_for_the_parameter
+
+
+data generic_container_equality_judged_once_for_the_parameter: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "generic_container_equality_judged_once_for_the_parameter",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_container_walk"),
+    requirement: "comparing two containers whose member is a type parameter does not settle the comparison once for the parameter and let an instantiation through unexamined: the capability owed is a bound on the parameter, or a check per instantiation, so that an instantiation whose member is a function value is refused",
+    standing: gunbc.integration_concern.RequirementUnestablished { decided_by: "the equality lane (bold-eagle-238), 2026-12-23: the container follows the one bare-parameter rule and is accepted with EqualityInstantiationBlindGenericSite; the repair is deliberately not part of that change" },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_container_walk"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_operand_is_type_variable"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_instantiation_blind_advisory"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_admission"),
+    ],
+  },
+  question: "A generic body that compares two containers of its own type parameter is judged once, for the parameter, and accepted with an advisory. Must a call that instantiates that parameter with a function value be refused -- by a bound on the parameter, or by a check per instantiation -- or is the advisory the answer?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "feead9fb8917f41c2ec64b99f21b9660d8f0ad4d",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_container_walk") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.authorization_profile_equality_admission_witness", decl_name: "a_generic_set_comparison_called_with_function_members_admits_with_blind_generic_advisory") },
+        ],
+      },
+      account: "The witness fixture compares Set<P> inside a generic body and calls it with AudienceSet<fn(Int) -> Int>. Measured on main's checker (remote claim //test/claim/authorization_profile_equality_admission_witness:all, host host-74c35a, snapshot 6facf077dbe8, receipt-92304-0, 2026-12-23) that fixture refuses today with EqualityMemberUnjudgeable carrying an empty type name, because the container never reaches a route. Once the container is judged by its settled declaration the member is declined as a type parameter and the comparison is accepted with EqualityInstantiationBlindGenericSite, exactly as a bare P is -- and the judgement was already made, once, for P: the caller's function-typed member is never walked. This names that gap only. It does not repair it: the advisory is today's answer, and the repair needs either a bound on the parameter or a check per instantiation.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}
