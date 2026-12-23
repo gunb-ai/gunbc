@@ -218,12 +218,12 @@ fn grant_for(node_id: String, attempt_key: String, slot: gunbc.compute.attempt_l
     node_id: node_id,
     attempt_key: attempt_key,
     ordinal: 0,
-    unit: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+    unit: match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
       std.optional.Present { value: u } => u
       std.optional.Absent => "unnameable" as std.types.NonEmptyStr
     },
     lease: product.capacity.lease.LeaseGrant {
-      reference: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+      reference: match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
         std.optional.Present { value: u } => u
         std.optional.Absent => "unnameable" as std.types.NonEmptyStr
       },
@@ -244,7 +244,7 @@ fn slot_a() -> gunbc.compute.attempt_lifecycle.AttemptRecord {
   gunbc.roadmap.roadmap_session_placement.session_attempt_record(
     node_id: node_a,
     attempt_key: key_a,
-    unit: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
+    unit: match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
       std.optional.Present { value: u } => u
       std.optional.Absent => "unnameable" as std.types.NonEmptyStr
     },
@@ -278,7 +278,7 @@ fn g5_held() -> gunbc.compute.attempt_lifecycle.AttemptSlotReading { gunbc.compu
 test fn a_bound_placement_observes_placement_workload_class_and_granted_resource_from_g5() -> Bool {
   let r = readings_with(node: node_a, attempt: key_a, o: g5_observe(slot: g5_held(), record_node: node_a, record_key: key_a))
   (match r.placement {
-    gunbc.roadmap.roadmap_service_evidence.EvidenceObserved { value } => value.host == "srv2" && value.partition == "session-memory-srv2" && value.unit == (match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
+    gunbc.roadmap.roadmap_service_evidence.EvidenceObserved { value } => value.host == "srv2" && value.partition == "session-memory-srv2" && value.unit == (match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
       std.optional.Present { value: u } => u as String
       std.optional.Absent => ""
     })

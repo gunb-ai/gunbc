@@ -1,0 +1,58 @@
+module gunbc.roadmap.session_unit_naming
+
+fn session_unit(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> extdeps.systemd.SystemdUnitNameAdmission {
+  if ordinal <= 0 {
+    gunbc.systemd_unit_names.dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key)
+  } else {
+    gunbc.systemd_unit_names.dispatch_attempt_unit_name_resumed(
+      node_id: node_id,
+      attempt_key: attempt_key,
+      resume_segment: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_token(role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal: ordinal }),
+    )
+  }
+}
+
+fn session_unit_wire(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> std.types.NonEmptyStr? {
+  match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    extdeps.systemd.SystemdUnitNameAdmitted { name } => Present { value: extdeps.systemd.systemd_unit_name_wire(name: name) }
+    extdeps.systemd.SystemdUnitNameStemEmpty => none
+    extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => none
+    extdeps.systemd.SystemdUnitNameOverlong { length: _ } => none
+  }
+}
+
+fn session_unit_unnameable_detail(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> String {
+  extdeps.systemd.systemd_unit_name_refusal_detail(admission: session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
+}
+
+fn session_reference_ordinal(reference: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Int? {
+  let base_wire = match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+    Present { value: base } => base as String
+    Absent => ""
+  }
+  if reference == base_wire {
+    Present { value: 0 }
+  } else {
+    let stem_prefix = join([gunbc.systemd_unit_names.dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key), "-"], "")
+    if !starts_with(s: reference, prefix: stem_prefix) || !ends_with(s: reference, suffix: ".service") {
+      Absent
+    } else {
+      let token = substring(s: reference, start: string_length(s: stem_prefix), end: string_length(s: reference) - string_length(s: ".service"))
+      match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_of(token: token) {
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptUnitRoleDecoded { role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal } } =>
+          match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+            Present { value: re_render } => if (re_render as String) == reference { Present { value: ordinal } } else { Absent }
+            Absent => Absent
+          }
+        _ => Absent
+      }
+    }
+  }
+}
+
+fn session_reference_is_this_attempt_unit(reference: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Bool {
+  match session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}

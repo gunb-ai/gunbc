@@ -4996,7 +4996,7 @@ fn attempt_process_for_node(
             Absent =>
               gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "the attempt's held worker census could not be read; its worker is not observable" as std.types.NonEmptyStr }
             Present { value: worker_ordinal } =>
-              match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: worker_ordinal) {
+              match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: worker_ordinal) {
                 Absent =>
                   gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "the attempt's worker unit name is not admissible" as std.types.NonEmptyStr }
                 Present { value: unit } =>
@@ -9529,7 +9529,7 @@ fn belt_prior_run_host_liveness_step(
   acc: BeltPriorRunLivenessFold,
   ordinal: Int,
 ) -> BeltPriorRunLivenessFold {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => BeltPriorRunLivenessFold { seen_live: acc.seen_live, seen_unobservable: true }
     Present { value: unit } =>
       match gunbc.roadmap.roadmap_session_placement.session_worker_unit_reboot_liveness_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, unit: unit) {
@@ -9599,7 +9599,7 @@ fn belt_prior_unit_ended_step(
   attempt_key: String,
   ordinal: Int,
 ) -> Bool {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => false
     Present { value: unit } =>
       match gunbc.roadmap.roadmap_session_placement.session_worker_start_standing(observation: gunbc.roadmap.roadmap_session_placement.session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)) {

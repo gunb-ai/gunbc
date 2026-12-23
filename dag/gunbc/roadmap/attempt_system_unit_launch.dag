@@ -102,7 +102,7 @@ fn attempt_system_unit_start_facts_for_request(instance: gunbc.roadmap.roadmap_d
           reason: join(["ordinal ", to_string(value: request.ordinal), " names no worker invocation"], ""),
         }
       std.optional.Present { value: role } =>
-    match gunbc.roadmap.roadmap_session_placement.session_unit(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) {
+    match gunbc.roadmap.session_unit_naming.session_unit(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) {
       extdeps.systemd.SystemdUnitNameStemEmpty =>
         AttemptSystemUnitStartUnderivable { reason: "attempt unit name stem is empty" }
       extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: ch } =>
@@ -146,7 +146,7 @@ type AttemptSystemUnitStartRequestDerivation
   | AttemptSystemUnitStartRequestForeignUnit { detail: String }
 
 fn attempt_system_unit_start_request_from_plan(plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, granted: std.measure.Kibibyte, nonce: String) -> AttemptSystemUnitStartRequestDerivation {
-  match gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
+  match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
     std.optional.Absent =>
       AttemptSystemUnitStartRequestForeignUnit {
         detail: join(["the plan's unit ", plan.unit as String, " is not one of this attempt's own unit names"], ""),
@@ -955,7 +955,7 @@ fn attempt_worker_pin_program(
       if !gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: directory) || (revision as String) != std.filesystem.path_basename(path: directory) {
         AttemptWorkerProgramRefused { reason: "the worker requires the lab drain's own receipted helper revision" }
       } else {
-        match gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
+        match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
           std.optional.Absent => AttemptWorkerProgramRefused { reason: "the worker unit does not identify this attempt" }
           std.optional.Present { value: ordinal } =>
             if plan.inner_argv != attempt_worker_harness_argv(
