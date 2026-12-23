@@ -8027,9 +8027,21 @@ pub fn emit_rust_selected(
                     v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
                     Rc::new(vec![rt_file.clone()]),
                 ),
-                dry_run_file.clone(),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for g in dry_run_file.iter().cloned() {
+                        __result.push(g.file.clone());
+                    }
+                    __result
+                }),
             ),
-            cli_dispatch_file.clone(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for g in cli_dispatch_file.iter().cloned() {
+                    __result.push(g.file.clone());
+                }
+                __result
+            }),
         );
         let all_mod_paths = v1_rt::concat(
             v1_rt::concat(
@@ -8137,19 +8149,54 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let generated_fragment_files = v1_rt::concat(
-            v1_rt::concat(v2_std_text_stub.clone(), Rc::new(vec![rt_file.clone()])),
+        let generated_fragment_carriages = v1_rt::concat(
             v1_rt::concat(
-                v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone()),
-                compiler_tests_file.clone(),
+                v1_rt::concat(
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in v2_std_text_stub.clone().iter().cloned() {
+                            __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
+                                file: f.clone(),
+                            }));
+                        }
+                        __result
+                    }),
+                    Rc::new(vec![Rc::new(
+                        GeneratedFragmentCarriage::ScanFragmentSource {
+                            file: rt_file.clone(),
+                        },
+                    )]),
+                ),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for g in v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone())
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(Rc::new(GeneratedFragmentCarriage::CarryFragmentSource {
+                            facts: g.clone(),
+                        }));
+                    }
+                    __result
+                }),
             ),
+            Rc::new({
+                let mut __result = Vec::new();
+                for f in compiler_tests_file.iter().cloned() {
+                    __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
+                        file: f.clone(),
+                    }));
+                }
+                __result
+            }),
         );
+        let generated_fragment_files = generated_fragment_sources(generated_fragment_carriages);
         let inline_edges = emitted_fragment_edges(
             published_module_emissions.clone(),
             generated_fragment_files,
             module_basenames,
         );
-        Rc::new(EmitResult {
+        Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
             files: files.clone(),
             diagnostics: module_refusals.clone(),
             emitted_edges: v1_rt::concat(
@@ -8717,7 +8764,7 @@ pub fn closure_needs_module_filename_stub(
 }
 
 pub fn emit_v2_std_text_closure_stub_module() -> Rc<TextFile> {
-    Rc::new(TextFile {
+    Rc::new(crate::v1_std_core::TextFile {
         path: v1_rt::concat(
             v1_rt::concat(rust_source_root(), "v2_std_text".to_string()),
             rust_source_ext(),
