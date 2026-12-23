@@ -35,6 +35,7 @@ use crate::extdeps_linux_cgroup_v2_memory::{
     CgroupCountResult::{CgroupCountRead, CgroupCountRefused},
 };
 use crate::gunbc_host_memory_policy as policy;
+use crate::gunbc_whole_corpus_compile_admission as admission_dag;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -162,10 +163,12 @@ pub fn whole_corpus_compile_admission(
     ))
 }
 
-/// The remedy an unmeasured root names is `gunbc.whole_corpus_compile_admission`
-/// `whole_corpus_compile_measurement_recipe`, called here rather than restated: the figures are
-/// frozen DECLARED budgets, not measurements, and the sentence that says so belongs to the module
-/// that declares them.
+/// Every refusal sentence is DECIDED IN .DAG:
+/// `gunbc.whole_corpus_compile_admission` declares the four diagnostics and the three unmeasured
+/// causes, and this module calls them with the numbers already rendered — the same shape
+/// `gunbc.host.memory_policy` `binding_refusal_text` sets, where the authority holds the sentence
+/// and the caller supplies decimal renderings. The figures stay frozen DECLARED budgets, not
+/// measurements, and the sentence that says so belongs to the module that declares them.
 
 /// `Some(diagnostic)` on every refusal arm, `None` when admitted. Each names the disagreeing
 /// quantities or the missing fact and a remedy — a refusal proposing none is a stopped line nobody
@@ -183,56 +186,51 @@ pub fn whole_corpus_compile_refusal_diagnostic(
             budget_bytes,
             required_bytes,
             source,
-        } => Some(format!(
-            "WholeCorpusCompileBudgetBelowDeclaredDemand: host memory budget={budget_bytes} \
-             bytes (source={source}) is below this root's measured whole-root compile demand of \
-             {required_bytes} bytes (its BudgetDeclaredForRoot row, gunbc.whole_corpus_compile_admission). \
-             Refusing to start a run that is provably below measured demand — the previous \
-             behaviour was to start it and be SIGKILLed, which reports as a silent exit-137 zero \
-             rather than a diagnostic. Remedy: scope the compile with --entry <file.dag>, or run \
-             it where a larger budget is readable."
-        )),
-        WholeCorpusCompileAdmission::RefusedBudgetUnreadable { source } => Some(format!(
-            "WholeCorpusCompileBudgetUnreadable: no modeled host memory source answered \
-             ({source}), so the bound on a whole-root compile is UNKNOWN. Refusing rather than \
-             admitting against the widest cap available — an unbounded resolve on an unbounded \
-             host is the OOM-kill this arm exists to prevent. Model this platform's memory source \
-             (dag/gunbc/host/host_budget_source.dag)."
-        )),
+        } => Some(
+            admission_dag::whole_corpus_compile_budget_below_declared_demand_diagnostic(
+                budget_bytes.to_string(),
+                source.clone(),
+                required_bytes.to_string(),
+            ),
+        ),
+        WholeCorpusCompileAdmission::RefusedBudgetUnreadable { source } => {
+            Some(admission_dag::whole_corpus_compile_budget_unreadable_diagnostic(source.clone()))
+        }
         WholeCorpusCompileAdmission::RefusedNoBudgetForRoot { root, cause } => {
-            let why = match cause.as_ref() {
+            let cause_text = match cause.as_ref() {
                 WholeCorpusCompileUnmeasuredCause::ProjectionMissing => {
-                    "no demand projection was declared (--measured-root-demands)".to_string()
+                    admission_dag::whole_corpus_compile_no_demand_projection_declared_text()
                 }
                 WholeCorpusCompileUnmeasuredCause::ProjectionNotRead { location, reason } => {
-                    format!("the demand projection at {location} did not read: {reason}")
+                    admission_dag::whole_corpus_compile_projection_not_read_text(
+                        location.clone(),
+                        reason.clone(),
+                    )
                 }
                 WholeCorpusCompileUnmeasuredCause::RootNotMeasured { location } => {
-                    format!("the demand projection at {location} holds no row for this root")
+                    admission_dag::whole_corpus_compile_no_row_for_root_text(location.clone())
                 }
             };
-            Some(format!(
-                "WholeCorpusCompileNoBudgetForRoot: {} has no declared whole-root compile budget — \
-                 {why}. Refusing rather than admitting on another root's number or extrapolating \
-                 one. Remedy: {}.",
-                whole_corpus_compile_root_identity_label(Rc::new(root.clone())),
-                whole_corpus_compile_measurement_recipe(Rc::new(root.clone()))
-            ))
+            Some(
+                admission_dag::whole_corpus_compile_no_budget_for_root_diagnostic(
+                    whole_corpus_compile_root_identity_label(Rc::new(root.clone())),
+                    cause_text,
+                    whole_corpus_compile_measurement_recipe(Rc::new(root.clone())),
+                ),
+            )
         }
         WholeCorpusCompileAdmission::RefusedDemandsForAnotherRepository {
             root,
             location,
             projected_repositories,
-        } => Some(format!(
-            "WholeCorpusCompileDemandsForAnotherRepository: the demand projection at {location} \
-             carries rows for {} and none for repository {}, so it is another repository's \
-             projection, not this one's. Refusing: admitting {} on it would decide this root on a \
-             population it does not describe. Remedy: hand the compile this repository's own \
-             projection.",
-            projected_repositories.join(", "),
-            root.repository,
-            whole_corpus_compile_root_identity_label(Rc::new(root.clone()))
-        )),
+        } => Some(
+            admission_dag::whole_corpus_compile_another_repository_diagnostic(
+                location.clone(),
+                projected_repositories.clone().into(),
+                root.repository.clone(),
+                whole_corpus_compile_root_identity_label(Rc::new(root.clone())),
+            ),
+        ),
     }
 }
 

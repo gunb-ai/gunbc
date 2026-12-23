@@ -204,6 +204,75 @@ fn whole_corpus_compile_admits(a: WholeCorpusCompileAdmission) -> Bool {
   }
 }
 
+fn whole_corpus_compile_no_demand_projection_declared_text() -> std.types.NonEmptyStr {
+  "no demand projection was declared (--measured-root-demands)" as std.types.NonEmptyStr
+}
+
+fn whole_corpus_compile_projection_not_read_text(
+  location: std.types.NonEmptyStr, reason: std.types.NonEmptyStr
+) -> std.types.NonEmptyStr {
+  concat(["the demand projection at ", location, " did not read: ", reason]) as std.types.NonEmptyStr
+}
+
+fn whole_corpus_compile_no_row_for_root_text(location: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(["the demand projection at ", location, " holds no row for this root"]) as std.types.NonEmptyStr
+}
+
+fn whole_corpus_compile_budget_below_declared_demand_diagnostic(
+  budget_bytes_text: std.types.NonEmptyStr, source: std.types.NonEmptyStr, required_bytes_text: std.types.NonEmptyStr
+) -> std.types.NonEmptyStr {
+  concat([
+    "WholeCorpusCompileBudgetBelowDeclaredDemand: host memory budget=",
+    budget_bytes_text,
+    " bytes (source=",
+    source,
+    ") is below this root's measured whole-root compile demand of ",
+    required_bytes_text,
+    " bytes (its BudgetDeclaredForRoot row, gunbc.whole_corpus_compile_admission). Refusing to start a run that is provably below measured demand — the previous behaviour was to start it and be SIGKILLed, which reports as a silent exit-137 zero rather than a diagnostic. Remedy: scope the compile with --entry <file.dag>, or run it where a larger budget is readable.",
+  ]) as std.types.NonEmptyStr
+}
+
+fn whole_corpus_compile_budget_unreadable_diagnostic(source: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat([
+    "WholeCorpusCompileBudgetUnreadable: no modeled host memory source answered (",
+    source,
+    "), so the bound on a whole-root compile is UNKNOWN. Refusing rather than admitting against the widest cap available — an unbounded resolve on an unbounded host is the OOM-kill this arm exists to prevent. Model this platform's memory source (dag/gunbc/host/host_budget_source.dag).",
+  ]) as std.types.NonEmptyStr
+}
+
+fn whole_corpus_compile_no_budget_for_root_diagnostic(
+  root_label: std.types.NonEmptyStr, cause_text: std.types.NonEmptyStr, recipe: std.types.NonEmptyStr
+) -> std.types.NonEmptyStr {
+  concat([
+    "WholeCorpusCompileNoBudgetForRoot: ",
+    root_label,
+    " has no declared whole-root compile budget — ",
+    cause_text,
+    ". Refusing rather than admitting on another root's number or extrapolating one. Remedy: ",
+    recipe,
+    ".",
+  ]) as std.types.NonEmptyStr
+}
+
+fn whole_corpus_compile_another_repository_diagnostic(
+  location: std.types.NonEmptyStr,
+  projected_repositories: std.types.List<gunbc.repository_census_observation.RepositoryIdentity>,
+  repository: gunbc.repository_census_observation.RepositoryIdentity,
+  root_label: std.types.NonEmptyStr
+) -> std.types.NonEmptyStr {
+  concat([
+    "WholeCorpusCompileDemandsForAnotherRepository: the demand projection at ",
+    location,
+    " carries rows for ",
+    join(projected_repositories, ", "),
+    " and none for repository ",
+    repository,
+    ", so it is another repository's projection, not this one's. Refusing: admitting ",
+    root_label,
+    " on it would decide this root on a population it does not describe. Remedy: hand the compile this repository's own projection.",
+  ]) as std.types.NonEmptyStr
+}
+
 data whole_corpus_compile_observed_runner_budget_lower_bound: std.measure.ByteSize = std.measure.byte_size(5269094400)
 
 data whole_corpus_compile_seed_mirror_disposition: std.disposition.Disposition = std.disposition.Scaffold {
