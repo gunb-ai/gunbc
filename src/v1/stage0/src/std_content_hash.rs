@@ -124,10 +124,7 @@ pub fn content_hash_is_lower_hex_code_point(cp: i64) -> bool {
 pub fn content_hash_validate_lower_hex_syntax(text: String) -> bool {
     {
         let mut __all = true;
-        for c in Rc::new(text.clone().chars().map(|c| c as i64).collect::<Vec<_>>())
-            .iter()
-            .cloned()
-        {
+        for c in v1_rt::chars(&text).iter().cloned() {
             if !(content_hash_is_lower_hex_code_point(c.clone())) {
                 __all = false;
                 break;

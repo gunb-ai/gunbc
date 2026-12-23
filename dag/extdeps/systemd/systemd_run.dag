@@ -478,12 +478,12 @@ fn systemd_formatted_bytes_parse(text: String) -> SystemdFormattedBytesReading {
         Absent => FormattedBytesUnparseable { text: t }
         Present { value: factor } =>
           match split(body, ".") {
-            Cons { head: whole_text, tail: rest } =>
+            std.algebra.Cons { head: whole_text, tail: rest } =>
               match rest {
-                Cons { head: tenth_text, tail: more } =>
+                std.algebra.Cons { head: tenth_text, tail: more } =>
                   match more {
-                    Cons { head: _, tail: _ } => FormattedBytesUnparseable { text: t }
-                    Empty {} =>
+                    std.algebra.Cons { head: _, tail: _ } => FormattedBytesUnparseable { text: t }
+                    std.algebra.Empty {} =>
                       match parse_int(s: whole_text) {
                         Absent => FormattedBytesUnparseable { text: t }
                         Present { value: w } =>
@@ -502,9 +502,9 @@ fn systemd_formatted_bytes_parse(text: String) -> SystemdFormattedBytesReading {
                           }
                       }
                   }
-                Empty {} => FormattedBytesUnparseable { text: t }
+                std.algebra.Empty {} => FormattedBytesUnparseable { text: t }
               }
-            Empty {} => FormattedBytesUnparseable { text: t }
+            std.algebra.Empty {} => FormattedBytesUnparseable { text: t }
           }
       }
     }

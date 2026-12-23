@@ -506,16 +506,6 @@ impl HostBudgetResolution {
             }
         }
     }
-
-    #[cfg(test)]
-    /// Degraded is a question about a SOURCE. An unreadable budget has no source, and the
-    /// only honest answer is that there is nothing to grade — callers refuse instead.
-    pub fn degraded_source(&self) -> Option<bool> {
-        match self {
-            Self::Local(HostBudgetJoin::Resolved { source, .. }) => Some(source.is_degraded()),
-            _ => None,
-        }
-    }
 }
 
 /// Mirror of `host_budget_with_external_executor`.
@@ -932,7 +922,6 @@ mod tests {
             HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
         ));
         assert_eq!(refused.bytes(), None);
-        assert_eq!(refused.degraded_source(), None);
         let label = refused.label();
         assert!(label.contains("memory.high"), "{label}");
         assert!(label.contains("memory.max"), "{label}");
@@ -1004,7 +993,6 @@ mod tests {
             None,
         );
         assert_eq!(high.bytes(), Some(8_589_934_592));
-        assert_eq!(high.degraded_source(), Some(false));
         assert!(high.label().contains("memory.high"));
 
         let max = resolve_host_budget(
@@ -1044,10 +1032,9 @@ mod tests {
     /// i.e. only on a kernel with no cgroups — so a host-shared reading can serve as the
     /// budget exactly where no private bound could have been expressed, and nowhere else.
     #[test]
-    fn darwin_physical_memory_is_a_degraded_source_and_the_only_one() {
+    fn darwin_physical_memory_is_the_only_source_that_carries_a_sysctl_label() {
         let darwin = resolve_host_budget(None, None, None, None, Some(17_179_869_184));
         assert_eq!(darwin.bytes(), Some(17_179_869_184));
-        assert_eq!(darwin.degraded_source(), Some(true));
         assert_eq!(darwin.label(), "sysctl hw.memsize");
         assert!(!HostBudgetSource::DarwinPhysicalMemory.bounds_this_process());
         for bounding in [HostBudgetSource::CgroupMemoryMax {

@@ -92,7 +92,7 @@ pub use crate::v1_compiler_emit::{
     FileVerb, InterpPart, NativeEffectDeclSite, NativeEffectRealizationAdmission,
     ShellEmissionRefusal, ShellResultChannel, ShellResultField, TcoFrame,
 };
-pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection};
+pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
 pub use crate::v1_compiler_infer::InferScope;
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::*;
@@ -6521,10 +6521,13 @@ pub fn collect_phantom_zst_markers(
     Rc::new({ let mut __result = Vec::new(); for item in items.iter().cloned() { if ((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) && (item.connective.clone() == Connective::Disj)) && { let mut __all = true; for c in item.children.clone().iter().cloned() { if !(((c.children.clone().len() as i64) == 0)) { __all = false; break; } } __all }) { __result.push(item); } } __result }).iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<PhantomZstMarker>>>, item: Rc<Node>| item.children.clone().iter().cloned().fold(acc, |inner: Rc<Vec<Rc<PhantomZstMarker>>>, child: Rc<crate::v1_std_core::Node>| if ((child.children.clone().len() as i64) == 0) {
         {
             let vname = crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone());
-if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+if (vname.clone() == crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone())) {
                 inner.clone()
             } else {
-                match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
+                if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+                    inner.clone()
+                } else {
+                    match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerOwed { indexed: indexed, .. } => v1_rt::concat(inner.clone(), Rc::new(vec![Rc::new(PhantomZstMarker::PhantomZstMarkerOwed {
     name: vname.clone(),
     indexed: indexed.clone(),
@@ -6536,6 +6539,7 @@ if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_m
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration => inner.clone(),
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerNotDemanded => inner.clone(),
 }
+                }
             }
 }
     } else {
@@ -6562,6 +6566,55 @@ pub fn phantom_zst_marker_owed_names(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> 
         }
         __result
     })
+}
+
+pub fn emitted_carrier_bindings(
+    typed: Rc<ResolvedGraph>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>> {
+    typed.modules.clone().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>,
+         tm: Rc<crate::v1_compiler_infer_items::TypedModule>| {
+            let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
+            let module_name = crate::v1_compiler_infer_env::authored_name(
+                scope.type_env.clone(),
+                tm.module.clone(),
+            );
+            let carriers = Rc::new({
+                let mut __result = Vec::new();
+                for name in Rc::new({
+                    let mut __result = Vec::new();
+                    for m in collect_phantom_zst_markers(
+                        tm.items.clone(),
+                        scope.type_env.clone(),
+                        emit_info.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend((*phantom_zst_marker_owed_name(m.clone())).iter().cloned());
+                    }
+                    __result
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(Rc::new(
+                        crate::v1_compiler_emit_core_support::EmittedCarrierBinding {
+                            symbol: name.clone(),
+                            identity: v1_rt::concat(
+                                "phantom zst marker ".to_string(),
+                                name.clone(),
+                            ),
+                        },
+                    ));
+                }
+                __result
+            });
+            v1_rt::rc_map_insert(acc, module_name.clone(), carriers.clone())
+        },
+    )
 }
 
 pub fn rust_phantom_zst_marker_item(marker: Rc<PhantomZstMarker>) -> String {
@@ -7711,6 +7764,7 @@ pub fn emit_rust_selected(
         let symbol_collisions =
             crate::v1_compiler_emit_core_support::emitted_symbol_collision_diagnostics(
                 typed.clone(),
+                emitted_carrier_bindings(typed.clone(), emit_info.clone()),
             );
         if ((symbol_collisions.clone().len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
@@ -10602,7 +10656,7 @@ pub fn rust_identifier_tokens(s: String) -> Rc<Vec<String>> {
                     "\t".to_string(),
                     " ".to_string(),
                 ),
-                "\x0d".to_string(),
+                "\r".to_string(),
                 " ".to_string(),
             ),
             "*".to_string(),
@@ -51282,85 +51336,156 @@ pub fn native_ingress_string_field(
     }
 }
 
+pub fn native_ingress_value_declaration(
+    n: Rc<Node>,
+    env: Rc<TypeEnv>,
+) -> Option<Rc<DeclarationRef>> {
+    match n.inferred.clone().as_deref().cloned() {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            native_ingress_type_declaration(rt.clone(), env)
+        }
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn native_ingress_value_declared_as(
+    n: Rc<Node>,
+    env: Rc<TypeEnv>,
+    module_path: String,
+    decl_name: String,
+) -> bool {
+    match native_ingress_value_declaration(n, env) {
+        Some(d) => crate::std_decl_ref::declaration_ref_eq(
+            d.clone(),
+            crate::std_decl_ref::decl_ref(module_path, decl_name),
+        ),
+        std::option::Option::None => false,
+    }
+}
+
+pub fn native_ingress_record_literal_of(
+    n: Rc<Node>,
+    env: Rc<TypeEnv>,
+    module_path: String,
+    decl_name: String,
+) -> bool {
+    match (*n.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            native_ingress_value_declared_as(n.clone(), env, module_path, decl_name)
+        }
+        _ => false,
+    }
+}
+
+pub fn native_ingress_variant_name(n: Rc<Node>, env: Rc<TypeEnv>) -> String {
+    crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(
+        env.source_indices.clone(),
+        n,
+    ))
+}
+
 pub fn native_ingress_literal_ref(
     n: Rc<Node>,
     role: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> Rc<NativeIngressRefReading> {
-    if (crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone())
-        != "DeclarationRef".to_string())
     {
-        Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-    reason: v1_rt::concat(role.clone(), " is not a DeclarationRef literal; a native ingress program names its declarations, it does not compute them".to_string()),
-})
-    } else {
-        match native_ingress_string_field(
+        let source_indices = env.source_indices.clone();
+        if !native_ingress_record_literal_of(
             n.clone(),
-            "module_path".to_string(),
-            source_indices.clone(),
+            env.clone(),
+            "std.decl_ref".to_string(),
+            "DeclarationRef".to_string(),
         ) {
-            std::option::Option::None => Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-                reason: v1_rt::concat(role.clone(), " has no literal module_path".to_string()),
-            }),
-            Some(m) => match native_ingress_string_field(
+            Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+    reason: v1_rt::concat(role.clone(), " is not a std.decl_ref DeclarationRef literal; a native ingress program names its declarations, it does not compute them".to_string()),
+})
+        } else {
+            match native_ingress_string_field(
                 n.clone(),
-                "decl_name".to_string(),
+                "module_path".to_string(),
                 source_indices.clone(),
             ) {
                 std::option::Option::None => {
                     Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
                         reason: v1_rt::concat(
                             role.clone(),
-                            " has no literal decl_name".to_string(),
+                            " has no literal module_path".to_string(),
                         ),
                     })
                 }
-                Some(d) => {
-                    let field_kind = match field_value_by_name(
-                        n.clone(),
-                        "field".to_string(),
-                        source_indices.clone(),
-                    ) {
-                        Some(f) => {
-                            crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone())
-                        }
-                        std::option::Option::None => "".to_string(),
-                    };
-                    if (field_kind.clone() != "WholeDeclaration".to_string()) {
+                Some(m) => match native_ingress_string_field(
+                    n.clone(),
+                    "decl_name".to_string(),
+                    source_indices.clone(),
+                ) {
+                    std::option::Option::None => {
                         Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
                             reason: v1_rt::concat(
                                 role.clone(),
-                                v1_rt::concat(
-                                    " names ".to_string(),
+                                " has no literal decl_name".to_string(),
+                            ),
+                        })
+                    }
+                    Some(d) => {
+                        let field_value = field_value_by_name(
+                            n.clone(),
+                            "field".to_string(),
+                            source_indices.clone(),
+                        );
+                        let field_kind = match field_value.clone() {
+                            Some(f) => native_ingress_variant_name(f.clone(), env.clone()),
+                            std::option::Option::None => "".to_string(),
+                        };
+                        let whole = match field_value.clone() {
+                            Some(f) => {
+                                ((field_kind.clone() == "WholeDeclaration".to_string())
+                                    && native_ingress_value_declared_as(
+                                        f.clone(),
+                                        env.clone(),
+                                        "std.decl_ref".to_string(),
+                                        "DeclField".to_string(),
+                                    ))
+                            }
+                            std::option::Option::None => false,
+                        };
+                        if !whole.clone() {
+                            Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+                                reason: v1_rt::concat(
+                                    role.clone(),
                                     v1_rt::concat(
-                                        m.clone(),
+                                        " names ".to_string(),
                                         v1_rt::concat(
-                                            ".".to_string(),
+                                            m.clone(),
                                             v1_rt::concat(
-                                                d.clone(),
+                                                ".".to_string(),
                                                 v1_rt::concat(
-                                                    " at field [".to_string(),
+                                                    d.clone(),
                                                     v1_rt::concat(
-                                                        field_kind.clone(),
-                                                        "], not the whole declaration".to_string(),
+                                                        " at field [".to_string(),
+                                                        v1_rt::concat(
+                                                            field_kind.clone(),
+                                                            "], not the whole declaration"
+                                                                .to_string(),
+                                                        ),
                                                     ),
                                                 ),
                                             ),
                                         ),
                                     ),
                                 ),
-                            ),
-                        })
-                    } else {
-                        Rc::new(NativeIngressRefReading::NativeIngressRefRead {
-                            reference: Rc::new(NativeIngressRef {
-                                module_path: m.clone(),
-                                decl_name: d.clone(),
-                            }),
-                        })
+                            })
+                        } else {
+                            Rc::new(NativeIngressRefReading::NativeIngressRefRead {
+                                reference: Rc::new(NativeIngressRef {
+                                    module_path: m.clone(),
+                                    decl_name: d.clone(),
+                                }),
+                            })
+                        }
                     }
-                }
-            },
+                },
+            }
         }
     }
 }
@@ -52031,51 +52156,49 @@ pub enum NativeIngressStartupReading {
 
 pub fn native_ingress_startup_reading(
     descriptor: Rc<Node>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> Rc<NativeIngressStartupReading> {
-    match field_value_by_name(descriptor, "startup".to_string(), si.clone()) {
-        std::option::Option::None => {
-            Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
-                reason: "the descriptor has no startup field".to_string(),
-            })
-        }
-        Some(v) => {
-            let arm = crate::v1_std_core::authored_name_at(si.clone(), v.clone());
-            if (arm.clone() == "Absent".to_string()) {
-                Rc::new(NativeIngressStartupReading::NativeIngressNoStartup)
-            } else {
-                if (arm.clone() != "Present".to_string()) {
-                    Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
-                        reason: v1_rt::concat(
-                            "the descriptor's startup is [".to_string(),
-                            v1_rt::concat(
-                                arm.clone(),
-                                "], not Absent or Present { value: NativeIngressStartup { ... } }"
-                                    .to_string(),
-                            ),
-                        ),
-                    })
+    {
+        let si = env.source_indices.clone();
+        match field_value_by_name(descriptor, "startup".to_string(), si.clone()) {
+            std::option::Option::None => {
+                Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
+                    reason: "the descriptor has no startup field".to_string(),
+                })
+            }
+            Some(v) => {
+                let arm = native_ingress_variant_name(v.clone(), env.clone());
+                if (arm.clone() == "Absent".to_string()) {
+                    Rc::new(NativeIngressStartupReading::NativeIngressNoStartup)
                 } else {
-                    match field_value_by_name(v.clone(), "value".to_string(), si.clone()) {
-                        std::option::Option::None => {
-                            Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
-                                reason: "the descriptor's startup is Present with no value"
-                                    .to_string(),
-                            })
-                        }
-                        Some(st) => {
-                            if (crate::v1_std_core::authored_name_at(si.clone(), st.clone())
-                                != "NativeIngressStartup".to_string())
-                            {
-                                Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
-    reason: "the descriptor's startup value is not a NativeIngressStartup literal".to_string(),
+                    if (arm.clone() != "Present".to_string()) {
+                        Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
+    reason: v1_rt::concat("the descriptor's startup is [".to_string(), v1_rt::concat(arm.clone(), "], not Absent or Present { value: NativeIngressStartup { ... } }".to_string())),
 })
-                            } else {
-                                match field_value_by_name(st.clone(), "fold".to_string(), si.clone()) {
+                    } else {
+                        match field_value_by_name(v.clone(), "value".to_string(), si.clone()) {
+                            std::option::Option::None => {
+                                Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
+                                    reason: "the descriptor's startup is Present with no value"
+                                        .to_string(),
+                                })
+                            }
+                            Some(st) => {
+                                if !native_ingress_record_literal_of(
+                                    st.clone(),
+                                    env.clone(),
+                                    "std.compiler_entry".to_string(),
+                                    "NativeIngressStartup".to_string(),
+                                ) {
+                                    Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
+    reason: "the descriptor's startup value is not a std.compiler_entry NativeIngressStartup literal".to_string(),
+})
+                                } else {
+                                    match field_value_by_name(st.clone(), "fold".to_string(), si.clone()) {
     std::option::Option::None => Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
     reason: "the descriptor's startup names no fold".to_string(),
 }),
-    Some(f) => match (*native_ingress_literal_ref(f.clone(), "the startup fold".to_string(), si.clone())).clone() {
+    Some(f) => match (*native_ingress_literal_ref(f.clone(), "the startup fold".to_string(), env.clone())).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
     reason: why.clone(),
 }),
@@ -52084,6 +52207,7 @@ pub fn native_ingress_startup_reading(
 }),
 },
 }
+                                }
                             }
                         }
                     }
@@ -52170,10 +52294,13 @@ pub fn native_ingress_program_from_descriptor(
                 if !typed.clone() {
                     native_ingress_unresolved(label.clone(), "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram".to_string())
                 } else {
-                    if (crate::v1_std_core::authored_name_at(si.clone(), body.clone())
-                        != "NativeIngressProgram".to_string())
-                    {
-                        native_ingress_unresolved(label.clone(), "the descriptor's body is not a NativeIngressProgram literal; a program descriptor is read, never evaluated".to_string())
+                    if !native_ingress_record_literal_of(
+                        body.clone(),
+                        descriptor.tm.type_env.clone(),
+                        "std.compiler_entry".to_string(),
+                        "NativeIngressProgram".to_string(),
+                    ) {
+                        native_ingress_unresolved(label.clone(), "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated".to_string())
                     } else {
                         {
                             let binding_ref = match field_value_by_name(
@@ -52184,7 +52311,7 @@ pub fn native_ingress_program_from_descriptor(
                                 Some(b) => native_ingress_literal_ref(
                                     b.clone(),
                                     "the binding constructor".to_string(),
-                                    si.clone(),
+                                    descriptor.tm.type_env.clone(),
                                 ),
                                 std::option::Option::None => {
                                     Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
@@ -52201,7 +52328,7 @@ pub fn native_ingress_program_from_descriptor(
                                 Some(h) => native_ingress_literal_ref(
                                     h.clone(),
                                     "the handler".to_string(),
-                                    si.clone(),
+                                    descriptor.tm.type_env.clone(),
                                 ),
                                 std::option::Option::None => {
                                     Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
@@ -52209,8 +52336,10 @@ pub fn native_ingress_program_from_descriptor(
                                     })
                                 }
                             };
-                            let startup_reading =
-                                native_ingress_startup_reading(body.clone(), si.clone());
+                            let startup_reading = native_ingress_startup_reading(
+                                body.clone(),
+                                descriptor.tm.type_env.clone(),
+                            );
                             let binding_site = native_ingress_function_site(
                                 modules.clone(),
                                 binding_ref.clone(),
@@ -52316,28 +52445,65 @@ pub fn native_ingress_program_resolution(
             } else {
                 {
                     let si = d.source_indices.clone();
-                    let program_ref = match d.body.clone() {
-                        Some(b) => {
-                            match field_value_by_name(b.clone(), "program".to_string(), si.clone())
-                            {
-                                Some(p) => native_ingress_literal_ref(
-                                    p.clone(),
-                                    "the program reference".to_string(),
-                                    si.clone(),
-                                ),
-                                std::option::Option::None => {
-                                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-                                        reason: "the NativeIngressDriver names no program"
-                                            .to_string(),
-                                    })
+                    let entry_env = Rc::new({
+                        let mut __result = Vec::new();
+                        for tm in Rc::new({
+                            let mut __result = Vec::new();
+                            for tm in modules.iter().cloned() {
+                                if (crate::v1_std_core::authored_name_at(
+                                    tm.type_env.source_indices.clone(),
+                                    tm.module.clone(),
+                                ) == d.module_name.clone())
+                                {
+                                    __result.push(tm);
                                 }
                             }
+                            __result
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(tm.type_env.clone());
                         }
+                        __result
+                    })
+                    .first()
+                    .cloned();
+                    let program_ref = match entry_env.clone() {
                         std::option::Option::None => {
                             Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-                                reason: "the NativeIngressDriver row has no body".to_string(),
+                                reason: v1_rt::concat(
+                                    "the entry module ".to_string(),
+                                    v1_rt::concat(
+                                        d.module_name.clone(),
+                                        " has no typed environment in the emitted closure"
+                                            .to_string(),
+                                    ),
+                                ),
                             })
                         }
+                        Some(env) => match d.body.clone() {
+                            Some(b) => {
+                                match field_value_by_name(b.clone(), "program".to_string(), si) {
+                                    Some(p) => native_ingress_literal_ref(
+                                        p.clone(),
+                                        "the program reference".to_string(),
+                                        env.clone(),
+                                    ),
+                                    std::option::Option::None => {
+                                        Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+                                            reason: "the NativeIngressDriver names no program"
+                                                .to_string(),
+                                        })
+                                    }
+                                }
+                            }
+                            std::option::Option::None => {
+                                Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+                                    reason: "the NativeIngressDriver row has no body".to_string(),
+                                })
+                            }
+                        },
                     };
                     Some(match (*program_ref.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(v1_rt::concat(d.module_name.clone(), " compiler_pipeline_entry".to_string()), why.clone()),
