@@ -276,12 +276,13 @@ fn import_decl_locus_from_id(id: std.occurrence_identity.OccurrenceId, spans: v2
 }
 
 fn import_binding_capture(tree: v2.std.grammar.ParseTree, nodes: std.types.List<v2.std.node.Node>, spans: v2.std.provenance.SpanIndex) -> v2.std.diagnostic.Outcome<v2.std.namespace_alias.CapturedImports> {
+  let initial: v2.std.diagnostic.Outcome<v2.std.namespace_alias.CapturedImports> = v2.std.diagnostic.Accepted {
+    value: v2.std.namespace_alias.CapturedImports { bindings: std.algebra.Empty, modules: std.algebra.Empty },
+    diagnostics: v2.std.diagnostic.None
+  }
   std.algebra.fold_list(
     xs: nodes,
-    empty: v2.std.diagnostic.Accepted {
-      value: v2.std.namespace_alias.CapturedImports { bindings: std.algebra.Empty, modules: std.algebra.Empty },
-      diagnostics: v2.std.diagnostic.None
-    },
+    empty: initial,
     cons: fn(acc, n) {
       match acc {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }

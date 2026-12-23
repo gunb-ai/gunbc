@@ -4,65 +4,31 @@
 use self::CensusOutcome::*;
 use self::DeclarationIdentityObservation::*;
 use self::LegacyKeyObservation::*;
-use crate::std_coercion::ReferenceIdentityUnavailableCause::{
-    DeclarationNodeCarriesNoSpan, NoResolutionBoundAtReference, ResolvedNodeIsNotADeclaration,
-};
-use crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent;
-use crate::std_coercion::TypeRealizationDecision::{RealizationRefused, Realized, Unrealized};
-use crate::std_coercion::TypeReferenceIdentity::{
-    ReferenceIdentityUnavailable, ReferenceIsTheDeclaration, ReferenceIsTypeVariableBinder,
-    ReferenceResolvedToDeclaration,
-};
+use crate::std_coercion::ReferenceIdentityUnavailableCause::*;
+use crate::std_coercion::TypeDeclarationProvenance::*;
+use crate::std_coercion::TypeReferenceIdentity::*;
 pub use crate::std_coercion::{
-    ReferenceIdentityUnavailableCause, TypeDeclarationProvenance, TypeRealizationDecision,
-    TypeReferenceIdentity,
+    ReferenceIdentityUnavailableCause, TypeDeclarationProvenance, TypeReferenceIdentity,
 };
-pub use crate::std_decl_ref::{declaration_ref_display_key, DeclarationRef};
-pub use crate::std_types::{Bool, List, Map};
+pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::v1_compiler_artifact::RenderTarget;
-use crate::v1_compiler_artifact::RenderTarget::Rust;
-pub use crate::v1_compiler_coercion::type_realization_decision;
-pub use crate::v1_compiler_compile::{compile_to_resolved, ResolvedPipelineResult, SourceFile};
-pub use crate::v1_compiler_emit_core_support::is_type_def_item;
-use crate::v1_compiler_emit_rust::NativeIngressArgumentKind::{
-    NativeIngressIntArgument, NativeIngressTextArgument,
-};
-use crate::v1_compiler_emit_rust::NativeIngressRequestShape::{
-    NativeIngressHeadersShape, NativeIngressTextShape,
-};
+use crate::v1_compiler_artifact::RenderTarget::*;
+pub use crate::v1_compiler_compile::SourceFile;
+use crate::v1_compiler_emit_rust::NativeIngressArgumentKind::*;
+use crate::v1_compiler_emit_rust::NativeIngressRequestShape::*;
 pub use crate::v1_compiler_emit_rust::{
-    emit_native_ingress_driver_main_rs, function_value_params, is_host_text_carrier_type,
-    NativeIngressArgumentKind, NativeIngressParameter, NativeIngressProgramResolved,
-    NativeIngressRef, NativeIngressRequestParameter, NativeIngressRequestShape,
+    NativeIngressArgumentKind, NativeIngressProgramResolved, NativeIngressRequestShape,
 };
-pub use crate::v1_compiler_infer::{build_emit_graph_info, declared_return_type_node};
-pub use crate::v1_compiler_infer_emit_info::{
-    resolve_type_decl_routed, type_decl_routed_resolution_label, TypeDeclIndex,
-};
-use crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::{
-    TypeNodeAuthoredNameEmpty, TypeNodeCarriesNoSpan, TypeNodeNameDeclaredNowhere,
-    TypeNodeQualifierMatchesNoDeclarer, TypeNodeSpanDeclaresNothing,
-};
-use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::{
-    TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceNamesDeclaration,
-    TypeReferenceUnidentified,
-};
+pub use crate::v1_compiler_infer_emit_info::TypeDeclIndex;
+use crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::*;
+use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::*;
 pub use crate::v1_compiler_infer_env::{
-    lookup_type_for, type_reference_declaration_reading, TypeEnv, TypeNodeUnidentifiedCause,
-    TypeReferenceDeclarationReading,
+    TypeEnv, TypeNodeUnidentifiedCause, TypeReferenceDeclarationReading,
 };
-pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
-pub use crate::v1_compiler_infer_types::{child_type_node, is_coproduct_type};
+pub use crate::v1_compiler_infer_items::TypedModule;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Connective::Arrow;
-use crate::v1_std_core::InferredNode::Resolved;
-use crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration;
-pub use crate::v1_std_core::{
-    authored_name_at, declaration_provenance_of, param_node_type_expr, provenance_reported_file,
-    type_reference_identity, type_reference_provenance, Connective, InferredNode, NewlineIndex,
-    Node, ParsedModuleItemKind, TextFile,
-};
+pub use crate::v1_std_core::{NewlineIndex, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -72,13 +38,13 @@ use std::rc::Rc;
 #[serde(tag = "_variant")]
 pub enum DeclarationIdentityObservation {
     IdentityFromInference {
-        provenance: Rc<TypeDeclarationProvenance>,
+        provenance: Rc<crate::std_coercion::TypeDeclarationProvenance>,
     },
     IdentityFromEnvironment {
-        provenance: Rc<TypeDeclarationProvenance>,
+        provenance: Rc<crate::std_coercion::TypeDeclarationProvenance>,
     },
     IdentitiesAgree {
-        provenance: Rc<TypeDeclarationProvenance>,
+        provenance: Rc<crate::std_coercion::TypeDeclarationProvenance>,
     },
     IdentitiesDisagree {
         inferred: String,
@@ -112,12 +78,12 @@ pub struct TypedCarrierRow {
     pub authored_name: String,
     pub identity: Rc<DeclarationIdentityObservation>,
     pub legacy: Rc<LegacyKeyObservation>,
-    pub split: Rc<TypeReferenceIdentity>,
-    pub decl_identity: Rc<TypeReferenceDeclarationReading>,
+    pub split: Rc<crate::std_coercion::TypeReferenceIdentity>,
+    pub decl_identity: Rc<crate::v1_compiler_infer_env::TypeReferenceDeclarationReading>,
     pub legacy_base: String,
     pub authority_base: String,
     pub outcome: CensusOutcome,
-    pub recorded_declaration: Option<Rc<DeclarationRef>>,
+    pub recorded_declaration: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
     pub emitter_decl_route: String,
 }
 
@@ -331,7 +297,7 @@ pub fn typed_occurrence_rows(
             {
                 let param_rows = n.params.clone().iter().cloned().fold(
                     no_typed_rows(),
-                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>, p: Rc<Node>| {
+                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>, p: Rc<crate::v1_std_core::Node>| {
                         v1_rt::concat(
                             acc,
                             typed_occurrence_rows(
@@ -385,7 +351,7 @@ pub fn typed_occurrence_rows(
                 };
                 let arg_rows = arg_children.iter().cloned().fold(
                     no_typed_rows(),
-                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>, a: Rc<Node>| {
+                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>, a: Rc<crate::v1_std_core::Node>| {
                         v1_rt::concat(
                             acc,
                             typed_occurrence_rows(
@@ -460,7 +426,7 @@ pub fn typed_item_rows(
             if crate::v1_compiler_infer_types::is_coproduct_type(item.clone()) {
                 item.children.clone().iter().cloned().fold(
                     no_typed_rows(),
-                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>, variant: Rc<Node>| {
+                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>, variant: Rc<crate::v1_std_core::Node>| {
                         v1_rt::concat(
                             acc,
                             typed_field_rows(
@@ -540,7 +506,7 @@ pub fn typed_module_rows(
         let module_file = crate::v1_std_core::authored_name_at(si.clone(), m.module.clone());
         m.items.clone().iter().cloned().fold(
             no_typed_rows(),
-            |acc: Rc<Vec<Rc<TypedCarrierRow>>>, item: Rc<Node>| {
+            |acc: Rc<Vec<Rc<TypedCarrierRow>>>, item: Rc<crate::v1_std_core::Node>| {
                 v1_rt::concat(
                     acc,
                     typed_item_rows(
@@ -724,7 +690,8 @@ pub fn typed_census_from_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> String {
                 .clone();
                 typed_census_tsv(g.modules.clone().iter().cloned().fold(
                     no_typed_rows(),
-                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>, m: Rc<TypedModule>| {
+                    |acc: Rc<Vec<Rc<TypedCarrierRow>>>,
+                     m: Rc<crate::v1_compiler_infer_items::TypedModule>| {
                         v1_rt::concat(
                             acc,
                             typed_module_rows(
@@ -741,41 +708,45 @@ pub fn typed_census_from_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> String {
 }
 
 pub fn crc_ingress_program(startup: bool) -> Rc<NativeIngressProgramResolved> {
-    Rc::new(NativeIngressProgramResolved {
-        program: Rc::new(NativeIngressRef {
+    Rc::new(crate::v1_compiler_emit_rust::NativeIngressProgramResolved {
+        program: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
             module_path: "p".to_string(),
             decl_name: "prog".to_string(),
         }),
-        binding: Rc::new(NativeIngressRef {
+        binding: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
             module_path: "m".to_string(),
             decl_name: "ctor".to_string(),
         }),
         binding_parameters: Rc::new(vec![
-            Rc::new(NativeIngressParameter {
+            Rc::new(crate::v1_compiler_emit_rust::NativeIngressParameter {
                 name: "listener".to_string(),
                 kind: NativeIngressArgumentKind::NativeIngressTextArgument,
             }),
-            Rc::new(NativeIngressParameter {
+            Rc::new(crate::v1_compiler_emit_rust::NativeIngressParameter {
                 name: "cpu_limit_ms".to_string(),
                 kind: NativeIngressArgumentKind::NativeIngressIntArgument,
             }),
         ]),
-        handler: Rc::new(NativeIngressRef {
+        handler: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
             module_path: "h".to_string(),
             decl_name: "handle".to_string(),
         }),
         request_parameters: Rc::new(vec![
-            Rc::new(NativeIngressRequestParameter {
-                name: "path".to_string(),
-                shape: NativeIngressRequestShape::NativeIngressTextShape,
-            }),
-            Rc::new(NativeIngressRequestParameter {
-                name: "request_headers".to_string(),
-                shape: NativeIngressRequestShape::NativeIngressHeadersShape,
-            }),
+            Rc::new(
+                crate::v1_compiler_emit_rust::NativeIngressRequestParameter {
+                    name: "path".to_string(),
+                    shape: NativeIngressRequestShape::NativeIngressTextShape,
+                },
+            ),
+            Rc::new(
+                crate::v1_compiler_emit_rust::NativeIngressRequestParameter {
+                    name: "request_headers".to_string(),
+                    shape: NativeIngressRequestShape::NativeIngressHeadersShape,
+                },
+            ),
         ]),
         startup: if startup.clone() {
-            Some(Rc::new(NativeIngressRef {
+            Some(Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
                 module_path: "h".to_string(),
                 decl_name: "boot".to_string(),
             }))
@@ -955,13 +926,13 @@ pub fn rc_is_refused(receipt: String) -> bool {
 }
 
 pub fn rc_fixture_sources() -> Rc<Vec<Rc<SourceFile>>> {
-    Rc::new(vec![Rc::new(SourceFile {
+    Rc::new(vec![Rc::new(crate::v1_compiler_compile::SourceFile {
     path: "fixtures/shared_type_rc/std_holder.dag".to_string(),
     content: "module rcx.std_holder\n\ntype StdHolder {\n  xs: std.types.List<String>,\n  m: std.types.Map<String, std.types.List<String>>\n}\n".to_string(),
-}), Rc::new(SourceFile {
+}), Rc::new(crate::v1_compiler_compile::SourceFile {
     path: "fixtures/shared_type_rc/fx.dag".to_string(),
     content: "module rcx.fx\n\ntype List<T> {\n  head: T\n}\n\ntype ForeignHolder {\n  std_list: std.types.List<String>,\n  own_list: rcx.fx.List<String>\n}\n".to_string(),
-}), Rc::new(SourceFile {
+}), Rc::new(crate::v1_compiler_compile::SourceFile {
     path: "fixtures/shared_type_rc/param.dag".to_string(),
     content: "module rcx.param\n\ntype ParamHolder<T> {\n  held: T\n}\n\nfn keep<T>(h: ParamHolder<T>) -> ParamHolder<T> {\n  h\n}\n".to_string(),
 })])
