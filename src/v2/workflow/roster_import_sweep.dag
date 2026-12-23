@@ -1765,12 +1765,10 @@ fn roster_rename_pipe_edit(text: String, head: v2.std.node.Node, spans: v2.std.p
                   } else {
                     let relocation = RosterLabelEdit { start: hr.start, end: hr.end, from: row.call, to: "", relocation: std.optional.Present { value: RosterHeadRelocation { insert_at: left.start, to: to, suffix: "(" + label0 + ": " } } }
                     let drop_connector = RosterLabelEdit { start: left.end, end: hr.start, from: connector, to: "", relocation: std.optional.Absent }
-                    match slots.first() {
-                      std.optional.Absent => LabelsSelected { edits: [relocation, drop_connector, RosterLabelEdit { start: hr.end, end: hr.end + 1, from: "(", to: "", relocation: std.optional.Absent }] }
-                      std.optional.Present { value: first_slot } =>
-                        match first_slot {
-                          std.optional.Absent => LabelsAmbiguous
-                          std.optional.Present { value: first_arg } =>
+                    match slots {
+                      std.algebra.Empty => LabelsSelected { edits: [relocation, drop_connector, RosterLabelEdit { start: hr.end, end: hr.end + 1, from: "(", to: "", relocation: std.optional.Absent }] }
+                      std.algebra.Cons { head: first_arg, tail: _ } =>
+                        {
                             let label1 = roster_field_or_empty(xs: positional, index: 1)
                             let joiner = if roster_arg_is_named(arg: first_arg) { ", " } else { ", " + label1 + ": " }
                             std.algebra.fold_list(
