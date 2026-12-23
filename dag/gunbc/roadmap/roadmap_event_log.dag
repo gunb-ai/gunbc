@@ -56,6 +56,7 @@ type RoadmapEventKind
   | Retired { reason: std.types.NonEmptyStr }
   | AcceptanceRecordedEvent { receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, evidence: AcceptancePrEvidence }
   | AcceptanceRevokedEvent { receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition, revoked_by: std.types.NonEmptyStr, revoked_on: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | PieceTransition { action: std.types.NonEmptyStr, payload: std.types.NonEmptyStr }
   | ReceiptReferenced { obligation: std.types.NonEmptyStr, address: std.types.NonEmptyStr, verdict: std.types.NonEmptyStr }
   | RedTreeRecorded { observation: gunbc.roadmap.roadmap_status.RedObservation }
   | PullRequestMergedEvent { merge: PullRequestMergeEvidence }
@@ -120,6 +121,7 @@ fn roadmap_event_kind_word(k: RoadmapEventKind) -> String {
     Blocked { reason: _ } => "blocked"
     HandedBack { reason: _ } => "handed_back"
     Retired { reason: _ } => "retired"
+    PieceTransition { action, payload: _ } => action as String
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => "receipt"
     RedTreeRecorded { observation: _ } => "red_tree_recorded"
     PullRequestMergedEvent { merge: _ } => "pull_request_merged"
@@ -148,6 +150,7 @@ fn roadmap_event_kind_members_for(k: RoadmapEventKind, schema: String) -> std.ty
     Retired { reason } => [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String))]
     RedTreeRecorded { observation } => red_observation_members(o: observation)
     PullRequestMergedEvent { merge } => roadmap_pull_request_merge_evidence_members(merge: merge)
+    PieceTransition { action: _, payload } => [extdeps.languages.json.emit.json_kv(key: "transition", value: extdeps.languages.json.emit.json_string(s: payload as String))]
     ReceiptReferenced { obligation, address, verdict } => [
       extdeps.languages.json.emit.json_kv(key: "obligation", value: extdeps.languages.json.emit.json_string(s: obligation as String)),
       extdeps.languages.json.emit.json_kv(key: "address", value: extdeps.languages.json.emit.json_string(s: address as String)),
@@ -790,6 +793,13 @@ fn roadmap_event_kind_decode(doc: extdeps.languages.json.emit.JsonValue, word: S
       Absent => none
       Present { value: m } => Present { value: PullRequestMergedEvent { merge: m } }
     }
+  } else if schema == roadmap_event_schema && any(["piece_started", "piece_backlog", "piece_finished", "piece_judging", "piece_rejected", "piece_cannot_tell", "piece_evidence", "piece_spawn_failed"], a => word == a) {
+    match event_member_nonempty(doc: doc, key: "transition") {
+      Absent => none
+      Present { value: body } => if extdeps.languages.json.parse.json_text_parseable(s: body as String) {
+        Present { value: PieceTransition { action: word as std.types.NonEmptyStr, payload: body } }
+      } else { none }
+    }
   } else if word == "receipt" {
     match event_member_nonempty(doc: doc, key: "obligation") {
       Absent => none
@@ -1378,6 +1388,7 @@ fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope,
       assignment: acc.assignment }
     AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on: _, reason: _ } =>
       if gunbc.roadmap.roadmap_model.revocation_reopens_active_frontier(disposition: disposition) { roadmap_standing_acc_empty() } else { acc }
+    PieceTransition { action: _, payload: _ } => acc
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => acc
     RedTreeRecorded { observation: _ } => acc
     PullRequestMergedEvent { merge: _ } => acc
@@ -1516,6 +1527,7 @@ fn roadmap_recent_claimed_assignees(envs: std.types.List<RoadmapEventEnvelope>) 
     Retired { reason: _ } => false
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
     AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
     RedTreeRecorded { observation: _ } => false
     PullRequestMergedEvent { merge: _ } => false
@@ -1533,6 +1545,7 @@ fn roadmap_recent_claimed_assignees(envs: std.types.List<RoadmapEventEnvelope>) 
     Retired { reason: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
     AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
+    PieceTransition { action: _, payload: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
     RedTreeRecorded { observation: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
     PullRequestMergedEvent { merge: _ } => LegacyEmailPrincipal { email: "unused" as std.types.NonEmptyStr, authentication_unestablished: true }
@@ -1629,6 +1642,7 @@ fn roadmap_issue_comments_of_chain(chain: std.types.List<RoadmapEventEnvelope>) 
     Blocked { reason: _ } => acc
     HandedBack { reason: _ } => acc
     Retired { reason: _ } => acc
+    PieceTransition { action: _, payload: _ } => acc
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => acc
     RedTreeRecorded { observation: _ } => acc
     PullRequestMergedEvent { merge: _ } => acc
@@ -1670,6 +1684,7 @@ fn roadmap_comment_created_key_present(envs: std.types.List<RoadmapEventEnvelope
     Retired { reason: _ } => false
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
     AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
     RedTreeRecorded { observation: _ } => false
     PullRequestMergedEvent { merge: _ } => false
@@ -1696,6 +1711,7 @@ fn roadmap_comment_retry_present(envs: std.types.List<RoadmapEventEnvelope>, aut
     Retired { reason: _ } => false
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
     AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
     RedTreeRecorded { observation: _ } => false
     PullRequestMergedEvent { merge: _ } => false
@@ -1721,6 +1737,7 @@ fn roadmap_results_for_attempt(envs: std.types.List<RoadmapEventEnvelope>, attem
     Retired { reason: _ } => false
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
     AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
     RedTreeRecorded { observation: _ } => false
     PullRequestMergedEvent { merge: _ } => false
@@ -1743,6 +1760,7 @@ fn roadmap_claim_return_to(envs: std.types.List<RoadmapEventEnvelope>, claim: Ro
         Retired { reason: _ } => none
         AcceptanceRecordedEvent { receipt: _, evidence: _ } => none
         AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => none
+        PieceTransition { action: _, payload: _ } => none
         ReceiptReferenced { obligation: _, address: _, verdict: _ } => none
         RedTreeRecorded { observation: _ } => none
         PullRequestMergedEvent { merge: _ } => none
@@ -1836,6 +1854,7 @@ fn roadmap_acceptance_row_of_events(events: std.types.List<RoadmapEventEnvelope>
       Blocked { reason: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
       HandedBack { reason: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
       Retired { reason: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
+      PieceTransition { action: _, payload: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
       ReceiptReferenced { obligation: _, address: _, verdict: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
       RedTreeRecorded { observation: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
       PullRequestMergedEvent { merge: _ } => roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: acc)
@@ -1973,6 +1992,7 @@ fn roadmap_event_admitted_after(envs: std.types.List<RoadmapEventEnvelope>, even
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
     AcceptanceRevokedEvent { receipt, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
       roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt)
+    PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => true
     RedTreeRecorded { observation: ob } => gunbc.roadmap.roadmap_status.red_observation_holds(o: ob) && roadmap_node_accepted_without_red_tree(envs: envs)
     PullRequestMergedEvent { merge } => match roadmap_pull_request_merge_admission(envs: envs, merge: merge) {
@@ -2082,6 +2102,7 @@ fn claim_settlement(envs: std.types.List<RoadmapEventEnvelope>, claim: RoadmapEv
             ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
             AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
             AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            PieceTransition { action: _, payload: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
             ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
             RedTreeRecorded { observation: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
             PullRequestMergedEvent { merge: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
@@ -2108,6 +2129,7 @@ fn claim_answer_on_chain(chain: std.types.List<RoadmapEventEnvelope>, after_idx:
         Blocked { reason: _ } => ClaimNotSettled
         HandedBack { reason: _ } => ClaimNotSettled
         AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimNotSettled
+        PieceTransition { action: _, payload: _ } => ClaimNotSettled
         ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimNotSettled
         RedTreeRecorded { observation: _ } => ClaimNotSettled
         PullRequestMergedEvent { merge: _ } => ClaimNotSettled
@@ -2135,6 +2157,7 @@ fn first_applicable_on_chain(envs: std.types.List<RoadmapEventEnvelope>, claim: 
         Blocked { reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
         HandedBack { reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
         AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        PieceTransition { action: _, payload: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
         ReceiptReferenced { obligation: _, address: _, verdict: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
         RedTreeRecorded { observation: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
         PullRequestMergedEvent { merge: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
@@ -2196,6 +2219,7 @@ fn roadmap_event_kind_is_claimed(kind: RoadmapEventKind) -> Bool {
     Retired { reason: _ } => false
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
     AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    PieceTransition { action: _, payload: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
     RedTreeRecorded { observation: _ } => false
     PullRequestMergedEvent { merge: _ } => false
