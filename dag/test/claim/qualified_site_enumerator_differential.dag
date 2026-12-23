@@ -24,31 +24,21 @@ fn qsd_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compi
   v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: qsd_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-// ONE helper for all six cells. It never folds Rejected into an empty spelling
-// list: a rejected program answers exit_failure with the diagnostic reason lexemes,
-// an accepted program whose spellings miss the condition answers exit_failure with
-// the spellings the collector actually found. No dump function beside the cells.
 fn qsd_verdict(predicate: std.algebra.FreeMonoid<String> -> std.types.Bool) -> std.process.ProcessExit {
   match qsd_normalized() {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       std.process.exit_failure(reason: concat("rejected: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)))
-    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
-      match v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots) {
-        std.algebra.Cons { head: root, tail: _ } => {
-          let spellings = std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: root).sites, f: fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.spelling) })
-          if predicate(spellings) {
-            std.process.ExitSuccess
-          } else {
-            std.process.exit_failure(reason: concat("sites: ", v2.std.text.string_join(fields: spellings, separator: ", ")))
-          }
-        }
-        std.algebra.Empty =>
-          if predicate(std.algebra.Empty) {
-            std.process.ExitSuccess
-          } else {
-            std.process.exit_failure(reason: "sites: ")
-          }
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } => {
+      let spellings = match v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots) {
+        std.algebra.Cons { head: root, tail: _ } => std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: root).sites, f: fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.spelling) })
+        std.algebra.Empty => std.algebra.Empty
       }
+      if predicate(spellings) {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: concat("sites: ", v2.std.text.string_join(fields: spellings, separator: ", ")))
+      }
+    }
   }
 }
 
