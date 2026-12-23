@@ -70,3 +70,22 @@ The recorder owns recovery after a lease expires or the plan changes during
 judging. Return a changed piece to a restartable state. A failed HTTP request
 must never be interpreted as acceptance. ctrl reads the next standing from the
 export and keeps no local verdict ledger.
+
+## Control evidence and ownership
+
+The trusted supervisor adds `red_at`, `red_base` and `probe_ref` to the
+verdict after the isolated run. It preserves the exact control commit in a
+private evidence mirror at `refs/heads/red-control/<red_at>`. Its sole parent
+is the tested main commit, recorded as red_base. Neither the branch nor the
+commit coordinates enter the model's input. The recorder checks this reference,
+the parent, different trees and main ancestry. It obtains the delivery URL
+from the merge event.
+
+A new start and its Claimed event publish together. The snapshot contains
+requirements only. The worker comes from the claim's assignee. Freezing a
+backlog member reuses its existing claim. A failed provision releases the
+claim and voids its start in the same conditional publication.
+
+The dedicated Fabric key authenticates the service for this route.
+The old session key cannot authorize a piece verdict. The same deployment
+switch guards the new writer and all legacy acceptance appends.
