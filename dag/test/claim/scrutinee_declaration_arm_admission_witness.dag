@@ -4,6 +4,8 @@ data sdaw_owner_source: String = "module sdaw_owner\n\ntype Direction = Up { cod
 
 data sdaw_entry_parameter: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up { code } => code\n    Down { code } => 0\n  }\n}\n"
 
+data sdaw_entry_qualified: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    sdaw_owner.Up { code } => code\n    sdaw_owner.Down { code } => 0\n  }\n}\n"
+
 fn sdaw_artifact(sym: v2.std.node.Symbol, file_path: String) -> v2.std.artifact.Artifact {
   v2.std.artifact.Artifact {
     kind: v2.std.artifact.SourceFile,
@@ -39,22 +41,51 @@ fn sdaw_resolves(entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve
   )
 }
 
-fn sdaw_verdict_reason(entry: String) -> std.optional.Optional<v2.std.node.Symbol> {
+type SdawReading {
+  admitted: Bool
+  stage: String
+  reasons: std.types.List<v2.std.node.Symbol>
+}
+
+fn sdaw_reasons(r: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: r.head.reason, tail: std.algebra.list_map(xs: r.tail, f: fn(d) { d.reason }) }
+}
+
+fn sdaw_reading(entry: String) -> SdawReading {
   match sdaw_resolves(entry: entry) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      SdawReading { admitted: false, stage: "assemble", reasons: sdaw_reasons(r: r) }
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match v2.compiler.infer.infer(tree: tree) {
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
-        v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          SdawReading { admitted: false, stage: "infer", reasons: sdaw_reasons(r: r) }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+          SdawReading { admitted: true, stage: "infer", reasons: std.algebra.Empty }
       }
-    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
   }
 }
 
-test fn sdaw_red_bare_arms_over_parameter_scrutinee_admit() -> Bool {
-  match sdaw_verdict_reason(entry: sdaw_entry_parameter) {
-    std.optional.Present { value: _ } => false
-    std.optional.Absent => true
+fn sdaw_reason_text(reasons: std.types.List<v2.std.node.Symbol>) -> String {
+  v2.std.text.string_join(
+    fields: std.algebra.list_map(xs: reasons, f: fn(s) { v2.std.node.symbol_lexeme(sym: s) }),
+    separator: ", "
+  )
+}
+
+fn sdaw_exit(reading: SdawReading) -> std.process.ProcessExit {
+  if reading.admitted {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: reading.stage + ": " + sdaw_reason_text(reasons: reading.reasons))
   }
+}
+
+test fn sdaw_red_bare_arms_over_parameter_scrutinee_admit() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading(entry: sdaw_entry_parameter))
+}
+
+test fn sdaw_qualified_arms_over_parameter_scrutinee_admit() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading(entry: sdaw_entry_qualified))
 }
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
