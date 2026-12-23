@@ -7056,6 +7056,28 @@ type RestOperationResultType {
   diagnostics: List<v1.std.core.ErrorNode>
 }
 
+fn rest_carrier_demand(site_span: std.types.SourceSpan) -> std.generated_provider.GeneratedProviderDemand {
+  std.generated_provider.generated_provider_demand(declaration: rest_result_carrier_declaration, site: std.generated_provider.GeneratedProviderSite {
+    cause: std.generated_provider.GeneratedRestCarrier,
+    at: site_span,
+    occurrence: Absent
+  })
+}
+
+fn provider_demand_has_rest_carrier_cause(demand: std.generated_provider.GeneratedProviderDemand) -> Bool {
+  demand.sites |> fold(init: false, f: (hit, site) =>
+    hit || match site.cause {
+      std.generated_provider.GeneratedRestCarrier => true
+      _ => false
+    })
+}
+
+fn rest_carrier_dependencies(item: v1.std.core.Node, owner: String, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  let variants = v1.compiler.resolve.get_declared_names(item: item, source_indices: source_indices) |> filter(n => n != name)
+  let rows = realization_row_names(item: item, source_indices: source_indices) |> filter(n => n != name && !any(variants, v => v == n))
+  concat(rows, variants |> map(v => concat(owner, concat(".", v))))
+}
+
 fn rest_operation_result_type(resolution: v1.compiler.infer_lookup.KnownMethodResolution, site: std.types.SourceSpan, scope: InferScope) -> RestOperationResultType {
   match resolution.result_type {
     Present { value: body } =>
@@ -7084,8 +7106,7 @@ fn rest_operation_result_type(resolution: v1.compiler.infer_lookup.KnownMethodRe
           Absent =>
             RestOperationResultType {
               resolved_result: none,
-              diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(carrier_name, " (the rest result carrier is not declared in this program's closure)"), span: site }, module_name: scope.module_name)]
-            }
+              diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(carrier_name, " (the rest result carrier is not declared in this program's closure)"), span: site }, module_name: scope.module_name)]            }
         }
       } else {
         RestOperationResultType { resolved_result: Present { value: body }, diagnostics: [] }
@@ -8750,7 +8771,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
             Absent => v1.std.core.error_type
           }
           let method_tv = if method_resolution.semantics == none {
-            v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
+            v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: rest_result.diagnostics }
           } else {
             match method_resolution.semantics.value {
               v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: at } =>
@@ -8806,7 +8827,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
               span: span,
               name_span: v1.std.core.node_name_span(n: texpr)
             ),
-            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope))))
+            emissions: infer_emissions_concat(left: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope)))), right: if method_resolution.rest_operation { infer_emissions_of_provider_demand(demand: rest_carrier_demand(site_span: texpr.span)) } else { infer_emissions_empty() })
           }
         } else if !callee_is_body_binding && v1.compiler.infer_method.is_empty_map_constructor(name: func_name) && match v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) { v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => true, _ => false } {
           let bare_m = v1.compiler.infer_types.bare_map_node()
@@ -9133,8 +9154,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
       let pipe_fb = match rest_result.resolved_result {
         Present { value: rt } => MethodPipeFallback { result_ty: rt, kernel_diags: rest_result.diagnostics }
         Absent =>
-          if (rest_result.diagnostics |> count) > 0 {
-            MethodPipeFallback { result_ty: v1.std.core.error_type, kernel_diags: rest_result.diagnostics }
+          if (rest_result.diagnostics |> count) > 0 {            MethodPipeFallback { result_ty: v1.std.core.error_type, kernel_diags: rest_result.diagnostics }
           } else {
             method_pipe_map_keys_values_fallback(recv_rt: recv_rt, method_name: method_name, scope: scope, span: span)
           }
@@ -9175,7 +9195,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
       )
       InferResult {
         typed: mc_texpr,
-        emissions: infer_emissions_concat_all(chunks: [recv_emissions, mc_arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(relocated_algebra_evidence_diags(diags: pipe_fb.kernel_diags, span: span, module_name: scope.module_name), relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, mc_template_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: method_name, semantics: method_resolution.semantics, receiver: recv_typed, args: typed_mc_args, result_type: result_type, scope: scope)))])
+        emissions: infer_emissions_concat_all(chunks: [recv_emissions, mc_arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(relocated_algebra_evidence_diags(diags: pipe_fb.kernel_diags, span: span, module_name: scope.module_name), relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, mc_template_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: method_name, semantics: method_resolution.semantics, receiver: recv_typed, args: typed_mc_args, result_type: result_type, scope: scope))), if method_resolution.rest_operation { infer_emissions_of_provider_demand(demand: rest_carrier_demand(site_span: texpr.span)) } else { infer_emissions_empty() }])
       }
       }
 
@@ -14025,16 +14045,22 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
     }
   }
   else {
+    let child_results = item.children |> map(c => infer_item(item: c, scope: scope, data_values: data_values))
+    let service_rest_demand_emissions = if item.module_item_kind == v1.std.core.ModuleItemService && item.children |> any(c => service_operation_is_rest(op: c, service: item, source_indices: scope.type_env.source_indices)) {
+      infer_emissions_of_provider_demand(demand: rest_carrier_demand(site_span: item.span))
+    } else {
+      infer_emissions_empty()
+    }
     TypedItemResult {
       item: v1.std.core.Node {
         ident: Absent,
-        occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: item.children |> map(c => infer_item(item: c, scope: scope, data_values: data_values).item), params: item.params,
+        occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: child_results |> map(r => r.item), params: item.params,
         inferred: if item.inferred != none { item.inferred } else { Present { value: v1.std.core.Resolved { node: v1.std.core.unit_type } } }, return_cardinality: item.return_cardinality, uses: item.uses, body: none,
         connective: item.connective, transport: typed_transport,
                properties: typed_properties, type_annotation: typed_anno,
         is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
       },
-      emissions: infer_emissions_concat(left: transport_emissions, right: props_emissions)
+      emissions: infer_emissions_concat_all(chunks: concat(child_results |> map(r => r.emissions), [transport_emissions, props_emissions, service_rest_demand_emissions]))
     }
   }
 }
@@ -14184,13 +14210,7 @@ fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModul
           Absent => acc
           Present { value: row } => concat(acc, concat(list_push(acc: [], item: v1.std.core.authored_name_at(source_indices: source_indices, node: row)), flat_map(runtime_key_declared_row_keys(row: row), key => realization_name_variants(name: key))))
         }
-      RestCarrier { name: _ } =>
-        if graph_has_rest_service(modules: modules, source_indices: source_indices) {
-          concat(acc, [rest_result_carrier_qualified_name()])
-        } else {
-          acc
-        }
-      OperationReference { name: _ } => acc
+      RestCarrier { name: _ } => acc      OperationReference { name: _ } => acc
     })
 }
 
@@ -14205,13 +14225,7 @@ fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<Stri
         } else {
           acc
         }
-      RestCarrier { name: name } =>
-        if item.module_item_kind == v1.std.core.ModuleItemService && service_is_rest_declared(item: item, source_indices: source_indices) {
-          list_push(acc: acc, item: RealizationEdge { reader: name, name: rest_result_carrier_qualified_name(), span: item.span })
-        } else {
-          acc
-        }
-      OperationReference { name: name } =>
+      RestCarrier { name: _ } => acc      OperationReference { name: name } =>
         fold(operation_reference_literals(n: item, source_indices: source_indices, acc: []), init: acc, f: (a, literal) =>
           match realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices) {
             Present { value: service } => list_push(acc: a, item: RealizationEdge { reader: name, name: service, span: literal.span })
@@ -14457,7 +14471,7 @@ fn realization_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: L
   let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, nm) =>
     fold(match map_get(declaration_index, nm) { Present { value: l } => l  Absent => [] }, init: w, f: (a, item) =>
-      demand_wave_add(w: a, item: item, source_indices: source_indices)))
+      demand_wave_add(w: a, item: item, key_name: nm, source_indices: source_indices)))
   demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices).demanded
 }
 
@@ -14555,7 +14569,12 @@ fn spelled_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.co
     Absent => own
   }
   let own = match n.declaration {
-    Present { value: d } => map_insert(own, d.decl_name, true)
+    Present { value: d } =>
+      if d.module_path as String == rest_result_carrier_declaration.module_path as String && d.decl_name as String == rest_result_carrier_declaration.decl_name as String {
+        map_insert(own, rest_carrier_qualified_name(), true)
+      } else {
+        map_insert(own, d.decl_name, true)
+      }
     Absent => own
   }
   let own = if !deep { own } else {
@@ -14582,20 +14601,34 @@ fn demanded_declaration_names(modules: List<v1.compiler.resolve.ResolvedModule>,
       map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, item))
     } else { idx })
   let first = fold(items, init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, item) =>
-    if declares_function_body(item: item) { w } else { demand_wave_add(w: w, item: item, source_indices: source_indices) })
+    if declares_function_body(item: item) { w } else { demand_wave_add(w: w, item: item, key_name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), source_indices: source_indices) })
   demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices).demanded
 }
 
-fn demand_wave_add(w: DemandWave, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
-  fold(realization_row_names(item: item, source_indices: source_indices), init: w, f: (acc, nm) =>
-    if map_has(m: acc.demanded, key: nm) { acc }
-    else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm) } })
+fn realization_key_owner(key: String, pos: Int, length: Int) -> String? {
+  if pos >= length { none }
+  else if char_at(s: key, pos: pos) == "." { Present { value: substring(s: key, start: 0, end: pos) } }
+  else { realization_key_owner(key: key, pos: pos + 1, length: length) }
+}
+
+fn demand_wave_add(w: DemandWave, item: v1.std.core.Node, key_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
+  let owner = realization_key_owner(key: key_name, pos: 0, length: string_length(s: key_name))
+  let own_names = v1.compiler.resolve.get_declared_names(item: item, source_indices: source_indices)
+  fold(realization_row_names(item: item, source_indices: source_indices), init: w, f: fn(acc, nm) {
+    let add_name = match owner {
+      Present { value: owner_module } =>
+        if !contains(nm, ".") && any(own_names, o => o == nm) { concat(owner_module, concat(".", nm)) } else { nm }
+      Absent => nm
+    }
+    if map_has(m: acc.demanded, key: add_name) { acc }
+    else { DemandWave { demanded: map_insert(acc.demanded, add_name, true), fresh: list_push(acc.fresh, add_name) } }
+  })
 }
 
 fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<v1.std.core.Node>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
   if count(w.fresh) == 0 { w } else {
     let next = fold(w.fresh, init: DemandWave { demanded: w.demanded, fresh: [] }, f: (acc, nm) =>
-      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, item) => demand_wave_add(w: a2, item: item, source_indices: source_indices)))
+      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, item) => demand_wave_add(w: a2, item: item, key_name: nm, source_indices: source_indices)))
     demand_wave_loop(w: next, fn_index: fn_index, source_indices: source_indices)
   }
 }
@@ -19518,7 +19551,10 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
     Present { value: roots } => match demand {
       AllDeclarations => demand
       OnlyDeclarations { names: names, realization: realization } =>
-        let local_names = fold(roots, init: names, f: (acc, name) => map_insert(acc, name, true))
+        let local_names = fold(roots, init: names, f: fn(acc, name) {
+          let with_name = map_insert(acc, name, true)
+          if contains(name, ".") { map_insert(with_name, realization_last_segment(name: name, pos: 0, length: string_length(s: name)), true) } else { with_name }
+        })
         OnlyDeclarations { names: local_names, realization: Realization {
           active: realization.active, realized: local_names, declared: realization.declared
         } }
@@ -19530,7 +19566,7 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
   let provider_roots = fold(providers, init: empty_map(), f: (by_module, root) =>
     let module_path = root.declaration.module_path as String
     let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
-    map_insert(by_module, module_path, list_push(names, root.declaration.decl_name as String)))
+    map_insert(by_module, module_path, concat(list_push(names, root.declaration.decl_name as String), root.dependencies)))
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), rm)
@@ -19644,7 +19680,7 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
               v1.std.core.module_items(n: rm.module) |> filter(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name) |> map(item =>
                 GeneratedDeclarationRoot {
                   declaration: target,
-                  dependencies: realization_row_names(item: item, source_indices: source_indices) |> filter(n => n != name)
+                  dependencies: if provider_demand_has_rest_carrier_cause(demand: d) { rest_carrier_dependencies(item: item, owner: owner, name: name, source_indices: source_indices) } else { realization_row_names(item: item, source_indices: source_indices) |> filter(n => n != name) }
                 })
             }
         }

@@ -1,0 +1,122 @@
+module test.claim.rest_carrier_provider_demand_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+// THE CARRIER, RESOLVED BY ITS DECLARATION, NEVER BY A NAME IN THE CALLER'S SCOPE.
+// Since #17774 the REST result carrier (extdeps.transports.rest.RestResult, declared by
+// rest_result_carrier_declaration in v1.compiler.infer) was looked up by its BARE name in the
+// caller's scope, and #18431's import removal left every REST call in a module that does not
+// import it refusing with "establishes no method surface". These rows pin the repair: the carrier
+// is resolved by the qualified declaration and acquired as a generated provider (cause
+// GeneratedRestCarrier), its own name and variant names stay tied to the provider module through
+// dependency extraction, and an established REST operation with a missing carrier keeps its
+// located refusal instead of falling into the method-pipe map/keys/values fallback.
+
+data rc_service_body: String = "\nservice test.Svc \{\n  config \{ endpoint: \"https://rc.invalid\" \}\n  operation Observe \{\n    output \{ message: String from \"message\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/answer\" \}\n  \}\n\}\n"
+
+// C1a: a REST call in a module that never mentions the REST module at all. The carrier must
+// arrive through the provider demand; the unused binding keeps the call's result typed.
+data rc_no_mention_source: String = concat(concat("module rc1a\n", rc_service_body), "\nfn ask() -> Int \{\n  let response = test.Svc.Observe()\n  1\n\}\n")
+
+// C1b: the call consumed through its qualified arms, reading a field of the answer.
+data rc_arms_source: String = concat(concat("module rc1b\n", rc_service_body), "\nfn ask() -> Bool \{\n  match test.Svc.Observe() \{\n    extdeps.transports.rest.RestAnswered \{ answer \} => answer.message == \"ok\"\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n")
+
+// The twin of C1a on the hermetic (empty provider pool) route: the program never acquires the
+// carrier, so the established REST operation refuses at its own occurrence, naming the carrier
+// by its qualified declaration, and the method-pipe fallback is NOT reached.
+data rc_missing_call_source: String = concat(concat("module rc3\n", rc_service_body), "\nfn ask() -> Int \{\n  let response = test.Svc.Observe()\n  1\n\}\n")
+
+// C4: a non-REST call must not drag the provider demand along. On the hermetic route a demanded
+// carrier could only arrive by acquisition, which the empty pool refuses -- so a clean census
+// here IS the absence proof.
+data rc_nonrest_source: String = "module rc4\nservice test.Shell \{\n  config \{ endpoint: \"local\" \}\n  operation Now \{\n    requires none\n    input \{\}\n    output \{ timestamp: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"date\", \"-u\"] \}\n    exit \{\n      0 => Unit\n      nonzero => String \"date failed\"\n    \}\n  \}\n\}\n\nfn now() -> String \{\n  let r = test.Shell.Now()\n  r.timestamp\n\}\n"
+
+// C6: a REST service nobody calls still needs the carrier, because emit_service_impl emits every
+// operation. On the tree-pool route this is the acceptance; the hermetic twin below is the
+// missing-provider refusal.
+data rc_service_only_source: String = concat("module rc6\n", rc_service_body)
+
+// The manager's case: an unused local declaration shadowing one of the carrier's VARIANT names,
+// beside a REST service nobody calls. If the provider's own variant names left dependency
+// extraction as bare names, global realization would select this RestAnswered and its
+// NeverDeclaredHere field would refuse the whole run.
+data rc_homonym_answered_source: String = concat("module rc7\n\ntype RestAnswered \{ bad: NeverDeclaredHere \}\n", rc_service_body)
+
+// An unused local homonym of the carrier ITSELF, beside a called REST operation consumed through
+// its qualified arms. If the bare seed ever returns, this shape selects the local RestResult and
+// the row goes red.
+data rc_homonym_result_source: String = concat(concat("module rc8\n\ntype RestResult = RestRefused \{ refusal: NeverDeclaredHere \}\n", rc_service_body), "\nfn ask() -> Bool \{\n  match test.Svc.Observe() \{\n    extdeps.transports.rest.RestAnswered \{ answer \} => answer.message == \"ok\"\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n")
+
+// A deliberately USED local homonym of the carrier, beside the real one: the local type has a
+// different payload and the real call still resolves through the qualified carrier.
+data rc_homonym_used_source: String = concat(concat("module rc9\n\ntype RestResult<Body> = LocalAnswered \{ value: Body \} | LocalRefused \{ why: String \}\n\nfn local_use(x: String) -> String \{\n  match LocalAnswered \{ value: v \} => v\n    LocalRefused \{ why: w \} => w\n  \}\n\}\n", rc_service_body), "\nfn ask() -> Bool \{\n  match test.Svc.Observe() \{\n    extdeps.transports.rest.RestAnswered \{ answer \} => answer.message == local_use(\"ok\")\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n")
+
+fn rc_census(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+fn rc_hermetic(module_path: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: module_path, content: source)],
+    entry: module_path
+  )
+}
+
+fn rc_clean(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: fixture, rows: [])
+}
+
+fn rc_refuses_naming(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, class_name: String, needle: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(class_name),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(needle),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+fn rc_blocks(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test data rest_carrier_acquired_for_call_without_mention: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_no_mention_source))
+
+test data rest_carrier_call_arms_read_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_arms_source))
+
+test data rest_carrier_missing_blocks: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_blocks(rc_hermetic("rc3.dag", rc_missing_call_source))
+
+test data rest_carrier_missing_names_the_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_refuses_naming(rc_hermetic("rc3b.dag", rc_missing_call_source), "UnresolvedType", "extdeps.transports.rest.RestResult")
+
+test data rest_carrier_nonrest_call_does_not_demand_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_hermetic("rc4.dag", rc_nonrest_source))
+
+test data rest_carrier_service_without_calls_loads_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_service_only_source))
+
+test data rest_carrier_service_without_calls_missing_provider_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_blocks(rc_hermetic("rc6m.dag", rc_service_only_source))
+
+test data rest_carrier_unused_answered_homonym_not_selected: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_homonym_answered_source))
+
+test data rest_carrier_unused_result_homonym_not_selected: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_homonym_result_source))
+
+test data rest_carrier_used_result_homonym_coexists: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_homonym_used_source))

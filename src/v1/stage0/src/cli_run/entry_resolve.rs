@@ -3686,3 +3686,53 @@ mod sc267_reference_walker_twin_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod rest_carrier_provider_tests {
+    use super::*;
+
+    /// C1 through the INDEX-TYPED resolver: the entry module calls a REST operation and never
+    /// mentions `extdeps.transports.rest` — the carrier is absent from the initial sources and
+    /// present in the index only. The run must still be accepted, and the carrier module must
+    /// join the graph, because the REST carrier arrives as a generated provider (cause
+    /// `GeneratedRestCarrier`), not by a name in the caller's scope.
+    #[test]
+    fn rest_carrier_acquires_from_index_when_absent_from_sources() {
+        let roots = default_source_roots();
+        let index = Rc::new(new_multi_entry_index_shell(
+            try_build_module_index(&roots).expect("the module index builds over the default roots"),
+            &roots,
+        ));
+        let entry = Rc::new(v1_compiler_compile::SourceFile {
+            path: "rc_rust.dag".to_string(),
+            content: "module rc_rust\n\nservice test.Svc {\n  config { endpoint: \"https://rc.invalid\" }\n  operation Observe {\n    output { message: String from \"message\" }\n    readonly\n    transport rest { method: GET, path: \"/answer\" }\n  }\n}\n\nfn ask() -> Int {\n  let response = test.Svc.Observe()\n  1\n}\n"
+                .to_string(),
+        });
+        let (graph, _indices, diagnostics) = resolved_graph_from_sources_with_index_typed(
+            &index,
+            vec![entry],
+            ResolvedGraphMemoShare::Ephemeral,
+        )
+        .expect("a REST call whose carrier lives only in the index is accepted");
+        let blocking: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| crate::cli_run::compile_clean::compile_clean_diagnostic_is_hard(d))
+            .collect();
+        assert!(
+            blocking.is_empty(),
+            "the REST-carrier provider round must leave no blocking diagnostic, got: {:?}",
+            blocking
+                .iter()
+                .map(|d| format!("{:?}", d.diagnostic))
+                .collect::<Vec<_>>()
+        );
+        let carrier_joined = graph
+            .modules
+            .iter()
+            .any(|rm| rm.module.name == "extdeps.transports.rest");
+        assert!(
+            carrier_joined,
+            "the carrier module must join the graph through the provider acquisition round"
+        );
+    }
+}
