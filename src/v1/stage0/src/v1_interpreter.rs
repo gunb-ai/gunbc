@@ -5950,6 +5950,7 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx = ctx_admitting(&fn_node);
 
         // A fn-carrying record refuses reification and populates the retained slot.
         let unportable = Value::Record {
@@ -6074,19 +6075,6 @@ mod cross_claim_memo_tests {
     // rather than happening to work.
     #[test]
     fn cross_claim_memo_survives_a_fresh_consuming_context() {
-        // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
-        // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
-        let ctx_a = ctx_admitting(&fn_node);
-        let _ = ctx_a.sym("alpha_decoy_a");
-        let _ = ctx_a.sym("beta_decoy_a");
-
-        // A DIFFERENT decoy vocabulary, interned in a different order, so any symbol
-        // index that leaked unresolved from ctx_a would resolve to a different (or
-        // out-of-bounds) name under ctx_b rather than accidentally lining up.
-        let _ = ctx_b.sym("zzz_decoy_b_one");
-        let _ = ctx_b.sym("zzz_decoy_b_two");
-        let _ = ctx_b.sym("zzz_decoy_b_three");
-
         let fn_node = make_expr_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::NoExprData),
@@ -6094,6 +6082,19 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
+        let ctx_a = ctx_admitting(&fn_node);
+        // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
+        // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
+        let _ = ctx_a.sym("alpha_decoy_a");
+        let _ = ctx_a.sym("beta_decoy_a");
+
+        let ctx_b = ctx_admitting(&fn_node);
+        // A DIFFERENT decoy vocabulary, interned in a different order, so any symbol
+        // index that leaked unresolved from ctx_a would resolve to a different (or
+        // out-of-bounds) name under ctx_b rather than accidentally lining up.
+        let _ = ctx_b.sym("zzz_decoy_b_one");
+        let _ = ctx_b.sym("zzz_decoy_b_two");
+        let _ = ctx_b.sym("zzz_decoy_b_three");
 
         // A non-empty List argument routes through `EvalRecomputeArgKey::ContentHash`
         // (a bare `Value::Str` would take the `StrHash` arm instead and never reach the
@@ -6107,7 +6108,6 @@ mod cross_claim_memo_tests {
             fields: Rc::new(vec![(ctx_a.sym("stage"), Value::Str(RcStr::from("first")))]),
         };
 
-        let ctx_b = ctx_admitting(&fn_node);
         store_cross_claim_pure_memo(&ctx_a, &fn_node, &args, &result, None);
 
         let loaded = try_cross_claim_pure_memo(&ctx_b, &fn_node, &args)
