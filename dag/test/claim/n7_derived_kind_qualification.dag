@@ -22,6 +22,12 @@ data ndk_home_host_text: String = "module probe.n7dkhost\n\ntype HostText\n"
 
 data ndk_home_alias_text: String = "module probe.n7dkal\n\ntype A = B\n"
 
+data ndk_home_coproduct_text: String = "module probe.n7dkcop\n\ntype Slots<t> = Empty | Cons { head: t }\n"
+
+data ndk_home_char_text: String = "module probe.n7dkchar\n\ntype Char { code: Int }\n"
+
+data ndk_home_list_text: String = "module probe.n7dklst\n\ntype List<element> = Box<element>\n"
+
 fn ndk_last_segment_matches(qn: v2.std.qualified_name.QualifiedName, name: String) -> Bool {
   match qn {
     std.algebra.Empty => false
@@ -191,7 +197,7 @@ test fn ndk_empty_variant_holds() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
-      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "Empty", homes: ["std.algebra"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.algebra.Empty")
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "Empty", reads: [ndk_home_text_read(home: "probe.n7dkcop", file: "probe/n7dkcop.dag", text: ndk_home_coproduct_text, prepared: grammar)]), want: "probe.n7dkcop.Empty")
   }
 }
 
@@ -207,7 +213,7 @@ test fn ndk_char_type_holds() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
-      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "Char", homes: ["std.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.types.Char")
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "Char", reads: [ndk_home_text_read(home: "probe.n7dkchar", file: "probe/n7dkchar.dag", text: ndk_home_char_text, prepared: grammar)]), want: "probe.n7dkchar.Char")
   }
 }
 
@@ -215,7 +221,7 @@ test fn ndk_list_alias_holds() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
-      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "List", homes: ["std.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.types.List")
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "List", reads: [ndk_home_text_read(home: "probe.n7dklst", file: "probe/n7dklst.dag", text: ndk_home_list_text, prepared: grammar)]), want: "probe.n7dklst.List")
   }
 }
 
@@ -280,7 +286,7 @@ test fn ndk_unknown_refused_holds() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
-      match v2.workflow.roster_import_sweep.roster_derived_head_row(head: "ndk_no_such_head", homes: ["std.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+      match v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "ndk_no_such_head", reads: [ndk_home_text_read(home: "probe.n7dkcop", file: "probe/n7dkcop.dag", text: ndk_home_coproduct_text, prepared: grammar)]) {
         v2.workflow.roster_import_sweep.DerivedRefused { head: h, cause: c } =>
           h == "ndk_no_such_head" &&
             match c {
