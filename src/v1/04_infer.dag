@@ -15175,7 +15175,7 @@ type BorrowedCallOutcome =
   | CallGenericConflict { variable: String, left: Node, right: Node }
 
 type ResolveResult =
-    Resolved { rep: String }
+    ResolveOk { rep: String }
   | ResolveConflict { variable: String }
 
 fn unify_is_flexible_name(name: String, rigid_names: List<String>) -> Bool {
@@ -15187,18 +15187,18 @@ fn unify_resolve_var(subst: Map<String, Node>, name: String, seen: List<String>,
     ResolveConflict { variable: name }
   } else {
     match map_get(subst, name) {
-      Absent => Resolved { rep: name }
+      Absent => ResolveOk { rep: name }
       Present { value: bound } =>
         let bc = unify_unwrap_type_node(n: bound, source_indices: source_indices)
         let bname = type_node_label(n: bc, source_indices: source_indices)
         if bname == "" {
-          Resolved { rep: name }
+          ResolveOk { rep: name }
         } else if bname == name {
           ResolveConflict { variable: name }
         } else if unify_is_type_variable(n: bc) {
           unify_resolve_var(subst: subst, name: bname, seen: concat(seen, [name]), source_indices: source_indices)
         } else {
-          Resolved { rep: name }
+          ResolveOk { rep: name }
         }
     }
   }
@@ -15238,7 +15238,7 @@ fn unify_bind(acc: Map<String, Node>, name: String, value: Node, generic_names: 
   match unify_resolve_var(subst: acc, name: name, seen: [], source_indices: source_indices) {
     ResolveConflict { variable } =>
       UnifyConflict { variable: variable, left: value, right: value }
-    Resolved { rep } =>
+    ResolveOk { rep } =>
       if rigid_names |> any(r => r == rep) {
         let vc = unify_unwrap_type_node(n: value, source_indices: source_indices)
         let vlabel = type_node_label(n: vc, source_indices: source_indices)
@@ -15247,7 +15247,7 @@ fn unify_bind(acc: Map<String, Node>, name: String, value: Node, generic_names: 
         } else if unify_is_type_variable(n: vc) && unify_is_flexible_name(name: vlabel, rigid_names: rigid_names) {
           match unify_resolve_var(subst: acc, name: vlabel, seen: [], source_indices: source_indices) {
             ResolveConflict { variable } => UnifyConflict { variable: variable, left: type_variable_node(id: rep), right: vc }
-            Resolved { rep: vrep } =>
+            ResolveOk { rep: vrep } =>
               if vrep == rep {
                 UnifyOk { subst: acc }
               } else {
@@ -15269,7 +15269,7 @@ fn unify_bind(acc: Map<String, Node>, name: String, value: Node, generic_names: 
             if unify_is_type_variable(n: unify_unwrap_type_node(n: value, source_indices: source_indices)) && unify_is_flexible_name(name: vhead, rigid_names: rigid_names) {
               match unify_resolve_var(subst: acc, name: vhead, seen: [], source_indices: source_indices) {
                 ResolveConflict { variable } => UnifyConflict { variable: variable, left: value, right: value }
-                Resolved { rep: vrep } =>
+                ResolveOk { rep: vrep } =>
                   if vrep == rep {
                     UnifyOk { subst: acc }
                   } else if unify_occurs(target: rep, value: value, subst: acc, seen: [], source_indices: source_indices) {
@@ -15301,7 +15301,7 @@ fn unify_values(existing: Node, value: Node, generic_names: List<String>, source
         Present { value: da } =>
           match vc.declaration {
             Present { value: db } =>
-              if declaration_ref_eq(a: da, b: db) { UnifyOk { subst: acc } }
+              if declaration_ref_is_type_parameter(ref: da) && declaration_ref_is_type_parameter(ref: db) && declaration_ref_eq(a: da, b: db) { UnifyOk { subst: acc } }
               else { UnifyConflict { variable: e_name, left: ec, right: vc } }
             _ => UnifyConflict { variable: e_name, left: ec, right: vc }
           }
@@ -20667,7 +20667,7 @@ fn normalize_closed_value(n: Node, subst: Map<String, Node>, seen: List<String>,
     } else {
       match unify_resolve_var(subst: subst, name: lbl, seen: seen, source_indices: source_indices) {
         ResolveConflict { variable: _ } => n
-        Resolved { rep } =>
+        ResolveOk { rep } =>
           match map_get(subst, rep) {
             Absent => n
             Present { value: b } => normalize_closed_value(n: b, subst: subst, seen: concat(seen, [lbl]), source_indices: source_indices)
