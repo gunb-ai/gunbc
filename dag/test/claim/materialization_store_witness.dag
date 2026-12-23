@@ -91,12 +91,13 @@ import extdeps.realization.materialization_store_local {
   LocalStoreExtensionHoldRefused, LocalStoreCatalogExtensionRefused,
   LocalStoreAllHeldAcquired, LocalStoreAllHeldRefused, local_store_acquire_all_waiting_out,
   local_store_marker_staged_name,
+  local_store_hold_release_landed, LocalStoreHoldRelease,
 }
 import std.materialization_ladder { Frame, SharedStateFrame }
 import v2.std.operation_realization {
   OperationRealization, OperationBinding, OperationCall, OperationStep, DispatchRecord,
   OperationObserved, ShellObserved, ShellProcessExited,
-  operation_input_text, virtual_clock_origin,
+  operation_input_text, virtual_clock_origin, virtual_delay_binding,
 }
 import std.operation_argv { OperationRef }
 import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessReturned, evaluate_in_witness_frame }
@@ -997,6 +998,8 @@ fn probe_concat(left: List<OperationBinding<S>>, right: List<OperationBinding<S>
   fold(right, init: left, f: (acc, item) => list_push(acc, item))
 }
 
+data probe_sleep_ref: OperationRef = OperationRef { path: "dag/extdeps/tools/sleep.dag", service: "sleep.Delay", operation: "Seconds" }
+
 fn probe_grant(service: String, verb: std.effect_grant.Verb) -> Grant {
   Grant {
     verb: verb
@@ -1020,6 +1023,7 @@ fn probe_grants() -> List<Grant> {
     probe_grant(service: "shell.PathCanonical", verb: Read),
     probe_grant(service: "shell.PathCanonical", verb: Write),
     probe_grant(service: "shell.Stat", verb: Read),
+    probe_grant(service: "sleep.Delay", verb: Write),
     probe_grant(service: "shell.Stat", verb: Write),
   ]
 }
@@ -1051,7 +1055,7 @@ fn probe_seed() -> ModeledFilesystem? {
         identity: probe_fs_identity,
         initial: empty,
         epoch: virtual_clock_origin(),
-        bindings: probe_concat(probe_concat(filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }, principal: fn(_fs) { "probe" })), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+        bindings: probe_concat(probe_concat(probe_concat(filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }, principal: fn(_fs) { "probe" })), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]), [virtual_delay_binding(at: probe_sleep_ref, seconds_input: "seconds")]),
         advance: fn(fs, _now) { fs },
       } }
     },
@@ -1105,7 +1109,7 @@ fn probe_frame(initial: ProbeMarkerFixture, fail_second: Bool) -> WitnessEvaluat
       identity: probe_fs_identity,
       initial: initial,
       epoch: virtual_clock_origin(),
-      bindings: probe_concat(probe_concat(list_push(readings, custom), ownership), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+      bindings: probe_concat(probe_concat(probe_concat(list_push(readings, custom), ownership), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]), [virtual_delay_binding(at: probe_sleep_ref, seconds_input: "seconds")]),
       advance: fn(s, _now) { s },
     } }
   }
@@ -1197,7 +1201,7 @@ fn ext_frame(initial: ExtFixture) -> WitnessEvaluationFrame<ExtFixture> {
       identity: probe_fs_identity,
       initial: initial,
       epoch: virtual_clock_origin(),
-      bindings: probe_concat(probe_concat(list_push(readings, custom), ownership), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+      bindings: probe_concat(probe_concat(probe_concat(list_push(readings, custom), ownership), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]), [virtual_delay_binding(at: probe_sleep_ref, seconds_input: "seconds")]),
       advance: fn(s, _now) { s },
     } }
   }
@@ -1292,7 +1296,7 @@ test fn a_stale_marker_extension_writer_is_refused_against_the_new_head_by_herme
 }
 
 fn probe_seed_held() -> ModeledFilesystem? {
-  let empty = ModeledFilesystem { directories: ["/", "/tmp", "/tmp/gunbc_matstore_witness"], files: probe_proc_files(), refused_reads: [], stats: [] }
+  let empty = ModeledFilesystem { directories: ["/", "/tmp", "/tmp/gunbc_matstore_witness"], files: probe_foreign_proc_files(), refused_reads: [], stats: [] }
   let run = evaluate_in_witness_frame(
     frame: WitnessEvaluationFrame {
       envelope: Envelope {
@@ -1304,7 +1308,7 @@ fn probe_seed_held() -> ModeledFilesystem? {
         identity: probe_fs_identity,
         initial: empty,
         epoch: virtual_clock_origin(),
-        bindings: probe_concat(probe_concat(filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }, principal: fn(_fs) { "probe" })), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+        bindings: probe_concat(probe_concat(probe_concat(filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }, principal: fn(_fs) { "probe" })), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]), [virtual_delay_binding(at: probe_sleep_ref, seconds_input: "seconds")]),
         advance: fn(fs, _now) { fs },
       } }
     },
@@ -1340,7 +1344,13 @@ test fn a_sequential_marker_extensions_both_land_by_hermetic_execution() -> Bool
         subject: fn(_scope) {
           let first = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ]))
           let second = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096), ext_row(family: "gamma", bytes: 2048) ]))
-          first == MarkerExtensionApplied && second == MarkerExtensionApplied
+          match first {
+            MarkerExtensionApplied { releases: r1 } => match second {
+              MarkerExtensionApplied { releases: r2 } => ext_releases_landed(releases: r1) && ext_releases_landed(releases: r2)
+              _ => false
+            }
+            _ => false
+          }
         },
       )
       match run {
@@ -1363,7 +1373,8 @@ test fn a_live_holder_refuses_the_widening_by_name_and_the_marker_stands_by_herm
   match probe_seed_held() {
     Present { value: seed_fs } => {
       let offered = ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ])
-      match ext_outcome(seed_fs: seed_fs, inject_upto: 0, inject_text: "", staged_path: ext_staged_path_for(content: ext_abeta_text()), offered: offered) {
+      let self_back = fs_with_file(fs: seed_fs, path: "/proc/self/stat", content: "4242 (gunbc) R 1 4242 4242 0 -1 4194304 100 0 0 0 10 5 0 0 20 0 1 0 1234567 0 0 0 0")
+      match ext_outcome(seed_fs: self_back, inject_upto: 0, inject_text: "", staged_path: ext_staged_path_for(content: ext_abeta_text()), offered: offered) {
         Present { value: outcome } =>
           match outcome.extension {
             MarkerExtensionRefused { cause: LocalStoreExtensionHoldRefused { family: family, refusal: _ } } =>
@@ -1385,10 +1396,98 @@ test fn a_crash_leftover_stage_is_overwritten_and_the_widening_lands_by_hermetic
       let planted = fs_with_file(fs: seed_fs, path: staged, content: "~leftover bytes from a crashed widening~")
       match ext_outcome(seed_fs: planted, inject_upto: 0, inject_text: "", staged_path: staged, offered: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ])) {
         Present { value: outcome } =>
-          outcome.extension == MarkerExtensionApplied && outcome.final_marker == ext_abeta_text() && !outcome.staged_present
+          match outcome.extension {
+            MarkerExtensionApplied { releases: _ } => outcome.final_marker == ext_abeta_text() && !outcome.staged_present
+            _ => false
+          }
         Absent => false
       }
     }
     Absent => false
   }
 }
+
+fn ext_releases_landed(releases: List<LocalStoreHoldRelease>) -> Bool {
+  fold(releases, init: true, f: (acc, r) => acc && local_store_hold_release_landed(outcome: r))
+}
+
+fn ext_second_fail_handler(state: ExtFixture, call: OperationCall) -> OperationStep<ExtFixture> {
+  match operation_input_text(invocation: call.invocation, name: "path") {
+    Absent => OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as NonEmptyStr }
+    Present { value: path } =>
+      if path == state.marker_path && state.marker_reads == 1 {
+        file_step(
+          state: ExtFixture { fs: state.fs, marker_path: state.marker_path, marker_reads: state.marker_reads + 1, inject_upto: state.inject_upto, inject_text: state.inject_text },
+          observation: FileOperationFailed { kind: FilesystemOtherFailure, error: "the witness second read failed" },
+        )
+      } else {
+        ext_handler(state: state, call: call)
+      }
+  }
+}
+
+fn ext_frame_second_fail(initial: ExtFixture) -> WitnessEvaluationFrame<ExtFixture> {
+  let standard = filesystem_bindings(
+    get: fn(s) { s.fs },
+    put: fn(s, next) { ExtFixture { fs: next, marker_path: s.marker_path, marker_reads: s.marker_reads, inject_upto: s.inject_upto, inject_text: s.inject_text } },
+    cwd: fn(_s) { "/" }
+  )
+  let readings = standard |> filter(b => b.at.operation != "Read")
+  let custom = OperationBinding { at: filesystem_operation(operation: "Read"), handler: fn(s, c) { ext_second_fail_handler(state: s, call: c) } }
+  let ownership = filesystem_ownership_bindings(get: fn(s) { s.fs }, put: fn(s, next) { ExtFixture { fs: next, marker_path: s.marker_path, marker_reads: s.marker_reads, inject_upto: s.inject_upto, inject_text: s.inject_text } }, cwd: fn(_s) { "/" }, principal: fn(_s) { "probe" })
+  WitnessEvaluationFrame {
+    envelope: Envelope {
+      frame: Frame { name: "materialization-store-extension-witness-second-fault", kind: SharedStateFrame }
+      grants: probe_grants()
+    }
+    rest_fixtures: []
+    realization: Present { value: OperationRealization {
+      identity: probe_fs_identity,
+      initial: initial,
+      epoch: virtual_clock_origin(),
+      bindings: probe_concat(probe_concat(probe_concat(list_push(readings, custom), ownership), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]), [virtual_delay_binding(at: probe_sleep_ref, seconds_input: "seconds")]),
+      advance: fn(s, _now) { s },
+    } }
+  }
+}
+
+test fn a_widening_with_a_faulted_second_read_is_refused_naming_the_fault_and_leaves_the_marker_whole_by_hermetic_execution() -> Bool {
+  match probe_seed() {
+    Present { value: seed_fs } => {
+      let offered = ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ])
+      let run = evaluate_in_witness_frame(
+        frame: ext_frame_second_fail(initial: ExtFixture { fs: seed_fs, marker_path: probe_marker_path(), marker_reads: 0, inject_upto: 0, inject_text: "" }),
+        subject: fn(_scope) { local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: offered) },
+      )
+      match run {
+        WitnessReturned { value: value, route: _, state: Present { value: final_fs } } =>
+          match value {
+            MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: f } } =>
+              string_contains(s: f.detail, pattern: "the witness second read failed")
+                && ext_marker_text_in(fs: final_fs.fs) == ext_a_text()
+            _ => false
+          }
+        _ => false
+      }
+    }
+    Absent => false
+  }
+}
+
+fn probe_foreign_stat_content() -> String {
+  "99999 (gunbc) R 1 99999 99999 0 -1 4194304 100 0 0 0 10 5 0 0 20 0 1 0 987654 0 0 0 0"
+}
+
+fn probe_foreign_proc_files() -> List<ModeledFile> {
+  [
+    ModeledFile { path: "/proc/sys/kernel/random/boot_id", content: "11111111-2222-3333-4444-555555555555" },
+    ModeledFile { path: "/proc/self/stat", content: probe_foreign_stat_content() },
+    ModeledFile { path: "/proc/99999/stat", content: probe_foreign_stat_content() },
+  ]
+}
+
+
+
+
+
+
