@@ -1551,21 +1551,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         crate::v1_interpreter::evaluate_entry(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
-    // A READER FUNCTION THAT TAKES ONE ARGUMENT, then three: the template a subject is bound for, and the
-    // door and store an arm's receipt came from. The argument NAMES are the reader's own -- the host passes
-    // bytes by the name the reader declares them under, as it does for every other reader call.
-    let ask_one_arg =
-        |function: &str, argument: &str| -> Result<crate::v1_interpreter::Value, String> {
-            crate::v1_interpreter::evaluate_entry(
-                &ctx,
-                function,
-                &[(
-                    Some("template".to_string()),
-                    crate::v1_interpreter::str_value(argument),
-                )],
-            )
-            .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
-        };
     let ask_case_row = |request: &str, status1: i64, status2: i64| -> String {
         match crate::v1_interpreter::evaluate_entry(
             &ctx,
