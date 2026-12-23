@@ -11104,78 +11104,6 @@ pub fn build_call_application_plan(
     }
 }
 
-pub fn direct_call_optional_payload_diags(
-    formal: Rc<Node>,
-    actual_expr: Rc<Node>,
-    scope: Rc<InferScope>,
-) -> Rc<Vec<Rc<ErrorNode>>> {
-    {
-        if ((formal.return_cardinality.clone() != crate::v1_std_core::Cardinality::CardOptional)
-            || direct_call_formal_has_unbound_type_variable(formal.clone()))
-        {
-            return Rc::new(vec![]);
-        }
-        let si = scope.type_env.source_indices.clone();
-        match (*actual_expr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                match crate::v1_std_core::record_lit_type_name_at(actual_expr.clone(), si.clone()) {
-                    std::option::Option::None => Rc::new(vec![]),
-                    Some(name) => Rc::new({
-                        let mut __result = Vec::new();
-                        for fi in actual_expr.children.clone().iter().cloned() {
-                            __result.extend(
-                                (*match present_payload_declared_from_optional(
-                                    name.clone(),
-                                    crate::v1_std_core::field_init_node_name_at(
-                                        fi.clone(),
-                                        si.clone(),
-                                    ),
-                                    Some(formal.clone()),
-                                    scope.clone(),
-                                ) {
-                                    std::option::Option::None => Rc::new(vec![]),
-                                    Some(declared) => {
-                                        let payload =
-                                            crate::v1_std_core::field_init_node_value(fi.clone());
-                                        let produced =
-                                            crate::v1_compiler_infer_types::resolved_type(
-                                                payload.clone(),
-                                            );
-                                        if declared_type_kernel_inhabitance_mismatch(
-                                            declared.clone(),
-                                            produced.clone(),
-                                            scope.clone(),
-                                        ) {
-                                            Rc::new(vec![type_mismatch_error(
-                                                crate::v1_compiler_infer_types::node_type_shape(
-                                                    declared.clone(),
-                                                    si.clone(),
-                                                ),
-                                                crate::v1_compiler_infer_types::node_type_shape(
-                                                    produced.clone(),
-                                                    si.clone(),
-                                                ),
-                                                payload.span.clone(),
-                                                scope.module_name.clone(),
-                                            )])
-                                        } else {
-                                            Rc::new(vec![])
-                                        }
-                                    }
-                                })
-                                .iter()
-                                .cloned(),
-                            );
-                        }
-                        __result
-                    }),
-                }
-            }
-            _ => Rc::new(vec![]),
-        }
-    }
-}
-
 pub fn direct_call_structured_application_mismatch_diags(
     plan: Rc<Vec<Rc<ResolvedCallFormal>>>,
     typed_args: Rc<Vec<Rc<Node>>>,
@@ -11206,7 +11134,7 @@ let actual = crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(actual_r
 Rc::new(vec![text_crossing_or_type_mismatch_error(formal.clone(), actual.clone(), type_env.clone(), actual_expr.span.clone(), module_name.clone())])
 }
                     } else {
-                        direct_call_optional_payload_diags(formal_subst.clone(), actual_expr.clone(), scope.clone())
+                        Rc::new(vec![])
                     }
                 }
 },
@@ -15609,6 +15537,11 @@ pub fn fold_accumulator_is_unapplied_generic(n: Rc<Node>) -> bool {
     (((n.params.clone().len() as i64) > 0)
         && ((n.connective.clone() == Connective::Disj)
             || (n.connective.clone() == Connective::Conj)))
+}
+
+pub fn none_placeholder_unit_type(n: Rc<Node>) -> bool {
+    ((n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
+        && cast_source_is_solver_unit_placeholder(n.clone()))
 }
 
 pub fn refine_fold_acc_from_step_return(
@@ -23099,7 +23032,11 @@ pub fn present_payload_declared_from_optional(
             if ((exp.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
                 && names_present_payload.clone())
             {
-                Some(crate::v1_std_core::with_required_cardinality(exp.clone()))
+                if none_placeholder_unit_type(exp.clone()) {
+                    std::option::Option::None
+                } else {
+                    Some(crate::v1_std_core::with_required_cardinality(exp.clone()))
+                }
             } else {
                 std::option::Option::None
             }
@@ -23124,15 +23061,28 @@ pub fn present_value_expected_from_optional(
                 == crate::v1_std_core::Cardinality::CardOptional)
                 && names_present_payload.clone())
             {
-                Some(crate::v1_std_core::with_required_cardinality(exp.clone()))
+                if none_placeholder_unit_type(exp.clone()) {
+                    std::option::Option::None
+                } else {
+                    Some(crate::v1_std_core::with_required_cardinality(exp.clone()))
+                }
             } else {
                 if node_is_std_optional(exp.clone(), scope.clone()) {
-                    std_optional_payload_node(
+                    match std_optional_payload_node(
                         exp.clone(),
                         type_name.clone(),
                         field_name.clone(),
                         scope.clone(),
-                    )
+                    ) {
+                        Some(nominal_inner) => {
+                            if none_placeholder_unit_type(nominal_inner.clone()) {
+                                std::option::Option::None
+                            } else {
+                                Some(nominal_inner.clone())
+                            }
+                        }
+                        std::option::Option::None => std::option::Option::None,
+                    }
                 } else {
                     std::option::Option::None
                 }
@@ -23685,48 +23635,32 @@ pub fn infer_record_field_init(
         let ar = infer_expr(value.clone(), scope.clone(), field_expected);
         let ar_typed = ar.typed.clone();
         let ar_emissions = ar.emissions.clone();
-        let field_type_diags = match field_declared_type.clone() {
-            Some(declared) => record_field_type_diags(
-                declared.clone(),
+        let present_payload_expected = present_payload_declared_from_optional(
+            tn_str.clone(),
+            fi_name.clone(),
+            expected,
+            scope.clone(),
+        );
+        let field_type_diags = match present_payload_expected.clone() {
+            Some(payload_declared) => record_field_type_diags(
+                payload_declared.clone(),
                 ctx.owner_for_params.clone(),
                 fi_name.clone(),
                 value.clone(),
                 ar_typed.clone(),
                 scope.clone(),
             ),
-            std::option::Option::None => Rc::new(vec![]),
-        };
-        let present_payload_diags = match present_payload_declared_from_optional(
-            tn_str.clone(),
-            fi_name.clone(),
-            expected,
-            scope.clone(),
-        ) {
-            Some(payload_declared) => {
-                let payload_produced =
-                    crate::v1_compiler_infer_types::resolved_type(ar_typed.clone());
-                if product_versus_coproduct_head_mismatch(
-                    payload_declared.clone(),
-                    payload_produced.clone(),
+            std::option::Option::None => match field_declared_type.clone() {
+                Some(declared) => record_field_type_diags(
+                    declared.clone(),
+                    ctx.owner_for_params.clone(),
+                    fi_name.clone(),
+                    value.clone(),
+                    ar_typed.clone(),
                     scope.clone(),
-                ) {
-                    Rc::new(vec![type_mismatch_error(
-                        crate::v1_compiler_infer_types::node_type_shape(
-                            payload_declared.clone(),
-                            scope.type_env.source_indices.clone(),
-                        ),
-                        crate::v1_compiler_infer_types::node_type_shape(
-                            payload_produced.clone(),
-                            scope.type_env.source_indices.clone(),
-                        ),
-                        ar_typed.span.clone(),
-                        scope.module_name.clone(),
-                    )])
-                } else {
-                    Rc::new(vec![])
-                }
-            }
-            std::option::Option::None => Rc::new(vec![]),
+                ),
+                std::option::Option::None => Rc::new(vec![]),
+            },
         };
         Rc::new(FieldInferResult {
             typed_field: crate::v1_std_core::make_field_init_node(
@@ -23741,10 +23675,7 @@ pub fn infer_record_field_init(
                 ar_emissions,
                 infer_emissions_of_diagnostics(v1_rt::concat(
                     v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(field_type_diags.clone(), present_payload_diags.clone()),
-                            unknown_field_diags.clone(),
-                        ),
+                        v1_rt::concat(field_type_diags.clone(), unknown_field_diags.clone()),
                         unresolved_field_decl_diags.clone(),
                     ),
                     bare_none_field_construction_diags(

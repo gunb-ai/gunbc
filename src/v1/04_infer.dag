@@ -5260,34 +5260,6 @@ fn build_call_application_plan(
   )
 }
 
-fn direct_call_optional_payload_diags(formal: v1.std.core.Node, actual_expr: v1.std.core.Node, scope: InferScope) -> List<v1.std.core.ErrorNode> {
-  if formal.return_cardinality != v1.std.core.CardOptional || direct_call_formal_has_unbound_type_variable(n: formal) { return [] }
-  let si = scope.type_env.source_indices
-  match actual_expr.expr_data {
-    v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      match v1.std.core.record_lit_type_name_at(texpr: actual_expr, source_indices: si) {
-        Absent => []
-        Present { value: name } =>
-          flat_map(actual_expr.children, fi =>
-            match present_payload_declared_from_optional(
-              type_name: name, field_name: v1.std.core.field_init_node_name_at(n: fi, source_indices: si),
-              expected: Present { value: formal }, scope: scope) {
-              Absent => []
-              Present { value: declared } =>
-                let payload = v1.std.core.field_init_node_value(n: fi)
-                let produced = v1.compiler.infer_types.resolved_type(n: payload)
-                if declared_type_kernel_inhabitance_mismatch(declared: declared, produced: produced, scope: scope) {
-                  [type_mismatch_error(
-                    expected: v1.compiler.infer_types.node_type_shape(n: declared, source_indices: si),
-                    got: v1.compiler.infer_types.node_type_shape(n: produced, source_indices: si),
-                    span: payload.span, module_name: scope.module_name)]
-                } else { [] }
-            })
-      }
-    _ => []
-  }
-}
-
 fn direct_call_structured_application_mismatch_diags(
   plan: List<v1.std.core.ResolvedCallFormal>,
   typed_args: List<v1.std.core.Node>,
@@ -5327,7 +5299,7 @@ fn direct_call_structured_application_mismatch_diags(
             let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
             [text_crossing_or_type_mismatch_error(expected: formal, got: actual, env: type_env, span: actual_expr.span, module_name: module_name)]
           } else {
-            direct_call_optional_payload_diags(formal: formal_subst, actual_expr: actual_expr, scope: scope)
+            []
           }
         Absent => []
         }
@@ -7226,6 +7198,11 @@ fn extend_scope_with_pattern_node(scope: InferScope, pattern: v1.std.core.MatchP
 
 fn fold_accumulator_is_unapplied_generic(n: v1.std.core.Node) -> Bool {
   (n.params |> count) > 0 && (n.connective == v1.std.core.Disj || n.connective == v1.std.core.Conj)
+}
+
+fn none_placeholder_unit_type(n: v1.std.core.Node) -> Bool {
+  n.return_cardinality == v1.std.core.CardOptional
+    && cast_source_is_solver_unit_placeholder(source_node: n)
 }
 
 fn refine_fold_acc_from_step_return(fold_acc_type: v1.std.core.Node?, args: List<v1.std.core.Node>, scope: InferScope) -> v1.std.core.Node? {
@@ -9663,7 +9640,8 @@ let bo_texpr = match eq_admission.derived {
           match exp.inferred {
             Present { value: v1.std.core.Resolved { node: declared_ret } } =>
               if type_node_is_established(n: declared_ret, source_indices: scope.type_env.source_indices)
-                && v1.compiler.infer_types.is_fully_resolved(n: declared_ret, source_indices: scope.type_env.source_indices) {
+                && v1.compiler.infer_types.is_fully_resolved(n: declared_ret, source_indices: scope.type_env.source_indices)
+ {
                 Present { value: declared_ret }
               } else { none }
             _ => none
@@ -10732,7 +10710,7 @@ fn present_payload_declared_from_optional(type_name: String, field_name: String,
     Present { value: exp } =>
       let names_present_payload = name_is_std_optional_present_arm(scope: scope, name: type_name) && name_is_std_optional_payload_member(scope: scope, name: field_name)
       if exp.return_cardinality == v1.std.core.CardOptional && names_present_payload {
-        Present { value: v1.std.core.with_required_cardinality(n: exp) }
+        if none_placeholder_unit_type(n: exp) { none } else { Present { value: v1.std.core.with_required_cardinality(n: exp) } }
       } else { none }
   }
 }
@@ -10743,9 +10721,13 @@ fn present_value_expected_from_optional(type_name: String, field_name: String, v
     Present { value: exp } =>
       let names_present_payload = name_is_std_optional_present_arm(scope: scope, name: type_name) && name_is_std_optional_payload_member(scope: scope, name: field_name)
       let payload = if exp.return_cardinality == v1.std.core.CardOptional && names_present_payload {
-        Present { value: v1.std.core.with_required_cardinality(n: exp) }
+        if none_placeholder_unit_type(n: exp) { none } else { Present { value: v1.std.core.with_required_cardinality(n: exp) } }
       } else if node_is_std_optional(n: exp, scope: scope) {
-        std_optional_payload_node(exp: exp, type_name: type_name, field_name: field_name, scope: scope)
+        match std_optional_payload_node(exp: exp, type_name: type_name, field_name: field_name, scope: scope) {
+          Present { value: nominal_inner } =>
+            if none_placeholder_unit_type(n: nominal_inner) { none } else { Present { value: nominal_inner } }
+          Absent => none
+        }
       } else { none }
       match payload {
         Absent => none
@@ -11038,29 +11020,22 @@ fn infer_record_field_init(fi: v1.std.core.Node, sibling_bound_expected: v1.std.
   let ar = infer_expr(texpr: value, scope: scope, expected: field_expected)
   let ar_typed = ar.typed
   let ar_emissions = ar.emissions
-  let field_type_diags = match field_declared_type {
-    Present { value: declared } => record_field_type_diags(
-      expected_node: declared, owner_for_params: ctx.owner_for_params, fi_name: fi_name,
+  let present_payload_expected = present_payload_declared_from_optional(type_name: tn_str, field_name: fi_name, expected: expected, scope: scope)
+  let field_type_diags = match present_payload_expected {
+    Present { value: payload_declared } => record_field_type_diags(
+      expected_node: payload_declared, owner_for_params: ctx.owner_for_params, fi_name: fi_name,
       value: value, ar_typed: ar_typed, scope: scope)
-    Absent => []
-  }
-  let present_payload_diags = match present_payload_declared_from_optional(type_name: tn_str, field_name: fi_name, expected: expected, scope: scope) {
-    Present { value: payload_declared } =>
-      let payload_produced = v1.compiler.infer_types.resolved_type(n: ar_typed)
-      if product_versus_coproduct_head_mismatch(declared: payload_declared, produced: payload_produced, scope: scope) {
-        [type_mismatch_error(
-          expected: v1.compiler.infer_types.node_type_shape(n: payload_declared, source_indices: scope.type_env.source_indices),
-          got: v1.compiler.infer_types.node_type_shape(n: payload_produced, source_indices: scope.type_env.source_indices),
-          span: ar_typed.span,
-          module_name: scope.module_name
-        )]
-      } else { [] }
-    Absent => []
+    Absent => match field_declared_type {
+      Present { value: declared } => record_field_type_diags(
+        expected_node: declared, owner_for_params: ctx.owner_for_params, fi_name: fi_name,
+        value: value, ar_typed: ar_typed, scope: scope)
+      Absent => []
+    }
   }
   FieldInferResult {
     typed_field: v1.std.core.make_field_init_node(occurrence_identity: fi.occurrence_identity, name: fi_name, value: ar_typed, span: fi.span, name_span: v1.std.core.node_name_span(n: fi)),
     infer_result: ar,
-    emissions: infer_emissions_concat(left: ar_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(field_type_diags, present_payload_diags, unknown_field_diags, unresolved_field_decl_diags, bare_none_field_construction_diags(
+    emissions: infer_emissions_concat(left: ar_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(field_type_diags, unknown_field_diags, unresolved_field_decl_diags, bare_none_field_construction_diags(
       fi: fi,
       fi_name: fi_name,
       field_declared_type: field_declared_type,
