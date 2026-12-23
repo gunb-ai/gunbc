@@ -17847,30 +17847,101 @@ fn emit_identity_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
 
 fn test_producer_kernel_path(method: String) -> String? {
   if method == "invoke_bound_target_producer" {
-    Present { value: "v1_compiler::cli_run::target_invocation_host::invoke_bound_target_producer_kernel" }
+    Present { value: "v1_compiler::cli_run::target_invocation_host::test_verb_checked" }
   } else {
     none
   }
 }
 
-fn test_producer_host_body_argument_slots(method: String) -> List<String> {
+fn test_producer_kernel_options_path(method: String) -> String {
   if method == "invoke_bound_target_producer" {
-    ["@host.dry_run", "operands", "hermetic", "wet", "record", "fixture_store", "source_roots", "eval_step_standing", "local", "host"]
+    "v1_compiler::cli_run::target_invocation_host::TestInvocationOptions"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_route_call(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "super::test_route"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_remote_dispatch_call(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "super::run_remotely"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_remote_verb(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "super::RemoteVerb::TEST"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_refusal_prefix(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "gunbc test: REFUSED: "
+  } else {
+    ""
+  }
+}
+
+fn test_producer_route_argument_slots(method: String) -> List<String> {
+  if method == "invoke_bound_target_producer" {
+    ["operands", "local", "wet", "record", "@host.dry_run", "fixture_store", "source_roots", "host", "@env_reader"]
   } else {
     []
   }
 }
 
-fn test_producer_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
+fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
   if slot == "@host.dry_run" {
     "        cli_host.dry_run,\n"
+  } else if slot == "@env_reader" {
+    "        &|name| std::env::var(name).ok(),\n"
   } else {
     let ty = cli_dispatch_field_type(sub: sub, field: slot)
     let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
     if bound {
-      host_body_argument_text(ty: ty, field: slot, passing: "by_value")
+      route_slot_argument_text(ty: ty, field: slot)
     } else {
-      concat("        compile_error!(\"REFUSED: test producer host body slot names a field the test row does not bind: ", concat(slot, "\"),\n"))
+      concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ", concat(slot, "\"),\n"))
+    }
+  }
+}
+
+fn route_slot_argument_text(ty: String, field: String) -> String {
+  if ty == "Vec<String>" || ty == "Option<String>" {
+    concat("        &", concat(field, ",\n"))
+  } else {
+    concat("        ", concat(field, ",\n"))
+  }
+}
+
+fn test_producer_kernel_option_slots(method: String) -> List<String> {
+  if method == "invoke_bound_target_producer" {
+    ["operands", "hermetic", "wet", "record", "fixture_store", "source_roots", "eval_step_standing", "@host.dry_run"]
+  } else {
+    []
+  }
+}
+
+fn test_producer_kernel_option_text(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
+  if slot == "@host.dry_run" {
+    "            dry_run: cli_host.dry_run,\n"
+  } else {
+    let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
+    if bound {
+      concat("            ", concat(slot, ",\n"))
+    } else {
+      concat("            compile_error!(\"REFUSED: test producer kernel option names a field the test row does not bind: ", concat(slot, "\"),\n"))
     }
   }
 }
@@ -17878,7 +17949,8 @@ fn test_producer_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubc
 fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
   let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
-  let call_args = test_producer_host_body_argument_slots(method: method) |> map(slot => test_producer_host_body_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
+  let route_args = test_producer_route_argument_slots(method: method) |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
+  let kernel_options = test_producer_kernel_option_slots(method: method) |> map(slot => test_producer_kernel_option_text(sub: sub, slot: slot)) |> join(separator: "")
   match test_producer_kernel_path(method: method) {
     Present { value: kernel } => concat(
       "pub fn ", method, "_host_body(\n",
@@ -17887,15 +17959,39 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
       ") -> ! {\n",
       "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",
       "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n",
-      "    // host-side is what the body REACHES: the routing it decides, the producer kernel it\n",
-      "    // hands the request to, and the test verdict that decides the exit through the host's\n",
-      "    // own apply, which is the one place the exit code becomes a process exit.\n",
-      "    let disposition = ", kernel, "(\n",
-      call_args,
+      "    // host-side is what the body REACHES: the routing it decides (`test_route`, and the\n",
+      "    // remote dispatch that route chooses), the producer kernel it hands the request to,\n",
+      "    // and the test verdict that decides the exit through the host's own apply, which is\n",
+      "    // the one place the exit code becomes a process exit.\n",
+      "    match ", test_producer_route_call(method: method), "(\n",
+      route_args,
+      "    ) {\n",
+      "        super::TestRoute::Local => {}\n",
+      "        super::TestRoute::Remote => ", test_producer_remote_dispatch_call(method: method), "(\n",
+      "            ", test_producer_remote_verb(method: method), ",\n",
+      "            &operands,\n",
+      "            host.as_deref().unwrap_or(\"\"),\n",
+      "        )\n",
+      "        .apply(),\n",
+      "        super::TestRoute::Refused(why) => super::Verdict {\n",
+      "            status: 2,\n",
+      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{why\}\")),\n",
+      "        }\n",
+      "        .apply(),\n",
+      "    }\n",
+      "    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n",
+      "    // added to a request that named none (the route applies the default pair), and no mode\n",
+      "    // word is spelled for a request that named none (the route's default is hermetic).\n",
+      "    let outcome = ", kernel, "(\n",
+      "        &", test_producer_kernel_options_path(method: method), " {\n",
+      kernel_options,
+      "        },\n",
       "    );\n",
       "    super::Verdict {\n",
-      "        status: disposition.status,\n",
-      "        message: disposition.message,\n",
+      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
+      "            outcome.termination,\n",
+      "        ) as i32,\n",
+      "        message: Some(outcome.message),\n",
       "    }\n",
       "    .apply()\n",
       "}\n")

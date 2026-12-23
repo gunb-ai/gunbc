@@ -77,27 +77,38 @@ test data w_candidate_renders_the_invoke_bound_host_boundary_function_test: Comp
       "    local: bool,",
       "    host: Option<String>,",
       ") -> ! {",
-      "let disposition =",
-      "v1_compiler::cli_run::target_invocation_host::invoke_bound_target_producer_kernel(",
+      "    match super::test_route(",
+      "        &operands,",
+      "        local,",
+      "        wet,",
+      "        record,",
       "        cli_host.dry_run,",
-      "        operands,",
-      "        fixture_store,",
-      "        source_roots,",
-      "        host,",
-      "    );",
-      "    super::Verdict {",
-      "        status: disposition.status,",
-      "        message: disposition.message,",
+      "        &fixture_store,",
+      "        &source_roots,",
+      "        &host,",
+      "        &|name| std::env::var(name).ok(),",
+      "    ) {",
+      "        super::TestRoute::Local => {}",
+      "        super::TestRoute::Remote => super::run_remotely(",
+      "            super::RemoteVerb::TEST,",
+      "        super::TestRoute::Refused(why) => super::Verdict {",
+      "            message: Some(format!(\"gunbc test: REFUSED: {why}\")),",
+      "    let outcome = v1_compiler::cli_run::target_invocation_host::test_verb_checked(",
+      "        &v1_compiler::cli_run::target_invocation_host::TestInvocationOptions {",
+      "            dry_run: cli_host.dry_run,",
+      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(",
+      "        message: Some(outcome.message),",
       "    }",
       "    .apply()"
     ],
     excludes: [
-      "REFUSED: test producer host body slot names a field the test row does not bind",
-      "        &operands,",
+      "REFUSED: test producer route slot names a field the test row does not bind",
+      "REFUSED: test producer kernel option names a field the test row does not bind",
       "REFUSED: test producer host body has no kernel for method",
       "REFUSED: host boundary template has no renderer",
-      "self.dry_run,"
-      "        &host,"
+      "self.dry_run,",
+      "let disposition =",
+      "invoke_bound_target_producer_kernel"
     ]
   )
 
@@ -107,16 +118,21 @@ test data w_candidate_renders_the_invoke_bound_bool_argument_test: CompileFixtur
     emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
     includes: [
       "    hermetic: bool,",
-      "        hermetic,",
+      "        local,",
       "        wet,",
       "        record,",
-      "        eval_step_standing,",
-      "        local,"
+      "            hermetic,",
+      "            eval_step_standing,",
+      "            dry_run: cli_host.dry_run,"
     ],
     excludes: [
       "REFUSED: host body has no argument form for a field of type bool passed by_value",
       "\"hermetic\",",
-      "        &hermetic,"
+      "        &hermetic,",
+      "            &hermetic,",
+      "        &local,",
+      "        &wet,",
+      "        &record,"
     ]
   )
 

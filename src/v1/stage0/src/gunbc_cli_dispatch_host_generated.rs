@@ -97,12 +97,39 @@ pub fn invoke_bound_target_producer_host_body(
 ) -> ! {
     // The body the seed kept by hand, now emitted. The command grammar, this parameter
     // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is
-    // host-side is what the body REACHES: the routing it decides, the producer kernel it
-    // hands the request to, and the test verdict that decides the exit through the host's
-    // own apply, which is the one place the exit code becomes a process exit.
-    let disposition =
-        v1_compiler::cli_run::target_invocation_host::invoke_bound_target_producer_kernel(
-            cli_host.dry_run,
+    // host-side is what the body REACHES: the routing it decides (`test_route`, and the
+    // remote dispatch that route chooses), the producer kernel it hands the request to,
+    // and the test verdict that decides the exit through the host's own apply, which is
+    // the one place the exit code becomes a process exit.
+    match super::test_route(
+        &operands,
+        local,
+        wet,
+        record,
+        cli_host.dry_run,
+        &fixture_store,
+        &source_roots,
+        &host,
+        &|name| std::env::var(name).ok(),
+    ) {
+        super::TestRoute::Local => {}
+        super::TestRoute::Remote => super::run_remotely(
+            super::RemoteVerb::TEST,
+            &operands,
+            host.as_deref().unwrap_or(""),
+        )
+        .apply(),
+        super::TestRoute::Refused(why) => super::Verdict {
+            status: 2,
+            message: Some(format!("gunbc test: REFUSED: {why}")),
+        }
+        .apply(),
+    }
+    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
+    // added to a request that named none (the route applies the default pair), and no mode
+    // word is spelled for a request that named none (the route's default is hermetic).
+    let outcome = v1_compiler::cli_run::target_invocation_host::test_verb_checked(
+        &v1_compiler::cli_run::target_invocation_host::TestInvocationOptions {
             operands,
             hermetic,
             wet,
@@ -110,12 +137,14 @@ pub fn invoke_bound_target_producer_host_body(
             fixture_store,
             source_roots,
             eval_step_standing,
-            local,
-            host,
-        );
+            dry_run: cli_host.dry_run,
+        },
+    );
     super::Verdict {
-        status: disposition.status,
-        message: disposition.message,
+        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
+            outcome.termination,
+        ) as i32,
+        message: Some(outcome.message),
     }
     .apply()
 }
