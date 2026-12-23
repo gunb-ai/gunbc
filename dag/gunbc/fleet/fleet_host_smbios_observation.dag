@@ -256,7 +256,7 @@ fn out_of_band_observations(arm: OutOfBandArm) -> std.types.List<gunbc.machine_i
   }
 }
 
-data srv4_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
+data srv4_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest {
   hex: "060f5af16d891ec7f9bf3e95bb792462967042c21f8a02c441500650af054ac8",
 })
 
@@ -372,8 +372,8 @@ fn table_path_disagrees(reading: HostSmbiosReading, lines: std.types.List<String
   }
 }
 
-data srv1_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(
-  std.content_hash.Sha256Digest { hex: "fcb92cf4e5d480a84111113a9d9b0dc6973633749b0ad17934fdb2097ac51d09" as Sha256DigestHex },
+data srv1_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(
+  digest: std.content_hash.Sha256Digest { hex: "fcb92cf4e5d480a84111113a9d9b0dc6973633749b0ad17934fdb2097ac51d09" as std.content_hash.Sha256DigestHex },
 )
 
 data srv1_host_smbios_reading: HostSmbiosReading = HostSmbiosReading {
@@ -413,12 +413,12 @@ data srv1_host_smbios_unit_identity_inputs: gunbc.machine_intake.subject.UnitIde
   bmc_endpoint: gunbc.fleet.fleet_intent.srv1_baseboard.bmc,
 )
 
-data srv2_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(
-  std.content_hash.Sha256Digest { hex: "48d1816430d19b7e904a74b83c8317ba586e562b367078da15f3a2cd28bffe9e" as Sha256DigestHex },
+data srv2_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(
+  digest: std.content_hash.Sha256Digest { hex: "48d1816430d19b7e904a74b83c8317ba586e562b367078da15f3a2cd28bffe9e" as std.content_hash.Sha256DigestHex },
 )
 
-data srv2_bmc_fru_capture_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(
-  std.content_hash.Sha256Digest { hex: "befa386348857b2416680142de9bdf1622cd996f7918027c709827fe188f3fe5" as Sha256DigestHex },
+data srv2_bmc_fru_capture_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(
+  digest: std.content_hash.Sha256Digest { hex: "befa386348857b2416680142de9bdf1622cd996f7918027c709827fe188f3fe5" as std.content_hash.Sha256DigestHex },
 )
 
 data srv2_host_smbios_reading: HostSmbiosReading = HostSmbiosReading {
@@ -603,7 +603,7 @@ fn verify_bmc_fru_capture_text(
   match std.content_hash.sha256_hex_digest(hex: printed_hex) {
     std.optional.Absent => BmcFruCapturePrintedDigestUnverifiable { printed_hex: printed_hex }
     std.optional.Present { value: printed_digest } => {
-      let printed = std.content_hash.Sha256Hash(printed_digest)
+      let printed = std.content_hash.as_content_hash_cryptographic(digest: printed_digest)
       match std.content_hash.compare_content_hash(left: ref.digest, right: printed) {
         std.content_hash.ContentHashDifferent => BmcFruCaptureDigestDiffers { recorded: ref.digest, printed: printed }
         std.content_hash.ContentHashCrossFamilyIncomparable =>

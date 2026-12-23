@@ -40,7 +40,7 @@ type MachineUnitBinding {
 fn claim_holders_in(index: std.types.Map<String, std.types.List<MachineUnitBinding>>, key: gunbc.machine_intake.subject.UnitKey) -> std.types.List<product.host_identity.HostIdentity> {
   let bucket = match map_get(index, key.value) {
     std.optional.Present { value: xs } => xs
-    std.optional.Absent => []
+    std.optional.Absent => [] as std.types.List<MachineUnitBinding>
   }
   flat_map(bucket, c => if gunbc.machine_intake.subject.unit_key_equal(a: c.unit, b: key) { [c.machine] } else { [] })
 }
@@ -183,7 +183,7 @@ fn judge_bound(b: MachineUnitAdmissionBuild, e: MachineUnitEvidence, inputs: gun
             }
           }
         std.optional.Absent =>
-          record_standing(b: b, e: e, inputs: inputs, arm: arm, judged: MachineUnitBound { machine: e.machine, unit: k }, s: noted(repeated: repeated, s: MachineUnitBound { machine: e.machine, unit: k }), u: gunbc.machine_intake.subject.UnitKeyBound { key: k }, claim: std.optional.Present { value: k })
+          record_standing(b: b, e: e, inputs: inputs, arm: arm, judged: MachineUnitBound { machine: e.machine, unit: k }, s: noted(repeated: repeated, s: MachineUnitBound { machine: e.machine, unit: k }), u: gunbc.machine_intake.subject.UnitKeyBound { key: k }, claim: std.optional.optional_present(value: k))
       }
   }
 }

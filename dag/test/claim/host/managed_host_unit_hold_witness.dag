@@ -59,8 +59,8 @@ test fn w_a_host_that_is_not_a_managed_host_is_refused_by_name() -> Bool {
 test fn w_a_managed_host_with_no_unit_hold_is_refused_and_has_no_store() -> Bool {
   gunbc.host.managed_host.managed_hosts() |> all(h => {
     let other = gunbc.host.managed_host.managed_host_fixture(host: "fixture-unheld-host", access: h.access, secure: h.secure, smpro: h.smpro)
-    let unheld = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: h, decision: std.optional.Present { value: gunbc.host.host_maintenance_hold_reason.ResetNoUnitHold })
-    let other_unheld = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: other, decision: std.optional.Present { value: gunbc.host.host_maintenance_hold_reason.ResetNoUnitHold })
+    let unheld = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: h, decision: std.optional.optional_present(value: gunbc.host.host_maintenance_hold_reason.ResetNoUnitHold))
+    let other_unheld = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: other, decision: std.optional.optional_present(value: gunbc.host.host_maintenance_hold_reason.ResetNoUnitHold))
     let direct = match unheld {
       gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: x } => (x as String) == (h.host as String)
       gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: _ } => false
@@ -169,8 +169,8 @@ test fn w_a_process_observed_off_the_store_host_is_refused_and_one_on_it_is_admi
     gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
     gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
     gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: s } => {
-      let elsewhere = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.Present { value: "srv2\n" })
-      let here = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.Present { value: "srv1\n" })
+      let elsewhere = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.optional_present(value: "srv2\n"))
+      let here = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.optional_present(value: "srv1\n"))
       (match elsewhere {
         gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: o, store_host: h, allocated: a } => (o as String) == "srv2" && (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) && (a as String) == "srv1"
         gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => false
@@ -192,7 +192,7 @@ test fn w_a_process_observed_off_the_store_host_is_refused_and_one_on_it_is_admi
           gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
           gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: _ } => false
         })
-        && (match gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: (std.optional.Present { value: " \n" })) {
+        && (match gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: (std.optional.optional_present(value: " \n"))) {
           gunbc.host.managed_host_unit_hold.UnitHoldExecutorUnread { store_host: _ } => true
           gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => false
           gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: _, store_host: _, allocated: _ } => false
@@ -218,13 +218,13 @@ test fn w_the_executor_carrier_is_minted_only_from_this_process_own_hostname() -
 
 test fn w_a_store_host_with_no_allocated_hostname_refuses_the_executor() -> Bool {
   gunbc.host.managed_host.managed_hosts() |> all(h => {
-    let adrift = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: h, decision: std.optional.Present { value: gunbc.host.host_maintenance_hold_reason.ResetUnitHoldRequired { key: h.host as std.types.NonEmptyStr, store_host: "fixture-unallocated-store" as std.types.NonEmptyStr } })
+    let adrift = gunbc.host.managed_host_unit_hold.unit_hold_subject_under(host: h, decision: std.optional.optional_present(value: gunbc.host.host_maintenance_hold_reason.ResetUnitHoldRequired { key: h.host as std.types.NonEmptyStr, store_host: "fixture-unallocated-store" as std.types.NonEmptyStr }))
     match gunbc.host.managed_host_unit_hold.unit_hold_admission_in(admissions: [adrift], host: h.host as std.types.NonEmptyStr) {
       gunbc.host.managed_host_unit_hold.UnitHoldHostNotManaged { host: _ } => false
       gunbc.host.managed_host_unit_hold.UnitHoldHostNotRequired { host: _ } => false
       gunbc.host.managed_host_unit_hold.UnitHoldHostUndecided { host: _ } => false
       gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: s } => {
-        let d = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.Present { value: "fixture-unallocated-store" })
+        let d = gunbc.host.managed_host_unit_hold.unit_hold_store_executor_decision(subject: s, observed: std.optional.optional_present(value: "fixture-unallocated-store"))
         (match d {
           gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: x } => (x as String) == "fixture-unallocated-store"
           gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => false
