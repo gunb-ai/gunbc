@@ -1,6 +1,6 @@
 module test.claim.v1_one_type_checker_bare_name_two_routes
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn sc267_kind_source(kind_spelling: String) -> String {
   concat(
@@ -47,13 +47,21 @@ fn sc267_emits_row(fixture: gunbc.instruments.multi_module_compile_fixture.Runne
   ])
 }
 
-fn sc267_refused_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, probe_class: std.types.NonEmptyStr) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([probe_class], gunbc.instruments.multi_module_compile_fixture.severity_either()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+fn sc267_refused_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, probe_class: std.types.NonEmptyStr, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: probe_class, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
 }
 
 test fn kind_position_full_path_key_source_has_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -61,7 +69,7 @@ test fn kind_position_full_path_key_source_has_no_diagnostic() -> gunbc.instrume
 }
 
 test fn kind_position_bare_key_source_refuses_kind_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  sc267_refused_row(sc267_kind_fixture("KeySource"), "TypeArgumentKindMismatch")
+  sc267_refused_row(sc267_kind_fixture("KeySource"), "TypeArgumentKindMismatch", "sc267_box")
 }
 
 test fn annotation_position_full_path_key_source_has_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -69,5 +77,5 @@ test fn annotation_position_full_path_key_source_has_no_diagnostic() -> gunbc.in
 }
 
 test fn annotation_position_bare_key_source_refuses_unresolved_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  sc267_refused_row(sc267_annotation_fixture("KeySource"), "UnresolvedType")
+  sc267_refused_row(sc267_annotation_fixture("KeySource"), "UnresolvedType", "KeySource")
 }
