@@ -250,16 +250,9 @@ fn bare_occurrence_import(index: SymbolIndex, name: String, reference: v1.std.co
 
 fn declared_module_owner(index: SymbolIndex, name: String) -> String? {
   let owner = qualified_all_but_last(name: name)
-  if match map_get(index.module_named_imports, owner) {
-    Present { value: _ } => true
-    Absent => false
-  } || match map_get(index.entries, name) {
-    Present { value: _ } => true
-    Absent => false
-  } {
-    Present { value: owner }
-  } else {
-    none
+  match map_get(index.entries, name) {
+    Present { value: _ } => Present { value: owner }
+    Absent => none
   }
 }
 

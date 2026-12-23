@@ -106,7 +106,7 @@ test fn a_full_path_call_to_a_declaration_in_a_no_import_owner_resolves_to_that_
     gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
       [
         gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_seam_owner.dag", "module test.claim.ss261_seam_owner\n\nfn ss261_helper() -> std.integer.Int { 0 }\n\nfn ss261_seam(xs: std.integer.Int) -> std.integer.Int { xs }\n"),
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_full_path_bridged.dag", "module test.claim.ss261_full_path_bridged\nimport test.claim.ss261_seam_owner { ss261_helper }\n\nfn probe() -> std.integer.Int { let _ = ss261_helper(); test.claim.ss261_seam_owner.ss261_seam(xs: 3) }\n"),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_full_path_bridged.dag", "module test.claim.ss261_full_path_bridged\n\nfn probe() -> std.integer.Int { let _ = test.claim.ss261_seam_owner.ss261_helper(); test.claim.ss261_seam_owner.ss261_seam(xs: 3) }\n"),
       ],
       "test/claim/ss261_full_path_bridged.dag"),
     "src/test_claim_ss261_full_path_bridged.rs",
@@ -118,7 +118,7 @@ test fn a_full_path_call_to_a_declaration_in_a_no_import_owner_resolves_to_that_
 test fn the_bare_spelling_of_a_bridged_rostered_seam_emits_the_bridge() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_bare_bridged\nimport std.types { Int, List }\nimport std.algebra { list_push }\nfn probe(xs: List<Int>) -> List<Int> { list_push(xs: xs, item: 1) }\n")),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_bare_bridged\nimport std.algebra { list_push }\nfn probe(xs: List<Int>) -> List<Int> { list_push(xs: xs, item: 1) }\n")),
     "src/test_claim_ss261_bare_bridged.rs",
     ["v1_rt::rc_list_push"],
     ["has no v1_rt realization", "unrealized_host_seam", "compile_error!("]
@@ -128,7 +128,7 @@ test fn the_bare_spelling_of_a_bridged_rostered_seam_emits_the_bridge() -> gunbc
 test fn a_full_path_call_to_a_declared_fn_whose_leaf_collides_with_a_builtin_resolves_to_the_declaration() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_builtin_collision\nimport std.types { Int }\nfn parse_int(s: Int) -> Int { s }\nfn probe() -> Int { test.claim.ss261_builtin_collision.parse_int(s: 5) }\n")),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_builtin_collision\nfn parse_int(s: Int) -> Int { s }\nfn probe() -> Int { test.claim.ss261_builtin_collision.parse_int(s: 5) }\n")),
     "src/test_claim_ss261_builtin_collision.rs",
     ["pub fn parse_int", "pub fn probe", "parse_int("],
     ["v1_rt::parse_int", "compile_error!("]
@@ -136,9 +136,9 @@ test fn a_full_path_call_to_a_declared_fn_whose_leaf_collides_with_a_builtin_res
 }
 
 test fn a_full_path_call_to_an_absent_leaf_under_a_loaded_owner_refuses_located() -> Bool {
-  ss261_blocking_class("module test.claim.ss261_leaf_absent\nimport std.types { Int }\nfn probe() -> Int { std.algebra.ss261_no_such_fn(x: 1) }\n", "UnresolvedQualifiedReference") == 1
+  ss261_blocking_class("module test.claim.ss261_leaf_absent\nfn probe() -> Int { std.algebra.ss261_no_such_fn(x: 1) }\n", "UnresolvedQualifiedReference") == 1
 }
 
 test fn a_full_path_call_to_an_unloaded_owner_module_refuses_located() -> Bool {
-  ss261_blocking_class("module test.claim.ss261_owner_absent\nimport std.types { Int }\nfn probe() -> Int { test.claim.ss261_never_loaded_owner.ss261_fn(x: 1) }\n", "UnresolvedQualifiedReference") == 1
+  ss261_blocking_class("module test.claim.ss261_owner_absent\nfn probe() -> Int { test.claim.ss261_never_loaded_owner.ss261_fn(x: 1) }\n", "UnresolvedQualifiedReference") == 1
 }
