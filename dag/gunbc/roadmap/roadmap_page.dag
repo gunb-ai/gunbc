@@ -1832,7 +1832,7 @@ fn issue_detail_page_launch(view: gunbc.roadmap.roadmap_presentation.WorkRowView
   gunbc.site.document.site_document(title: join(["gunbc — issue ", view.node_id], ""), heading: "issue", styles: gunbc.roadmap.roadmap_style.roadmap_styles(), content: [
 issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context),
 dispatch_client_script()
-])
+], navigation: gunbc.site.document.site_navigation())
 }
 
 fn issue_detail_nodes(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
@@ -1908,7 +1908,7 @@ fn issue_detail_not_found_page(node_id: String, viewer: String) -> std.markup.Fr
 gunbc.site.markup.el_class("main", "issue-detail", [
           gunbc.site.markup.el_class("p", "issue-not-found", [ gunbc.site.markup.txt(join(["no issue named ", node_id, " is declared in the roadmap authority"], "")) ]),
         ])
-])
+], navigation: gunbc.site.document.site_navigation())
 }
 
 fn workspace_markup(ws: gunbc.roadmap.roadmap_presentation.DailyWorkspaceView, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> std.markup.Fragment {
@@ -2152,7 +2152,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted(
   roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
     doc: doc, merged: merged, accepted_ids: accepted_ids, withheld: withheld, receipt_mismatched: receipt_mismatched, main_prefix: main_prefix,
     attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: launch,
-    stale_nodes: stale_nodes, profiles: profiles, stylesheet: gunbc.roadmap.roadmap_style.roadmap_styles())
+    stale_nodes: stale_nodes, profiles: profiles, stylesheet: gunbc.roadmap.roadmap_style.roadmap_styles(), source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded())
 }
 
 fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
@@ -2169,7 +2169,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
   stale_nodes: List<String>,
  profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
   stylesheet: gunbc.site.document.SiteStyles,
-  source: RoadmapRenderSource = gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded()) -> std.markup.Fragment {
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> std.markup.Fragment {
   let ws = daily_workspace_view_of_for_accepted(
     doc: doc,
     merged: merged,
@@ -2198,7 +2198,7 @@ fn daily_workspace_page_from_view(
   gunbc.site.document.site_document(title: "gunbc — daily workspace", heading: "workspace", styles: stylesheet, content: [
     gunbc.site.markup.el_attrs("main", [std.markup.attr(name: "class", value: "daily-workspace"), std.markup.attr(name: "data-observation-banners", value: "off")], concat(main_prefix, [workspace_markup(ws: ws, edges: edges), roadmap_daily_workspace_footer(source: source) ])),
     dispatch_client_script()
-  ])
+  ], navigation: gunbc.site.document.site_navigation())
 }
 
 fn roadmap_fleet_page() -> std.markup.Fragment {
@@ -2207,7 +2207,7 @@ gunbc.site.markup.el_class("main", "daily-workspace", [
           gunbc.fleet.fleet_hardware_standing_panel.fleet_hardware_standing_panel(),
           gunbc.fleet.fleet_capacity_panel.fleet_capacity_panel(),
         ])
-])
+], navigation: gunbc.site.document.site_navigation())
 }
 
 fn roadmap_page_impl_with_stylesheet(
@@ -2234,7 +2234,7 @@ fn roadmap_page_impl_with_stylesheet(
   } else {
     concat(body_base, [ dispatch_client_script() ])
   }
-  gunbc.site.document.site_document(title: "gunbc — roadmap", heading: "roadmap", styles: stylesheet, content: body_children)
+  gunbc.site.document.site_document(title: "gunbc — roadmap", heading: "roadmap", styles: stylesheet, content: body_children, navigation: gunbc.site.document.site_navigation())
 }
 
 fn roadmap_page_impl(
@@ -2391,7 +2391,7 @@ fn roadmap_daily_workspace_page(doc: gunbc.roadmap.roadmap_document.RoadmapDocum
 
 fn roadmap_daily_workspace_page_launch_with_stylesheet(doc: gunbc.roadmap.roadmap_document.RoadmapDocument, merged: List<Int>, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, stylesheet: gunbc.site.document.SiteStyles) -> std.markup.Fragment {
   roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(doc: doc, merged: merged, accepted_ids: [], withheld: [], receipt_mismatched: [], main_prefix: [], attempts: [], attempts_refused: none, standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch, stale_nodes: [], profiles: [],
-      stylesheet: stylesheet)
+      stylesheet: stylesheet, source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded())
 }
 
 fn roadmap_daily_workspace_page_launch(doc: gunbc.roadmap.roadmap_document.RoadmapDocument, merged: List<Int>, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding) -> std.markup.Fragment {
@@ -2406,7 +2406,7 @@ fn roadmap_daily_workspace_page_for_projection_observed(
   standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
   launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding,
  profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
-  source: RoadmapRenderSource = gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded()) -> std.markup.Fragment {
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> std.markup.Fragment {
   roadmap_daily_workspace_page_for_projection_observed_stale(
     proj: proj,
     attempts: attempts,
@@ -2426,7 +2426,7 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale(
   launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding,
   stale_nodes: List<String>,
  profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
-  source: RoadmapRenderSource = gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded()) -> std.markup.Fragment {
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> std.markup.Fragment {
   roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
     proj: proj, attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: launch,
     stale_nodes: stale_nodes, profiles: profiles, stylesheet: gunbc.roadmap.roadmap_style.roadmap_styles(),
@@ -2442,7 +2442,7 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
   stale_nodes: List<String>,
   profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
   stylesheet: gunbc.site.document.SiteStyles,
-  source: RoadmapRenderSource = gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded()) -> std.markup.Fragment {
+  source: RoadmapRenderSource = roadmap_render_source_unrecorded()) -> std.markup.Fragment {
   daily_workspace_page_from_projection(
     projection: daily_workspace_projection(
       proj: proj, attempts: attempts, attempts_refused: attempts_refused, standings: standings,
@@ -2530,7 +2530,7 @@ fn roadmap_daily_workspace_page_for_projection(proj: gunbc.roadmap.roadmap_autho
     attempts_refused: none,
     standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "static render: the event carrier is not consulted" },
     launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(),
-   profiles: [])
+   profiles: [], source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded())
 
 }
 
