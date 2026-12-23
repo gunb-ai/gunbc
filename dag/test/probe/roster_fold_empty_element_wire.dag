@@ -1,0 +1,11 @@
+module roster_fold_empty_element_wire
+import std.types { List, Int }
+import std.optional { Absent, Present }
+type RosterRow { sku: Int, qty: Int }
+fn probe(rows: List<RosterRow>) -> Int {
+  let acc = fold(rows, init: { counted: 0, picked: [] }, f: (a, r) { { counted: a.counted + 1, picked: concat(a.picked, [r]) } })
+  acc.counted + match acc.picked |> first {
+    Present { value: e } => e.qty
+    Absent => 0
+  }
+}
