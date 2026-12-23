@@ -7,8 +7,8 @@ test fn runner_slot_allocation_wall_holds() -> Bool {
   let admitted = gunbc.runner.runner_slot_allocation.gunbc_admitted_runner_slot_allocations()
   let wall = gunbc.runner.runner_slot_allocation.gunbc_runner_slot_allocation_wall_holds_over(admitted: admitted)
   let srv14_in_admitted = any(admitted, a => (a.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String) && a.slots_per_host == 0)
-  let srv2_is_the_ruled_zero = gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
-    && any(admitted, a => (a.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) && a.slots_per_host == 0 && std.measure.byte_size_count(b: a.runner_slice_cap) == 0)
+  let srv2_is_the_ruled_zero = gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && any(admitted, a => (a.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) && a.slots_per_host == 0 && std.measure.byte_size_count(b: a.runner_slice_cap) == 0)
   wall && srv14_in_admitted && srv2_is_the_ruled_zero
 }
 
@@ -48,31 +48,31 @@ fn admitted_has(standings: List<gunbc.runner.runner_slot_allocation.HostRunnerSl
 
 test fn runner_slot_allocation_committed_hosts_cover_the_fleet_exactly_once() -> Bool {
   let standings = gunbc.runner.runner_slot_allocation.gunbc_committed_runner_slot_allocation_standings()
-  standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv1) == 1
-    && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv2) == 1
-    && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv3) == 1
-    && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv4) == 1
+  standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == 1
+    && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) == 1
+    && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == 1
+    && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) == 1
     && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == 1
     && standing_count_for(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == 0
     && standing_count_for(standings: standings, host: "srv-does-not-exist") == 0
-    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
-    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
     && admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
     && !admitted_has(standings: standings, host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
 }
 
 test fn runner_slot_allocation_memory_admissions_differ_by_host_class() -> Bool {
-  derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), k: n => n == 13)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), k: n => n == 15)
+  derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: n => n == 13)
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), k: n => n == 15)
     && (gunbc.design_ruling.remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17.governs.decl_name as String) == "gunbc_runner_committed_width"
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3))
-      == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.ruled_restricted_seats_pool(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, seats: 5))
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_srv4))
-      == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.ruled_restricted_seats_pool(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, seats: 3))
-    && match gunbc.runner.runner_slot_allocation.host_memory_denominator(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
-      gunbc.runner.runner_slot_allocation.MemoryDenominatorEstablished => derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv2), k: n => n == 0)
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
+      == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.ruled_restricted_seats_pool(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, seats: 5))
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
+      == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.ruled_restricted_seats_pool(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, seats: 3))
+    && match gunbc.runner.runner_slot_allocation.host_memory_denominator(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+      gunbc.runner.runner_slot_allocation.MemoryDenominatorEstablished => derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), k: n => n == 0)
       gunbc.runner.runner_slot_allocation.MemoryDenominatorUnestablished { cause: _ } => false
     }
     && match gunbc.runner.runner_slot_allocation.host_memory_denominator(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
@@ -87,15 +87,15 @@ test fn srv1_runner_host_deploy_count_is_the_derived_width() -> Bool {
     gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidthAdmitted { spec: _ } => false
     gunbc.runner.runner_host_deploy.RunnerHostDeployAdmitted { deploy } =>
       deploy.runner_count == 4
-        && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, expected: deploy.runner_count)
+        && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, expected: deploy.runner_count)
   }
 }
 
 data ken_policy_cause_fragment: String = "no sizing row is authored for it"
 
 test fn srv2_width_is_its_ruled_zero_and_an_unestablished_denominator_still_refuses_by_name() -> Bool {
-  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
-    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n == 0 && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n == 0 && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
   })
   && match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
@@ -131,16 +131,16 @@ fn committed_width_is(host: HostIdentity, expected: Int) -> Bool {
 }
 
 test fn runner_slot_allocation_committed_widths_are_the_minimum_over_axes() -> Bool {
-  committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, expected: 13)
-    && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, expected: 15)
+  committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, expected: 13)
+    && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, expected: 15)
     && (gunbc.design_ruling.remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17.governs.decl_name as String) == "gunbc_runner_committed_width"
-    && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, expected: 4)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), k: n => committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, expected: n))
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), k: n => committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, expected: n))
+    && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, expected: 4)
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: n => committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, expected: n))
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), k: n => committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, expected: n))
     && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, expected: 0)
     && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa), k: n => n > 0)
-    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, expected: 128)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), k: n => cpu_width_exceeds(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, bound: n))
+    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, expected: 128)
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: n => cpu_width_exceeds(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, bound: n))
 }
 
 test fn srv14_width_refuses_when_the_serving_charge_is_handed_absent_roster_free() -> Bool {
@@ -189,10 +189,10 @@ fn cpu_admitted_slots(host: gunbc.fleet.fleet_intent.ComputeHost) -> Int {
 }
 
 test fn runner_slot_allocation_cpu_axis_unchanged_for_every_enrolled_host() -> Bool {
-  cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
-    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
-    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
-    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
+  cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
+    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
+    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
+    && cpu_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, expected: extdeps.cpu.ampere.altra_max_m12830_catalog.cores)
 }
 
 test fn runner_slot_allocation_RED_cpu_axis_reads_the_hosts_processors() -> Bool {
@@ -220,7 +220,7 @@ test fn runner_slot_allocation_RED_no_offer_host_has_no_cpu_width() -> Bool {
 }
 
 test fn runner_slot_allocation_srv4_disk_unconstrained_at_allocation() -> Bool {
-  match gunbc.runner.runner_slot_allocation.host_disk_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  match gunbc.runner.runner_slot_allocation.host_disk_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.runner.runner_slot_allocation.DiskWidthUnconstrained { reason: r } => std.algebra.string_contains(s: r, pattern: "runner_width_disk_preflight")
     gunbc.runner.runner_slot_allocation.DiskAdmitsWidth { slots: _, provenance: _ } => false
   }
@@ -375,8 +375,8 @@ test fn a_slot_on_an_unresolved_host_is_neither_member_nor_outside() -> Bool {
   membership_is_width_unresolved(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, slot_index: 1))
     && !membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, slot_index: 1))
     && membership_is_width_unresolved(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, slot_index: 99))
-    && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: 1))
-    && !membership_is_width_unresolved(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: 1))
+    && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: 1))
+    && !membership_is_width_unresolved(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: 1))
 }
 
 fn resolution_is_unresolved(r: gunbc.runner.runner_slot_allocation.RunnerWidthResolution) -> Bool {
@@ -407,69 +407,69 @@ fn both_counts_unresolved_on(host: HostIdentity) -> Bool {
 }
 
 test fn slot_purposes_partition_every_host_committed_width() -> Bool {
-  purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-    && purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
-    && purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && purposes_partition_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && both_counts_unresolved_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
 }
 
 test fn an_identity_outside_the_committed_population_is_refused_not_classified() -> Bool {
-  derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), k: srv1_w =>
-    derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), k: srv3_w =>
-      membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 99))
-        && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: srv1_w + 2))
-        && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 99))
-        && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: srv3_w + 1))
-        && !membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6))
-        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6))
-        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 7))
-        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 6))
-        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 7))
-        && !membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13))
-        && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13))))
+  derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), k: srv1_w =>
+    derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: srv3_w =>
+      membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 99))
+        && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: srv1_w + 2))
+        && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 99))
+        && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: srv3_w + 1))
+        && !membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6))
+        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6))
+        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 7))
+        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 6))
+        && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 7))
+        && !membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 13))
+        && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 13))))
 }
 
 test fn the_fabric_members_are_authored_identities_not_a_top_index_rule() -> Bool {
   gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot().slot_index == 13
-    && (gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot().host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
+    && (gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot().host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
     && gunbc.runner.runner_slot_allocation.srv1_revision_job_slot().slot_index == 14
-    && (gunbc.runner.runner_slot_allocation.srv1_revision_job_slot().host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), k: n => n == 2)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), k: n => n == 0)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), k: n => n == 0)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv2), k: n => n == 0)
+    && (gunbc.runner.runner_slot_allocation.srv1_revision_job_slot().host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), k: n => n == 2)
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: n => n == 0)
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), k: n => n == 0)
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), k: n => n == 0)
     && resolution_is_unresolved(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7))
 }
 
 test fn the_fabric_members_are_exactly_the_authored_identities() -> Bool {
-  membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13))
-    && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 14))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 12))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 15))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 13))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 13))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 7))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 6))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 7))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: 6))
+  membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 13))
+    && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 14))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 12))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 15))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 13))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 13))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 7))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 6))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 7))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: 6))
 }
 
 test fn introducing_the_fabric_slot_deregisters_no_live_runner() -> Bool {
-  !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 1))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 2))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 3))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 4))
-    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 5))
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), k: committed =>
-       derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), k: gh =>
+  !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 1))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 2))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 3))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 4))
+    && !membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 5))
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: committed =>
+       derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: gh =>
          gh == committed))
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), k: committed =>
-       derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), k: gh =>
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), k: committed =>
+       derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), k: gh =>
          gh == committed))
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), k: committed =>
-       derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), k: gh =>
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), k: committed =>
+       derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_github_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), k: gh =>
          gh == committed - 2))
 }
 
@@ -482,20 +482,20 @@ test fn the_slot_row_declares_one_core_and_no_ceiling() -> Bool {
 
 test fn the_shakedown_host_runner_charge_carries_the_shakedown_slot_at_its_real_size() -> Bool {
   let live = srv1_realized_rows()
-  let pool_live = gunbc.runner.runner_slot_allocation.host_runner_pool_charge_over(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slots: 11, rows: live)
-  let released_gap = std.measure.byte_size_count(b: pool_live) - std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slots: 11))
+  let pool_live = gunbc.runner.runner_slot_allocation.host_runner_pool_charge_over(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slots: 11, rows: live)
+  let released_gap = std.measure.byte_size_count(b: pool_live) - std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slots: 11))
   std.measure.byte_size_count(b: pool_live)
       == 8 * std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
-        + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_slots_charge(slots: gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)))
+        + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_slots_charge(slots: gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)))
         + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_charge())
         + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slot_charge(slot: gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()))
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_slots_charge(slots: gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)))
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_slots_charge(slots: gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)))
       == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
     && std.measure.byte_size_count(b: pool_live)
       > std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slice_cap_for_width(slots: 11))
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slots: 17))
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slots: 17))
       == std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slice_cap_for_width(slots: 17))
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slots: 0)) == 0
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slots: 0)) == 0
     && released_gap == std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_charge()) + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slot_charge(slot: gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()))
 }
 
@@ -507,7 +507,7 @@ fn srv1_membership_is(slot_index: Int, expect_member: Bool, expect_fabric: Bool)
 }
 
 fn srv1_membership_at(slot_index: std.nat.Nat, expect_member: Bool, expect_fabric: Bool) -> Bool {
-  match gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: slot_index) {
+  match gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: slot_index) {
     gunbc.runner.runner_slot_allocation.SlotMembershipWidthUnresolved { identity: _, cause: _ } => false
     gunbc.runner.runner_slot_allocation.SlotOutsideCommittedPopulation { identity: _, committed_width: _ } => !expect_member
     gunbc.runner.runner_slot_allocation.CommittedSlotMember { identity: _, purpose: p } =>
@@ -519,7 +519,7 @@ fn srv1_membership_at(slot_index: std.nat.Nat, expect_member: Bool, expect_fabri
 }
 
 test fn srv1_shakedown_slot_is_committed_by_identity_above_the_fleet_range() -> Bool {
-  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
       w == 4
@@ -534,19 +534,19 @@ test fn srv1_shakedown_slot_is_committed_by_identity_above_the_fleet_range() -> 
 }
 
 test fn srv1_at_the_memory_width_keeps_the_deploy_slot_and_no_ci_slot_and_the_committed_width_adds_the_transitional_srv1_01() -> Bool {
-  let mem = gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: 5)
-  let committed = gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: 6)
-  gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).length() == 2
+  let mem = gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: 5)
+  let committed = gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: 6)
+  gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).length() == 2
     && mem.length() == 5
-    && mem.length() - gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).length() == 3
+    && mem.length() - gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).length() == 3
     && gunbc.runner.runner_slot_allocation.identity_in_list(identity: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), members: mem)
-    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }, members: mem)
-    && !gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 6 }, members: mem)
+    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 }, members: mem)
+    && !gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 6 }, members: mem)
     && committed.length() == 6
     && gunbc.runner.runner_slot_allocation.identity_in_list(identity: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), members: committed)
-    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }, members: committed)
-    && !gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 6 }, members: committed)
-    && !gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 7 }, members: committed)
+    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 }, members: committed)
+    && !gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 6 }, members: committed)
+    && !gunbc.runner.runner_slot_allocation.identity_in_list(identity: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 7 }, members: committed)
     && gunbc.runner.runner_slot_allocation.revision_job_slots.length() == 1
     && gunbc.runner.runner_slot_allocation.revision_job_slots_match_the_fleet_row()
     && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slot_charge(slot: gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()))
@@ -555,22 +555,22 @@ test fn srv1_at_the_memory_width_keeps_the_deploy_slot_and_no_ci_slot_and_the_co
 
 test fn srv1_01_is_committed_only_because_of_the_transitional_row() -> Bool {
   gunbc.runner.runner_slot_allocation.transitional_ci_slots.length() == 1
-    && gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) == 1
-    && gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) == 0
-    && match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    && gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == 1
+    && gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == 0
+    && match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
       gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
       gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
         w == 4
-          && !all(gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), t => gunbc.runner.runner_slot_allocation.identity_in_list(identity: t, members: gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: 3)))
-          && gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).length() == 1
-          && all(gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), t => gunbc.runner.runner_slot_allocation.identity_in_list(identity: t, members: gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: w)))
-          && all(gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), t => t.slot_index == 1)
-          && gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: w).length() == w
+          && !all(gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), t => gunbc.runner.runner_slot_allocation.identity_in_list(identity: t, members: gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: 3)))
+          && gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).length() == 1
+          && all(gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), t => gunbc.runner.runner_slot_allocation.identity_in_list(identity: t, members: gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: w)))
+          && all(gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), t => t.slot_index == 1)
+          && gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: w).length() == w
     }
 }
 
 test fn the_transitional_slot_is_granted_the_envelope_remainder_of_a_supplied_envelope() -> Bool {
-  let authored_slots = gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let authored_slots = gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   let authored = std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slots_charge(slots: authored_slots))
   let fleet = std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
   let remainder = fleet / 3
@@ -584,10 +584,10 @@ test fn the_transitional_slot_is_granted_the_envelope_remainder_of_a_supplied_en
 
 test fn a_width_below_the_authored_count_lists_and_charges_the_same_slots() -> Bool {
   let live = srv1_realized_rows()
-  gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: 1).length() == 1
-    && gunbc.runner.runner_slot_allocation.host_authored_slots_within_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, width: 1).length() == 1
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge_over(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slots: 1, rows: live)) == std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_charge())
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slots: 1)) + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_charge()) == std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge_over(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slots: 1, rows: live))
+  gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: 1).length() == 1
+    && gunbc.runner.runner_slot_allocation.host_authored_slots_within_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, width: 1).length() == 1
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge_over(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slots: 1, rows: live)) == std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_charge())
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slots: 1)) + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_charge()) == std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.host_runner_pool_charge_over(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slots: 1, rows: live))
 }
 
 fn microvm_realized_row(slot: RunnerSlotIdentity, reading: String) -> gunbc.runner.runner_slot_allocation.MicrovmSlotRealizationRow {
@@ -641,12 +641,12 @@ test fn an_unobserved_microvm_realization_keeps_the_charge_and_only_a_positive_a
       slots: [gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()], rows: []))
       == std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_microvm_shakedown_slot_charge())
         + std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slot_charge(slot: gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()))
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slots_charge(slots: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1))) == 0
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slots_charge(slots: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))) == 0
 }
 
 test fn a_live_microvm_controller_restores_the_charge_and_srv1s_width_falls_back() -> Bool {
-  let f = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-  let authored = gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let f = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let authored = gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   let realized = srv1_realized_rows()
   let fleet = std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
   let unrealized_charge = std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slots_charge_over(slots: authored, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows))
@@ -655,7 +655,7 @@ test fn a_live_microvm_controller_restores_the_charge_and_srv1s_width_falls_back
     && gunbc.runner.runner_slot_allocation.memory_admitted_width_of_envelope_over(envelope: std.measure.byte_size(envelope), authored_slots: authored, rows: realized) == 0
     && gunbc.runner.runner_slot_allocation.memory_admitted_width_of_envelope_over(envelope: std.measure.byte_size(envelope), authored_slots: authored, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows) == 5
     && width_is_refused_as_inadmissible(r: gunbc.runner.runner_slot_allocation.committed_width_by_envelope(f: f, rows: realized))
-    && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, expected: 4)
+    && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, expected: 4)
     && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_ci_slot_memory_max_of_envelope_over(
       envelope: std.measure.byte_size(envelope), authored_slots: authored, transitional_count: 1, rows: realized))
       < std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_ci_slot_memory_max_of_envelope_over(
@@ -665,7 +665,7 @@ test fn a_live_microvm_controller_restores_the_charge_and_srv1s_width_falls_back
 }
 
 fn srv1_facts_with_authored(authored: List<RunnerSlotIdentity>) -> gunbc.runner.runner_slot_allocation.HostWidthFacts {
-  let b = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let b = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   gunbc.runner.runner_slot_allocation.HostWidthFacts {
     host: b.host, cpu: b.cpu, usable_ram: b.usable_ram, fixed_overhead: b.fixed_overhead, session: b.session,
     control_plane: b.control_plane, served_deployment: b.served_deployment, disk: b.disk, authored_slots: authored
@@ -689,13 +689,13 @@ fn width_is_refused_as_inadmissible(r: gunbc.runner.runner_slot_allocation.Runne
 }
 
 test fn a_transitional_slot_with_no_envelope_remainder_is_refused_by_name_not_committed_at_zero() -> Bool {
-  let real = srv1_facts_with_authored(authored: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1))
+  let real = srv1_facts_with_authored(authored: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
   let over = srv1_facts_with_authored(authored: [gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot()])
   let live = srv1_realized_rows()
-  let exact_envelope = std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slots_charge_over(slots: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), rows: live)) + 2 * std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
+  let exact_envelope = std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.authored_microvm_slots_charge_over(slots: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), rows: live)) + 2 * std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
   !width_is_refused_as_inadmissible(r: gunbc.runner.runner_slot_allocation.committed_width_of(f: real))
     && width_is_refused_as_inadmissible(r: gunbc.runner.runner_slot_allocation.committed_width_by_envelope(f: over, rows: live))
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_ci_slot_memory_max_of_envelope_over(envelope: std.measure.byte_size(exact_envelope), authored_slots: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), transitional_count: 1, rows: live)) == 0
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.transitional_ci_slot_memory_max_of_envelope_over(envelope: std.measure.byte_size(exact_envelope), authored_slots: gunbc.runner.runner_slot_allocation.host_authored_microvm_slots(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), transitional_count: 1, rows: live)) == 0
 }
 
 test fn the_install_route_is_refused_while_a_row_releases_its_charge() -> Bool {
@@ -713,7 +713,7 @@ test fn realized_or_absent_rows_release_nothing_so_the_install_is_not_refused() 
 test fn an_offer_with_no_processor_census_refuses_the_cores_axis_rather_than_measuring_zero_cores() -> Bool {
   let unread = gunbc.fleet.fleet_intent.ComputeHost { identity: gunbc.fleet.fleet_intent.srv3_host.identity, baseboard: gunbc.fleet.fleet_intent.srv3_host.baseboard, processors: [], memory: gunbc.fleet.fleet_intent.srv3_host.memory, storage: gunbc.fleet.fleet_intent.srv3_host.storage, network_interfaces: gunbc.fleet.fleet_intent.srv3_host.network_interfaces }
   let resolution = gunbc.runner.runner_slot_allocation.compute_host_cpu_admitted_width(host: unread)
-  let real = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let real = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let facts = gunbc.runner.runner_slot_allocation.HostWidthFacts {
     host: real.host,
     cpu: resolution,
@@ -731,7 +731,7 @@ test fn an_offer_with_no_processor_census_refuses_the_cores_axis_rather_than_mea
     gunbc.runner.runner_slot_allocation.AxisRefused { axis: _, reason: _ } => false
   })
   match resolution {
-    gunbc.runner.runner_slot_allocation.CpuWidthCensusAbsent { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String) && axis_says_unmeasured
+    gunbc.runner.runner_slot_allocation.CpuWidthCensusAbsent { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) && axis_says_unmeasured
     gunbc.runner.runner_slot_allocation.CpuWidthDerived { slots: _ } => false
     gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: _ } => false
     gunbc.runner.runner_slot_allocation.CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
@@ -764,20 +764,20 @@ test fn the_missing_census_cause_renders_its_own_sentence() -> Bool {
 }
 
 test fn srv1s_ruled_width_keeps_the_deploy_and_transitional_slots_and_both_microvm_identities() -> Bool {
-  committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, expected: 4)
-    && !membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1))
-    && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1))
-    && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 2))
-    && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 3))
-    && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 7))
-    && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13))
-    && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 14))
-    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }).memory_max)
+  committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, expected: 4)
+    && !membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1))
+    && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1))
+    && membership_is_github_actions(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 2))
+    && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 3))
+    && membership_is_outside(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 7))
+    && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 13))
+    && membership_is_fabric(m: gunbc.runner.runner_slot_allocation.runner_slot_membership(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 14))
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 }).memory_max)
       == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)
 }
 
 fn srv3_facts_with_unread_ram() -> gunbc.runner.runner_slot_allocation.HostWidthFacts {
-  let b = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let b = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   gunbc.runner.runner_slot_allocation.HostWidthFacts {
     host: b.host, cpu: b.cpu, usable_ram: gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: "supplied: no MemTotal read for this host" as NonEmptyStr },
     fixed_overhead: b.fixed_overhead, session: b.session, control_plane: b.control_plane, served_deployment: b.served_deployment,
@@ -806,7 +806,7 @@ fn refused_on_the_envelope_of(r: gunbc.runner.runner_slot_allocation.RunnerWidth
 
 test fn an_unestablished_memory_envelope_refuses_the_width_rather_than_deriving_zero() -> Bool {
   let f = srv3_facts_with_unread_ram()
-  refused_on_the_envelope_of(r: gunbc.runner.runner_slot_allocation.committed_width_of_over(f: f, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows), host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  refused_on_the_envelope_of(r: gunbc.runner.runner_slot_allocation.committed_width_of_over(f: f, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
     && any(gunbc.runner.runner_slot_allocation.width_axes_of(f: f), a => match a {
       gunbc.runner.runner_slot_allocation.AxisUnmeasured { axis: name, reason: why } => (name as String) == "memory" && std.algebra.string_contains(s: why as String, pattern: "supplied: no MemTotal read for this host")
       gunbc.runner.runner_slot_allocation.AxisAdmits { axis: _, slots: _ } => false
@@ -815,7 +815,7 @@ test fn an_unestablished_memory_envelope_refuses_the_width_rather_than_deriving_
 }
 
 test fn an_established_memory_envelope_still_derives_its_width() -> Bool {
-  let f = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let f = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.committed_width_of_over(f: f, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows), k: n => n == 13)
     && any(gunbc.runner.runner_slot_allocation.width_axes_of(f: f), a => match a {
       gunbc.runner.runner_slot_allocation.AxisAdmits { axis: name, slots: n } => (name as String) == "memory" && n == 13

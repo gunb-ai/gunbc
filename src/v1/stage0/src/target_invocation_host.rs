@@ -3455,7 +3455,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let unix_socket_path = unix_socket_dir
         .as_ref()
         .map(|dir| dir.0.join("serve.sock").display().to_string());
-    // Every launch's argv is the reader's (gunbc.native_serve_probe_plan native_serve_probe_launch); a
+    // Every launch's argv is the reader's (gunbc.http_ingress native_serve_probe_launch); a
     // phase the row does not declare owes no function.
     let unix_launch = |path: &str| -> Result<Vec<String>, String> {
         let value = crate::v1_interpreter::evaluate_entry(
@@ -5861,7 +5861,17 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
 /// floor holds. Six classes, the ones carrying the bytes; the rest are inside the shared residual.
 fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let excludes = cli_run::floor_prepared_subject_exclusions();
+    // Read ONCE, outside the leave-one-out loop: the roster is a property of the subject, not of a
+    // class, and re-resolving the authority per class would pay a `.dag` entry load nine times.
+    let excludes = match cli_run::floor_prepared_subject_exclusions() {
+        Ok(excludes) => excludes,
+        Err(refusal) => {
+            return InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
+            }
+        }
+    };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
         let picked = cli_run::whole_tree_strict_sources(&roots, &excludes)?;
         let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(

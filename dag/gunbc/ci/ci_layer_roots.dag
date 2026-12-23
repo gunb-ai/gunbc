@@ -1185,6 +1185,62 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     dissolution: excl_local_repo_wet_extdeps_placement_gate_dissolve}
 ]
 
+type FloorPreparedSubjectExclusionRow {
+  pattern: String
+  reason: String
+  dissolution: std.dissolution.DissolutionCondition
+}
+
+data floor_prepared_subject_exclusion_reason_probes: String = "MUST-NOT-RESOLVE PROBES. Every module under dag/test/probe/ declares in its own header that it must not resolve: each is a designed refusal, consumed BY CLASS AND SUBJECT from source text a fixture hands the compiler directly (gunbc.design_argument::guarantee_ladder), never as a module sitting in a closure. They sat out of the prepared subject only by accident -- no importer, no gate prefix -- and a CI run showed how thin that was: gunbc#11343 at 76923b733, run 34874099243, where the then-live touched-entry seed pulled an edited probe (test.probe.bare_string_from_boundary_probe) into Strict preparation as a floor blocker while interface-changed-consumers added no consumers. That seed fold is deleted; the designed refusals are not, so the row stays. An exclusion is not an escape hatch: Strict preparation resolves imports over the subject it assembles, so the day anything inside that subject imports such a module, the graph names a file the subject no longer carries and the run refuses there rather than passing with the module quietly absent."
+
+data floor_prepared_subject_exclusion_dissolve_probes: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "a probe's designed refusal is reported by gunbc.compile_diagnostic_census from a source the fixture hands the compiler directly, without the probe module ever entering the prepared subject, so no path-level exclusion is needed to keep it out; then this row deletes.")
+
+
+
+data floor_prepared_subject_exclusion_reason_ownership_movable: String = "A WITNESS STAGED OFF THE AUTO-PATH BY ITS OWN RECORD. src/v2/test/manual/ownership_movable.dag imports v1.compiler.ownership (src/v1), outside the compile-clean gate's witness_layer_roots, and its import closure pulls src/v1/04_resolve.dag, which carries a pre-existing dark type error at 04_resolve.dag:237-238 -- both facts are stated by that file's own ownership_movable_witness_staged_offpath_dissolution_trigger, which also records it is NOT a live .dag regression guard today and where the real coverage sits (the compiled seed, exercised via rust_tests). Preparing it in Strict mode therefore refuses the whole subject for a witness no lane runs; the exclusion keeps the subject preparable, and the file's own dissolution row -- not this one -- owns when it comes back."
+
+data floor_prepared_subject_exclusion_dissolve_ownership_movable: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the v2-side witness over v2.compiler.use_site_verdict's node-attached fact replaces this file, per its own ownership_movable_witness_staged_offpath_dissolution_trigger; then it is an ordinary discoverable witness, resolves on clean main, and this row deletes.")
+
+data floor_prepared_subject_exclusion_reason_argv_expansion_receipt: String = "WET RECEIPT, AND IT HAS NO CI CONSUMER TODAY -- stated plainly rather than dressed up as an enrollment. test/manual/process_argv_expansion_receipt.dag case4_expansion_carrier_splices dispatches a real jq through jq.Process.RunWithStdin, which carries no mock_response, so the hermetic floor refuses it and one refusing member fails the run. Mocking is not the repair: the witness exists to prove that a REAL jq exits 0 only on two argv words rather than one concatenated one, and a mocked dispatch passes it without any process running. The first attempt at this fix added rows to gunbc.ci.ci_layer_roots (witness_exclusion_frontier + bin_witness_wet_entries) and asserted they would take effect. They did not: run_required_floor consulted the Rust list and nothing else, the CI receipt was an unchanged modules_excluded=2, and the wet batches those rosters feed were deleted with the old floor. Adding a row to a roster with no live consumer is specification-without-execution, so both rows were reverted rather than left standing. What this exclusion buys is a green floor; what it does NOT buy is coverage. The claim sits at UNEXECUTED-IN-CI with a local recipe recorded in the design note (section 15), and re-enrolls when a wet lane exists again -- which v2.workflow.required_floor deliberately defers until it can be asked against a live consumer."
+
+data floor_prepared_subject_exclusion_dissolve_argv_expansion_receipt: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "a required wet lane executes this receipt (its jq dispatch observed as a real process), so it runs where it is admitted instead of being excluded from where it is not; then this row deletes.")
+
+data floor_prepared_subject_exclusion_reason_command_runner_argv_receipt: String = "Wet receipt for command_runner's transport-agnostic run site (the LocalExec/SshExec match collapsed onto command_over_transport). Excluded for the same reason as the row above and not a new class: hermetic evaluation replays an operation's declared mock_response and never constructs an argv, so \"the words reached the process unsplit\" is not observable hermetically. Enrolling it would assert the mock rather than the behaviour -- specification without execution."
+
+data floor_prepared_subject_exclusion_dissolve_command_runner_argv_receipt: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the mock_response surface can express a constructed argv, so the unsplit-words assertion is observable hermetically and the receipt enrolls as an ordinary discovery row; then this row deletes.")
+
+data floor_prepared_subject_exclusion_frontier: List<FloorPreparedSubjectExclusionRow> = [
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/probe/",
+    reason: floor_prepared_subject_exclusion_reason_probes,
+    dissolution: floor_prepared_subject_exclusion_dissolve_probes
+  },
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/manual/ownership_movable.dag",
+    reason: floor_prepared_subject_exclusion_reason_ownership_movable,
+    dissolution: floor_prepared_subject_exclusion_dissolve_ownership_movable
+  },
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/manual/process_argv_expansion_receipt.dag",
+    reason: floor_prepared_subject_exclusion_reason_argv_expansion_receipt,
+    dissolution: floor_prepared_subject_exclusion_dissolve_argv_expansion_receipt
+  },
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/manual/command_runner_local_argv_receipt.dag",
+    reason: floor_prepared_subject_exclusion_reason_command_runner_argv_receipt,
+    dissolution: floor_prepared_subject_exclusion_dissolve_command_runner_argv_receipt
+  },
+]
+
+fn floor_prepared_subject_exclusion_patterns() -> List<String> {
+  fold(floor_prepared_subject_exclusion_frontier, init: [], f: fn(acc, row) { concat(acc, [row.pattern]) })
+}
+
+fn floor_prepared_subject_exclusion_row_count() -> Int {
+  count(floor_prepared_subject_exclusion_frontier)
+}
+
+
 fn witness_exclusion_row_is_offline(row: WitnessExclusionRow) -> Bool {
   match row.classification {
     std.witness_admission.OfflineLocalRecipe => true
