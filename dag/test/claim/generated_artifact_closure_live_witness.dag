@@ -1,19 +1,11 @@
 module test.claim.generated_artifact_closure_live_witness
 
 
-# The real-corpus half of the generated-artifact confinement witness, re-homed from the
-# deleted keyed import fold (v2.lens.module_graph::import_closure_live, retired with the
-# keyed per-file import carrier, PR #18641) onto the compiler-answered running-program
-# closure. This claim's own program CONTAINS the module's closure -- it references
-# gunbc.generated_artifact below, and generated_artifact reaches gunbc.os_install by
-# reference -- so an absent-from-this-closure path is absent from the module's closure
-# too. The contains halves keep the assertion non-vacuous: they prove the acquired
-# program really carries the module under test and a production module of its closure.
-# The fixture controls for the predicate itself stay in test.claim.generated_artifact_closure_witness.
-
 data generated_artifact_path: String = "dag/gunbc/generated_artifact.dag"
 
 data os_install_path: String = "dag/gunbc/os_install.dag"
+
+data merge_driver_path: String = "dag/gunbc/generated_artifact_merge_driver.dag"
 
 data artifact_anchor: String = gunbc.generated_artifact.docs_projection_directory
 
@@ -26,4 +18,5 @@ test fn the_live_program_closure_excludes_the_renderer_and_holds_the_module() ->
   gunbc.generated_artifact.generated_artifact_closure_excludes_forbidden(closure: closure)
     && closure_has(closure: closure, path: generated_artifact_path)
     && closure_has(closure: closure, path: os_install_path)
+    && !closure_has(closure: closure, path: merge_driver_path)
 }
