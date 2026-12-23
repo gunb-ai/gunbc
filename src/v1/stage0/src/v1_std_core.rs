@@ -23,6 +23,7 @@ use self::MethodSemantics::*;
 use self::NodeFieldRole::*;
 use self::OperationModifier::*;
 use self::ParsedModuleItemKind::*;
+use self::ReferenceRefusalKind::*;
 use self::ServiceConfigField::*;
 use self::SpanLocation::*;
 use self::StringPart::*;
@@ -1852,6 +1853,127 @@ pub fn make_error_node(diagnostic: Rc<CompilerDiagnostic>, module_name: String) 
         diagnostic: diagnostic.clone(),
         module_name: module_name.clone(),
     })
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum ReferenceRefusalKind {
+    FullPathAnnotationDirectReadOccurrence,
+    AmbiguousReferenceOccurrence,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ReferenceOccurrenceKey {
+    pub kind: ReferenceRefusalKind,
+    pub name: String,
+    pub span: Rc<SourceSpan>,
+}
+
+pub fn reference_occurrence_key(
+    kind: ReferenceRefusalKind,
+    name: String,
+    span: Rc<SourceSpan>,
+) -> Rc<ReferenceOccurrenceKey> {
+    Rc::new(ReferenceOccurrenceKey {
+        kind: kind.clone(),
+        name: name.clone(),
+        span: span.clone(),
+    })
+}
+
+pub fn source_span_eq(left: Rc<SourceSpan>, right: Rc<SourceSpan>) -> bool {
+    (((left.file.clone() == right.file.clone()) && (left.start.clone() == right.start.clone()))
+        && (left.end.clone() == right.end.clone()))
+}
+
+pub fn same_reference_kind(left: ReferenceRefusalKind, right: ReferenceRefusalKind) -> bool {
+    match left.clone() {
+    crate::v1_std_core::ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence => match right.clone() {
+    crate::v1_std_core::ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence => true,
+    crate::v1_std_core::ReferenceRefusalKind::AmbiguousReferenceOccurrence => false,
+},
+    crate::v1_std_core::ReferenceRefusalKind::AmbiguousReferenceOccurrence => match right.clone() {
+    crate::v1_std_core::ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence => false,
+    crate::v1_std_core::ReferenceRefusalKind::AmbiguousReferenceOccurrence => true,
+},
+}
+}
+
+pub fn same_reference_occurrence(
+    left: Rc<ReferenceOccurrenceKey>,
+    right: Rc<ReferenceOccurrenceKey>,
+) -> bool {
+    ((same_reference_kind(left.kind.clone(), right.kind.clone())
+        && (left.name.clone() == right.name.clone()))
+        && source_span_eq(left.span.clone(), right.span.clone()))
+}
+
+pub fn is_authored_occurrence(
+    node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match node.ident_span.clone() {
+        std::option::Option::None => false,
+        Some(span) => match v1_rt::map_get(&source_indices, span.file.clone()) {
+            Some(index) => (source_text_at(index.clone(), span.clone()) != "".to_string()),
+            std::option::Option::None => (node.name.clone() != "".to_string()),
+        },
+    }
+}
+
+pub fn reference_diagnostic_kind_matches(
+    kind: ReferenceRefusalKind,
+    diagnostic: Rc<CompilerDiagnostic>,
+) -> bool {
+    match kind.clone() {
+        crate::v1_std_core::ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence => {
+            match (*diagnostic.clone()).clone() {
+                crate::v1_std_core::CompilerDiagnostic::FullPathAnnotationDirectRead { .. } => true,
+                _ => false,
+            }
+        }
+        crate::v1_std_core::ReferenceRefusalKind::AmbiguousReferenceOccurrence => {
+            match (*diagnostic.clone()).clone() {
+                crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { .. } => true,
+                _ => false,
+            }
+        }
+    }
+}
+
+pub fn reference_refusal_error_node(
+    key: Rc<ReferenceOccurrenceKey>,
+    diagnostic: Rc<CompilerDiagnostic>,
+    module_name: String,
+) -> Rc<ErrorNode> {
+    if (source_span_eq(diagnostic_to_span(diagnostic.clone()), key.span.clone())
+        && reference_diagnostic_kind_matches(key.kind.clone(), diagnostic.clone()))
+    {
+        make_error_node(diagnostic.clone(), module_name.clone())
+    } else {
+        {
+            let kind_word = match key.kind.clone() {
+    crate::v1_std_core::ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence => "full_path_annotation_direct_read".to_string(),
+    crate::v1_std_core::ReferenceRefusalKind::AmbiguousReferenceOccurrence => "ambiguous_reference".to_string(),
+};
+            make_error_node(
+                Rc::new(CompilerDiagnostic::InternalError {
+                    message: v1_rt::concat(
+                        "reference refusal sited away from its authored occurrence: kind "
+                            .to_string(),
+                        v1_rt::concat(
+                            kind_word.clone(),
+                            v1_rt::concat(", name ".to_string(), key.name.clone()),
+                        ),
+                    ),
+                    span: key.span.clone(),
+                }),
+                module_name.clone(),
+            )
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6152,6 +6274,10 @@ pub struct UndeclaredTransport;
 pub struct SeverityError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SeverityNonError;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FullPathAnnotationDirectReadOccurrence;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AmbiguousReferenceOccurrence;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleItemTypeDeclaration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

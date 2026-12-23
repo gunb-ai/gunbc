@@ -16344,10 +16344,11 @@ fn census_duplicate_provider_diagnostics(module_nodes: List<Node>, source_indice
 }
 
 
-fn annotation_full_path_direct_read_diagnostics(census: Map<String, Node>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn annotation_full_path_direct_read_diagnostics(census: Map<String, Node>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, demand: DeclarationDemand, provider_roots: Map<String, List<String>>) -> List<ErrorNode> {
   typed_modules |> flat_map(typed_module =>
     let module_path = authored_name_at(source_indices: source_indices, node: typed_module.module)
-    typed_module.items |> flat_map(item =>
+    let module_demand = scoped_module_demand(demand: demand, module_path: module_path, provider_roots: provider_roots)
+    realized_declaration_items(items: typed_module.items, demand: module_demand, source_indices: source_indices) |> flat_map(item =>
       annotation_node_reference_errors(census: census, module_name: module_path, item: item, source_indices: source_indices)
     )
   )
@@ -16358,9 +16359,10 @@ fn annotation_inferred_type_channel(census: Map<String, Node>, module_name: Stri
     Present { value: inf } => v1.std.core.inferred_to_node(inferred: inf)
     Absent => none
   }
+  let own_key = v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: authored_name_at(source_indices: source_indices, node: node), span: node.span)
   match declared {
     Absent => []
-    Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices)
+    Present { value: te } => if v1.std.core.same_reference_occurrence(left: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: authored_name_at(source_indices: source_indices, node: te), span: te.span), right: own_key) { [] } else { annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices) }
   }
 }
 
@@ -16394,7 +16396,7 @@ fn annotation_node_reference_errors(census: Map<String, Node>, module_name: Stri
 }
 
 fn annotation_type_expr_reference_errors(census: Map<String, Node>, module_name: String, expr: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  let here = annotation_reference_errors(census: census, module_name: module_name, name: authored_name_at(source_indices: source_indices, node: expr), span: expr.span)
+  let here = if v1.std.core.is_authored_occurrence(node: expr, source_indices: source_indices) { annotation_reference_errors(census: census, module_name: module_name, name: authored_name_at(source_indices: source_indices, node: expr), span: expr.span) } else { [] }
   let in_children = expr.children |> flat_map(c => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: c, source_indices: source_indices))
   let in_params = expr.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
   let in_declared = annotation_inferred_type_channel(census: census, module_name: module_name, node: expr, source_indices: source_indices)
@@ -16413,22 +16415,16 @@ fn annotation_reference_errors(census: Map<String, Node>, module_name: String, n
   } else {
     match v1.compiler.infer_env.read_full_path_type(census: census, qualified_name: name) {
       v1.compiler.infer_env.FptFound { decl: _ } => []
-      v1.compiler.infer_env.FptMissing { qualified_name: qualified_name } => [make_error_node(
-        diagnostic: FullPathAnnotationDirectRead {
-          qualified_name: qualified_name,
-          detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it",
-          span: span
-        },
-        module_name: module_name
-      )]
-      v1.compiler.infer_env.FptFoundOther { kind: found_kind } => [make_error_node(
-        diagnostic: FullPathAnnotationDirectRead {
-          qualified_name: name,
-          detail: concat("it names a ", concat(found_kind, ", not a type")),
-          span: span
-        },
-        module_name: module_name
-      )]
+      v1.compiler.infer_env.FptMissing { qualified_name: qualified_name } => [v1.std.core.reference_refusal_error_node(key: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: name, span: span), diagnostic: v1.std.core.FullPathAnnotationDirectRead {
+        qualified_name: qualified_name,
+        detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it",
+        span: span
+      }, module_name: module_name)]
+      v1.compiler.infer_env.FptFoundOther { kind: found_kind } => [v1.std.core.reference_refusal_error_node(key: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: name, span: span), diagnostic: v1.std.core.FullPathAnnotationDirectRead {
+        qualified_name: name,
+        detail: concat("it names a ", concat(found_kind, ", not a type")),
+        span: span
+      }, module_name: module_name)]
     }
   }
 }
@@ -19817,7 +19813,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     graph: TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(annotation_full_path_direct_read_diagnostics(census: symbol_index.entries, typed_modules: modules, source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(annotation_full_path_direct_read_diagnostics(census: symbol_index.entries, typed_modules: modules, source_indices: source_indices, demand: demand, provider_roots: provider_roots), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))))
     },
     provider_demands: group_provider_demands(demands: flat_map(demand_chunks, c => c))
   }

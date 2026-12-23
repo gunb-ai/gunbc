@@ -865,6 +865,76 @@ fn make_error_node(diagnostic: CompilerDiagnostic, module_name: String) -> Error
   ErrorNode { diagnostic: diagnostic, module_name: module_name }
 }
 
+type ReferenceRefusalKind
+  = FullPathAnnotationDirectReadOccurrence
+  | AmbiguousReferenceOccurrence
+
+type ReferenceOccurrenceKey {
+  kind: ReferenceRefusalKind
+  name: String
+  span: SourceSpan
+}
+
+fn reference_occurrence_key(kind: ReferenceRefusalKind, name: String, span: SourceSpan) -> ReferenceOccurrenceKey {
+  ReferenceOccurrenceKey { kind: kind, name: name, span: span }
+}
+
+fn source_span_eq(left: SourceSpan, right: SourceSpan) -> Bool {
+  left.file == right.file && left.start == right.start && left.end == right.end
+}
+
+fn same_reference_kind(left: ReferenceRefusalKind, right: ReferenceRefusalKind) -> Bool {
+  match left {
+    FullPathAnnotationDirectReadOccurrence => match right {
+      FullPathAnnotationDirectReadOccurrence => true
+      AmbiguousReferenceOccurrence => false
+    }
+    AmbiguousReferenceOccurrence => match right {
+      FullPathAnnotationDirectReadOccurrence => false
+      AmbiguousReferenceOccurrence => true
+    }
+  }
+}
+
+fn same_reference_occurrence(left: ReferenceOccurrenceKey, right: ReferenceOccurrenceKey) -> Bool {
+  same_reference_kind(left: left.kind, right: right.kind) && left.name == right.name && source_span_eq(left: left.span, right: right.span)
+}
+
+fn is_authored_occurrence(node: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  match node.ident_span {
+    Absent => false
+    Present { value: span } => match map_get(source_indices, span.file) {
+      Present { value: index } => source_text_at(index: index, span: span) != ""
+      Absent => node.name != ""
+    }
+  }
+}
+
+fn reference_diagnostic_kind_matches(kind: ReferenceRefusalKind, diagnostic: CompilerDiagnostic) -> Bool {
+  match kind {
+    FullPathAnnotationDirectReadOccurrence => match diagnostic {
+      FullPathAnnotationDirectRead { qualified_name: _, detail: _, span: _ } => true
+      _ => false
+    }
+    AmbiguousReferenceOccurrence => match diagnostic {
+      AmbiguousReference { name: _, candidates: _, span: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn reference_refusal_error_node(key: ReferenceOccurrenceKey, diagnostic: CompilerDiagnostic, module_name: String) -> ErrorNode {
+  if source_span_eq(left: diagnostic_to_span(d: diagnostic), right: key.span) && reference_diagnostic_kind_matches(kind: key.kind, diagnostic: diagnostic) {
+    make_error_node(diagnostic: diagnostic, module_name: module_name)
+  } else {
+    let kind_word = match key.kind {
+      FullPathAnnotationDirectReadOccurrence => "full_path_annotation_direct_read"
+      AmbiguousReferenceOccurrence => "ambiguous_reference"
+    }
+    make_error_node(diagnostic: InternalError { message: concat("reference refusal sited away from its authored occurrence: kind ", concat(kind_word, concat(", name ", key.name))), span: key.span }, module_name: module_name)
+  }
+}
+
 type DeclaredFuncSig {
   name: String
   params: List<Node>

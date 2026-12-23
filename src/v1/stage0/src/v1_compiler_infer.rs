@@ -441,6 +441,8 @@ use crate::v1_std_core::MethodSemantics::{
 use crate::v1_std_core::ParsedModuleItemKind::{
     ModuleItemDataValue, ModuleItemFunction, ModuleItemTypeDeclaration, NotAModuleItem,
 };
+pub use crate::v1_std_core::ReferenceRefusalKind;
+use crate::v1_std_core::ReferenceRefusalKind::*;
 use crate::v1_std_core::ServiceConfigField::{
     SvcAuth, SvcAuthInput, SvcAuthSource, SvcEndpoint, SvcRateLimit,
 };
@@ -36268,6 +36270,8 @@ pub fn annotation_full_path_direct_read_diagnostics(
     census: Rc<HashMap<String, Rc<Node>>>,
     typed_modules: Rc<Vec<Rc<TypedModule>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    demand: Rc<DeclarationDemand>,
+    provider_roots: Rc<HashMap<String, Rc<Vec<String>>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();
@@ -36278,9 +36282,21 @@ pub fn annotation_full_path_direct_read_diagnostics(
                         source_indices.clone(),
                         typed_module.module.clone(),
                     );
+                    let module_demand = scoped_module_demand(
+                        demand.clone(),
+                        module_path.clone(),
+                        provider_roots.clone(),
+                    );
                     Rc::new({
                         let mut __result = Vec::new();
-                        for item in typed_module.items.clone().iter().cloned() {
+                        for item in realized_declaration_items(
+                            typed_module.items.clone(),
+                            module_demand.clone(),
+                            source_indices.clone(),
+                        )
+                        .iter()
+                        .cloned()
+                        {
                             __result.extend(
                                 (*annotation_node_reference_errors(
                                     census.clone(),
@@ -36314,14 +36330,32 @@ pub fn annotation_inferred_type_channel(
             Some(inf) => crate::v1_std_core::inferred_to_node(inf.clone()),
             std::option::Option::None => std::option::Option::None,
         };
+        let own_key = crate::v1_std_core::reference_occurrence_key(
+            ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence,
+            crate::v1_std_core::authored_name_at(source_indices.clone(), node.clone()),
+            node.span.clone(),
+        );
         match declared.clone() {
             std::option::Option::None => Rc::new(vec![]),
-            Some(te) => annotation_type_expr_reference_errors(
-                census,
-                module_name,
-                te.clone(),
-                source_indices,
-            ),
+            Some(te) => {
+                if crate::v1_std_core::same_reference_occurrence(
+                    crate::v1_std_core::reference_occurrence_key(
+                        ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence,
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), te.clone()),
+                        te.span.clone(),
+                    ),
+                    own_key,
+                ) {
+                    Rc::new(vec![])
+                } else {
+                    annotation_type_expr_reference_errors(
+                        census,
+                        module_name,
+                        te.clone(),
+                        source_indices.clone(),
+                    )
+                }
+            }
         }
     }
 }
@@ -36473,12 +36507,17 @@ pub fn annotation_type_expr_reference_errors(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = annotation_reference_errors(
-            census.clone(),
-            module_name.clone(),
-            crate::v1_std_core::authored_name_at(source_indices.clone(), expr.clone()),
-            expr.span.clone(),
-        );
+        let here =
+            if crate::v1_std_core::is_authored_occurrence(expr.clone(), source_indices.clone()) {
+                annotation_reference_errors(
+                    census.clone(),
+                    module_name.clone(),
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), expr.clone()),
+                    expr.span.clone(),
+                )
+            } else {
+                Rc::new(vec![])
+            };
         let in_children = Rc::new({
             let mut __result = Vec::new();
             for c in expr.children.clone().iter().cloned() {
@@ -36581,12 +36620,12 @@ pub fn annotation_reference_errors(
     } else {
         match (*crate::v1_compiler_infer_env::read_full_path_type(census, name.clone())).clone() {
     crate::v1_compiler_infer_env::FullPathTypeRead::FptFound { decl: _, .. } => Rc::new(vec![]),
-    crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing { qualified_name: qualified_name, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::FullPathAnnotationDirectRead {
+    crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing { qualified_name: qualified_name, .. } => Rc::new(vec![crate::v1_std_core::reference_refusal_error_node(crate::v1_std_core::reference_occurrence_key(ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence, name.clone(), span.clone()), Rc::new(CompilerDiagnostic::FullPathAnnotationDirectRead {
     qualified_name: qualified_name.clone(),
     detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it".to_string(),
     span: span.clone(),
 }), module_name.clone())]),
-    crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther { kind: found_kind, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::FullPathAnnotationDirectRead {
+    crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther { kind: found_kind, .. } => Rc::new(vec![crate::v1_std_core::reference_refusal_error_node(crate::v1_std_core::reference_occurrence_key(ReferenceRefusalKind::FullPathAnnotationDirectReadOccurrence, name.clone(), span.clone()), Rc::new(CompilerDiagnostic::FullPathAnnotationDirectRead {
     qualified_name: name.clone(),
     detail: v1_rt::concat("it names a ".to_string(), v1_rt::concat(found_kind.clone(), ", not a type".to_string())),
     span: span.clone(),
@@ -45878,6 +45917,8 @@ pub fn typecheck_with_provider_roots(
                                 symbol_index.entries.clone(),
                                 modules.clone(),
                                 source_indices.clone(),
+                                demand.clone(),
+                                provider_roots.clone(),
                             ),
                             v1_rt::concat(
                                 v1_rt::concat(
