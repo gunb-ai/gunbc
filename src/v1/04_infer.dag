@@ -143,7 +143,7 @@ import v1.compiler.infer_method {
 }
 import v1.compiler.infer_cycle { detect_type_cycles_kahn }
 import v1.compiler.coercion { provenance_realizes_natively }
-import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, SettledType, declaration_named_by_type_name, declaration_named_in_module, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
+import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_settlement, AliasSettlement, SettlementPresent, SettlementAbsent, settled_type_of_declaration, SettledType, declaration_named_by_type_name, declaration_named_in_module, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
   text_representation_by_identity, text_crossing_by_identity, host_text_into_structural_sequence, text_representations_cross, text_representation_is_text_arm, text_representation_is_unidentified,
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
@@ -5888,12 +5888,12 @@ fn callable_applied_arguments_judge(declared: SettledType, produced: SettledType
   if arity == 0 { PositionAgree }
   else if (declared.args |> count) != arity || (produced.args |> count) != arity { PositionAgree }
   else {
-    declared.args |> enumerate |> map(pair =>
+    callable_judgment_fold(declared.args |> enumerate |> map(pair =>
       match list_at_optional(xs: produced.args, index: pair.first) {
         Present { value: other } =>
           callable_applied_argument_judge(left: pair.second, right: other, owner: owner, env: env, source_indices: source_indices)
         Absent => PositionAgree
-      }) |> callable_judgment_fold()
+      }))
   }
 }
 
@@ -5984,14 +5984,14 @@ fn callable_settled_instantiation_args_judge(
   let left_count = left_settled.args |> count
   if left_count == 0 || left_count != (right_settled.args |> count) { PositionAgree }
   else {
-    left_settled.args |> enumerate |> map(pair =>
+    callable_judgment_fold(left_settled.args |> enumerate |> map(pair =>
       match list_at_optional(xs: right_settled.args, index: pair.first) {
         Present { value: other } =>
           callable_applied_position_pair_judge(
             left: pair.second, right: other, owner: owner, env: env,
             source_indices: source_indices)
         Absent => PositionAgree
-      }) |> callable_judgment_fold()
+      }))
   }
 }
 
