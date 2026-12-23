@@ -17497,14 +17497,17 @@ fn signed_arm_reading(p: v1.std.core.MatchPattern, view: GroundedView, carrier_t
           } else {
             let negative = leaf == ng
             let payload_name = if negative { ngp } else { nnp }
-            match v1.compiler.infer_patterns.constructor_fields(type_node: carrier_type, ctor: leaf, env: ctx.env, module_name: ctx.module_name) |> filter(f => f.name == payload_name) |> first {
+            match v1.compiler.infer_patterns.constructor_fields(type_node: carrier_type, ctor: leaf, env: ctx.env, module_name: ctx.module_name) {
               Absent => GroundedArmUnreadable
-              Present { value: field } =>
-                let reading = match fbs |> filter(fb => v1.std.core.field_binding_name_at(n: fb, source_indices: si) == payload_name) |> first {
-                  Present { value: fb } => natural_pattern_reading(p: v1.std.core.field_binding_pattern(n: fb), natural: natural, ctx: ctx)
-                  Absent => PeanoAtLeast { k: 0, binder: none }
-                }
-                signed_payload_plan(negative: negative, r: reading, payload_type: field.type_node)
+              Present { value: carrier_fields } => match carrier_fields |> filter(f => f.name == payload_name) |> first {
+                Absent => GroundedArmUnreadable
+                Present { value: field } =>
+                  let reading = match fbs |> filter(fb => v1.std.core.field_binding_name_at(n: fb, source_indices: si) == payload_name) |> first {
+                    Present { value: fb } => natural_pattern_reading(p: v1.std.core.field_binding_pattern(n: fb), natural: natural, ctx: ctx)
+                    Absent => PeanoAtLeast { k: 0, binder: none }
+                  }
+                  signed_payload_plan(negative: negative, r: reading, payload_type: field.type_node)
+              }
             }
           }
       }
@@ -17571,7 +17574,10 @@ fn ground_nested_pattern(p: v1.std.core.MatchPattern, subject_type: v1.std.core.
         match head {
           Present { value: g } => g
           Absent =>
-            let fields = v1.compiler.infer_patterns.constructor_fields(type_node: subject_type, ctor: n, env: ctx.env, module_name: ctx.module_name)
+            let fields = match v1.compiler.infer_patterns.constructor_fields(type_node: subject_type, ctor: n, env: ctx.env, module_name: ctx.module_name) {
+              Present { value: read_fields } => read_fields
+              Absent => []
+            }
             let grounded = fbs |> map(fb =>
               let fname = v1.std.core.field_binding_name_at(n: fb, source_indices: si)
               match fields |> filter(f => f.name == fname) |> first {

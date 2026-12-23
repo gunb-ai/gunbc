@@ -223,6 +223,7 @@ type CompilerDiagnostic
   | MissingField       { field: String, type_name: String, span: std.types.SourceSpan }
   | SiblingOperandEffectOrderUndetermined { construct: String, first_operand: String, second_operand: String, span: std.types.SourceSpan }
   | PresentArmScrutineeTypeUnresolved { pattern: String, span: std.types.SourceSpan }
+  | PatternArmInstantiationUndecided { arm: String, type_name: String, span: std.types.SourceSpan }
   | NonExhaustiveMatch { missing: List<String>, span: std.types.SourceSpan }
   | CircularDependency { modules: List<String>, span: std.types.SourceSpan }
   | DuplicateModule    { name: String, span: std.types.SourceSpan }
@@ -452,6 +453,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> std.types.SourceSpan {
     MissingField       { field: _, type_name: _, span: s }     => s
     SiblingOperandEffectOrderUndetermined { construct: _, first_operand: _, second_operand: _, span: s } => s
     PresentArmScrutineeTypeUnresolved { pattern: _, span: s } => s
+    PatternArmInstantiationUndecided { arm: _, type_name: _, span: s } => s
     NonExhaustiveMatch { missing: _, span: s }                 => s
     CircularDependency { modules: _, span: s }                 => s
     DuplicateModule    { name: _, span: s }                    => s
@@ -555,6 +557,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     MissingField       { field: f, type_name: t, span: _ }        => concat("missing required field '", f, "' in literal of type '", t, "'")
     SiblingOperandEffectOrderUndetermined { construct: c, first_operand: a, second_operand: b, span: _ } => concat("two sibling operands of '", c, "' each reach a declared effect ('", a, "' and '", b, "'), and nothing in the model orders them: sibling position is not a sequencing authority, and two realizations of this program may run them in opposite orders. Bind them with let, in the order this program needs, before constructing '", c, "'")
     PresentArmScrutineeTypeUnresolved { pattern: p, span: _ } => concat("a '", p, "' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it)")
+    PatternArmInstantiationUndecided { arm: a, type_name: t, span: _ } => concat("the ", a, " arm of ", t, " could not be typed: ", t, " names a declaration with type parameters and its type arguments did not reach the arm, so what the arm's fields hold is undecided; refusing rather than reading a parameter name as a field type. Write the scrutinee's type with its arguments spelled out, and for an alias write the type the alias names with its arguments")
     NonExhaustiveMatch { missing: ms, span: _ }                   => concat("non-exhaustive match: missing variant(s) ", join(ms, separator: ", "))
     CircularDependency { modules: ms, span: _ }                   => concat("circular dependency detected: ", join(ms, separator: " -> "))
     DuplicateModule    { name: n, span: _ }                       => concat("duplicate module declaration: '", n, "'")
@@ -725,6 +728,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     MissingField { field: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     SiblingOperandEffectOrderUndetermined { construct: _, first_operand: _, second_operand: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     PresentArmScrutineeTypeUnresolved { pattern: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    PatternArmInstantiationUndecided { arm: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     NonExhaustiveMatch { missing: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CircularDependency { modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     DuplicateModule { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }

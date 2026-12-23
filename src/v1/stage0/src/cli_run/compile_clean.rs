@@ -230,6 +230,7 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         AlgebraApplicationEvidenceUnavailable { receiver_type, .. } => receiver_type.clone(), None;
         SiblingOperandEffectOrderUndetermined { construct, .. } => construct.clone(), None;
         PresentArmScrutineeTypeUnresolved { pattern, .. } => pattern.clone(), None;
+        PatternArmInstantiationUndecided { arm, .. } => arm.clone(), None;
         TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone(), None;
         DeclarationRealizationGap { name, .. } => name.clone(), None;
         DeclarationRealizationProfile { grain, .. } => grain.clone(), None;
