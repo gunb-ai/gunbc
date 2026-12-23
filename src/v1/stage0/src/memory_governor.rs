@@ -1432,19 +1432,35 @@ mod tests {
             whole_corpus_compile_admission(&cgroup_budget(ample), &root, &missing),
             WholeCorpusCompileAdmission::RefusedNoBudgetForRoot { cause, .. } if matches!(cause.as_ref(), WholeCorpusCompileUnmeasuredCause::ProjectionNotRead { .. })
         ));
+        let schema =
+            crate::gunbc_whole_corpus_compile_demand_projection::whole_corpus_compile_demand_projection_schema();
         for bad in [
-            "not json",
-            r#"{"schema":"other/1","rows":[]}"#,
-            r#"{"schema":"gunbc.whole_corpus_compile_demand_projection/1","rows":[{"repository":"gunbc"}]}"#,
+            "not json".to_string(),
+            r#"{"schema":"other/1","rows":[]}"#.to_string(),
+            format!("{{\"schema\":\"{schema}\",\"rows\":[{{\"repository\":\"gunbc\"}}]}}"),
         ] {
             assert!(
                 matches!(
-                    parse_whole_corpus_compile_demand_projection("x", bad),
+                    parse_whole_corpus_compile_demand_projection("x", &bad),
                     WholeCorpusCompileDemandsRead::Unreadable { .. }
                 ),
                 "{bad}"
             );
         }
+        // The carrier boundary is the seed's own: a lexeme no unsigned carrier can hold is
+        // `Unreadable` naming the row, which is what the deleted in-line `as_u64` refusal said.
+        let beyond_u64 = format!(
+            "{{\"schema\":\"{schema}\",\"rows\":[{{\"repository\":\"gunbc\",\"primary_root\":\"dag\",\
+             \"dependency_pools\":[],\"budget_bytes\":18446744073709551616}}]}}"
+        );
+        assert!(
+            matches!(
+                parse_whole_corpus_compile_demand_projection("x", &beyond_u64),
+                WholeCorpusCompileDemandsRead::Unreadable { reason, .. }
+                    if reason.contains("row 0") && reason.contains("lacks an unsigned budget_bytes")
+            ),
+            "{beyond_u64}"
+        );
         // A budget that cannot be read does not rescue a root with no row: the row is asked first.
         assert!(matches!(
             whole_corpus_compile_admission(
