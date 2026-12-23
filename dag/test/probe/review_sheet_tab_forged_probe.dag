@@ -1,50 +1,22 @@
 module test.probe.review_sheet_tab_forged_probe
 
-import std.types { NonEmptyStr, String, Int }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult, RestAnswered }
-import extdeps.google.sheets { SpreadsheetRead, SheetsSheetRead, SheetsSheetPropertiesRead }
-import gunbc.review_sheet_tab_locator {
-  LocatedReviewTab,
-  ReviewTabStanding,
-  ReviewTabCandidate,
-  ReviewTabClassification,
-  ClassifiedExactlyOne,
-  review_tab_standing_from_classification,
-  review_tab_standing_of_outcome,
-}
-import test.claim.review_sheet_format_target_witness { located_tab_for_witness }
-import gunbc.review_sheet_format_actuator {
-  FreezeRowsRequest,
-  HeaderBandRequest,
-  StandingRuleRequest,
-  FormatRequestPlan,
-  FormatStepOutcome,
-  FormatReport,
-  freeze_header,
-  format_header_band,
-  color_standing,
-  format_review_sheet,
-  standing_admitted_color,
-  RuleTextContains,
-}
 
-fn forged_located_tab_over_the_constant_sheet_id(spreadsheet_id: NonEmptyStr) -> LocatedReviewTab {
-  LocatedReviewTab {
+fn forged_located_tab_over_the_constant_sheet_id(spreadsheet_id: std.types.NonEmptyStr) -> gunbc.review_sheet_tab_locator.LocatedReviewTab {
+  gunbc.review_sheet_tab_locator.LocatedReviewTab {
     spreadsheet_id: spreadsheet_id,
     sheet_id: 0,
-    title: "CI prospect sheet" as NonEmptyStr,
+    title: "CI prospect sheet" as std.types.NonEmptyStr,
   }
 }
 
-fn authored_single_tab_response(sheet_id: Int, title: String) -> SpreadsheetRead {
-  SpreadsheetRead {
+fn authored_single_tab_response(sheet_id: Int, title: String) -> extdeps.google.sheets.SpreadsheetRead {
+  extdeps.google.sheets.SpreadsheetRead {
     spreadsheetId: none,
     sheets: Present {
       value: [
-        SheetsSheetRead {
+        extdeps.google.sheets.SheetsSheetRead {
           properties: Present {
-            value: SheetsSheetPropertiesRead {
+            value: extdeps.google.sheets.SheetsSheetPropertiesRead {
               sheetId: Present { value: sheet_id },
               title: Present { value: title },
               index: Present { value: 0 },
@@ -59,59 +31,59 @@ fn authored_single_tab_response(sheet_id: Int, title: String) -> SpreadsheetRead
   }
 }
 
-fn mint_a_located_tab_from_an_authored_classification(spreadsheet_id: NonEmptyStr) -> ReviewTabStanding {
-  review_tab_standing_from_classification(
+fn mint_a_located_tab_from_an_authored_classification(spreadsheet_id: std.types.NonEmptyStr) -> gunbc.review_sheet_tab_locator.ReviewTabStanding {
+  gunbc.review_sheet_tab_locator.review_tab_standing_from_classification(
     spreadsheet_id: spreadsheet_id,
-    classified: ClassifiedExactlyOne {
-      candidate: ReviewTabCandidate { sheet_id: 0, title: "Sheet1" as NonEmptyStr, index: 0 }
+    classified: gunbc.review_sheet_tab_locator.ClassifiedExactlyOne {
+      candidate: gunbc.review_sheet_tab_locator.ReviewTabCandidate { sheet_id: 0, title: "Sheet1" as std.types.NonEmptyStr, index: 0 }
     },
   )
 }
 
-fn mint_a_located_tab_through_the_witness_wrapper() -> ReviewTabStanding {
-  located_tab_for_witness(sheet_id: 0, title: "Sheet1")
+fn mint_a_located_tab_through_the_witness_wrapper() -> gunbc.review_sheet_tab_locator.ReviewTabStanding {
+  test.claim.review_sheet_format_target_witness.located_tab_for_witness(sheet_id: 0, title: "Sheet1")
 }
 
-fn mint_a_located_tab_from_an_authored_ok_outcome(spreadsheet_id: NonEmptyStr) -> ReviewTabStanding {
-  review_tab_standing_of_outcome(
+fn mint_a_located_tab_from_an_authored_ok_outcome(spreadsheet_id: std.types.NonEmptyStr) -> gunbc.review_sheet_tab_locator.ReviewTabStanding {
+  gunbc.review_sheet_tab_locator.review_tab_standing_of_outcome(
     spreadsheet_id: spreadsheet_id,
-    title: "Sheet1" as NonEmptyStr,
-    outcome: RestAnswered { answer: authored_single_tab_response(sheet_id: 0, title: "Sheet1") },
+    title: "Sheet1" as std.types.NonEmptyStr,
+    outcome: extdeps.transports.rest.RestAnswered { answer: authored_single_tab_response(sheet_id: 0, title: "Sheet1") },
   )
 }
 
-fn forge_a_freeze_of_an_arbitrary_tab() -> FormatStepOutcome uses net: Network {
-  freeze_header(
-    q: FreezeRowsRequest { spreadsheet_id: "someone-elses-workbook", sheet_id: 7, frozen_row_count: 1 }
+fn forge_a_freeze_of_an_arbitrary_tab() -> gunbc.review_sheet_format_actuator.FormatStepOutcome uses net: Network {
+  gunbc.review_sheet_format_actuator.freeze_header(
+    q: gunbc.review_sheet_format_actuator.FreezeRowsRequest { spreadsheet_id: "someone-elses-workbook", sheet_id: 7, frozen_row_count: 1 }
   )
 }
 
-fn forge_a_header_band_on_an_arbitrary_tab() -> FormatStepOutcome uses net: Network {
-  format_header_band(
-    q: HeaderBandRequest {
+fn forge_a_header_band_on_an_arbitrary_tab() -> gunbc.review_sheet_format_actuator.FormatStepOutcome uses net: Network {
+  gunbc.review_sheet_format_actuator.format_header_band(
+    q: gunbc.review_sheet_format_actuator.HeaderBandRequest {
       spreadsheet_id: "someone-elses-workbook", sheet_id: 7,
       start_row: 0, end_row: 1, start_col: 0, end_col: 17,
     }
   )
 }
 
-fn forge_a_standing_rule_on_an_arbitrary_tab() -> FormatStepOutcome uses net: Network {
-  color_standing(
-    q: StandingRuleRequest {
+fn forge_a_standing_rule_on_an_arbitrary_tab() -> gunbc.review_sheet_format_actuator.FormatStepOutcome uses net: Network {
+  gunbc.review_sheet_format_actuator.color_standing(
+    q: gunbc.review_sheet_format_actuator.StandingRuleRequest {
       spreadsheet_id: "someone-elses-workbook", sheet_id: 7,
-      start_row: 1, start_col: 3, end_col: 4, condition: RuleTextContains { fragment: "Opportunity" }, rule_index: 0,
-      color: standing_admitted_color(),
+      start_row: 1, start_col: 3, end_col: 4, condition: gunbc.review_sheet_format_actuator.RuleTextContains { fragment: "Opportunity" }, rule_index: 0,
+      color: gunbc.review_sheet_format_actuator.standing_admitted_color(),
     }
   )
 }
 
 fn forge_every_mutation_from_an_authored_plan(
-  freeze: FreezeRowsRequest,
-  header: HeaderBandRequest,
-  rule: StandingRuleRequest,
-) -> FormatReport uses net: Network {
-  format_review_sheet(
-    plan: FormatRequestPlan {
+  freeze: gunbc.review_sheet_format_actuator.FreezeRowsRequest,
+  header: gunbc.review_sheet_format_actuator.HeaderBandRequest,
+  rule: gunbc.review_sheet_format_actuator.StandingRuleRequest,
+) -> gunbc.review_sheet_format_actuator.FormatReport uses net: Network {
+  gunbc.review_sheet_format_actuator.format_review_sheet(
+    plan: gunbc.review_sheet_format_actuator.FormatRequestPlan {
       freeze: freeze, header: header, rules: [rule], widths: [],
     }
   )

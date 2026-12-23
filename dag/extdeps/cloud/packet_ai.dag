@@ -1,34 +1,27 @@
 module extdeps.cloud.packet_ai
-import std.types { Bearer }
 
-import std.resources { Network }
-import std.types { Int, Bool, NonEmptyStr, String, Secret, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.cloud.packet_ai_contracts { packet_ai_allocation_wire_contract }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "dash.packet.ai/api/v1/openapi" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "dash.packet.ai/api/v1/openapi" }
 }
 
-data packet_ai_pricing_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "packet.ai/pricing" }
+data packet_ai_pricing_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "packet.ai/pricing" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.packet_ai",
       decl_name: "packet_ai_api_base",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [packet_ai_pricing_page]
 }
 
-data packet_ai_api_base: NonEmptyStr = "https://dash.packet.ai/api/v1"
+data packet_ai_api_base: std.types.NonEmptyStr = "https://dash.packet.ai/api/v1"
 
 type PacketAiApiError {
   code: String
@@ -54,11 +47,11 @@ type PacketAiProduct {
   id: String
   name: String
   featured: Bool
-  poolIds: List<Int>
+  poolIds: std.types.List<Int>
   pricePerHourCents: Int
   totalAvailableGpus: Int
   vramGb: Int?
-  regions: List<PacketAiRegion>
+  regions: std.types.List<PacketAiRegion>
 }
 
 type PacketAiAllocation
@@ -75,18 +68,18 @@ type PacketAiStorefrontProduct {
 service packet_ai.LaunchOptions {
   config {
     endpoint: packet_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Get {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
     }
     output {
-      pools: List<PacketAiPool> from "data/pools"
-      products: List<PacketAiProduct> from "data/products"
+      pools: std.types.List<PacketAiPool> from "data/pools"
+      products: std.types.List<PacketAiProduct> from "data/products"
     }
     readonly
     transport rest {
@@ -103,11 +96,11 @@ service packet_ai.LaunchOptions {
 }
 
 type PacketAiLaunchOptions {
-  pools: List<PacketAiPool>
-  products: List<PacketAiProduct>
+  pools: std.types.List<PacketAiPool>
+  products: std.types.List<PacketAiProduct>
 }
 
-data packet_ai_storefront_base: NonEmptyStr = "https://dash.packet.ai/api"
+data packet_ai_storefront_base: std.types.NonEmptyStr = "https://dash.packet.ai/api"
 
 service packet_ai.Storefront {
   config {
@@ -115,11 +108,11 @@ service packet_ai.Storefront {
   }
 
   operation ListProducts {
-    requires Network
+    requires std.resources.Network
     input {
     }
     output {
-      products: List<PacketAiStorefrontProduct> from "data"
+      products: std.types.List<PacketAiStorefrontProduct> from "data"
     }
     readonly
     transport rest {
@@ -135,5 +128,5 @@ service packet_ai.Storefront {
 }
 
 type PacketAiStorefrontProducts {
-  products: List<PacketAiStorefrontProduct>
+  products: std.types.List<PacketAiStorefrontProduct>
 }

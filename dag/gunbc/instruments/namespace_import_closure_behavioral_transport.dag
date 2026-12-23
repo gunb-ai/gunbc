@@ -1,32 +1,10 @@
 module gunbc.instruments.namespace_import_closure_behavioral_transport
 
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.rust.cargo { cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import v2.std.subject_evidence {
-  EvidenceInstrumentRefused,
-  EvidenceSubjectCompleted,
-  EvidenceSubjectUnreached,
-  SubjectEvidence,
-  subject_evidence_establishes
-}
-import gunbc.instruments.host_prelude {
-  witness_bin,
-  witness_bin_ensure_built_typed,
-  WitnessBinReady,
-  WitnessBinRefused,
-  WitnessBinRefusal
-}
 
 data nic_doc: String = "Wet cargo-compiling receipt for the Gate-1 emit import-closure derivation (emit_import_closure_root, PR 6960): a NAMESPACE module — zero import statements, the v2 corpus shape after namespace wave-1 — that references cross-module names emits VALID, cargo-COMPILING Rust. The regression it guards: before the reference_derived_use_lines pass in v1.compiler.emit_rust, the seed emitter derived Rust use-lines ONLY from authored import name-lists, so an import-free module referencing a sibling emitted bare unqualified names with no use-line and no inline qualification — unresolvable Rust (E0425/E0433). Regen does NOT guard this class (the seed corpus is import-based, so its emit is unchanged by the pass), which is why this receipt is REQUIRED coverage rather than redundant with the self-host fixed point. Live host effects (real gunbc emit, cargo build), so it is CLASSIFIED onto the falsifier Wet follow-on batch (falsifier_self_host_wet_entries) rather than per-PR hermetic discovery -- and classification is membership, not execution: falsifier.yml was deleted at 611fd02770 (#8283, 2026-08-15) and std.witness_admission witness_cadence_has_scheduled_route answers FalsifierSelfHostWet false, so nothing runs this receipt today (censused in gunbc.deleted_cadence_reference_census until it was retired 2026-11-10 with the census machinery)."
 
-data nic_scaffold_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "SCAFFOLD dissolve-on: nic_provider_source / nic_provider_missing_names_source / nic_consumer_source are hand-authored fixture module sources (String carriers), the meta-harness around the receipt rather than a forked emit path — the emit itself is the real gunbc binary on real bytes. They are embedded rather than committed as .dag files on purpose: the consumer deliberately references a sibling WITHOUT importing it, so committing it under a discovered source root would feed a deliberately-unresolved module to the whole-tree compile-clean gate. DISSOLVES WHEN the step-2 typed refusal lands in the resolver (v1 04_resolve: UnlistedImportUse promoted to an error, or the resolver emitting the use-line intent directly), which deletes the reference_derived_use_lines pass and this receipt with it.")
+data nic_scaffold_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "SCAFFOLD dissolve-on: nic_provider_source / nic_provider_missing_names_source / nic_consumer_source are hand-authored fixture module sources (String carriers), the meta-harness around the receipt rather than a forked emit path — the emit itself is the real gunbc binary on real bytes. They are embedded rather than committed as .dag files on purpose: the consumer deliberately references a sibling WITHOUT importing it, so committing it under a discovered source root would feed a deliberately-unresolved module to the whole-tree compile-clean gate. DISSOLVES WHEN the step-2 typed refusal lands in the resolver (v1 04_resolve: UnlistedImportUse promoted to an error, or the resolver emitting the use-line intent directly), which deletes the reference_derived_use_lines pass and this receipt with it.")
 
 data nic_provider_source: String = "module witness.pilot.emit_provider\n\ntype PilotColor = PilotRed | PilotGreen | PilotBlue\n\ntype PilotWidget = PilotWidgetA | PilotWidgetB\n\nfn pilot_provider_flag() -> Bool \{ true \}\n\nfn pilot_provider_default() -> PilotColor \{ PilotRed \}\n\nfn pilot_provider_widget_default() -> PilotWidget \{ PilotWidgetA \}\n"
 
@@ -75,26 +53,26 @@ fn nic_emitted_crate_evidence(
   provider_source: String,
   consumer_source: String,
   consumer_rel: String
-) -> SubjectEvidence<NicNoVerdict, NicEmissionOutcome> {
-  let src = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: root), "/namespace_import_closure_witness_XXXXXX")
+) -> v2.std.subject_evidence.SubjectEvidence<NicNoVerdict, NicEmissionOutcome> {
+  let src = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/namespace_import_closure_witness_XXXXXX")
   )
   if src.success {
-    let pilot_dir = shell.Mkdir.Parents(path: concat(src.path, "/witness/pilot"))
+    let pilot_dir = extdeps.shell.shell.Mkdir.Parents(path: concat(src.path, "/witness/pilot"))
     if pilot_dir.success {
-      let provider = Filesystem.Write(
+      let provider = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: concat(src.path, "/witness/pilot/emit_provider.dag"),
         content: provider_source
       )
       if provider.success {
-        let consumer = Filesystem.Write(
+        let consumer = extdeps.filesystem.filesystem_io.Filesystem.Write(
           path: concat(src.path, consumer_rel),
           content: consumer_source
         )
         if consumer.success {
-          let out = shell.Mktemp.Dir()
+          let out = extdeps.shell.shell.Mktemp.Dir()
           if out.success {
-            let emit = gunbc.WitnessBin.Run(
+            let emit = extdeps.gunbc.gunbc.WitnessBin.Run(
               workdir: root,
               bin_path: gunbc_bin,
               args: [
@@ -107,59 +85,59 @@ fn nic_emitted_crate_evidence(
               ]
             )
             if emit.success {
-              let emitted_lib = shell.Test.IsFile(path: concat(out.path, "/src/lib.rs"))
+              let emitted_lib = extdeps.shell.shell.Test.IsFile(path: concat(out.path, "/src/lib.rs"))
               let outcome = if emitted_lib.is_file {
-                let build = cargo.Build.BuildManifest(
+                let build = extdeps.rust.cargo_build.cargo.Build.BuildManifest(
                   workdir: out.path,
                   manifest_path: concat(out.path, "/Cargo.toml"),
-                  target_dir: cargo_default_target_dir(build_root: out.path)
+                  target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: out.path)
                 )
                 if build.success { NicCrateBuilds } else { NicCrateDoesNotBuild }
               } else {
                 NicEmitProducedNoLib
               }
-              let cleanup_src = shell.Remove.RecursiveForce(path: src.path)
-              let cleanup_out = shell.Remove.RecursiveForce(path: out.path)
-              EvidenceSubjectCompleted { outcome: outcome }
+              let cleanup_src = extdeps.shell.shell.Remove.RecursiveForce(path: src.path)
+              let cleanup_out = extdeps.shell.shell.Remove.RecursiveForce(path: out.path)
+              v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: outcome }
             } else {
-              let cleanup_src = shell.Remove.RecursiveForce(path: src.path)
-              let cleanup_out = shell.Remove.RecursiveForce(path: out.path)
-              EvidenceSubjectUnreached { cause: NicEmitRunDidNotSucceed }
+              let cleanup_src = extdeps.shell.shell.Remove.RecursiveForce(path: src.path)
+              let cleanup_out = extdeps.shell.shell.Remove.RecursiveForce(path: out.path)
+              v2.std.subject_evidence.EvidenceSubjectUnreached { cause: NicEmitRunDidNotSucceed }
             }
           } else {
-            EvidenceInstrumentRefused { cause: NicOutDirNotMade }
+            v2.std.subject_evidence.EvidenceInstrumentRefused { cause: NicOutDirNotMade }
           }
         } else {
-          EvidenceInstrumentRefused { cause: NicConsumerNotWritten }
+          v2.std.subject_evidence.EvidenceInstrumentRefused { cause: NicConsumerNotWritten }
         }
       } else {
-        EvidenceInstrumentRefused { cause: NicProviderNotWritten }
+        v2.std.subject_evidence.EvidenceInstrumentRefused { cause: NicProviderNotWritten }
       }
     } else {
-      EvidenceInstrumentRefused { cause: NicPilotDirNotMade }
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: NicPilotDirNotMade }
     }
   } else {
-    EvidenceInstrumentRefused { cause: NicScratchDirNotMade }
+    v2.std.subject_evidence.EvidenceInstrumentRefused { cause: NicScratchDirNotMade }
   }
 }
 
-fn nic_arm_builds(evidence: SubjectEvidence<NicNoVerdict, NicEmissionOutcome>) -> Bool {
-  subject_evidence_establishes(evidence: evidence, licenses: fn(o) { nic_outcome_builds(outcome: o) })
+fn nic_arm_builds(evidence: v2.std.subject_evidence.SubjectEvidence<NicNoVerdict, NicEmissionOutcome>) -> Bool {
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: evidence, licenses: fn(o) { nic_outcome_builds(outcome: o) })
 }
 
-fn nic_arm_refuses(evidence: SubjectEvidence<NicNoVerdict, NicEmissionOutcome>) -> Bool {
-  subject_evidence_establishes(
+fn nic_arm_refuses(evidence: v2.std.subject_evidence.SubjectEvidence<NicNoVerdict, NicEmissionOutcome>) -> Bool {
+  v2.std.subject_evidence.subject_evidence_establishes(
     evidence: evidence,
     licenses: fn(o) { nic_outcome_declines_to_build(outcome: o) }
   )
 }
 
-fn nic_behavioral_receipt_evidence() -> SubjectEvidence<WitnessBinRefusal, Bool> {
-  let root = git.Inspect.Toplevel()
-  match witness_bin_ensure_built_typed(root: root.path, bin: witness_bin(var_name: "GUNBC", bin_name: "gunbc")) {
-    WitnessBinRefused { bin_name: b, path: p, reason: r } =>
-      EvidenceInstrumentRefused { cause: WitnessBinRefusal { bin_name: b, path: p, reason: r } }
-    WitnessBinReady { path: gunbc_bin } => EvidenceSubjectCompleted { outcome: nic_arms_hold(root: root.path, gunbc_bin: gunbc_bin) }
+fn nic_behavioral_receipt_evidence() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  match gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(root: root.path, bin: gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: "gunbc")) {
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.host_prelude.WitnessBinRefusal { bin_name: b, path: p, reason: r } }
+    gunbc.instruments.host_prelude.WitnessBinReady { path: gunbc_bin } => v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: nic_arms_hold(root: root.path, gunbc_bin: gunbc_bin) }
   }
 }
 
@@ -208,5 +186,5 @@ fn nic_arms_hold(root: String, gunbc_bin: String) -> Bool {
 }
 
 fn nic_behavioral_receipt_holds() -> Bool {
-  subject_evidence_establishes(evidence: nic_behavioral_receipt_evidence(), licenses: fn(held) { held })
+  v2.std.subject_evidence.subject_evidence_establishes(evidence: nic_behavioral_receipt_evidence(), licenses: fn(held) { held })
 }

@@ -1,82 +1,54 @@
 module product.p4261.carrier
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer }
-import product.placement_supply { PhysicalAssetIdentity }
-import extdeps.electronic_component.mps_mp2333c { mp2333cgtl }
-import extdeps.electronic_component.ti_lm5066i { lm5066i_pwp }
-import extdeps.electronic_component.ti_sn74lv165a { sn74lv165a_pw }
-import extdeps.electronic_component.types { ElectronicComponentRow , designator_eq, designator_of }
-import product.electrical.carrier_phase { CarrierPhaseObservation, CarrierTransitionObservation, SwitchPoleClosure }
-import extdeps.connector.amphenol_g97v22332hr { g97v22332hr }
-import product.electrical.connectivity { ComponentInstanceIdentity, ElectricalDesignIdentity, ElectricalTerminalRef, TerminalIdentity, component_identity_eq, design_identity_eq }
-import product.electrical.source_draw { SourceDrawObservation }
-import product.electrical.bench_session { BenchRecord }
-import product.electrical.continuity { ContinuityObservation, DiodeModeObservation, EvidenceRef, ModuleState }
-import product.electrical.identification {
-  InstalledComponent,
-  names,
-  pad_terminal_name,
-  pin_terminal_name,
-  numbered_pins,
-  pin_number_name,
-  regulator_pins,
-}
-import product.electrical.investigation_hypothesis { InvestigationHypothesis }
-import extdeps.nvidia.p4261 { P4261AssemblyRevision, p4261_revision_eq }
-import extdeps.nvidia.p4261.population { P4261DesignPosition, p4261_positions_of }
-import extdeps.nvidia.p4261.connectors { HousingRow, LatchRow, AwayFromLatchRow }
-import product.p4261.e1_candidate_source { E1CandidateSource }
 
 type RowSide
-  = RowRead { row: HousingRow }
+  = RowRead { row: extdeps.nvidia.p4261.connectors.HousingRow }
   | SideUnrecorded
 
 fn latch_side() -> RowSide {
-  RowRead { row: LatchRow }
+  RowRead { row: extdeps.nvidia.p4261.connectors.LatchRow }
 }
 
 fn away_side() -> RowSide {
-  RowRead { row: AwayFromLatchRow }
+  RowRead { row: extdeps.nvidia.p4261.connectors.AwayFromLatchRow }
 }
 
 type HousingPosition {
-  terminal: TerminalIdentity
+  terminal: product.electrical.connectivity.TerminalIdentity
   side: RowSide
-  index: Nat
+  index: std.nat.Nat
 }
 
 type MappingCoverage
   = EveryPositionMapped
-  | MappedInPart { obligation: NonEmptyStr }
+  | MappedInPart { obligation: std.types.NonEmptyStr }
 
 type ConnectorHousing {
-  component: ComponentInstanceIdentity
-  positions: List<HousingPosition>
+  component: product.electrical.connectivity.ComponentInstanceIdentity
+  positions: std.types.List<HousingPosition>
   coverage: MappingCoverage
-  sides_evidence: EvidenceRef
+  sides_evidence: product.electrical.continuity.EvidenceRef
 }
 
 type ConnectorPositionCensus
-  = CountedFromPhotograph { component: ComponentInstanceIdentity, positions: Nat, evidence: EvidenceRef }
+  = CountedFromPhotograph { component: product.electrical.connectivity.ComponentInstanceIdentity, positions: std.nat.Nat, evidence: product.electrical.continuity.EvidenceRef }
   | MappedOnHousing { housing: ConnectorHousing }
 
 type MappingDefect
-  = TerminalAtTwoCoordinates { terminal: TerminalIdentity }
-  | TwoTerminalsAtOneCoordinate { side: RowSide, index: Nat }
+  = TerminalAtTwoCoordinates { terminal: product.electrical.connectivity.TerminalIdentity }
+  | TwoTerminalsAtOneCoordinate { side: RowSide, index: std.nat.Nat }
 
 type ObservedInventory
-  = InventoryByRow { latch_row: Nat, away_row: Nat }
-  | InventorySidesUnread { latch_row_known: Nat, away_row_known: Nat, side_unread: Nat }
-  | InventoryInPart { latch_row_at_least: Nat, away_row_at_least: Nat, side_unread: Nat }
-  | InventoryTotalOnly { total: Nat }
+  = InventoryByRow { latch_row: std.nat.Nat, away_row: std.nat.Nat }
+  | InventorySidesUnread { latch_row_known: std.nat.Nat, away_row_known: std.nat.Nat, side_unread: std.nat.Nat }
+  | InventoryInPart { latch_row_at_least: std.nat.Nat, away_row_at_least: std.nat.Nat, side_unread: std.nat.Nat }
+  | InventoryTotalOnly { total: std.nat.Nat }
   | InventoryRefused { defect: MappingDefect }
 
-fn row_side_key(s: RowSide) -> Nat {
+fn row_side_key(s: RowSide) -> std.nat.Nat {
   match s {
     SideUnrecorded => 0
-    RowRead { row } => match row { LatchRow => 1, AwayFromLatchRow => 2 }
+    RowRead { row } => match row { extdeps.nvidia.p4261.connectors.LatchRow => 1, extdeps.nvidia.p4261.connectors.AwayFromLatchRow => 2 }
   }
 }
 
@@ -96,25 +68,25 @@ fn same_known_coordinate(a: HousingPosition, b: HousingPosition) -> Bool {
   side_read(s: a.side) && side_read(s: b.side) && row_side_key(s: a.side) == row_side_key(s: b.side) && a.index == b.index
 }
 
-fn mapping_defects(ps: List<HousingPosition>) -> List<MappingDefect> {
+fn mapping_defects(ps: std.types.List<HousingPosition>) -> std.types.List<MappingDefect> {
   concat(
     map(filter(ps, p => any(ps, q => same_terminal(a: p, b: q) && coordinates_incompatible(a: p, b: q))), p => TerminalAtTwoCoordinates { terminal: p.terminal }),
     map(filter(ps, p => any(ps, q => same_known_coordinate(a: p, b: q) && !same_terminal(a: p, b: q))), p => TwoTerminalsAtOneCoordinate { side: p.side, index: p.index }),
   )
 }
 
-fn distinct_positions(ps: List<HousingPosition>) -> List<HousingPosition> {
+fn distinct_positions(ps: std.types.List<HousingPosition>) -> std.types.List<HousingPosition> {
   fold(ps, init: no_positions(), f: (acc, p) =>
     if any(acc, q => same_terminal(a: p, b: q)) {
       if side_read(s: p.side) { map(acc, q => if same_terminal(a: p, b: q) && !side_read(s: q.side) { p } else { q }) } else { acc }
     } else { concat(acc, [p]) })
 }
 
-fn no_positions() -> List<HousingPosition> {
+fn no_positions() -> std.types.List<HousingPosition> {
   []
 }
 
-fn on_row(ps: List<HousingPosition>, key: Nat) -> Nat {
+fn on_row(ps: std.types.List<HousingPosition>, key: std.nat.Nat) -> std.nat.Nat {
   count(filter(ps, p => row_side_key(s: p.side) == key))
 }
 
@@ -141,7 +113,7 @@ fn housing_admitted_whole(h: ConnectorHousing) -> Bool {
   }
 }
 
-fn census_component(census: ConnectorPositionCensus) -> ComponentInstanceIdentity {
+fn census_component(census: ConnectorPositionCensus) -> product.electrical.connectivity.ComponentInstanceIdentity {
   match census {
     CountedFromPhotograph { component, positions: _, evidence: _ } => component
     MappedOnHousing { housing } => housing.component
@@ -154,48 +126,48 @@ type CaliperAxis
 
 type CaliperSpan {
   axis: CaliperAxis
-  measured: Micrometer
-  pitches: Nat
-  cavities: Nat
-  evidence: EvidenceRef
+  measured: std.measure.Micrometer
+  pitches: std.nat.Nat
+  cavities: std.nat.Nat
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type BoardMarking
-  = AssemblyLabel { model: NonEmptyStr, part_number: NonEmptyStr, revision: NonEmptyStr, serial: NonEmptyStr, evidence: EvidenceRef }
-  | PcbCode { code: NonEmptyStr, printed_beside: NonEmptyStr?, evidence: EvidenceRef }
-  | RevisionSticker { revision: NonEmptyStr, serial: NonEmptyStr, evidence: EvidenceRef }
-  | FabricationMark { text: NonEmptyStr, evidence: EvidenceRef }
+  = AssemblyLabel { model: std.types.NonEmptyStr, part_number: std.types.NonEmptyStr, revision: std.types.NonEmptyStr, serial: std.types.NonEmptyStr, evidence: product.electrical.continuity.EvidenceRef }
+  | PcbCode { code: std.types.NonEmptyStr, printed_beside: std.types.NonEmptyStr?, evidence: product.electrical.continuity.EvidenceRef }
+  | RevisionSticker { revision: std.types.NonEmptyStr, serial: std.types.NonEmptyStr, evidence: product.electrical.continuity.EvidenceRef }
+  | FabricationMark { text: std.types.NonEmptyStr, evidence: product.electrical.continuity.EvidenceRef }
 
 type CavityGrid {
-  columns: Nat
-  rows: Nat
+  columns: std.nat.Nat
+  rows: std.nat.Nat
 }
 
 type BackplaneConnectorObservation {
-  seen: Nat
+  seen: std.nat.Nat
   face: CavityGrid?
   guide_pin_seen: Bool
   power_blade_seen: Bool
-  evidence: EvidenceRef
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type ReadOnUnit
-  = ReadOnAsset { asset: PhysicalAssetIdentity }
+  = ReadOnAsset { asset: product.placement_supply.PhysicalAssetIdentity }
   | UnitUnrecorded
 
 type ConnectorFamilyCandidate {
-  row: ElectronicComponentRow
-  marking: NonEmptyStr
+  row: extdeps.electronic_component.types.ElectronicComponentRow
+  marking: std.types.NonEmptyStr
   read_on: ReadOnUnit
 }
 
 type ConnectorCensus
-  = CensusComplete { count: Nat, family: ElectronicComponentRow }
-  | CensusPartial { counted_at_least: Nat, designators_read: List<NonEmptyStr>, family_candidate: ConnectorFamilyCandidate?, obligation: NonEmptyStr }
+  = CensusComplete { count: std.nat.Nat, family: extdeps.electronic_component.types.ElectronicComponentRow }
+  | CensusPartial { counted_at_least: std.nat.Nat, designators_read: std.types.List<std.types.NonEmptyStr>, family_candidate: ConnectorFamilyCandidate?, obligation: std.types.NonEmptyStr }
 
 type ManagementIoSurvey
   = WholeBoardPhotographed
-  | PartlyPhotographed { not_covered: NonEmptyStr }
+  | PartlyPhotographed { not_covered: std.types.NonEmptyStr }
 
 type ReceptacleCandidate
   = UsbMicroB
@@ -206,82 +178,82 @@ type PlugFit
   | PlugFitUntried
 
 type ManagementIoObservation
-  = PinHeader { designator: NonEmptyStr?, rows: Nat, columns: Nat, pin_one_marked: Bool, evidence: EvidenceRef }
-  | EdgeReceptacle { marking: NonEmptyStr?, opening_widths: List<Micrometer>, plug_fit: PlugFit, candidates: List<ReceptacleCandidate>, evidence: EvidenceRef }
-  | FlatCableConnectors { count: Nat, evidence: EvidenceRef }
+  = PinHeader { designator: std.types.NonEmptyStr?, rows: std.nat.Nat, columns: std.nat.Nat, pin_one_marked: Bool, evidence: product.electrical.continuity.EvidenceRef }
+  | EdgeReceptacle { marking: std.types.NonEmptyStr?, opening_widths: std.types.List<std.measure.Micrometer>, plug_fit: PlugFit, candidates: std.types.List<ReceptacleCandidate>, evidence: product.electrical.continuity.EvidenceRef }
+  | FlatCableConnectors { count: std.nat.Nat, evidence: product.electrical.continuity.EvidenceRef }
 
 type UnresolvedIdentity
-  = ReadDesignator { designator: NonEmptyStr }
-  | Candidate { source: E1CandidateSource }
+  = ReadDesignator { designator: std.types.NonEmptyStr }
+  | Candidate { source: product.p4261.e1_candidate_source.E1CandidateSource }
   | Unlabelled { }
 
 type UnresolvedPart {
   identity: UnresolvedIdentity
-  marking: NonEmptyStr?
-  obligation: NonEmptyStr
-  evidence: EvidenceRef
+  marking: std.types.NonEmptyStr?
+  obligation: std.types.NonEmptyStr
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type AnalysisSelection {
-  after: List<NonEmptyStr>
-  module: ModuleState
+  after: std.types.List<std.types.NonEmptyStr>
+  module: product.electrical.continuity.ModuleState
 }
 
 type MeasuredBoard {
   analysis: AnalysisSelection
-  asset: PhysicalAssetIdentity
-  continuity: List<ContinuityObservation>
-  diode_readings: List<DiodeModeObservation>
-  source_draws: List<SourceDrawObservation>
-  bench: BenchRecord
-  phases: List<CarrierPhaseObservation>
-  transitions: List<CarrierTransitionObservation>
-  pole_closures: List<SwitchPoleClosure>
+  asset: product.placement_supply.PhysicalAssetIdentity
+  continuity: std.types.List<product.electrical.continuity.ContinuityObservation>
+  diode_readings: std.types.List<product.electrical.continuity.DiodeModeObservation>
+  source_draws: std.types.List<product.electrical.source_draw.SourceDrawObservation>
+  bench: product.electrical.bench_session.BenchRecord
+  phases: std.types.List<product.electrical.carrier_phase.CarrierPhaseObservation>
+  transitions: std.types.List<product.electrical.carrier_phase.CarrierTransitionObservation>
+  pole_closures: std.types.List<product.electrical.carrier_phase.SwitchPoleClosure>
 }
 
 type InputConnector {
   housing: ConnectorHousing
-  fuse_terminal: ElectricalTerminalRef
+  fuse_terminal: product.electrical.connectivity.ElectricalTerminalRef
 }
 
 type AmbiguousDesignatorReading {
-  verbatim: NonEmptyStr
-  candidate: NonEmptyStr
-  conflict: NonEmptyStr
-  leading_explanation: NonEmptyStr
-  evidence: EvidenceRef
+  verbatim: std.types.NonEmptyStr
+  candidate: std.types.NonEmptyStr
+  conflict: std.types.NonEmptyStr
+  leading_explanation: std.types.NonEmptyStr
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type CarrierLayoutObservation {
-  asset: PhysicalAssetIdentity
-  design: ElectricalDesignIdentity
-  revision: P4261AssemblyRevision
-  markings: List<BoardMarking>
-  module_receptacles: List<NonEmptyStr>
-  backplane_connectors: List<BackplaneConnectorObservation>
+  asset: product.placement_supply.PhysicalAssetIdentity
+  design: product.electrical.connectivity.ElectricalDesignIdentity
+  revision: extdeps.nvidia.p4261.P4261AssemblyRevision
+  markings: std.types.List<BoardMarking>
+  module_receptacles: std.types.List<std.types.NonEmptyStr>
+  backplane_connectors: std.types.List<BackplaneConnectorObservation>
   j20: ConnectorPositionCensus
-  j20_calipers: List<CaliperSpan>
+  j20_calipers: std.types.List<CaliperSpan>
   edge_high_speed_connectors: ConnectorCensus
   management_io_survey: ManagementIoSurvey
-  management_io: List<ManagementIoObservation>
-  components: List<InstalledComponent>
+  management_io: std.types.List<ManagementIoObservation>
+  components: std.types.List<product.electrical.identification.InstalledComponent>
   measured: MeasuredBoard?
   input: InputConnector?
-  unresolved: List<UnresolvedPart>
-  designator_readings: List<DesignatorReading>
-  ambiguous_designators: List<AmbiguousDesignatorReading>
+  unresolved: std.types.List<UnresolvedPart>
+  designator_readings: std.types.List<DesignatorReading>
+  ambiguous_designators: std.types.List<AmbiguousDesignatorReading>
 }
 
 type DesignatorReading {
-  specimen: ComponentInstanceIdentity
-  designator: NonEmptyStr
-  evidence: EvidenceRef
+  specimen: product.electrical.connectivity.ComponentInstanceIdentity
+  designator: std.types.NonEmptyStr
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type SpecimenPosition sole_constructor {
-  specimen: ComponentInstanceIdentity
-  position: P4261DesignPosition
-  evidence: EvidenceRef
+  specimen: product.electrical.connectivity.ComponentInstanceIdentity
+  position: extdeps.nvidia.p4261.population.P4261DesignPosition
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type CorrespondenceRefusal
@@ -292,25 +264,25 @@ type CorrespondenceRefusal
   | SpecimenReadUnderTwoDesignators { reading: DesignatorReading }
 
 type CorrespondenceAdmission {
-  admitted: List<SpecimenPosition>
-  refused: List<CorrespondenceRefusal>
+  admitted: std.types.List<SpecimenPosition>
+  refused: std.types.List<CorrespondenceRefusal>
 }
 
-fn positions_named(layout: CarrierLayoutObservation, d: NonEmptyStr) -> List<P4261DesignPosition> {
-  filter(p4261_positions_of(revision: layout.revision), x =>
-    designator_eq(a: x.position.designator, b: designator_of(verbatim: d)))
+fn positions_named(layout: CarrierLayoutObservation, d: std.types.NonEmptyStr) -> std.types.List<extdeps.nvidia.p4261.population.P4261DesignPosition> {
+  filter(extdeps.nvidia.p4261.population.p4261_positions_of(revision: layout.revision), x =>
+    extdeps.electronic_component.types.designator_eq(a: x.position.designator, b: extdeps.electronic_component.types.designator_of(verbatim: d)))
 }
 
 fn read_under_another_designator(layout: CarrierLayoutObservation, r: DesignatorReading) -> Bool {
   any(layout.designator_readings, x =>
-    component_identity_eq(a: x.specimen, b: r.specimen)
-      && !designator_eq(a: designator_of(verbatim: x.designator), b: designator_of(verbatim: r.designator)))
+    product.electrical.connectivity.component_identity_eq(a: x.specimen, b: r.specimen)
+      && !extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: x.designator), b: extdeps.electronic_component.types.designator_of(verbatim: r.designator)))
 }
 
 fn correspondence_refusal(layout: CarrierLayoutObservation, r: DesignatorReading) -> CorrespondenceRefusal? {
   let named = positions_named(layout: layout, d: r.designator)
-  if !design_identity_eq(a: r.specimen.design, b: layout.design) { Present { value: SpecimenOfAnotherBoard { reading: r } } }
-  else if !any(layout.components, c => component_identity_eq(a: c.component, b: r.specimen)) { Present { value: SpecimenNotObserved { reading: r } } }
+  if !product.electrical.connectivity.design_identity_eq(a: r.specimen.design, b: layout.design) { Present { value: SpecimenOfAnotherBoard { reading: r } } }
+  else if !any(layout.components, c => product.electrical.connectivity.component_identity_eq(a: c.component, b: r.specimen)) { Present { value: SpecimenNotObserved { reading: r } } }
   else if count(named) == 0 { Present { value: NoSuchPosition { reading: r } } }
   else if count(named) > 1 { Present { value: PositionListedTwice { reading: r } } }
   else if read_under_another_designator(layout: layout, r: r) { Present { value: SpecimenReadUnderTwoDesignators { reading: r } } }
@@ -334,25 +306,25 @@ fn admit_correspondence(layout: CarrierLayoutObservation) -> CorrespondenceAdmis
   }
 }
 
-data polymer_cap_discriminator: NonEmptyStr = "read the rated voltage from the maker's datasheet for the series printed as 'ZU' (or measure the can's diameter and height to find it). 'J' is NOT decoded as 6.3 V: that EIA letter convention belongs to tantalum and some polymer-chip lines, and assuming it here would invent a rating" as NonEmptyStr
+data polymer_cap_discriminator: std.types.NonEmptyStr = "read the rated voltage from the maker's datasheet for the series printed as 'ZU' (or measure the can's diameter and height to find it). 'J' is NOT decoded as 6.3 V: that EIA letter convention belongs to tantalum and some polymer-chip lines, and assuming it here would invent a rating" as std.types.NonEmptyStr
 
-data beige_part_discriminator: NonEmptyStr = "unmarked beige body: an unmarked ceramic chip capacitor commonly looks like this, which does not identify one; read its capacitance out of circuit or from the board's documentation (see p4261_vdd_bypass_hypothesis)" as NonEmptyStr
+data beige_part_discriminator: std.types.NonEmptyStr = "unmarked beige body: an unmarked ceramic chip capacitor commonly looks like this, which does not identify one; read its capacitance out of circuit or from the board's documentation (see p4261_vdd_bypass_hypothesis)" as std.types.NonEmptyStr
 
 data operator_carrier_edge_family: ConnectorFamilyCandidate = ConnectorFamilyCandidate {
-  row: g97v22332hr,
+  row: extdeps.connector.amphenol_g97v22332hr.g97v22332hr,
   marking: "G97V22332HR / 2248 / Amphenol",
   read_on: UnitUnrecorded,
 }
 
 type PhotographicSpan {
-  along_row_tenths_mm: Nat
-  between_rows_tenths_mm: Nat
-  tolerance_tenths_mm: Nat
-  basis: EvidenceRef
+  along_row_tenths_mm: std.nat.Nat
+  between_rows_tenths_mm: std.nat.Nat
+  tolerance_tenths_mm: std.nat.Nat
+  basis: product.electrical.continuity.EvidenceRef
 }
 
-data converter_pin_terminals: List<NonEmptyStr> = map(regulator_pins(row: mp2333cgtl), p => pin_terminal_name(number: p.number, name: p.name))
+data converter_pin_terminals: std.types.List<std.types.NonEmptyStr> = map(product.electrical.identification.regulator_pins(row: extdeps.electronic_component.mps_mp2333c.mp2333cgtl), p => product.electrical.identification.pin_terminal_name(number: p.number, name: p.name))
 
-data u100_lead_terminals: List<NonEmptyStr> = ["dot-side lead, bottom", "dot-side lead, second from bottom", "dot-side lead, third from bottom", "dot-side lead, top", "far-side lead, bottom", "far-side lead, second from bottom", "far-side lead, third from bottom", "far-side lead, top"]
+data u100_lead_terminals: std.types.List<std.types.NonEmptyStr> = ["dot-side lead, bottom", "dot-side lead, second from bottom", "dot-side lead, third from bottom", "dot-side lead, top", "far-side lead, bottom", "far-side lead, second from bottom", "far-side lead, third from bottom", "far-side lead, top"]
 
-data footprint_pad_terminals: List<NonEmptyStr> = map(regulator_pins(row: mp2333cgtl), p => pad_terminal_name(number: p.number, name: p.name))
+data footprint_pad_terminals: std.types.List<std.types.NonEmptyStr> = map(product.electrical.identification.regulator_pins(row: extdeps.electronic_component.mps_mp2333c.mp2333cgtl), p => product.electrical.identification.pad_terminal_name(number: p.number, name: p.name))

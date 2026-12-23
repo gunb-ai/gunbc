@@ -1,174 +1,98 @@
 module test.claim.fabric.fabric_cell_observe_witness
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv4 }
-import product.host_identity { HostIdentity }
-import gunbc.fabric.fabric_cell_converge {
-  FabricCellResourceAddress,
-  FabricCellRootAddress,
-  FabricCellAttemptRootAddress,
-  FabricCellResourceBoundaryAddress,
-  fabric_cell_resource_addresses,
-  fabric_cell_slice_name,
-  fabric_cell_expected_slots,
-  fabric_cell_desired_state_digest,
-  FabricCellAddressObservation,
-  AddressObserved,
-  AddressAbsent,
-  AddressObservationRefused,
-  FabricCellReadback,
-  FabricCellHostReadback,
-  classify_fabric_cell_host,
-  FabricCellObservationRefusal,
-  fabric_cell_observation_refusal_identity,
-  fabric_cell_canonical_refusals,
-  FabricCellHostClassification,
-  FabricCellAddressStanding,
-  StandingSatisfied,
-  StandingObservedDrift,
-  StandingExplicitlyAbsent,
-  StandingBlocked,
-}
-import gunbc.fabric.fabric_cell_observation_admission {
-  fabric_cell_observation_outcome,
-  FabricCellObservationDecision,
-  FabricCellObservationAdmitted,
-  FabricCellObservationDenied,
-  FabricCellObservationNotApplicable,
-  admit_fabric_cell_probe,
-}
-import gunbc.fabric.fabric_cell_observe {
-  FabricCellNamespaceProbe,
-  NamespaceEnumerated,
-  NamespaceEnumerationRefused,
-  NamespaceObservedAbsent,
-  FabricCellAddressProbe,
-  AddressStateRead,
-  AddressStateReadRefused,
-  FabricCellNamespace,
-  FabricCellsRootNamespace,
-  FabricCellChildNamespace,
-  FabricCellSliceNamespace,
-  FabricCellNamespaceProbeEntry,
-  FabricCellAddressProbeEntry,
-  FabricCellHostProbe,
-  fabric_cell_observe_address,
-  fabric_cell_observe_slot,
-  fabric_cell_observe_host,
-  fabric_cell_discovered_subjects,
-  FabricCellDiscovery,
-  DiscoveryEnumerated,
-  DiscoveryRefused,
-  FabricCellDiscoveredSubject,
-  DiscoveredExpectedCell,
-  DiscoveredCellSliceAncestor,
-  DiscoveredUnexpectedCommittedSlot,
-  DiscoveredForeignArtifact,
-  DiscoveredHostWidthUnresolved,
-  DiscoveredCrossHostNamedArtifact,
-  fabric_cell_discovered_subject_wire,
-  fabric_cell_observe,
-  FabricCellObserverProjection,
-  fabric_cell_discovery_refusals,
-  fabric_cell_projection_refusals,
-  fabric_cell_unconsumed_probe_refusals,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn observe_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13 }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn observe_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv1, slot_index: 13 }
+fn observe_root_entries() -> std.types.List<String> {
+  [gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: observe_slot())]
 }
 
-fn observe_root_entries() -> List<String> {
-  [runner_slot_storage_key(slot: observe_slot())]
+fn enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellNamespace, entries: std.types.List<String>) -> gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry {
+  gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry { namespace: ns, probe: gunbc.fabric.fabric_cell_observe.NamespaceEnumerated { entries: entries } }
 }
 
-fn enumerated(ns: FabricCellNamespace, entries: List<String>) -> FabricCellNamespaceProbeEntry {
-  FabricCellNamespaceProbeEntry { namespace: ns, probe: NamespaceEnumerated { entries: entries } }
+fn enumeration_refused(ns: gunbc.fabric.fabric_cell_observe.FabricCellNamespace, cause: String) -> gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry {
+  gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry { namespace: ns, probe: gunbc.fabric.fabric_cell_observe.NamespaceEnumerationRefused { cause: cause } }
 }
 
-fn enumeration_refused(ns: FabricCellNamespace, cause: String) -> FabricCellNamespaceProbeEntry {
-  FabricCellNamespaceProbeEntry { namespace: ns, probe: NamespaceEnumerationRefused { cause: cause } }
+fn state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress, digest: std.types.NonEmptyStr) -> gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
+  gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry { slot: observe_slot(), address: address, probe: gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: digest } }
 }
 
-fn state_read(address: FabricCellResourceAddress, digest: NonEmptyStr) -> FabricCellAddressProbeEntry {
-  FabricCellAddressProbeEntry { slot: observe_slot(), address: address, probe: AddressStateRead { state_digest: digest } }
+fn desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress) -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_cell_converge.fabric_cell_desired_state_digest(slot: observe_slot(), address: address)
 }
 
-fn desired_digest_at(address: FabricCellResourceAddress) -> NonEmptyStr {
-  fabric_cell_desired_state_digest(slot: observe_slot(), address: address)
-}
-
-fn converged_probe() -> FabricCellHostProbe {
-  FabricCellHostProbe {
-    host: operator_host_srv1,
+fn converged_probe() -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+  gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: [
-      enumerated(ns: FabricCellsRootNamespace, entries: observe_root_entries()),
-      enumerated(ns: FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: [fabric_cell_slice_name(slot: observe_slot())]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: observe_root_entries()),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: [gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: observe_slot())]),
     ],
     addresses: map(
-      fabric_cell_resource_addresses(),
+      gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses(),
       a => state_read(address: a, digest: desired_digest_at(address: a))
     ),
   }
 }
 
-fn observation_is_absent(o: FabricCellAddressObservation) -> Bool {
+fn observation_is_absent(o: gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation) -> Bool {
   match o {
-    AddressAbsent { slot: _, address: _ } => true
-    AddressObserved { member: _ } => false
-    AddressObservationRefused { slot: _, address: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressAbsent { slot: _, address: _ } => true
+    gunbc.fabric.fabric_cell_converge.AddressObserved { member: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressObservationRefused { slot: _, address: _, cause: _ } => false
   }
 }
 
-fn observation_is_refused(o: FabricCellAddressObservation) -> Bool {
+fn observation_is_refused(o: gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation) -> Bool {
   match o {
-    AddressObservationRefused { slot: _, address: _, cause: _ } => true
-    AddressAbsent { slot: _, address: _ } => false
-    AddressObserved { member: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressObservationRefused { slot: _, address: _, cause: _ } => true
+    gunbc.fabric.fabric_cell_converge.AddressAbsent { slot: _, address: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressObserved { member: _ } => false
   }
 }
 
-fn observation_is_observed(o: FabricCellAddressObservation) -> Bool {
+fn observation_is_observed(o: gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation) -> Bool {
   match o {
-    AddressObserved { member: _ } => true
-    AddressAbsent { slot: _, address: _ } => false
-    AddressObservationRefused { slot: _, address: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressObserved { member: _ } => true
+    gunbc.fabric.fabric_cell_converge.AddressAbsent { slot: _, address: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressObservationRefused { slot: _, address: _, cause: _ } => false
   }
 }
 
-fn count_absent(os: List<FabricCellAddressObservation>) -> Int {
+fn count_absent(os: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation>) -> Int {
   fold(os, init: 0, f: (acc, o) => if observation_is_absent(o: o) { acc + 1 } else { acc })
 }
 
-fn count_refused(os: List<FabricCellAddressObservation>) -> Int {
+fn count_refused(os: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation>) -> Int {
   fold(os, init: 0, f: (acc, o) => if observation_is_refused(o: o) { acc + 1 } else { acc })
 }
 
-fn count_observed(os: List<FabricCellAddressObservation>) -> Int {
+fn count_observed(os: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation>) -> Int {
   fold(os, init: 0, f: (acc, o) => if observation_is_observed(o: o) { acc + 1 } else { acc })
 }
 
 test fn witness_observer_converged_probe_observes_every_address() -> Bool {
-  let r = fabric_cell_observe_slot(probe: converged_probe(), slot: observe_slot())
+  let r = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(probe: converged_probe(), slot: observe_slot())
   count_observed(os: r.observations) == 3
 }
 
-fn probe_with_namespaces(ns: List<FabricCellNamespaceProbeEntry>) -> FabricCellHostProbe {
-  FabricCellHostProbe { host: operator_host_srv1, namespaces: ns, addresses: converged_probe().addresses }
+fn probe_with_namespaces(ns: std.types.List<gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry>) -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+  gunbc.fabric.fabric_cell_observe.FabricCellHostProbe { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, namespaces: ns, addresses: converged_probe().addresses }
 }
 
 test fn witness_observer_refused_enumeration_never_reports_absence() -> Bool {
-  let readback = fabric_cell_observe_slot(
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
     probe: probe_with_namespaces(ns: [
-      enumeration_refused(ns: FabricCellsRootNamespace, cause: "permission denied"),
-      enumerated(ns: FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: [fabric_cell_slice_name(slot: observe_slot())]),
+      enumeration_refused(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, cause: "permission denied"),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: [gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: observe_slot())]),
     ]),
     slot: observe_slot(),
   )
@@ -177,8 +101,8 @@ test fn witness_observer_refused_enumeration_never_reports_absence() -> Bool {
 }
 
 test fn witness_observer_unprobed_namespace_never_reports_absence() -> Bool {
-  let readback = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe { host: operator_host_srv1, namespaces: [], addresses: [] },
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, namespaces: [], addresses: [] },
     slot: observe_slot(),
   )
   count_absent(os: readback.observations) == 0
@@ -186,19 +110,19 @@ test fn witness_observer_unprobed_namespace_never_reports_absence() -> Bool {
 }
 
 test fn witness_observer_successful_enumeration_without_the_entry_is_absence() -> Bool {
-  let readback = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: [
-        enumerated(ns: FabricCellsRootNamespace, entries: observe_root_entries()),
-        enumerated(ns: FabricCellChildNamespace { slot: observe_slot() }, entries: []),
-        enumerated(ns: FabricCellSliceNamespace, entries: [fabric_cell_slice_name(slot: observe_slot())]),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: observe_root_entries()),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: observe_slot() }, entries: []),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: [gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: observe_slot())]),
       ],
       addresses: [
-        state_read(address: FabricCellRootAddress, digest: desired_digest_at(address: FabricCellRootAddress)),
+        state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress, digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)),
         state_read(
-          address: FabricCellResourceBoundaryAddress,
-          digest: desired_digest_at(address: FabricCellResourceBoundaryAddress),
+          address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
+          digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress),
         ),
       ],
     },
@@ -209,18 +133,18 @@ test fn witness_observer_successful_enumeration_without_the_entry_is_absence() -
 }
 
 test fn witness_observer_unreadable_present_entry_is_refused_not_absent() -> Bool {
-  let readback = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: converged_probe().namespaces,
       addresses: [
-        FabricCellAddressProbeEntry {
+        gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
           slot: observe_slot(),
-          address: FabricCellResourceBoundaryAddress,
-          probe: AddressStateReadRefused { cause: "cgroup unreadable" },
+          address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
+          probe: gunbc.fabric.fabric_cell_observe.AddressStateReadRefused { cause: "cgroup unreadable" },
         },
-        state_read(address: FabricCellRootAddress, digest: desired_digest_at(address: FabricCellRootAddress)),
-        state_read(address: FabricCellAttemptRootAddress, digest: desired_digest_at(address: FabricCellAttemptRootAddress)),
+        state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress, digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)),
+        state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress, digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress)),
       ],
     },
     slot: observe_slot(),
@@ -231,9 +155,9 @@ test fn witness_observer_unreadable_present_entry_is_refused_not_absent() -> Boo
 }
 
 test fn witness_observer_present_entry_with_no_state_probe_is_refused() -> Bool {
-  let readback = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: converged_probe().namespaces,
       addresses: [],
     },
@@ -244,189 +168,189 @@ test fn witness_observer_present_entry_with_no_state_probe_is_refused() -> Bool 
 }
 
 test fn witness_observer_conserves_every_expected_address() -> Bool {
-  let full = fabric_cell_observe_slot(probe: converged_probe(), slot: observe_slot())
-  let empty = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe { host: operator_host_srv1, namespaces: [], addresses: [] },
+  let full = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(probe: converged_probe(), slot: observe_slot())
+  let empty = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, namespaces: [], addresses: [] },
     slot: observe_slot(),
   )
-  length(xs: full.observations) == length(xs: fabric_cell_resource_addresses())
-    && length(xs: empty.observations) == length(xs: fabric_cell_resource_addresses())
+  std.algebra.length(xs: full.observations) == std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses())
+    && std.algebra.length(xs: empty.observations) == std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses())
 }
 
 test fn witness_observer_disagreeing_enumerations_refuse_in_both_orders() -> Bool {
-  let forward = fabric_cell_observe_address(
+  let forward = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: observe_root_entries()),
-      enumerated(ns: FabricCellsRootNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: observe_root_entries()),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: []),
     ]),
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   )
-  let reverse = fabric_cell_observe_address(
+  let reverse = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: []),
-      enumerated(ns: FabricCellsRootNamespace, entries: observe_root_entries()),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: observe_root_entries()),
     ]),
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   )
   observation_is_refused(o: forward) && observation_is_refused(o: reverse)
 }
 
 test fn witness_observer_disagreeing_state_reads_refuse_in_both_orders() -> Bool {
-  let a = state_read(address: FabricCellRootAddress, digest: desired_digest_at(address: FabricCellRootAddress))
-  let b = state_read(address: FabricCellRootAddress, digest: "some-other-digest" as NonEmptyStr)
-  let forward = fabric_cell_observe_address(
-    probe: FabricCellHostProbe { host: operator_host_srv1, namespaces: converged_probe().namespaces, addresses: [a, b] },
+  let a = state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress, digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress))
+  let b = state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress, digest: "some-other-digest" as std.types.NonEmptyStr)
+  let forward = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, namespaces: converged_probe().namespaces, addresses: [a, b] },
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   )
-  let reverse = fabric_cell_observe_address(
-    probe: FabricCellHostProbe { host: operator_host_srv1, namespaces: converged_probe().namespaces, addresses: [b, a] },
+  let reverse = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, namespaces: converged_probe().namespaces, addresses: [b, a] },
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   )
   observation_is_refused(o: forward) && observation_is_refused(o: reverse)
 }
 
 test fn witness_observer_agreeing_duplicate_reads_are_one_observation() -> Bool {
-  let a = state_read(address: FabricCellRootAddress, digest: desired_digest_at(address: FabricCellRootAddress))
-  let o = fabric_cell_observe_address(
-    probe: FabricCellHostProbe { host: operator_host_srv1, namespaces: converged_probe().namespaces, addresses: [a, a] },
+  let a = state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress, digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress))
+  let o = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, namespaces: converged_probe().namespaces, addresses: [a, a] },
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   )
   observation_is_observed(o: o)
 }
 
 test fn witness_observer_unknown_name_is_foreign_never_a_minted_slot() -> Bool {
-  match fabric_cell_discovered_subjects(
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-99"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-99"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
     ])
   ) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
-      length(xs: ss) == 1
-        && fold(ss, init: false, f: (acc, s) => acc || fabric_cell_discovered_subject_wire(s: s) == "foreign:fabric-cells-root:srv1-99")
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
+      std.algebra.length(xs: ss) == 1
+        && fold(ss, init: false, f: (acc, s) => acc || gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s) == "foreign:fabric-cells-root:srv1-99")
   }
 }
 
 test fn witness_observer_committed_non_fabric_slot_is_discovered_as_that_slot() -> Bool {
-  match fabric_cell_discovered_subjects(
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-01"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-01"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
     ])
   ) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
-      fold(ss, init: false, f: (acc, s) => acc || fabric_cell_discovered_subject_wire(s: s) == "unexpected-committed:srv1-01")
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
+      fold(ss, init: false, f: (acc, s) => acc || gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s) == "unexpected-committed:srv1-01")
   }
 }
 
 test fn witness_observer_expected_fabric_cell_is_discovered_as_expected() -> Bool {
-  match fabric_cell_discovered_subjects(probe: converged_probe()) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
-      fold(ss, init: false, f: (acc, s) => acc || fabric_cell_discovered_subject_wire(s: s) == "expected:srv1-13")
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: converged_probe()) {
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
+      fold(ss, init: false, f: (acc, s) => acc || gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s) == "expected:srv1-13")
   }
 }
 
 test fn witness_observer_refused_root_enumeration_discovers_nothing_not_an_empty_host() -> Bool {
-  match fabric_cell_discovered_subjects(
-    probe: probe_with_namespaces(ns: [enumeration_refused(ns: FabricCellsRootNamespace, cause: "permission denied")])
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
+    probe: probe_with_namespaces(ns: [enumeration_refused(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, cause: "permission denied")])
   ) {
-    DiscoveryEnumerated { host: _, subjects: _ } => false
-    DiscoveryRefused { host: _, cause: _ } => true
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => true
   }
 }
 
 test fn witness_observer_discovery_is_order_independent() -> Bool {
-  let forward = fabric_cell_discovered_subjects(
+  let forward = gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-13", "srv1-99"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-13", "srv1-99"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
     ])
   )
-  let reverse = fabric_cell_discovered_subjects(
+  let reverse = gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-99", "srv1-13"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-99", "srv1-13"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
     ])
   )
   discovery_wire_set(d: forward) == discovery_wire_set(d: reverse)
 }
 
 test fn witness_observer_duplicate_listed_names_are_one_subject() -> Bool {
-  match fabric_cell_discovered_subjects(
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-99", "srv1-99"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-99", "srv1-99"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
     ])
   ) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } => length(xs: ss) == 1
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } => std.algebra.length(xs: ss) == 1
   }
 }
 
 test fn witness_observer_distinct_listed_names_stay_distinct() -> Bool {
-  match fabric_cell_discovered_subjects(
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-99", "srv1-13"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: []),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-99", "srv1-13"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
     ])
   ) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } => length(xs: ss) == 2
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } => std.algebra.length(xs: ss) == 2
   }
 }
 
-fn discovery_wire_set(d: FabricCellDiscovery) -> String {
+fn discovery_wire_set(d: gunbc.fabric.fabric_cell_observe.FabricCellDiscovery) -> String {
   match d {
-    DiscoveryRefused { host: _, cause: c } => join(["refused:", c], "")
-    DiscoveryEnumerated { host: _, subjects: ss } =>
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: c } => join(["refused:", c], "")
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
       fold(
         ss,
         init: "",
-        f: (acc, s) => join([acc, "|", fabric_cell_discovered_subject_wire(s: s)], "")
+        f: (acc, s) => join([acc, "|", gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s)], "")
       )
   }
 }
 
 test fn witness_observer_converged_probe_classifies_as_satisfied() -> Bool {
-  let expected = fabric_cell_expected_slots(host: operator_host_srv1)
-  let readback = fabric_cell_observe_host(probe: converged_host_probe(slots: expected))
-  let classified = classify_fabric_cell_host(
+  let expected = gunbc.fabric.fabric_cell_converge.fabric_cell_expected_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_host(probe: converged_host_probe(slots: expected))
+  let classified = gunbc.fabric.fabric_cell_converge.classify_fabric_cell_host(
     expected_slots: expected,
     readback: readback,
   )
-  length(xs: expected) > 0
-    && length(xs: classified.unexpected) == 0
+  std.algebra.length(xs: expected) > 0
+    && std.algebra.length(xs: classified.unexpected) == 0
     && fold(classified.standings, init: true, f: (acc, s) => acc && standing_is_satisfied(s: s))
-    && length(xs: classified.standings)
-      == length(xs: expected) * length(xs: fabric_cell_resource_addresses())
+    && std.algebra.length(xs: classified.standings)
+      == std.algebra.length(xs: expected) * std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses())
 }
 
-fn converged_host_probe(slots: List<RunnerSlotIdentity>) -> FabricCellHostProbe {
-  FabricCellHostProbe {
-    host: operator_host_srv1,
+fn converged_host_probe(slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+  gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: concat(
       [
-        enumerated(ns: FabricCellsRootNamespace, entries: map(slots, s => runner_slot_storage_key(slot: s))),
-        enumerated(ns: FabricCellSliceNamespace, entries: map(slots, s => fabric_cell_slice_name(slot: s))),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: map(slots, s => gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: s))),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: map(slots, s => gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: s))),
       ],
-      map(slots, s => enumerated(ns: FabricCellChildNamespace { slot: s }, entries: ["attempts"])),
+      map(slots, s => enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: s }, entries: ["attempts"])),
     ),
     addresses: fold(slots, init: [], f: (acc, s) => concat(
       acc,
       map(
-        fabric_cell_resource_addresses(),
-        a => FabricCellAddressProbeEntry {
+        gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses(),
+        a => gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
           slot: s,
           address: a,
-          probe: AddressStateRead { state_digest: fabric_cell_desired_state_digest(slot: s, address: a) },
+          probe: gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_state_digest(slot: s, address: a) },
         }
       ),
     )),
@@ -434,65 +358,65 @@ fn converged_host_probe(slots: List<RunnerSlotIdentity>) -> FabricCellHostProbe 
 }
 
 test fn witness_observer_drifted_state_read_reaches_the_kernel_as_drift() -> Bool {
-  let drifted = FabricCellHostProbe {
-    host: operator_host_srv1,
+  let drifted = gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: converged_probe().namespaces,
     addresses: [
-      state_read(address: FabricCellRootAddress, digest: "drifted-digest" as NonEmptyStr),
-      state_read(address: FabricCellAttemptRootAddress, digest: desired_digest_at(address: FabricCellAttemptRootAddress)),
-      state_read(address: FabricCellResourceBoundaryAddress, digest: desired_digest_at(address: FabricCellResourceBoundaryAddress)),
+      state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress, digest: "drifted-digest" as std.types.NonEmptyStr),
+      state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress, digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress)),
+      state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress, digest: desired_digest_at(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress)),
     ],
   }
-  let classified = classify_fabric_cell_host(
+  let classified = gunbc.fabric.fabric_cell_converge.classify_fabric_cell_host(
     expected_slots: [observe_slot()],
-    readback: fabric_cell_observe_host(probe: drifted),
+    readback: gunbc.fabric.fabric_cell_observe.fabric_cell_observe_host(probe: drifted),
   )
   count_drift(ss: classified.standings) == 1
     && count_absent_standings(ss: classified.standings) == 0
 }
 
-fn count_drift(ss: List<FabricCellAddressStanding>) -> Int {
+fn count_drift(ss: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding>) -> Int {
   fold(ss, init: 0, f: (acc, s) => if standing_is_drift(s: s) { acc + 1 } else { acc })
 }
 
-fn count_absent_standings(ss: List<FabricCellAddressStanding>) -> Int {
+fn count_absent_standings(ss: std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding>) -> Int {
   fold(ss, init: 0, f: (acc, s) => if standing_is_absent(s: s) { acc + 1 } else { acc })
 }
 
-fn standing_is_satisfied(s: FabricCellAddressStanding) -> Bool {
+fn standing_is_satisfied(s: gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding) -> Bool {
   match s {
-    StandingSatisfied { ref: _ } => true
-    StandingObservedDrift { ref: _, observed_state_digest: _ } => false
-    StandingExplicitlyAbsent { ref: _ } => false
-    StandingBlocked { disposition: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingSatisfied { ref: _ } => true
+    gunbc.fabric.fabric_cell_converge.StandingObservedDrift { ref: _, observed_state_digest: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingExplicitlyAbsent { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingBlocked { disposition: _ } => false
   }
 }
 
-fn standing_is_drift(s: FabricCellAddressStanding) -> Bool {
+fn standing_is_drift(s: gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding) -> Bool {
   match s {
-    StandingObservedDrift { ref: _, observed_state_digest: _ } => true
-    StandingSatisfied { ref: _ } => false
-    StandingExplicitlyAbsent { ref: _ } => false
-    StandingBlocked { disposition: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingObservedDrift { ref: _, observed_state_digest: _ } => true
+    gunbc.fabric.fabric_cell_converge.StandingSatisfied { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingExplicitlyAbsent { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingBlocked { disposition: _ } => false
   }
 }
 
-fn standing_is_absent(s: FabricCellAddressStanding) -> Bool {
+fn standing_is_absent(s: gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding) -> Bool {
   match s {
-    StandingExplicitlyAbsent { ref: _ } => true
-    StandingSatisfied { ref: _ } => false
-    StandingObservedDrift { ref: _, observed_state_digest: _ } => false
-    StandingBlocked { disposition: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingExplicitlyAbsent { ref: _ } => true
+    gunbc.fabric.fabric_cell_converge.StandingSatisfied { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingObservedDrift { ref: _, observed_state_digest: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingBlocked { disposition: _ } => false
   }
 }
 
 test fn witness_observer_unprovisioned_cell_is_absent_not_blocked() -> Bool {
-  let readback = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: [
-        enumerated(ns: FabricCellsRootNamespace, entries: []),
-        enumerated(ns: FabricCellSliceNamespace, entries: []),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: []),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
       ],
       addresses: [],
     },
@@ -502,12 +426,12 @@ test fn witness_observer_unprovisioned_cell_is_absent_not_blocked() -> Bool {
 }
 
 test fn witness_observer_refused_parent_derives_no_child_absence() -> Bool {
-  let readback = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: [
-        enumeration_refused(ns: FabricCellsRootNamespace, cause: "permission denied"),
-        enumerated(ns: FabricCellSliceNamespace, entries: []),
+        enumeration_refused(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, cause: "permission denied"),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
       ],
       addresses: [],
     },
@@ -517,12 +441,12 @@ test fn witness_observer_refused_parent_derives_no_child_absence() -> Bool {
 }
 
 test fn witness_observer_namespace_observed_absent_makes_its_addresses_absent() -> Bool {
-  let readback = fabric_cell_observe_slot(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  let readback = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_slot(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: [
-        FabricCellNamespaceProbeEntry { namespace: FabricCellsRootNamespace, probe: NamespaceObservedAbsent },
-        FabricCellNamespaceProbeEntry { namespace: FabricCellSliceNamespace, probe: NamespaceObservedAbsent },
+        gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry { namespace: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, probe: gunbc.fabric.fabric_cell_observe.NamespaceObservedAbsent },
+        gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry { namespace: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, probe: gunbc.fabric.fabric_cell_observe.NamespaceObservedAbsent },
       ],
       addresses: [],
     },
@@ -532,399 +456,399 @@ test fn witness_observer_namespace_observed_absent_makes_its_addresses_absent() 
 }
 
 test fn witness_observer_absent_and_enumerated_namespace_refuses_in_both_orders() -> Bool {
-  let forward = fabric_cell_observe_address(
+  let forward = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
     probe: probe_with_namespaces(ns: [
-      FabricCellNamespaceProbeEntry { namespace: FabricCellsRootNamespace, probe: NamespaceObservedAbsent },
-      enumerated(ns: FabricCellsRootNamespace, entries: observe_root_entries()),
+      gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry { namespace: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, probe: gunbc.fabric.fabric_cell_observe.NamespaceObservedAbsent },
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: observe_root_entries()),
     ]),
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   )
-  let reverse = fabric_cell_observe_address(
+  let reverse = gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
     probe: probe_with_namespaces(ns: [
-      enumerated(ns: FabricCellsRootNamespace, entries: observe_root_entries()),
-      FabricCellNamespaceProbeEntry { namespace: FabricCellsRootNamespace, probe: NamespaceObservedAbsent },
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: observe_root_entries()),
+      gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry { namespace: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, probe: gunbc.fabric.fabric_cell_observe.NamespaceObservedAbsent },
     ]),
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   )
   observation_is_refused(o: forward) && observation_is_refused(o: reverse)
 }
 
 test fn witness_observer_other_hosts_committed_name_is_not_this_hosts_expected_cell() -> Bool {
-  match fabric_cell_discovered_subjects(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv4,
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
+    probe: (gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
       namespaces: [
-        enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-13"]),
-        enumerated(ns: FabricCellSliceNamespace, entries: []),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-13"]),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
       ],
       addresses: [],
-    }
+    })
   ) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
-      length(xs: ss) == 1
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
+      std.algebra.length(xs: ss) == 1
         && fold(ss, init: true, f: (acc, sub) => acc && !discovered_is_expected(s: sub))
         && fold(ss, init: false, f: (acc, sub) => acc || discovered_is_cross_host(s: sub))
   }
 }
 
-fn discovered_is_expected(s: FabricCellDiscoveredSubject) -> Bool {
+fn discovered_is_expected(s: gunbc.fabric.fabric_cell_observe.FabricCellDiscoveredSubject) -> Bool {
   match s {
-    DiscoveredExpectedCell { slot: _ } => true
-    DiscoveredCellSliceAncestor { observed_name: _, host: _ } => false
-    DiscoveredUnexpectedCommittedSlot { slot: _ } => false
-    DiscoveredCrossHostNamedArtifact { observed_name: _, named_slot: _, observed_on: _ } => false
-    DiscoveredForeignArtifact { observed_name: _, location: _ } => false
-    DiscoveredHostWidthUnresolved { observed_name: _, host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredExpectedCell { slot: _ } => true
+    gunbc.fabric.fabric_cell_observe.DiscoveredCellSliceAncestor { observed_name: _, host: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredUnexpectedCommittedSlot { slot: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredCrossHostNamedArtifact { observed_name: _, named_slot: _, observed_on: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredForeignArtifact { observed_name: _, location: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredHostWidthUnresolved { observed_name: _, host: _, cause: _ } => false
   }
 }
 
-fn discovered_is_cross_host(s: FabricCellDiscoveredSubject) -> Bool {
+fn discovered_is_cross_host(s: gunbc.fabric.fabric_cell_observe.FabricCellDiscoveredSubject) -> Bool {
   match s {
-    DiscoveredCrossHostNamedArtifact { observed_name: _, named_slot: _, observed_on: _ } => true
-    DiscoveredCellSliceAncestor { observed_name: _, host: _ } => false
-    DiscoveredExpectedCell { slot: _ } => false
-    DiscoveredUnexpectedCommittedSlot { slot: _ } => false
-    DiscoveredForeignArtifact { observed_name: _, location: _ } => false
-    DiscoveredHostWidthUnresolved { observed_name: _, host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredCrossHostNamedArtifact { observed_name: _, named_slot: _, observed_on: _ } => true
+    gunbc.fabric.fabric_cell_observe.DiscoveredCellSliceAncestor { observed_name: _, host: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredExpectedCell { slot: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredUnexpectedCommittedSlot { slot: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredForeignArtifact { observed_name: _, location: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveredHostWidthUnresolved { observed_name: _, host: _, cause: _ } => false
   }
 }
 
 test fn witness_observer_uncommitted_name_stays_foreign_not_cross_host() -> Bool {
-  match fabric_cell_discovered_subjects(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv4,
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
+    probe: (gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
       namespaces: [
-        enumerated(ns: FabricCellsRootNamespace, entries: ["srv1-99"]),
-        enumerated(ns: FabricCellSliceNamespace, entries: []),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: ["srv1-99"]),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
       ],
       addresses: [],
-    }
+    })
   ) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
       fold(ss, init: true, f: (acc, sub) => acc && !discovered_is_cross_host(s: sub))
-        && fold(ss, init: false, f: (acc, sub) => acc || fabric_cell_discovered_subject_wire(s: sub) == "foreign:fabric-cells-root:srv1-99")
+        && fold(ss, init: false, f: (acc, sub) => acc || gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: sub) == "foreign:fabric-cells-root:srv1-99")
   }
 }
 
 test fn witness_observer_discovery_carries_its_host_in_both_arms() -> Bool {
-  let enumerated_arm = fabric_cell_discovered_subjects(probe: converged_probe())
-  let refused_arm = fabric_cell_discovered_subjects(
-    probe: probe_with_namespaces(ns: [enumeration_refused(ns: FabricCellsRootNamespace, cause: "permission denied")])
+  let enumerated_arm = gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: converged_probe())
+  let refused_arm = gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(
+    probe: probe_with_namespaces(ns: [enumeration_refused(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, cause: "permission denied")])
   )
   discovery_host_wire(d: enumerated_arm) == "srv1" && discovery_host_wire(d: refused_arm) == "srv1"
 }
 
-fn discovery_host_wire(d: FabricCellDiscovery) -> String {
+fn discovery_host_wire(d: gunbc.fabric.fabric_cell_observe.FabricCellDiscovery) -> String {
   match d {
-    DiscoveryEnumerated { host: h, subjects: _ } => h as String
-    DiscoveryRefused { host: h, cause: _ } => h as String
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: h, subjects: _ } => h as String
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: h, cause: _ } => h as String
   }
 }
 
 test fn witness_observer_foreign_artifact_refuses_the_population() -> Bool {
-  population_is_refused(p: admit_fabric_cell_probe(probe: converged_probe_with_foreign()))
+  population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: converged_probe_with_foreign()))
 }
 
 test fn witness_observer_converged_projection_is_an_observed_population() -> Bool {
-  !population_is_refused(p: admit_fabric_cell_probe(probe: converged_probe()))
+  !population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: converged_probe()))
 }
 
 test fn witness_observer_refused_root_enumeration_refuses_both_populations() -> Bool {
-  let projection = fabric_cell_observe(probe: converged_probe_with_unreadable_root())
-  let discovery_refusals = fabric_cell_discovery_refusals(discovery: projection.discovery)
-  length(xs: discovery_refusals) == 1
+  let projection = gunbc.fabric.fabric_cell_observe.fabric_cell_observe(probe: converged_probe_with_unreadable_root())
+  let discovery_refusals = gunbc.fabric.fabric_cell_observe.fabric_cell_discovery_refusals(discovery: projection.discovery)
+  std.algebra.length(xs: discovery_refusals) == 1
     && count_refused(os: fabric_cell_readback_observations(r: projection.expected_readback)) > 0
-    && population_is_refused(p: admit_fabric_cell_probe(probe: converged_probe_with_unreadable_root()))
+    && population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: converged_probe_with_unreadable_root()))
 }
 
-fn fabric_cell_readback_observations(r: FabricCellHostReadback) -> List<FabricCellAddressObservation> {
+fn fabric_cell_readback_observations(r: gunbc.fabric.fabric_cell_converge.FabricCellHostReadback) -> std.types.List<gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation> {
   fold(r.cell_readbacks, init: [], f: (acc, c) => concat(acc, c.observations))
 }
 
 test fn witness_observer_expected_cell_is_not_double_counted_from_discovery() -> Bool {
-  length(xs: fabric_cell_discovery_refusals(
-    discovery: fabric_cell_discovered_subjects(probe: converged_probe())
+  std.algebra.length(xs: gunbc.fabric.fabric_cell_observe.fabric_cell_discovery_refusals(
+    discovery: gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: converged_probe())
   )) == 0
 }
 
-fn converged_probe_with_foreign() -> FabricCellHostProbe {
-  FabricCellHostProbe {
-    host: operator_host_srv1,
+fn converged_probe_with_foreign() -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+  gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: [
-      enumerated(ns: FabricCellsRootNamespace, entries: concat(observe_root_entries(), ["srv1-99"])),
-      enumerated(ns: FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: [fabric_cell_slice_name(slot: observe_slot())]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: concat(observe_root_entries(), ["srv1-99"])),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: [gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: observe_slot())]),
     ],
     addresses: converged_probe().addresses,
   }
 }
 
-fn converged_probe_with_unreadable_root() -> FabricCellHostProbe {
-  FabricCellHostProbe {
-    host: operator_host_srv1,
+fn converged_probe_with_unreadable_root() -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+  gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: [
-      enumeration_refused(ns: FabricCellsRootNamespace, cause: "permission denied"),
-      enumerated(ns: FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: [fabric_cell_slice_name(slot: observe_slot())]),
+      enumeration_refused(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, cause: "permission denied"),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: [gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: observe_slot())]),
     ],
     addresses: converged_probe().addresses,
   }
 }
 
-fn population_is_refused(p: FabricCellObservationDecision) -> Bool {
-  match fabric_cell_observation_outcome(decision: p) {
-    FabricCellObservationDenied { host: _, blocked: _ } => true
-    FabricCellObservationNotApplicable { host: _ } => false
-    FabricCellObservationAdmitted { population: _ } => false
+fn population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDecision) -> Bool {
+  match gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_outcome(decision: p) {
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDenied { host: _, blocked: _ } => true
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationNotApplicable { host: _ } => false
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationAdmitted { population: _ } => false
   }
 }
 
 test fn witness_observer_unconsumed_probe_entries_refuse_rather_than_vanishing() -> Bool {
-  let stray = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 99 }
-  let refusals = fabric_cell_unconsumed_probe_refusals(probe: FabricCellHostProbe {
-    host: operator_host_srv1,
+  let stray = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 99 }
+  let refusals = gunbc.fabric.fabric_cell_observe.fabric_cell_unconsumed_probe_refusals(probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: concat(
       converged_probe().namespaces,
-      [enumerated(ns: FabricCellChildNamespace { slot: stray }, entries: ["attempts"])],
+      [enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: stray }, entries: ["attempts"])],
     ),
     addresses: concat(
       converged_probe().addresses,
-      [FabricCellAddressProbeEntry {
+      [gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
         slot: stray,
-        address: FabricCellRootAddress,
-        probe: AddressStateRead { state_digest: "stray" as NonEmptyStr },
+        address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
+        probe: gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: "stray" as std.types.NonEmptyStr },
       }],
     ),
   })
-  length(xs: refusals) == 2
+  std.algebra.length(xs: refusals) == 2
 }
 
 test fn witness_observer_matching_probe_leaves_nothing_unconsumed() -> Bool {
-  length(xs: fabric_cell_unconsumed_probe_refusals(probe: converged_probe())) == 0
+  std.algebra.length(xs: gunbc.fabric.fabric_cell_observe.fabric_cell_unconsumed_probe_refusals(probe: converged_probe())) == 0
 }
 
 test fn witness_observer_unconsumed_probe_refuses_the_population() -> Bool {
-  let stray = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 99 }
-  population_is_refused(p: admit_fabric_cell_probe(probe: FabricCellHostProbe {
-    host: operator_host_srv1,
+  let stray = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 99 }
+  population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: converged_probe().namespaces,
     addresses: concat(
       converged_probe().addresses,
-      [FabricCellAddressProbeEntry {
+      [gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
         slot: stray,
-        address: FabricCellRootAddress,
-        probe: AddressStateRead { state_digest: "stray" as NonEmptyStr },
+        address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
+        probe: gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: "stray" as std.types.NonEmptyStr },
       }],
     ),
   }))
 }
 
 test fn witness_observer_mint_refuses_foreign_and_admits_converged() -> Bool {
-  population_is_refused(p: admit_fabric_cell_probe(probe: converged_probe_with_foreign()))
-    && !population_is_refused(p: admit_fabric_cell_probe(probe: converged_probe()))
+  population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: converged_probe_with_foreign()))
+    && !population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: converged_probe()))
 }
 
 test fn witness_observer_absent_entry_with_a_state_read_is_contradicted_not_absent() -> Bool {
-  observation_is_refused(o: fabric_cell_observe_address(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
-      namespaces: [enumerated(ns: FabricCellsRootNamespace, entries: [])],
-      addresses: [state_read(address: FabricCellRootAddress, digest: "d" as NonEmptyStr)],
+  observation_is_refused(o: gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      namespaces: [enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: [])],
+      addresses: [state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress, digest: "d" as std.types.NonEmptyStr)],
     },
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   ))
 }
 
 test fn witness_observer_absent_entry_without_a_state_read_is_still_absent() -> Bool {
-  observation_is_absent(o: fabric_cell_observe_address(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
-      namespaces: [enumerated(ns: FabricCellsRootNamespace, entries: [])],
+  observation_is_absent(o: gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      namespaces: [enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: [])],
       addresses: [],
     },
     slot: observe_slot(),
-    address: FabricCellRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
   ))
 }
 
 test fn witness_observer_absent_ancestor_with_an_enumerated_child_is_contradicted() -> Bool {
-  observation_is_refused(o: fabric_cell_observe_address(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  observation_is_refused(o: gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: [
-        enumerated(ns: FabricCellsRootNamespace, entries: []),
-        enumerated(ns: FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: []),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: observe_slot() }, entries: ["attempts"]),
       ],
       addresses: [],
     },
     slot: observe_slot(),
-    address: FabricCellAttemptRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress,
   ))
 }
 
 test fn witness_observer_absent_ancestor_with_a_descendant_state_read_is_contradicted() -> Bool {
-  observation_is_refused(o: fabric_cell_observe_address(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
-      namespaces: [enumerated(ns: FabricCellsRootNamespace, entries: [])],
-      addresses: [state_read(address: FabricCellAttemptRootAddress, digest: "d" as NonEmptyStr)],
+  observation_is_refused(o: gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      namespaces: [enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: [])],
+      addresses: [state_read(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress, digest: "d" as std.types.NonEmptyStr)],
     },
     slot: observe_slot(),
-    address: FabricCellAttemptRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress,
   ))
 }
 
 test fn witness_observer_absent_ancestor_with_an_absent_child_stays_absent() -> Bool {
-  observation_is_absent(o: fabric_cell_observe_address(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
+  observation_is_absent(o: gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
       namespaces: [
-        enumerated(ns: FabricCellsRootNamespace, entries: []),
-        FabricCellNamespaceProbeEntry {
-          namespace: FabricCellChildNamespace { slot: observe_slot() },
-          probe: NamespaceObservedAbsent,
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: []),
+        gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry {
+          namespace: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: observe_slot() },
+          probe: gunbc.fabric.fabric_cell_observe.NamespaceObservedAbsent,
         },
       ],
       addresses: [],
     },
     slot: observe_slot(),
-    address: FabricCellAttemptRootAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress,
   ))
 }
 
 test fn witness_observer_unexpected_committed_slot_refuses_the_population() -> Bool {
-  let probe = FabricCellHostProbe {
-    host: operator_host_srv1,
+  let probe = gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: [enumerated(
-      ns: FabricCellsRootNamespace,
+      ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace,
       entries: concat(observe_root_entries(), ["srv1-01"]),
     )],
     addresses: converged_probe().addresses,
   }
-  let refusals = fabric_cell_projection_refusals(projection: fabric_cell_observe(probe: probe))
-  length(xs: refusals) == 1
-    && population_is_refused(p: admit_fabric_cell_probe(probe: probe))
+  let refusals = gunbc.fabric.fabric_cell_observe.fabric_cell_projection_refusals(projection: gunbc.fabric.fabric_cell_observe.fabric_cell_observe(probe: probe))
+  std.algebra.length(xs: refusals) == 1
+    && population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: probe))
 }
 
 test fn witness_observer_cross_host_artifact_is_not_the_foreign_refusal() -> Bool {
-  let cross = refusal_identities(host: operator_host_srv4, entries: ["srv1-13"])
-  let foreign = refusal_identities(host: operator_host_srv4, entries: ["srv1-99"])
-  length(xs: cross) == 1
-    && length(xs: foreign) == 1
+  let cross = refusal_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, entries: ["srv1-13"])
+  let foreign = refusal_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, entries: ["srv1-99"])
+  std.algebra.length(xs: cross) == 1
+    && std.algebra.length(xs: foreign) == 1
     && !fold(cross, init: false, f: (acc, c) =>
          acc || fold(foreign, init: false, f: (seen, g) => seen || c == g))
 }
 
-fn refusal_identities(host: HostIdentity, entries: List<String>) -> List<String> {
+fn refusal_identities(host: product.host_identity.HostIdentity, entries: std.types.List<String>) -> std.types.List<String> {
   map(
-    fabric_cell_projection_refusals(projection: fabric_cell_observe(probe: FabricCellHostProbe {
+    gunbc.fabric.fabric_cell_observe.fabric_cell_projection_refusals(projection: gunbc.fabric.fabric_cell_observe.fabric_cell_observe(probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
       host: host,
       namespaces: [
-        enumerated(ns: FabricCellsRootNamespace, entries: entries),
-        enumerated(ns: FabricCellSliceNamespace, entries: []),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: entries),
+        enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: []),
       ],
       addresses: [],
     })),
-    r => fabric_cell_observation_refusal_identity(refusal: r),
+    r => gunbc.fabric.fabric_cell_converge.fabric_cell_observation_refusal_identity(refusal: r),
   )
 }
 
 test fn witness_observer_unconsumed_refusals_are_order_independent() -> Bool {
-  let a = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 99 }
-  let b = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 100 }
+  let a = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 99 }
+  let b = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 100 }
   let forward = stray_probe_identities(first: a, second: b)
   let reverse = stray_probe_identities(first: b, second: a)
-  length(xs: forward) == 2 && identity_lists_equal(a: forward, b: reverse)
+  std.algebra.length(xs: forward) == 2 && identity_lists_equal(a: forward, b: reverse)
 }
 
 test fn witness_observer_duplicate_unconsumed_probes_are_one_refusal() -> Bool {
-  let a = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 99 }
-  length(xs: stray_probe_identities(first: a, second: a)) == 1
+  let a = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 99 }
+  std.algebra.length(xs: stray_probe_identities(first: a, second: a)) == 1
 }
 
-fn stray_probe_identities(first: RunnerSlotIdentity, second: RunnerSlotIdentity) -> List<String> {
+fn stray_probe_identities(first: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, second: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<String> {
   map(
-    fabric_cell_canonical_refusals(refusals: fabric_cell_unconsumed_probe_refusals(
-      probe: FabricCellHostProbe {
-        host: operator_host_srv1,
+    gunbc.fabric.fabric_cell_converge.fabric_cell_canonical_refusals(refusals: gunbc.fabric.fabric_cell_observe.fabric_cell_unconsumed_probe_refusals(
+      probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
         namespaces: converged_probe().namespaces,
         addresses: concat(
           converged_probe().addresses,
           [
-            FabricCellAddressProbeEntry {
+            gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
               slot: first,
-              address: FabricCellRootAddress,
-              probe: AddressStateRead { state_digest: "one" as NonEmptyStr },
+              address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
+              probe: gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: "one" as std.types.NonEmptyStr },
             },
-            FabricCellAddressProbeEntry {
+            gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
               slot: second,
-              address: FabricCellRootAddress,
-              probe: AddressStateRead { state_digest: "two" as NonEmptyStr },
+              address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
+              probe: gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: "two" as std.types.NonEmptyStr },
             },
           ],
         ),
       },
     )),
-    r => fabric_cell_observation_refusal_identity(refusal: r),
+    r => gunbc.fabric.fabric_cell_converge.fabric_cell_observation_refusal_identity(refusal: r),
   )
 }
 
-fn identity_lists_equal(a: List<String>, b: List<String>) -> Bool {
-  length(xs: a) == length(xs: b)
+fn identity_lists_equal(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  std.algebra.length(xs: a) == std.algebra.length(xs: b)
     && join(a, "\n") == join(b, "\n")
 }
 
 test fn witness_observer_unexpected_slice_unit_is_conserved_as_a_subject() -> Bool {
-  match fabric_cell_discovered_subjects(probe: probe_with_namespaces(ns: [
-    enumerated(ns: FabricCellsRootNamespace, entries: []),
-    enumerated(ns: FabricCellSliceNamespace, entries: ["fabric-cell-srv3-99.slice"]),
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: probe_with_namespaces(ns: [
+    enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: []),
+    enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: ["fabric-cell-srv3-99.slice"]),
   ])) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
-      length(xs: ss) == 1
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
+      std.algebra.length(xs: ss) == 1
         && fold(ss, init: false, f: (acc, s) =>
-             acc || fabric_cell_discovered_subject_wire(s: s) == "foreign:fabric-slices:fabric-cell-srv3-99.slice")
+             acc || gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s) == "foreign:fabric-slices:fabric-cell-srv3-99.slice")
   }
 }
 
 test fn witness_observer_committed_slice_is_the_same_subject_as_its_cell() -> Bool {
-  match fabric_cell_discovered_subjects(probe: probe_with_namespaces(ns: [
-    enumerated(ns: FabricCellsRootNamespace, entries: [runner_slot_storage_key(slot: observe_slot())]),
-    enumerated(ns: FabricCellSliceNamespace, entries: [fabric_cell_slice_name(slot: observe_slot())]),
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: probe_with_namespaces(ns: [
+    enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: [gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: observe_slot())]),
+    enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: [gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: observe_slot())]),
   ])) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } => length(xs: ss) == 1
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } => std.algebra.length(xs: ss) == 1
   }
 }
 
 test fn witness_observer_refused_slice_enumeration_refuses_discovery() -> Bool {
-  match fabric_cell_discovered_subjects(probe: probe_with_namespaces(ns: [
-    enumerated(ns: FabricCellsRootNamespace, entries: []),
-    enumeration_refused(ns: FabricCellSliceNamespace, cause: "systemctl list-units refused"),
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: probe_with_namespaces(ns: [
+    enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: []),
+    enumeration_refused(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, cause: "systemctl list-units refused"),
   ])) {
-    DiscoveryRefused { host: _, cause: _ } => true
-    DiscoveryEnumerated { host: _, subjects: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => true
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: _ } => false
   }
 }
 
-fn srv1_cell_probe(slice_entries: List<String>, root_entries: List<String>) -> FabricCellHostProbe {
-  let slot = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 13 }
-  FabricCellHostProbe {
-    host: operator_host_srv1,
+fn srv1_cell_probe(slice_entries: std.types.List<String>, root_entries: std.types.List<String>) -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13 }
+  gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     namespaces: [
-      enumerated(ns: FabricCellsRootNamespace, entries: root_entries),
-      enumerated(ns: FabricCellChildNamespace { slot: slot }, entries: ["attempts"]),
-      enumerated(ns: FabricCellSliceNamespace, entries: slice_entries),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace, entries: root_entries),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: slot }, entries: ["attempts"]),
+      enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: slice_entries),
     ],
-    addresses: map(fabric_cell_resource_addresses(), address => FabricCellAddressProbeEntry {
+    addresses: map(gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses(), address => gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
       slot: slot,
       address: address,
-      probe: AddressStateRead { state_digest: fabric_cell_desired_state_digest(slot: slot, address: address) },
+      probe: gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_state_digest(slot: slot, address: address) },
     }),
   }
 }
@@ -934,71 +858,71 @@ test fn witness_observer_live_srv1_slice_ancestor_is_retained_and_admitted() -> 
     slice_entries: ["fabric-cell-srv1-13.slice", "fabric-cell-srv1.slice"],
     root_entries: ["srv1-13"],
   )
-  match fabric_cell_discovered_subjects(probe: probe) {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
-      join(map(ss, s => fabric_cell_discovered_subject_wire(s: s)), "\n")
+  match gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: probe) {
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
+      join(map(ss, s => gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s)), "\n")
         == "cell-slice-ancestor:srv1:fabric-cell-srv1.slice\nexpected:srv1-13"
-        && !population_is_refused(p: admit_fabric_cell_probe(probe: probe))
+        && !population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: probe))
   }
 }
 
 test fn witness_observer_slice_ancestor_does_not_hide_unknown_siblings() -> Bool {
-  population_is_refused(p: admit_fabric_cell_probe(probe: srv1_cell_probe(
+  population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: srv1_cell_probe(
     slice_entries: ["fabric-cell-srv1-13.slice", "fabric-cell-srv1.slice", "fabric-cell-zp444.slice"],
     root_entries: ["srv1-13"],
   )))
 }
 
 test fn witness_observer_another_hosts_slice_ancestor_remains_foreign() -> Bool {
-  let projection = fabric_cell_observe(probe: srv1_cell_probe(
+  let projection = gunbc.fabric.fabric_cell_observe.fabric_cell_observe(probe: srv1_cell_probe(
     slice_entries: ["fabric-cell-srv1-13.slice", "fabric-cell-srv3.slice"],
     root_entries: ["srv1-13"],
   ))
   match projection.discovery {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: ss } =>
-      fold(ss, init: false, f: (seen, s) => seen || fabric_cell_discovered_subject_wire(s: s)
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: ss } =>
+      fold(ss, init: false, f: (seen, s) => seen || gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s)
         == "foreign:fabric-slices:fabric-cell-srv3.slice")
-        && length(xs: fabric_cell_projection_refusals(projection: projection)) == 1
+        && std.algebra.length(xs: gunbc.fabric.fabric_cell_observe.fabric_cell_projection_refusals(projection: projection)) == 1
   }
 }
 
 test fn witness_observer_slice_ancestor_spelling_in_filesystem_still_refuses() -> Bool {
-  population_is_refused(p: admit_fabric_cell_probe(probe: srv1_cell_probe(
+  population_is_refused(p: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: srv1_cell_probe(
     slice_entries: ["fabric-cell-srv1-13.slice", "fabric-cell-srv1.slice"],
     root_entries: ["srv1-13", "fabric-cell-srv1.slice"],
   )))
 }
 
 test fn witness_observer_slice_ancestor_cannot_satisfy_the_cell_boundary() -> Bool {
-  let slot = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 13 }
-  observation_is_absent(o: fabric_cell_observe_address(
-    probe: FabricCellHostProbe {
-      host: operator_host_srv1,
-      namespaces: [enumerated(ns: FabricCellSliceNamespace, entries: ["fabric-cell-srv1.slice"])],
+  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13 }
+  observation_is_absent(o: gunbc.fabric.fabric_cell_observe.fabric_cell_observe_address(
+    probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      namespaces: [enumerated(ns: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace, entries: ["fabric-cell-srv1.slice"])],
       addresses: [],
     },
     slot: slot,
-    address: FabricCellResourceBoundaryAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
   ))
 }
 
 test fn witness_observer_slice_ancestors_are_order_independent_and_deduplicated() -> Bool {
-  let a = fabric_cell_discovered_subjects(probe: srv1_cell_probe(
+  let a = gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: srv1_cell_probe(
     slice_entries: ["fabric-cell-srv1-13.slice", "fabric-cell-srv1.slice"], root_entries: ["srv1-13"],
   ))
-  let b = fabric_cell_discovered_subjects(probe: srv1_cell_probe(
+  let b = gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subjects(probe: srv1_cell_probe(
     slice_entries: ["fabric-cell-srv1.slice", "fabric-cell-srv1-13.slice", "fabric-cell-srv1.slice"], root_entries: ["srv1-13"],
   ))
   match a {
-    DiscoveryRefused { host: _, cause: _ } => false
-    DiscoveryEnumerated { host: _, subjects: left } => match b {
-      DiscoveryRefused { host: _, cause: _ } => false
-      DiscoveryEnumerated { host: _, subjects: right } =>
-        length(xs: left) == 2 && identity_lists_equal(
-          a: map(left, s => fabric_cell_discovered_subject_wire(s: s)),
-          b: map(right, s => fabric_cell_discovered_subject_wire(s: s)),
+    gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: left } => match b {
+      gunbc.fabric.fabric_cell_observe.DiscoveryRefused { host: _, cause: _ } => false
+      gunbc.fabric.fabric_cell_observe.DiscoveryEnumerated { host: _, subjects: right } =>
+        std.algebra.length(xs: left) == 2 && identity_lists_equal(
+          a: map(left, s => gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s)),
+          b: map(right, s => gunbc.fabric.fabric_cell_observe.fabric_cell_discovered_subject_wire(s: s)),
         )
     }
   }

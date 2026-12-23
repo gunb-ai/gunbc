@@ -1,12 +1,9 @@
 module extdeps.languages.yaml.types
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.optional { Present, Absent }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "yaml.org/spec/1.2.2/"
   }
 }
@@ -60,10 +57,11 @@ fn yaml_value_kind_token(k: YamlValueKind) -> String {
 
 data empty_yaml_values: List<YamlValue> = []
 
-fn yaml_entry_count(v: YamlValue) -> Int {
+fn yaml_entry_count(v: YamlValue) -> std.nat.Nat {
+  let zero: std.nat.Nat = 0
   match v {
-    YamlSequence { elements: es } => fold(es, init: 0, f: fn(acc, e) { acc + 1 + yaml_entry_count(v: e) })
-    YamlMapping { entries: kvs } => fold(kvs, init: 0, f: fn(acc, kv) { acc + 1 + yaml_entry_count(v: kv.value) })
+    YamlSequence { elements: es } => fold(es, init: zero, f: fn(acc, e) { std.nat.nat_add(a: std.nat.nat_add(a: acc, b: 1), b: yaml_entry_count(v: e)) })
+    YamlMapping { entries: kvs } => fold(kvs, init: zero, f: fn(acc, kv) { std.nat.nat_add(a: std.nat.nat_add(a: acc, b: 1), b: yaml_entry_count(v: kv.value)) })
     YamlNull => 0
     YamlBool { value: _ } => 0
     YamlInt { lexeme: _ } => 0
@@ -102,7 +100,7 @@ type YamlKeyLookup
 
 fn yaml_lookup(entries: List<YamlKeyValue>, key: String) -> YamlKeyLookup {
   match get(xs: filter(entries, e => e.key == key), index: 0) {
-    Present { value: e } => YamlKeyPresent { value: e.value }
-    Absent => YamlKeyAbsent
+    std.optional.Present { value: e } => YamlKeyPresent { value: e.value }
+    std.optional.Absent => YamlKeyAbsent
   }
 }

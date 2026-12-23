@@ -1,98 +1,63 @@
 module v2.test.claim.lexical_scope
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { Bool, List }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_bindings }
-import v2.compiler.module_acquisition { AcquisitionEnv, acquisition_env_over, acquisition_front_end }
-import v2.compiler.parse { PreparedGrammar, prepare_grammar }
-import v2.compiler.reference_site_collector {
-  HeadBindingUndecided,
-  HeadBoundAtRootValue,
-  HeadBoundInFrame,
-  HeadLexicallyUnbound,
-  ScopedReferenceSite,
-  SiteHeadBinding,
-  collect_module_reference_sites,
-  collect_scoped_module_reference_sites,
-  scoped_reference_site_collection_is_total
-}
-import v2.compiler.source_authority { ModuleFileRef }
-import v2.compiler.tokenize { prepare_lex_rules }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { fold_list, list_head, list_map }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { symbol_lexeme, EdgeLabel, Authored, CoreMarker, Positional, ProductionEdge, StructuralLabel, BinderTypeEdge, TypeAnnotationEdge }
-import std.occurrence_identity {
-  LabelPosition,
-  PatternTagPosition,
-  ReferencePosition,
-  ReturnPosition,
-  TypeAnnotationPosition,
-  ValuePosition
-}
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn scope_env(prepared: PreparedGrammar) -> AcquisitionEnv {
-  acquisition_env_over(
-    layout: repository_storage_layout(),
+fn scope_env(prepared: v2.compiler.parse.PreparedGrammar) -> v2.compiler.module_acquisition.AcquisitionEnv {
+  v2.compiler.module_acquisition.acquisition_env_over(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
     bindings: [],
-    lex: prepare_lex_rules(rules: dag_language_model().lex),
+    lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
     grammar: prepared
   )
 }
 
-fn position_text(position: ReferencePosition) -> String {
+fn position_text(position: std.occurrence_identity.ReferencePosition) -> String {
   match position {
-    ValuePosition => "value"
-    TypeAnnotationPosition => "type"
-    ReturnPosition => "return"
-    LabelPosition => "label"
-    PatternTagPosition => "tag"
+    std.occurrence_identity.ValuePosition => "value"
+    std.occurrence_identity.TypeAnnotationPosition => "type"
+    std.occurrence_identity.ReturnPosition => "return"
+    std.occurrence_identity.LabelPosition => "label"
+    std.occurrence_identity.PatternTagPosition => "tag"
   }
 }
 
-fn head_text(head: SiteHeadBinding) -> String {
+fn head_text(head: v2.compiler.reference_site_collector.SiteHeadBinding) -> String {
   match head {
-    HeadBoundInFrame => "frame"
-    HeadBoundAtRootValue => "root"
+    v2.compiler.reference_site_collector.HeadBoundInFrame => "frame"
+    v2.compiler.reference_site_collector.HeadBoundAtRootValue => "root"
     HeadBoundAtRootConstructor => "ctor"
-    HeadBindingUndecided => "undecided"
-    HeadLexicallyUnbound => "unbound"
+    v2.compiler.reference_site_collector.HeadBindingUndecided => "undecided"
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => "unbound"
   }
 }
 
 fn head_of_site(content: String, spelling: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_front_end(env: scope_env(prepared: prepared), file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: content) {
-        Rejected { diagnostics: _ } => "front-end-refused"
-        Accepted { value: front, diagnostics: _ } =>
-          match list_head(xs: collect_scoped_module_reference_sites(root: front.tree.root, imported: list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites |> filter(fn(s) { qualified_name_to_dotted_string(qn: s.site.spelling) == spelling })) {
-            Absent => "no-site"
-            Present { value: found } => head_text(head: found.head)
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_front_end(env: scope_env(prepared: prepared), file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }), content: content) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "front-end-refused"
+        v2.std.diagnostic.Accepted { value: front, diagnostics: _ } =>
+          match std.algebra.list_head(xs: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: front.tree.root, imported: std.algebra.list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites |> filter(fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.site.spelling) == spelling })) {
+            std.optional.Absent => "no-site"
+            std.optional.Present { value: found } => head_text(head: found.head)
           }
       }
   }
 }
 
 fn site_pair(content: String, spelling: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_front_end(env: scope_env(prepared: prepared), file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: content) {
-        Rejected { diagnostics: _ } => "front-end-refused"
-        Accepted { value: front, diagnostics: _ } =>
-          match list_head(xs: collect_scoped_module_reference_sites(root: front.tree.root, imported: list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites |> filter(fn(s) { qualified_name_to_dotted_string(qn: s.site.spelling) == spelling })) {
-            Absent => "no-site"
-            Present { value: found } =>
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_front_end(env: scope_env(prepared: prepared), file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }), content: content) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "front-end-refused"
+        v2.std.diagnostic.Accepted { value: front, diagnostics: _ } =>
+          match std.algebra.list_head(xs: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: front.tree.root, imported: std.algebra.list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites |> filter(fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.site.spelling) == spelling })) {
+            std.optional.Absent => "no-site"
+            std.optional.Present { value: found } =>
               position_text(position: found.position) + "/" + head_text(head: found.head)
           }
       }
@@ -104,15 +69,15 @@ test fn a_parameter_is_bound_in_the_body() -> Bool {
 }
 
 fn specimen_sites(spelling: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_front_end(env: scope_env(prepared: prepared), file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: "module v2.test.subject\n\nfn u(chars: fn(String) -> Int, x: String) -> Int {\n  chars(s: x)\n}\n") {
-        Rejected { diagnostics: _ } => "front-end-refused"
-        Accepted { value: front, diagnostics: _ } =>
-          fold_list(
-            xs: collect_scoped_module_reference_sites(root: front.tree.root, imported: list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites
-              |> filter(fn(s) { qualified_name_to_dotted_string(qn: s.site.spelling) == spelling }),
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_front_end(env: scope_env(prepared: prepared), file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }), content: "module v2.test.subject\n\nfn u(chars: fn(String) -> Int, x: String) -> Int {\n  chars(s: x)\n}\n") {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "front-end-refused"
+        v2.std.diagnostic.Accepted { value: front, diagnostics: _ } =>
+          std.algebra.fold_list(
+            xs: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: front.tree.root, imported: std.algebra.list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites
+              |> filter(fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.site.spelling) == spelling }),
             empty: "",
             cons: fn(acc, s) { acc + position_text(position: s.position) + "/" + head_text(head: s.head) + "," }
           )
@@ -231,8 +196,8 @@ test fn the_arm_of_a_nested_let_match_ends_at_its_rest() -> Bool {
     && head_of_site(content: nested_let_match_subject(), spelling: "std.y") == "undecided"
 }
 
-fn binding_kind(b: ModuleRootBinding) -> String {
-  if declaration_names_value(declaration: b.declaration) {
+fn binding_kind(b: v2.compiler.lexical_scope.ModuleRootBinding) -> String {
+  if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
     "value"
   } else {
     "declaration"
@@ -240,15 +205,15 @@ fn binding_kind(b: ModuleRootBinding) -> String {
 }
 
 fn root_binding_of(content: String, name: String) -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_front_end(env: scope_env(prepared: prepared), file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" }, content: content) {
-        Rejected { diagnostics: _ } => "front-end-refused"
-        Accepted { value: front, diagnostics: _ } =>
-          match list_head(xs: module_root_bindings(root: front.tree.root) |> filter(fn(b) { symbol_lexeme(sym: b.name) == name })) {
-            Absent => "no-binding"
-            Present { value: found } => binding_kind(b: found)
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_front_end(env: scope_env(prepared: prepared), file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }), content: content) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "front-end-refused"
+        v2.std.diagnostic.Accepted { value: front, diagnostics: _ } =>
+          match std.algebra.list_head(xs: v2.compiler.lexical_scope.module_root_bindings(root: front.tree.root) |> filter(fn(b) { v2.std.node.symbol_lexeme(sym: b.name) == name })) {
+            std.optional.Absent => "no-binding"
+            std.optional.Present { value: found } => binding_kind(b: found)
           }
       }
   }
@@ -275,19 +240,19 @@ test fn a_name_the_module_never_declares_is_not_bound() -> Bool {
 }
 
 test fn the_plain_collection_is_the_scoped_collection_with_the_head_dropped() -> Bool {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_front_end(
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_front_end(
         env: scope_env(prepared: prepared),
-        file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" },
+        file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }),
         content: "module v2.test.subject\n\nfn subject(x: Bool) -> Bool {\n  x.y\n}\n"
       ) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: front, diagnostics: _ } =>
-          join(list_map(xs: collect_module_reference_sites(root: front.tree.root).sites, f: fn(s) { qualified_name_to_dotted_string(qn: s.spelling) }), ",")
-            == join(list_map(xs: collect_scoped_module_reference_sites(root: front.tree.root, imported: []).sites, f: fn(s) { qualified_name_to_dotted_string(qn: s.site.spelling) }), ",")
-            && scoped_reference_site_collection_is_total(collection: collect_scoped_module_reference_sites(root: front.tree.root, imported: []))
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: front, diagnostics: _ } =>
+          join(std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: front.tree.root).sites, f: fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.spelling) }), ",")
+            == join(std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: front.tree.root, imported: []).sites, f: fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.site.spelling) }), ",")
+            && v2.compiler.reference_site_collector.scoped_reference_site_collection_is_total(collection: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: front.tree.root, imported: []))
       }
   }
 }
@@ -297,21 +262,21 @@ test fn the_wave_two_fixture_sites_are_pinned() -> Bool {
 }
 
 fn w2_fixture_digest() -> String {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => "grammar-unprepared"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_front_end(
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_front_end(
         env: scope_env(prepared: prepared),
-        file: ModuleFileRef { tree: V2Tree {}, relative_path: "test/subject.dag" },
+        file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }),
         content: "module w2.fixture\nimport std.algebra { Empty }\n\nfn f(xs: List<Int>) -> List<Int> {\n  xs\n}\n"
       ) {
-        Rejected { diagnostics: _ } => "front-end-refused"
-        Accepted { value: front, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "front-end-refused"
+        v2.std.diagnostic.Accepted { value: front, diagnostics: _ } =>
           fold(
-            collect_scoped_module_reference_sites(root: front.tree.root, imported: list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites,
+            v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: front.tree.root, imported: std.algebra.list_map(xs: front.tree.import_bindings, f: fn(row) { row.binding })).sites,
             init: "",
             f: fn(a, s) {
-              a + qualified_name_to_dotted_string(qn: s.site.spelling) + "/" + position_text(position: s.position) + ","
+              a + v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.site.spelling) + "/" + position_text(position: s.position) + ","
             }
           )
       }

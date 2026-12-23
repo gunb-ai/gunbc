@@ -1,44 +1,13 @@
 module gunbc.runner.runner_lifecycle
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.nat { Nat }
-import gunbc.runner.runner_incarnation { LocalRunnerSlotIncarnation }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.disposition { ConstructionMechanism, Disposition, SingleAuthority, Scaffold }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import extdeps.github.actions_runner {
-  ActionsRunnerRelease,
-  ActionsRunnerBinaryArtifact,
-  actions_runner_release_2_338_2,
-}
-import extdeps.github.app { GitHubAppInstallationId }
-import gunbc.auth.github_apps { gunbai_ci_declared, gunbai_ci_declared_installation_id }
-import gunbc.runner.runner_slot_allocation { RunnerSlotPurpose, SlotServesGitHubActions, SlotServesFabricExecution, RunnerSlotMembership, CommittedSlotMember, SlotOutsideCommittedPopulation, runner_slot_membership, SlotMembershipWidthUnresolved, runner_width_unresolved_cause_text }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.host.host_disk_observation {
-  HostDiskObservation,
-  DiskUnobserved,
-  DiskObservationRefused,
-  DiskObserved,
-}
-import gunbc.host.host_converge {
-  gunbc_runner_unit_template,
-  gunbc_runner_per_slot_dropin_path,
-  gunbc_runner_per_slot_swap_dropin_path,
-  gunbc_runner_per_slot_high_dropin_path,
-}
-import extdeps.github.actions_runner { actions_runner_base_dir }
-import gunbc.file_access { FileTreeScope }
 
 type RunnerReplacementCause
-  = ReplacementCauseConnectivityDetached { registration_id: Nat }
+  = ReplacementCauseConnectivityDetached { registration_id: std.nat.Nat }
   | ReplacementCauseOrphanedRegistration {}
   | ReplacementCauseWedgedBroker {}
   | ReplacementCauseOperatorForced { detail: String }
 
-data runner_lifecycle_authority_disposition: ConstructionMechanism = SingleAuthority
+data runner_lifecycle_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type RunnerSlotAddStep
   = AddStepReachIdentityPrivilege
@@ -54,7 +23,7 @@ type RunnerSlotAddStep
   | AddStepGitHubRegistrationQuery
   | AddStepConvergeOnlineEphemeral
 
-fn runner_slot_add_steps_ordered() -> List<RunnerSlotAddStep> {
+fn runner_slot_add_steps_ordered() -> std.types.List<RunnerSlotAddStep> {
   [
     AddStepReachIdentityPrivilege,
     AddStepDiskHeadroom,
@@ -72,25 +41,25 @@ fn runner_slot_add_steps_ordered() -> List<RunnerSlotAddStep> {
 }
 
 type RunnerSlotAddSequence
-  = GitHubRunnerAddSequence { steps: List<RunnerSlotAddStep> }
+  = GitHubRunnerAddSequence { steps: std.types.List<RunnerSlotAddStep> }
   | FabricSlotHasNoGitHubAddSequence { reason: String }
   | SlotIsNotACommittedMember { reason: String }
 
-fn runner_slot_add_sequence_for(host: HostIdentity, slot_index: Nat) -> RunnerSlotAddSequence {
-  match runner_slot_membership(host: host, slot_index: slot_index) {
-    SlotMembershipWidthUnresolved { identity: _, cause: c } =>
+fn runner_slot_add_sequence_for(host: product.host_identity.HostIdentity, slot_index: std.nat.Nat) -> RunnerSlotAddSequence {
+  match gunbc.runner.runner_slot_allocation.runner_slot_membership(host: host, slot_index: slot_index) {
+    gunbc.runner.runner_slot_allocation.SlotMembershipWidthUnresolved { identity: _, cause: c } =>
       SlotIsNotACommittedMember {
-        reason: join(["this host's committed width does not resolve, so there is no committed population and no membership answer -- which is a REFUSAL to classify rather than a finding that the slot is outside a population: ", runner_width_unresolved_cause_text(cause: c)], "")
+        reason: join(["this host's committed width does not resolve, so there is no committed population and no membership answer -- which is a REFUSAL to classify rather than a finding that the slot is outside a population: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "")
       }
-    SlotOutsideCommittedPopulation { identity: _, committed_width: _ } =>
+    gunbc.runner.runner_slot_allocation.SlotOutsideCommittedPopulation { identity: _, committed_width: _ } =>
       SlotIsNotACommittedMember {
         reason: "slot index is outside the host committed population: asking what a slot is FOR only means something once it IS a slot, so this refuses rather than classifying an identity the host was never admitted to carry"
       }
-    CommittedSlotMember { identity: _, purpose: p } =>
+    gunbc.runner.runner_slot_allocation.CommittedSlotMember { identity: _, purpose: p } =>
       match p {
-        SlotServesGitHubActions =>
+        gunbc.runner.runner_slot_allocation.SlotServesGitHubActions =>
           GitHubRunnerAddSequence { steps: runner_slot_add_steps_ordered() }
-        SlotServesFabricExecution =>
+        gunbc.runner.runner_slot_allocation.SlotServesFabricExecution =>
           FabricSlotHasNoGitHubAddSequence {
             reason: "fabric execution slot: the GitHub runner add sequence does not apply to it, and refusing is not the same as having nothing to say. gunbc.fabric.fabric_cell_converge now models the fabric family's DESIRED AND OBSERVED SUBSTRATE MEMBERSHIP; its host-effect realization remains absent, so there is no provisioning sequence to name and no fabric success arm belongs in this GitHub lifecycle. What is refused here is the FILTERED SUBSEQUENCE: this sequence fetches an actions-runner release, verifies its arch digest and starts an actions-runner unit, so the GitHub steps minus the GitHub-specific ones would provision a slot that downloads GitHub's runner in order never to run GitHub's runner"
           }
@@ -119,29 +88,29 @@ fn runner_slot_caps_precede_start() -> Bool {
   runner_slot_add_step_index(step: AddStepMemoryCaps) < runner_slot_add_step_index(step: AddStepStartUnit)
 }
 
-fn runner_slot_dir_path(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  join([actions_runner_base_dir, "/", runner_slot_instance_name(slot: slot)], "") as NonEmptyStr
+fn runner_slot_dir_path(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+  join([extdeps.github.actions_runner.actions_runner_base_dir, "/", gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot)], "") as std.types.NonEmptyStr
 }
 
-data runner_slot_disk_budget_per_slot: ByteSize = byte_size(40960000000)
+data runner_slot_disk_budget_per_slot: std.measure.ByteSize = std.measure.byte_size(40960000000)
 
-fn runner_width_disk_required(requested_width: Int) -> ByteSize {
-  byte_size(count: requested_width * byte_size_count(b: runner_slot_disk_budget_per_slot))
+fn runner_width_disk_required(requested_width: Int) -> std.measure.ByteSize {
+  std.measure.byte_size(count: requested_width * std.measure.byte_size_count(b: runner_slot_disk_budget_per_slot))
 }
 
 type RunnerWidthDiskPreflight
-  = DiskHeadroomSufficient { requested_width: Int, required: ByteSize, observed_free: ByteSize }
-  | DiskHeadroomInsufficient { requested_width: Int, required: ByteSize, observed_free: ByteSize }
+  = DiskHeadroomSufficient { requested_width: Int, required: std.measure.ByteSize, observed_free: std.measure.ByteSize }
+  | DiskHeadroomInsufficient { requested_width: Int, required: std.measure.ByteSize, observed_free: std.measure.ByteSize }
   | DiskHeadroomUnobserved { requested_width: Int, reason: String }
 
 fn runner_width_disk_preflight(
   requested_width: Int,
-  disk: HostDiskObservation,
+  disk: gunbc.host.host_disk_observation.HostDiskObservation,
 ) -> RunnerWidthDiskPreflight {
   let required = runner_width_disk_required(requested_width: requested_width)
   match disk {
-    DiskObserved { free_bytes: free } =>
-      if byte_size_count(b: free) >= byte_size_count(b: required) {
+    gunbc.host.host_disk_observation.DiskObserved { free_bytes: free } =>
+      if std.measure.byte_size_count(b: free) >= std.measure.byte_size_count(b: required) {
         DiskHeadroomSufficient { requested_width: requested_width, required: required, observed_free: free }
       } else {
         DiskHeadroomInsufficient {
@@ -150,15 +119,15 @@ fn runner_width_disk_preflight(
           observed_free: free,
         }
       }
-    DiskUnobserved { reason: r } =>
+    gunbc.host.host_disk_observation.DiskUnobserved { reason: r } =>
       DiskHeadroomUnobserved { requested_width: requested_width, reason: r }
-    DiskObservationRefused { detail: d } =>
+    gunbc.host.host_disk_observation.DiskObservationRefused { detail: d } =>
       DiskHeadroomUnobserved { requested_width: requested_width, reason: d as String }
   }
 }
 
 type RunnerSlotLifecycleReceipt {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
   requested: Bool
   materialized: Bool
   active_unit: Bool
@@ -169,13 +138,13 @@ type RunnerSlotLifecycleReceipt {
 }
 
 type HostRunnerCapacityReceipt {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   requested_width: Int
   materialized_count: Int
   active_unit_count: Int
   registered_count: Int
   online_count: Int
-  slots: List<RunnerSlotLifecycleReceipt>
+  slots: std.types.List<RunnerSlotLifecycleReceipt>
 }
 
 fn host_runner_capacity_converged(receipt: HostRunnerCapacityReceipt) -> Bool {
@@ -187,49 +156,49 @@ fn host_runner_capacity_converged(receipt: HostRunnerCapacityReceipt) -> Bool {
 
 type RunnerLocalStateObservation
   = RunnerLocalStateObserved {
-      slot: RunnerSlotIdentity
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
       unit_active: Bool
       unit_busy: Bool
-      runner_version: NonEmptyStr
+      runner_version: std.types.NonEmptyStr
     }
-  | RunnerLocalStateUnobserved { slot: RunnerSlotIdentity, reason: NonEmptyStr }
+  | RunnerLocalStateUnobserved { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: std.types.NonEmptyStr }
 
 type GitHubRunnerRegistrationObservation
   = GitHubRunnerRegisteredOnline {
-      slot: RunnerSlotIdentity
-      organization: NonEmptyStr
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+      organization: std.types.NonEmptyStr
       ephemeral: Bool
       online: Bool
       busy: Bool
-      runner_version: NonEmptyStr
+      runner_version: std.types.NonEmptyStr
       labels_match: Bool
     }
-  | GitHubRunnerRegistrationPending { slot: RunnerSlotIdentity, reason: NonEmptyStr }
-  | GitHubRunnerRegistrationRefused { slot: RunnerSlotIdentity, reason: NonEmptyStr }
+  | GitHubRunnerRegistrationPending { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: std.types.NonEmptyStr }
+  | GitHubRunnerRegistrationRefused { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: std.types.NonEmptyStr }
 
-data runner_lifecycle_effects_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data runner_lifecycle_effects_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.runner.runner_lifecycle_realize",
     decl_name: "runner_lifecycle_realize_wet_transport_dissolve_on",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data runner_lifecycle_cited_release: ActionsRunnerRelease = actions_runner_release_2_338_2
+data runner_lifecycle_cited_release: extdeps.github.actions_runner.ActionsRunnerRelease = extdeps.github.actions_runner.actions_runner_release_2_338_2
 
-data runner_lifecycle_ci_org: NonEmptyStr = gunbai_ci_declared.owner_login
+data runner_lifecycle_ci_org: std.types.NonEmptyStr = gunbc.auth.github_apps.gunbai_ci_declared.owner_login
 
-data runner_lifecycle_ci_installation_id: GitHubAppInstallationId = gunbai_ci_declared_installation_id
+data runner_lifecycle_ci_installation_id: extdeps.github.app.GitHubAppInstallationId = gunbc.auth.github_apps.gunbai_ci_declared_installation_id
 
 type RunnerPerSlotMemoryCaps {
-  memory_max: ByteSize
-  memory_high: ByteSize
-  memory_swap_max: ByteSize
+  memory_max: std.measure.ByteSize
+  memory_high: std.measure.ByteSize
+  memory_swap_max: std.measure.ByteSize
 }
 
 fn runner_lifecycle_per_slot_caps() -> RunnerPerSlotMemoryCaps {
-  let desired = gunbc_runner_slot_desired()
+  let desired = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
   RunnerPerSlotMemoryCaps {
     memory_max: desired.memory_max,
     memory_high: desired.memory_high,
@@ -237,14 +206,14 @@ fn runner_lifecycle_per_slot_caps() -> RunnerPerSlotMemoryCaps {
   }
 }
 
-data runner_lifecycle_jit_wrapper_path: String = join([actions_runner_base_dir, "/jit-runner.sh"], "")
+data runner_lifecycle_jit_wrapper_path: String = join([extdeps.github.actions_runner.actions_runner_base_dir, "/jit-runner.sh"], "")
 
-data runner_lifecycle_jit_wrapper_scope: FileTreeScope = FileTreeScope { root_path: actions_runner_base_dir as NonEmptyStr }
+data runner_lifecycle_jit_wrapper_scope: gunbc.file_access.FileTreeScope = gunbc.file_access.FileTreeScope { root_path: extdeps.github.actions_runner.actions_runner_base_dir as std.types.NonEmptyStr }
 
-data runner_lifecycle_systemd_template_unit: String = gunbc_runner_unit_template
+data runner_lifecycle_systemd_template_unit: String = gunbc.host.host_converge.gunbc_runner_unit_template
 
-data runner_lifecycle_memory_cap_dropin: String = gunbc_runner_per_slot_dropin_path
+data runner_lifecycle_memory_cap_dropin: String = gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path
 
-data runner_lifecycle_memory_swap_dropin: String = gunbc_runner_per_slot_swap_dropin_path
+data runner_lifecycle_memory_swap_dropin: String = gunbc.host.host_converge.gunbc_runner_per_slot_swap_dropin_path
 
-data runner_lifecycle_memory_high_dropin: String = gunbc_runner_per_slot_high_dropin_path
+data runner_lifecycle_memory_high_dropin: String = gunbc.host.host_converge.gunbc_runner_per_slot_high_dropin_path

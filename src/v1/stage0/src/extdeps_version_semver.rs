@@ -3,19 +3,14 @@
 
 use self::SemVerIdentifier::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-use crate::extdeps_version::ComparisonSide::{LeftOperand, RightOperand};
-use crate::extdeps_version::VersionComparison::{VersionCompared, VersionComparisonRefused};
-pub use crate::extdeps_version::{
-    ComparisonSide, VersionComparison, VersionConstraint, VersionIdentity, VersionScheme,
-};
-use crate::std_algebra::Ordering::{Equal, Greater, Less};
-pub use crate::std_algebra::{trim, Ordering};
-pub use crate::std_coercion::unicode_scalar_fold;
-pub use crate::std_host_text::chars;
-pub use crate::std_integer::NonNegativeInt;
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+use crate::extdeps_version::ComparisonSide::*;
+use crate::extdeps_version::VersionComparison::*;
+pub use crate::extdeps_version::{ComparisonSide, VersionComparison, VersionScheme};
+pub use crate::std_algebra::Ordering;
+use crate::std_algebra::Ordering::*;
+pub use crate::std_types::NonEmptyStr;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -26,8 +21,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "semver.org/".to_string(),
     }),
@@ -37,9 +32,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     CACHED.with(|c: &Rc<ExternalAuthority>| c.clone())
 }
 
-pub type SemVerIdentity = NonEmptyStr;
+pub type SemVerIdentity = crate::std_types::NonEmptyStr;
 
-pub type SemVerConstraint = NonEmptyStr;
+pub type SemVerConstraint = crate::std_types::NonEmptyStr;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SemVerNumericField {
@@ -87,8 +82,12 @@ pub fn semver_numeric_field(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerNumericField>>
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "_variant")]
 pub enum SemVerIdentifier {
-    SemVerNumericIdentifier { digits: Rc<SemVerNumericField> },
-    SemVerAlphanumericIdentifier { label: NonEmptyStr },
+    SemVerNumericIdentifier {
+        digits: Rc<SemVerNumericField>,
+    },
+    SemVerAlphanumericIdentifier {
+        label: crate::std_types::NonEmptyStr,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -724,10 +723,13 @@ pub fn semver_version_parse(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerVersion>> {
             v1_rt::int_add(bi.clone(), 1),
         ))) {
             std::option::Option::None => std::option::Option::None,
-            Some(build) => semver_identity_head_parse(
-                Rc::new(v1_rt::list_take(&cps.clone(), bi.clone())),
-                build.clone(),
-            ),
+            Some(build) => {
+                let identifiers = build.clone();
+                semver_identity_head_parse(
+                    Rc::new(v1_rt::list_take(&cps.clone(), bi.clone())),
+                    identifiers,
+                )
+            }
         },
         std::option::Option::None => semver_identity_head_parse(cps.clone(), Rc::new(vec![])),
     }
@@ -736,7 +738,7 @@ pub fn semver_version_parse(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerVersion>> {
 pub fn semver_scheme() -> Rc<VersionScheme> {
     thread_local! {
             static CACHED: Rc<VersionScheme> = {
-                Rc::new(VersionScheme {
+                Rc::new(crate::extdeps_version::VersionScheme {
         compare: Rc::new(semver_identity_compare),
     })
             };

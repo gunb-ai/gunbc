@@ -1,24 +1,19 @@
 module extdeps.posix.path_ownership
 
-import std.types { String, Bool, NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.posix.identity { PosixOwnerSpec, posix_owner_spec_text }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/functions/chown.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.posix.path_ownership",
       decl_name: "PathOwnershipIntent",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,20 +22,20 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type PathOwnershipIntent {
   path: String
-  owner: PosixOwnerSpec
+  owner: extdeps.posix.identity.PosixOwnerSpec
 }
 
 type PathOwnershipObservation
-  = PathOwnerObserved { owner: PosixOwnerSpec }
+  = PathOwnerObserved { owner: extdeps.posix.identity.PosixOwnerSpec }
   | PathOwnerUnobserved { reason: String }
 
 type PathModeObservation
-  = PathModeObserved { mode: NonEmptyStr }
+  = PathModeObserved { mode: std.types.NonEmptyStr }
   | PathModeUnobserved { reason: String }
 
 type PathOwnershipDecision
-  = OwnershipAlreadySatisfied { owner: PosixOwnerSpec }
-  | OwnershipMutationRequired { current: PosixOwnerSpec, desired: PosixOwnerSpec }
+  = OwnershipAlreadySatisfied { owner: extdeps.posix.identity.PosixOwnerSpec }
+  | OwnershipMutationRequired { current: extdeps.posix.identity.PosixOwnerSpec, desired: extdeps.posix.identity.PosixOwnerSpec }
   | OwnershipDecisionRefused { reason: String }
 
 type ChownAttemptObservation
@@ -49,19 +44,19 @@ type ChownAttemptObservation
   | ChownReportedFailure
 
 type PathOwnershipEnsureOutcome
-  = PathAlreadyOwned { owner: PosixOwnerSpec }
+  = PathAlreadyOwned { owner: extdeps.posix.identity.PosixOwnerSpec }
   | PathOwnershipConvergedAfterAttempt {
-      owner: PosixOwnerSpec
+      owner: extdeps.posix.identity.PosixOwnerSpec
       attempt: ChownAttemptObservation
     }
   | PathOwnershipEnsureRefused { reason: String }
 
-fn posix_owner_spec_equal(left: PosixOwnerSpec, right: PosixOwnerSpec) -> Bool {
+fn posix_owner_spec_equal(left: extdeps.posix.identity.PosixOwnerSpec, right: extdeps.posix.identity.PosixOwnerSpec) -> Bool {
   left.user.value == right.user.value && left.group.value == right.group.value
 }
 
 fn path_ownership_decision(
-  desired: PosixOwnerSpec,
+  desired: extdeps.posix.identity.PosixOwnerSpec,
   observed: PathOwnershipObservation,
 ) -> PathOwnershipDecision {
   match observed {
@@ -78,7 +73,7 @@ fn path_ownership_decision(
 }
 
 fn path_ownership_verdict(
-  desired: PosixOwnerSpec,
+  desired: extdeps.posix.identity.PosixOwnerSpec,
   attempt: ChownAttemptObservation,
   readback: PathOwnershipObservation,
 ) -> PathOwnershipEnsureOutcome {
@@ -98,9 +93,9 @@ fn path_ownership_verdict(
             reason: concat(
               concat(
                 concat("path ownership: after the chown ", chown_attempt_text(attempt: attempt)),
-                concat(" the path is owned by ", posix_owner_spec_text(spec: after)),
+                concat(" the path is owned by ", extdeps.posix.identity.posix_owner_spec_text(spec: after)),
               ),
-              concat(", not ", posix_owner_spec_text(spec: desired)),
+              concat(", not ", extdeps.posix.identity.posix_owner_spec_text(spec: desired)),
             ),
           }
       }

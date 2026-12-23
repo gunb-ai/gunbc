@@ -1,38 +1,19 @@
 module gunbc.diff_baseline
 
-import std.types { String, GitRef }
-import extdeps.git { GitRemoteRefParts, git_remote_ref }
-import extdeps.git.hooks { zero_sha }
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex }
-import gunbc.git_diff_change_window {
-  GitDiffWindowObservation,
-  GitDiffWindowObserved,
-  GitDiffWindowMalformed,
-  GitDiffWindowReadRefused,
-  GitObservedMergeBase,
-}
-import extdeps.github.merge_group_event { merge_queue_group_composition }
-import extdeps.github.actions {
-  github_event_name_pull_request,
-  github_event_name_push,
-  github_event_name_workflow_dispatch,
-  github_event_name_merge_group,
-  github_event_name_schedule
-}
 
 data diff_baseline_fail_closed_law: String = "A CI event this resolver cannot map to a base REFUSES (BaselineRefused) — it never substitutes a constant. The unified and name-status observers carry this refusal as UnifiedDiffFail and NameStatusDiffFail. The freeze check reads ComparisonReadoutRefused through floor_diff_comparison_readout. The affected-set ruling of 2026-07-05 requires a refusal for every enrolled row when the baseline is unknown. The ignorance state is a loud, located, HARD STOP — NOT a run-everything widen (an earlier draft of this note misdescribed it as widen-to-whole-tree; the executor refuses, it does not widen — gunbc.design_argument::fail_closed, the exact absorbing-fallback shape being avoided). Only a genuinely-unrecognized event name lands here: the five live workflow triggers (push / pull_request / workflow_dispatch / merge_group from ci_workflow, schedule from falsifier_workflow) all map to a base arm, so a future-added trigger halts loudly until it is modeled, rather than silently defaulting to origin/main — the exact defect being deleted, now typed. THE BASE ITSELF IS NOW ASKED OF GIT: a baseline that RESOLVES FROM THE EVENT BUT NAMES NOTHING IN THE CLONE (a single-branch clone with neither the local branch nor its remote-tracking ref) does not reach the diff at all — floor_verify_base_ref answers BaseRefAbsent / BaseRefStoreUnusable and the runners answer the typed UnifiedBaseRefUnresolvable / NameStatusBaseRefUnresolvable, carrying the base ref and git's own stderr, before any scope is selected and before any write. The two states stay separate arms because their remedies are opposite (absent: fetch it or supply the base you mean; unusable store: stop and repair the checkout), and neither may be read as 'no changes' — which is the same distinction this row already refuses to collapse for the event name."
 
 type DiffBaseline
-  = MergeTarget { ref: GitRef }
+  = MergeTarget { ref: std.types.GitRef }
   | ExactReplayBoundary {
-      base: GitObjectId,
-      head: GitObjectId,
-      observed_relation: GitObservedMergeBase,
+      base: extdeps.git.object_store.GitObjectId,
+      head: extdeps.git.object_store.GitObjectId,
+      observed_relation: gunbc.git_diff_change_window.GitObservedMergeBase,
     }
-  | PushBefore { ref: GitRef }
-  | PushParent { ref: GitRef }
-  | MergeGroupBase { ref: GitRef }
-  | OperatorOverride { ref: GitRef }
+  | PushBefore { ref: std.types.GitRef }
+  | PushParent { ref: std.types.GitRef }
+  | MergeGroupBase { ref: std.types.GitRef }
+  | OperatorOverride { ref: std.types.GitRef }
 
 type MergeGroupBaseInput
   = MergeGroupBaseSha { sha: String }
@@ -49,7 +30,7 @@ type CiDiffEvent {
   base_ref: String?
   push_before: PushBeforeInput?
   head_sha: String?
-  diff_window: GitDiffWindowObservation?
+  diff_window: gunbc.git_diff_change_window.GitDiffWindowObservation?
   merge_group_base: MergeGroupBaseInput?
 }
 
@@ -77,11 +58,11 @@ fn diff_baseline_kind(b: DiffBaseline) -> DiffBaselineKind {
   }
 }
 
-fn diff_baseline_ref(b: DiffBaseline) -> GitRef {
+fn diff_baseline_ref(b: DiffBaseline) -> std.types.GitRef {
   match b {
     MergeTarget { ref: r } => r
     ExactReplayBoundary { base: oid, head: _, observed_relation: _ } =>
-      git_object_id_wire_hex(oid: oid) as GitRef
+      extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as std.types.GitRef
     PushBefore { ref: r } => r
     PushParent { ref: r } => r
     MergeGroupBase { ref: r } => r
@@ -92,7 +73,7 @@ fn diff_baseline_ref(b: DiffBaseline) -> GitRef {
 fn diff_baseline_diff_base(b: DiffBaseline) -> String {
   match b {
     ExactReplayBoundary { base: oid, head: _, observed_relation: _ } =>
-      git_object_id_wire_hex(oid: oid) as String
+      extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String
     MergeTarget { ref: r } => r as String
     PushBefore { ref: r } => r as String
     PushParent { ref: r } => r as String
@@ -104,7 +85,7 @@ fn diff_baseline_diff_base(b: DiffBaseline) -> String {
 fn diff_baseline_diff_head(b: DiffBaseline, default_head: String) -> String {
   match b {
     ExactReplayBoundary { base: _, head: oid, observed_relation: _ } =>
-      git_object_id_wire_hex(oid: oid) as String
+      extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String
     MergeTarget { ref: _ } => default_head
     PushBefore { ref: _ } => default_head
     PushParent { ref: _ } => default_head
@@ -124,10 +105,10 @@ fn diff_baseline_is_exact_replay(b: DiffBaseline) -> Bool {
   }
 }
 
-fn resolve_diff_window(observation: GitDiffWindowObservation?) -> DiffBaselineResolution? {
+fn resolve_diff_window(observation: gunbc.git_diff_change_window.GitDiffWindowObservation?) -> DiffBaselineResolution? {
   match observation {
     Absent => none
-    Present { value: GitDiffWindowObserved { window: window } } =>
+    Present { value: gunbc.git_diff_change_window.GitDiffWindowObserved { window: window } } =>
       Present {
         value: BaselineSelected {
           baseline: ExactReplayBoundary {
@@ -137,13 +118,13 @@ fn resolve_diff_window(observation: GitDiffWindowObservation?) -> DiffBaselineRe
           }
         }
       }
-    Present { value: GitDiffWindowMalformed { detail: detail } } =>
+    Present { value: gunbc.git_diff_change_window.GitDiffWindowMalformed { detail: detail } } =>
       Present {
         value: BaselineRefused {
           reason: concat("exact diff window malformed — ", concat(detail, "; halting the floor (AFFECTED-SET REFUSAL)"))
         }
       }
-    Present { value: GitDiffWindowReadRefused { path: path, cause: cause } } =>
+    Present { value: gunbc.git_diff_change_window.GitDiffWindowReadRefused { path: path, cause: cause } } =>
       Present {
         value: BaselineRefused {
           reason: concat(
@@ -178,7 +159,7 @@ fn resolve_merge_target(base_ref: String?, default_remote_name: String) -> DiffB
       } else {
         BaselineSelected {
           baseline: MergeTarget {
-            ref: git_remote_ref(parts: GitRemoteRefParts { remote: default_remote_name, ref_name: b })
+            ref: extdeps.git.git_remote_ref(parts: extdeps.git.GitRemoteRefParts { remote: default_remote_name, ref_name: b })
           }
         }
       }
@@ -204,7 +185,7 @@ fn resolve_push_before(push_before: PushBeforeInput?, head_sha: String?) -> Diff
         BaselineRefused {
           reason: "push event but before SHA is empty — cannot derive affected-set baseline; halting the floor (AFFECTED-SET REFUSAL)"
         }
-      } else if before == zero_sha {
+      } else if before == extdeps.git.hooks.zero_sha {
         BaselineRefused {
           reason: "push event before SHA is the zero SHA (new branch creation) — no prior commit to diff against; halting the floor (AFFECTED-SET REFUSAL)"
         }
@@ -224,7 +205,7 @@ fn resolve_push_before(push_before: PushBeforeInput?, head_sha: String?) -> Diff
                 reason: "push event before SHA equals head — self-compare refused; halting the floor (AFFECTED-SET REFUSAL)"
               }
             } else {
-              BaselineSelected { baseline: PushBefore { ref: before as GitRef } }
+              BaselineSelected { baseline: PushBefore { ref: before as std.types.GitRef } }
             }
         }
       }
@@ -232,7 +213,7 @@ fn resolve_push_before(push_before: PushBeforeInput?, head_sha: String?) -> Diff
 }
 
 fn resolve_merge_group_base(input: MergeGroupBaseInput?) -> DiffBaselineResolution {
-  let queue = merge_queue_group_composition
+  let queue = extdeps.github.merge_group_event.merge_queue_group_composition
   if !(queue.parent_is_preceding_group_head
     && queue.each_group_runs_required_checks
     && queue.successors_rebuilt_when_a_group_fails) {
@@ -247,24 +228,24 @@ fn resolve_merge_group_base(input: MergeGroupBaseInput?) -> DiffBaselineResoluti
         }
       Present { value: MergeGroupBaseInputRefused { reason: r } } => BaselineRefused { reason: r }
       Present { value: MergeGroupBaseSha { sha: sha } } =>
-        BaselineSelected { baseline: MergeGroupBase { ref: sha as GitRef } }
+        BaselineSelected { baseline: MergeGroupBase { ref: sha as std.types.GitRef } }
     }
   }
 }
 
 fn resolve_diff_baseline_by_event(
   event: CiDiffEvent,
-  push_parent_ref: GitRef,
+  push_parent_ref: std.types.GitRef,
   default_remote_name: String
 ) -> DiffBaselineResolution {
-  if event.event_name == github_event_name_pull_request {
+  if event.event_name == extdeps.github.actions.github_event_name_pull_request {
     resolve_merge_target(base_ref: event.base_ref, default_remote_name: default_remote_name)
-  } else if event.event_name == github_event_name_push {
+  } else if event.event_name == extdeps.github.actions.github_event_name_push {
     resolve_push_before(push_before: event.push_before, head_sha: event.head_sha)
-  } else if event.event_name == github_event_name_merge_group {
+  } else if event.event_name == extdeps.github.actions.github_event_name_merge_group {
     resolve_merge_group_base(input: event.merge_group_base)
-  } else if event.event_name == github_event_name_workflow_dispatch
-    || event.event_name == github_event_name_schedule
+  } else if event.event_name == extdeps.github.actions.github_event_name_workflow_dispatch
+    || event.event_name == extdeps.github.actions.github_event_name_schedule
     || event.event_name == "" {
     BaselineSelected { baseline: PushParent { ref: push_parent_ref } }
   } else {
@@ -276,7 +257,7 @@ fn resolve_diff_baseline_by_event(
 
 fn resolve_diff_baseline(
   event: CiDiffEvent,
-  push_parent_ref: GitRef,
+  push_parent_ref: std.types.GitRef,
   default_remote_name: String
 ) -> DiffBaselineResolution {
   if diff_baseline_sources_conflict(event: event) {
@@ -300,7 +281,7 @@ fn resolve_diff_baseline(
                 default_remote_name: default_remote_name
               )
             } else {
-              BaselineSelected { baseline: OperatorOverride { ref: r as GitRef } }
+              BaselineSelected { baseline: OperatorOverride { ref: r as std.types.GitRef } }
             }
           Absent =>
             resolve_diff_baseline_by_event(

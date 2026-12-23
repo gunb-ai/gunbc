@@ -1,11 +1,8 @@
 module test.fixture.serve_seam_probe
 
-import extdeps.http.server { ServeWireResponse, ServeRequestHeader }
-import std.types { List }
-import std.types { String, Int }
 
-fn serve_seam_probe(method: String, path: String, body: String) -> ServeWireResponse {
-  ServeWireResponse { headers: [],
+fn serve_seam_probe(method: String, path: String, body: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { headers: [],
     status: 200,
     content_type_label: "text/plain; charset=utf-8",
     body: join(["probe method=", method, " path=", path, " body=", body], ""),
@@ -16,16 +13,16 @@ fn serve_budget_burn(n: Int) -> Int {
   if n <= 0 { 0 } else { serve_budget_burn(n: n - 1) }
 }
 
-fn serve_budget_breach_probe(method: String, path: String, body: String, release_revision: String) -> ServeWireResponse {
-  ServeWireResponse { headers: [],
+fn serve_budget_breach_probe(method: String, path: String, body: String, release_revision: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { headers: [],
     status: 200,
     content_type_label: "text/plain; charset=utf-8",
     body: join(["burned method=", method, " path=", path, " body=", body, " rev=", release_revision, " value=", to_string(serve_budget_burn(n: 200000000))], ""),
   }
 }
 
-fn serve_seam_peer_probe(method: String, peer_user: String, request_headers: List<ServeRequestHeader>) -> ServeWireResponse {
-  ServeWireResponse { headers: [],
+fn serve_seam_peer_probe(method: String, peer_user: String, request_headers: std.types.List<extdeps.http.server.ServeRequestHeader>) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { headers: [],
     status: 200,
     content_type_label: "text/plain; charset=utf-8",
     body: join(["peer=", peer_user, " method=", method, " headers=", join(request_headers |> map(h => concat(h.name, concat("=", h.value))), ";")], ""),

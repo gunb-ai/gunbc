@@ -1,16 +1,9 @@
 module extdeps.gpu.passive_card_row
 
-import std.types {Bool, Int, NonEmptyStr, String, List}
-import std.nat {Nat}
-import std.measure {Micrometer, MillilitrePerSecond, Watt}
-import extdeps.standards.pcie_cem {CemHeightClass, CemBracket}
-import std.optional {Present, Absent}
-import extdeps.external_authority {CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt}
-import extdeps.cited_field {RowField, FromCitedFigure, NeedsReading, row_field_value, row_field_obligation, row_field_stands_on_authority, row_field_is_readable}
 
 type CardLengthReference = LengthFromBracketFace | BracketInclusionUnstated
 
-type CardLength { length: Micrometer, reference: CardLengthReference }
+type CardLength { length: std.measure.Micrometer, reference: CardLengthReference }
 
 type CardEdge = CardEastEdge | CardTopEdge
 
@@ -21,38 +14,38 @@ type AuxiliaryPowerInput { connector: AuxiliaryPowerConnectorKind, edge: CardEdg
 type CardAirflowDirection = AirflowBidirectional | AirflowBracketToFarEnd | AirflowFarEndToBracket
 
 type CardRow {
-  id: NonEmptyStr
-  product: NonEmptyStr
-  height_class: RowField<CemHeightClass>
-  slot_count: RowField<Nat>
-  length: RowField<CardLength>
-  height: RowField<Micrometer>
-  brackets: RowField<List<CemBracket>>
-  auxiliary_power: RowField<List<AuxiliaryPowerInput>>
-  board_power: RowField<Watt>
-  required_airflow: RowField<MillilitrePerSecond>
-  airflow_direction: RowField<CardAirflowDirection>
-  sources: List<NonEmptyStr>
+  id: std.types.NonEmptyStr
+  product: std.types.NonEmptyStr
+  height_class: extdeps.cited_field.RowField<extdeps.standards.pcie_cem.CemHeightClass>
+  slot_count: extdeps.cited_field.RowField<std.nat.Nat>
+  length: extdeps.cited_field.RowField<CardLength>
+  height: extdeps.cited_field.RowField<std.measure.Micrometer>
+  brackets: extdeps.cited_field.RowField<std.types.List<extdeps.standards.pcie_cem.CemBracket>>
+  auxiliary_power: extdeps.cited_field.RowField<std.types.List<AuxiliaryPowerInput>>
+  board_power: extdeps.cited_field.RowField<std.measure.Watt>
+  required_airflow: extdeps.cited_field.RowField<std.measure.MillilitrePerSecond>
+  airflow_direction: extdeps.cited_field.RowField<CardAirflowDirection>
+  sources: std.types.List<std.types.NonEmptyStr>
 }
 
-fn row_fields(row: CardRow) -> List<RowField<Int>> {
+fn row_fields(row: CardRow) -> std.types.List<extdeps.cited_field.RowField<Int>> {
   [witness(field: row.height_class), witness(field: row.slot_count), witness(field: row.length), witness(field: row.height),
    witness(field: row.brackets), witness(field: row.auxiliary_power), witness(field: row.board_power),
    witness(field: row.required_airflow), witness(field: row.airflow_direction)]
 }
 
-fn witness<V>(field: RowField<V>) -> RowField<Int> {
-  match field { FromCitedFigure {value: _, standing: s} => FromCitedFigure {value: 0, standing: s} NeedsReading {read_obligation: o} => NeedsReading {read_obligation: o} }
+fn witness<V>(field: extdeps.cited_field.RowField<V>) -> extdeps.cited_field.RowField<Int> {
+  match field { extdeps.cited_field.FromCitedFigure {value: _, standing: s} => extdeps.cited_field.FromCitedFigure {value: 0, standing: s} extdeps.cited_field.NeedsReading {read_obligation: o} => extdeps.cited_field.NeedsReading {read_obligation: o} }
 }
 
-fn unread(name: NonEmptyStr, field: RowField<Int>) -> List<String> {
-  match row_field_obligation(field: field) {
-    Present { value: o } => [join([name as String, ": ", o as String], "")]
-    Absent => []
+fn unread(name: std.types.NonEmptyStr, field: extdeps.cited_field.RowField<Int>) -> std.types.List<String> {
+  match extdeps.cited_field.row_field_obligation(field: field) {
+    std.optional.Present { value: o } => [join([name as String, ": ", o as String], "")]
+    std.optional.Absent => []
   }
 }
 
-fn row_unread_fields(row: CardRow) -> List<String> {
+fn row_unread_fields(row: CardRow) -> std.types.List<String> {
   concat(concat(concat(unread(name: "height class", field: witness(field: row.height_class)), unread(name: "slot count", field: witness(field: row.slot_count))),
                 concat(unread(name: "length", field: witness(field: row.length)), unread(name: "height", field: witness(field: row.height)))),
          concat(concat(concat(unread(name: "brackets", field: witness(field: row.brackets)), unread(name: "auxiliary power", field: witness(field: row.auxiliary_power))),
@@ -62,9 +55,9 @@ fn row_unread_fields(row: CardRow) -> List<String> {
 
 fn row_is_sealed(row: CardRow) -> Bool {
   row_fields(row: row).all(field => match field {
-    FromCitedFigure {value: _, standing: CitedToAuthority {authority: _}} => true
-    FromCitedFigure {value: _, standing: ObservedByReceipt {observed: _}} => true
-    FromCitedFigure {value: _, standing: TranscribedUncited {read_obligation: _}} => false
-    NeedsReading {read_obligation: _} => false
+    extdeps.cited_field.FromCitedFigure {value: _, standing: extdeps.external_authority.CitedToAuthority {authority: _}} => true
+    extdeps.cited_field.FromCitedFigure {value: _, standing: extdeps.external_authority.ObservedByReceipt {observed: _}} => true
+    extdeps.cited_field.FromCitedFigure {value: _, standing: extdeps.external_authority.TranscribedUncited {read_obligation: _}} => false
+    extdeps.cited_field.NeedsReading {read_obligation: _} => false
   })
 }

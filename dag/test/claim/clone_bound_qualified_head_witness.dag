@@ -1,55 +1,46 @@
 module test.claim.clone_bound_qualified_head_witness
 
-import std.types { String, Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn bare_head_emits_clone_bounds() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_clone_bare\n\nimport std.keyed_row { KeyedRow }\n\ntype BareHolder<K, V> {\n  row: KeyedRow<K, V>\n}\n"))
+fn bare_head_emits_clone_bounds() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_clone_bare\n\nimport std.keyed_row { KeyedRow }\n\ntype BareHolder<K, V> {\n  row: KeyedRow<K, V>\n}\n"))
 }
 
-fn qualified_head_emits_the_same_clone_bounds() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_clone_qual\n\nimport std.keyed_row { KeyedRow }\n\ntype QualHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n"))
+fn qualified_head_emits_the_same_clone_bounds() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_clone_qual\n\nimport std.keyed_row { KeyedRow }\n\ntype QualHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n"))
 }
 
-fn qualified_head_no_longer_refuses() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_clone_refusal\n\nimport std.keyed_row { KeyedRow }\n\ntype RefusalHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n"))
+fn qualified_head_no_longer_refuses() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_clone_refusal\n\nimport std.keyed_row { KeyedRow }\n\ntype RefusalHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n"))
 }
 
-fn an_unresolvable_qualified_head_still_refuses() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_clone_unresolvable\n\ntype UnknownHolder<K, V> {\n  row: no.such.module.NoSuchGenericType<K, V>\n}\n"))
+fn an_unresolvable_qualified_head_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_clone_unresolvable\n\ntype UnknownHolder<K, V> {\n  row: no.such.module.NoSuchGenericType<K, V>\n}\n"))
 }
 
-fn a_bare_head_binds_the_local_declaration() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_collide_bare\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderA<K, V> {\n  row: LocalRow<K, V>\n}\n"))
+fn a_bare_head_binds_the_local_declaration() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_collide_bare\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderA<K, V> {\n  row: LocalRow<K, V>\n}\n"))
 }
 
-fn a_nonsense_qualifier_binds_the_same_local_declaration() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_collide_qual\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderB<K, V> {\n  row: no.such.module.LocalRow<K, V>\n}\n"))
+fn a_nonsense_qualifier_binds_the_same_local_declaration() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_collide_qual\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderB<K, V> {\n  row: no.such.module.LocalRow<K, V>\n}\n"))
 }
 
-test data a_bare_generic_head_carries_its_clone_bounds: CompileFixtureRow =
-  row_with_emitted_text(bare_head_emits_clone_bounds(), "src/probe_clone_bare.rs", ["pub struct BareHolder<K: Clone, V: Clone>"], [])
+test data a_bare_generic_head_carries_its_clone_bounds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(bare_head_emits_clone_bounds(), "src/probe_clone_bare.rs", ["pub struct BareHolder<K: Clone, V: Clone>"], [])
 
-test data a_qualified_generic_head_carries_the_same_clone_bounds: CompileFixtureRow =
-  row_with_emitted_text(qualified_head_emits_the_same_clone_bounds(), "src/probe_clone_qual.rs", ["pub struct QualHolder<K: Clone, V: Clone>"], [])
+test data a_qualified_generic_head_carries_the_same_clone_bounds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(qualified_head_emits_the_same_clone_bounds(), "src/probe_clone_qual.rs", ["pub struct QualHolder<K: Clone, V: Clone>"], [])
 
-test data a_qualified_generic_head_does_not_emit_a_refusal: CompileFixtureRow =
-  row_with_emitted_text(qualified_head_no_longer_refuses(), "src/probe_clone_refusal.rs", [], ["compile_error"])
+test data a_qualified_generic_head_does_not_emit_a_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(qualified_head_no_longer_refuses(), "src/probe_clone_refusal.rs", [], ["compile_error"])
 
-test data a_head_that_resolves_nowhere_still_refuses: CompileFixtureRow =
-  row_with_emitted_text(an_unresolvable_qualified_head_still_refuses(), "src/probe_clone_unresolvable.rs", ["compile_error"], [])
+test data a_head_that_resolves_nowhere_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(an_unresolvable_qualified_head_still_refuses(), "src/probe_clone_unresolvable.rs", ["compile_error"], [])
 
-test data a_bare_head_binds_a_colliding_local_declaration: CompileFixtureRow =
-  row_with_emitted_text(a_bare_head_binds_the_local_declaration(), "src/probe_collide_bare.rs", ["pub struct HolderA<K: Clone, V: Clone>"], ["compile_error"])
+test data a_bare_head_binds_a_colliding_local_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(a_bare_head_binds_the_local_declaration(), "src/probe_collide_bare.rs", ["pub struct HolderA<K: Clone, V: Clone>"], ["compile_error"])
 
-test data a_nonsense_qualifier_binds_the_same_colliding_declaration: CompileFixtureRow =
-  row_with_emitted_text(a_nonsense_qualifier_binds_the_same_local_declaration(), "src/probe_collide_qual.rs", ["pub struct HolderB<K: Clone, V: Clone>"], ["compile_error"])
+test data a_nonsense_qualifier_binds_the_same_colliding_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(a_nonsense_qualifier_binds_the_same_local_declaration(), "src/probe_collide_qual.rs", ["pub struct HolderB<K: Clone, V: Clone>"], ["compile_error"])

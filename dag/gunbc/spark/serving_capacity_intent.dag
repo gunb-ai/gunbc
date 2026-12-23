@@ -1,33 +1,23 @@
 module gunbc.spark.serving_capacity_intent
 
-import std.types { NonEmptyStr, List, Port }
-import std.nat { Nat, nat_range_inclusive }
-import std.measure { TokenCount, token_count, token_count_value, BasisPoint }
-import extdeps.vllm.engine_args {
-  VllmPrefixCachingRequest, VllmKvCacheDtypeRequest, VllmEngramConfigRequest, VllmModalityRequest,
-  VllmSchedulerAdmissionRequest, FullInputAdmissionOmitted, FullInputAdmissionExplicit,
-  KvWatermarkOmitted, KvWatermarkExplicit, vllm_scheduler_admission_omitted, IndexerKvDtypeOmitted, vllm_scheduler_admission_defect,
-}
-import gunbc.spark.serving_arm { ServingLaunchProfile, serving_launch_profile, ModelLaunchPolicy }
-import std.algebra { length }
 
 type ServingCapacityIntent {
-  cold_sequence_budgets: List<TokenCount>
-  max_batched_tokens: TokenCount
+  cold_sequence_budgets: std.types.List<std.measure.TokenCount>
+  max_batched_tokens: std.measure.TokenCount
 }
 
 type ServingCapacityIntentAdmission
   = ServingCapacityIntentAdmitted { intent: ServingCapacityIntent }
-  | ServingCapacityIntentRefused { cause: NonEmptyStr }
+  | ServingCapacityIntentRefused { cause: std.types.NonEmptyStr }
 
 fn serving_capacity_intent(
-  cold_sequence_budgets: List<TokenCount>,
-  max_batched_tokens: TokenCount,
+  cold_sequence_budgets: std.types.List<std.measure.TokenCount>,
+  max_batched_tokens: std.measure.TokenCount,
 ) -> ServingCapacityIntentAdmission {
-  if length(cold_sequence_budgets) == 0 {
-    ServingCapacityIntentRefused { cause: "a capacity intent with no cold sequence budgets names no service: there is no seat population to derive concurrency or resident tokens from" as NonEmptyStr }
-  } else if token_count_value(t: max_batched_tokens) == 0 {
-    ServingCapacityIntentRefused { cause: "a zero batched-token ceiling names no admission shape: the scheduler cannot run even one token through the batch" as NonEmptyStr }
+  if std.algebra.length(cold_sequence_budgets) == 0 {
+    ServingCapacityIntentRefused { cause: "a capacity intent with no cold sequence budgets names no service: there is no seat population to derive concurrency or resident tokens from" as std.types.NonEmptyStr }
+  } else if std.measure.token_count_value(t: max_batched_tokens) == 0 {
+    ServingCapacityIntentRefused { cause: "a zero batched-token ceiling names no admission shape: the scheduler cannot run even one token through the batch" as std.types.NonEmptyStr }
   } else {
     ServingCapacityIntentAdmitted { intent: ServingCapacityIntent {
       cold_sequence_budgets: cold_sequence_budgets,
@@ -37,61 +27,61 @@ fn serving_capacity_intent(
 }
 
 fn uniform_cold_seats(
-  each: TokenCount,
-  seats: Nat,
-  max_batched_tokens: TokenCount,
+  each: std.measure.TokenCount,
+  seats: std.nat.Nat,
+  max_batched_tokens: std.measure.TokenCount,
 ) -> ServingCapacityIntentAdmission {
   if seats == 0 {
-    ServingCapacityIntentRefused { cause: "a zero-seat population names no service" as NonEmptyStr }
+    ServingCapacityIntentRefused { cause: "a zero-seat population names no service" as std.types.NonEmptyStr }
   } else {
     serving_capacity_intent(
-      cold_sequence_budgets: map(nat_range_inclusive(lo: 1, hi: seats), _ => each),
+      cold_sequence_budgets: map(std.nat.nat_range_inclusive(lo: 1, hi: seats), _ => each),
       max_batched_tokens: max_batched_tokens)
   }
 }
 
-fn intent_max_active_sequences(i: ServingCapacityIntent) -> Nat {
-  length(i.cold_sequence_budgets)
+fn intent_max_active_sequences(i: ServingCapacityIntent) -> std.nat.Nat {
+  std.algebra.length(i.cold_sequence_budgets)
 }
 
-fn intent_max_single_sequence_tokens(i: ServingCapacityIntent) -> TokenCount {
-  fold(i.cold_sequence_budgets, init: token_count(count: 0), f: (acc, b) =>
-    if token_count_value(t: b) > token_count_value(t: acc) { b } else { acc })
+fn intent_max_single_sequence_tokens(i: ServingCapacityIntent) -> std.measure.TokenCount {
+  fold(i.cold_sequence_budgets, init: std.measure.token_count(count: 0), f: (acc, b) =>
+    if std.measure.token_count_value(t: b) > std.measure.token_count_value(t: acc) { b } else { acc })
 }
 
-fn intent_max_total_resident_tokens(i: ServingCapacityIntent) -> TokenCount {
-  fold(i.cold_sequence_budgets, init: token_count(count: 0), f: (acc, b) =>
-    token_count(count: token_count_value(t: acc) + token_count_value(t: b)))
+fn intent_max_total_resident_tokens(i: ServingCapacityIntent) -> std.measure.TokenCount {
+  fold(i.cold_sequence_budgets, init: std.measure.token_count(count: 0), f: (acc, b) =>
+    std.measure.token_count(count: std.measure.token_count_value(t: acc) + std.measure.token_count_value(t: b)))
 }
 
-fn intent_batched_tokens(i: ServingCapacityIntent) -> TokenCount {
+fn intent_batched_tokens(i: ServingCapacityIntent) -> std.measure.TokenCount {
   i.max_batched_tokens
 }
 
 type SchedulerEnvelope sole_constructor {
   cold: ServingCapacityIntent
-  hard_max_num_seqs: Nat
-  admission: VllmSchedulerAdmissionRequest
+  hard_max_num_seqs: std.nat.Nat
+  admission: extdeps.vllm.engine_args.VllmSchedulerAdmissionRequest
 }
 
 type SchedulerEnvelopeAdmission
   = SchedulerEnvelopeAdmitted { envelope: SchedulerEnvelope }
-  | SchedulerEnvelopeRefused { cause: NonEmptyStr }
+  | SchedulerEnvelopeRefused { cause: std.types.NonEmptyStr }
 
 fn scheduler_envelope(
   cold: ServingCapacityIntent,
-  hard_max_num_seqs: Nat,
-  admission: VllmSchedulerAdmissionRequest,
+  hard_max_num_seqs: std.nat.Nat,
+  admission: extdeps.vllm.engine_args.VllmSchedulerAdmissionRequest,
 ) -> SchedulerEnvelopeAdmission {
   let floor = intent_max_active_sequences(i: cold)
-  match vllm_scheduler_admission_defect(r: admission) {
+  match extdeps.vllm.engine_args.vllm_scheduler_admission_defect(r: admission) {
    Present { value: why } => SchedulerEnvelopeRefused { cause: why }
    Absent =>
   if hard_max_num_seqs < floor {
     SchedulerEnvelopeRefused { cause: join([
       "a sequence ceiling of ", to_string(hard_max_num_seqs), " is below the ", to_string(floor),
       " cold seats the service guarantees: the engine could not seat its own floor",
-    ], "") as NonEmptyStr }
+    ], "") as std.types.NonEmptyStr }
   } else if hard_max_num_seqs == floor {
     SchedulerEnvelopeAdmitted { envelope: SchedulerEnvelope { cold: cold, hard_max_num_seqs: hard_max_num_seqs, admission: admission } }
   } else {
@@ -99,25 +89,25 @@ fn scheduler_envelope(
       Present { value: why } => SchedulerEnvelopeRefused { cause: join([
         "a sequence ceiling of ", to_string(hard_max_num_seqs), " exceeds the ", to_string(floor),
         " cold seats, so the seats above the floor are best-effort and admitted only by the engine's KV gate, and ", why as String,
-      ], "") as NonEmptyStr }
+      ], "") as std.types.NonEmptyStr }
       Absent => SchedulerEnvelopeAdmitted { envelope: SchedulerEnvelope { cold: cold, hard_max_num_seqs: hard_max_num_seqs, admission: admission } }
     }
   }
   }
 }
 
-fn above_floor_admission_defect(admission: VllmSchedulerAdmissionRequest) -> NonEmptyStr? {
+fn above_floor_admission_defect(admission: extdeps.vllm.engine_args.VllmSchedulerAdmissionRequest) -> std.types.NonEmptyStr? {
   match admission.full_input_admission {
-    FullInputAdmissionOmitted =>
-      Present { value: "full-input admission is not stated: the gate must be requested explicitly, never inherited" as NonEmptyStr }
-    FullInputAdmissionExplicit { enabled: e } =>
+    extdeps.vllm.engine_args.FullInputAdmissionOmitted =>
+      Present { value: "full-input admission is not stated: the gate must be requested explicitly, never inherited" as std.types.NonEmptyStr }
+    extdeps.vllm.engine_args.FullInputAdmissionExplicit { enabled: e } =>
       if !e {
-        Present { value: "full-input admission is requested OFF, so the engine would check only the first chunk and could over-admit" as NonEmptyStr }
+        Present { value: "full-input admission is requested OFF, so the engine would check only the first chunk and could over-admit" as std.types.NonEmptyStr }
       } else {
         match admission.kv_watermark {
-          KvWatermarkOmitted =>
-            Present { value: "the KV watermark is not stated: zero is admissible under permitted preemption, but it must be declared, never inherited" as NonEmptyStr }
-          KvWatermarkExplicit { fraction: _ } => none
+          extdeps.vllm.engine_args.KvWatermarkOmitted =>
+            Present { value: "the KV watermark is not stated: zero is admissible under permitted preemption, but it must be declared, never inherited" as std.types.NonEmptyStr }
+          extdeps.vllm.engine_args.KvWatermarkExplicit { fraction: _ } => none
         }
       }
   }
@@ -127,19 +117,19 @@ fn envelope_at_cold_floor(cold: ServingCapacityIntent) -> SchedulerEnvelope {
   SchedulerEnvelope {
     cold: cold,
     hard_max_num_seqs: intent_max_active_sequences(i: cold),
-    admission: vllm_scheduler_admission_omitted,
+    admission: extdeps.vllm.engine_args.vllm_scheduler_admission_omitted,
   }
 }
 
 fn envelope_cold(e: SchedulerEnvelope) -> ServingCapacityIntent { e.cold }
-fn envelope_hard_max_num_seqs(e: SchedulerEnvelope) -> Nat { e.hard_max_num_seqs }
-fn envelope_admission(e: SchedulerEnvelope) -> VllmSchedulerAdmissionRequest { e.admission }
+fn envelope_hard_max_num_seqs(e: SchedulerEnvelope) -> std.nat.Nat { e.hard_max_num_seqs }
+fn envelope_admission(e: SchedulerEnvelope) -> extdeps.vllm.engine_args.VllmSchedulerAdmissionRequest { e.admission }
 
-fn envelope_guaranteed_cold_seats(e: SchedulerEnvelope) -> Nat {
+fn envelope_guaranteed_cold_seats(e: SchedulerEnvelope) -> std.nat.Nat {
   intent_max_active_sequences(i: e.cold)
 }
 
-fn envelope_best_effort_seats(e: SchedulerEnvelope) -> Nat {
+fn envelope_best_effort_seats(e: SchedulerEnvelope) -> std.nat.Nat {
   e.hard_max_num_seqs - intent_max_active_sequences(i: e.cold)
 }
 
@@ -149,13 +139,13 @@ fn envelope_above_floor(e: SchedulerEnvelope) -> Bool {
 
 fn profile_for_envelope(
   envelope: SchedulerEnvelope,
-  policy: ModelLaunchPolicy,
-  decided_gpu_memory_basis_points: BasisPoint,
-  serve_port: Port,
-  served_alias: NonEmptyStr,
-  prefix_caching: VllmPrefixCachingRequest,
-) -> ServingLaunchProfile {
-  serving_launch_profile(
+  policy: gunbc.spark.serving_arm.ModelLaunchPolicy,
+  decided_gpu_memory_basis_points: std.measure.BasisPoint,
+  serve_port: std.types.Port,
+  served_alias: std.types.NonEmptyStr,
+  prefix_caching: extdeps.vllm.engine_args.VllmPrefixCachingRequest,
+) -> gunbc.spark.serving_arm.ServingLaunchProfile {
+  gunbc.spark.serving_arm.serving_launch_profile(
     policy: policy,
     max_model_len: intent_max_single_sequence_tokens(i: envelope.cold),
     max_num_batched_tokens: envelope.cold.max_batched_tokens,
@@ -169,53 +159,53 @@ fn profile_for_envelope(
   )
 }
 
-fn intent_for_launch_profile(p: ServingLaunchProfile) -> ServingCapacityIntentAdmission {
+fn intent_for_launch_profile(p: gunbc.spark.serving_arm.ServingLaunchProfile) -> ServingCapacityIntentAdmission {
   if p.max_num_seqs == 0 {
-    ServingCapacityIntentRefused { cause: "a launch profile admitting zero sequences derives no seat population: --max-num-seqs 0 is a launch that serves nothing" as NonEmptyStr }
+    ServingCapacityIntentRefused { cause: "a launch profile admitting zero sequences derives no seat population: --max-num-seqs 0 is a launch that serves nothing" as std.types.NonEmptyStr }
   } else if p.guaranteed_cold_seqs > p.max_num_seqs {
     ServingCapacityIntentRefused { cause: join([
       "the profile guarantees ", to_string(p.guaranteed_cold_seqs), " cold sequences under a ceiling of ",
       to_string(p.max_num_seqs), ": the engine could not seat its own floor",
-    ], "") as NonEmptyStr }
+    ], "") as std.types.NonEmptyStr }
   } else if p.guaranteed_cold_seqs == 0 {
-    ServingCapacityIntentRefused { cause: "a launch profile guaranteeing zero cold sequences names no service floor: every sequence would be best-effort and nothing would be priced" as NonEmptyStr }
+    ServingCapacityIntentRefused { cause: "a launch profile guaranteeing zero cold sequences names no service floor: every sequence would be best-effort and nothing would be priced" as std.types.NonEmptyStr }
   } else if p.guaranteed_cold_seqs < p.max_num_seqs {
     match above_floor_admission_defect(admission: p.scheduler_admission) {
       Present { value: why } => ServingCapacityIntentRefused { cause: join([
         "the profile's ceiling of ", to_string(p.max_num_seqs), " exceeds its ", to_string(p.guaranteed_cold_seqs),
         " guaranteed cold sequences, so the seats above the floor are best-effort and admitted only by the engine's KV gate, and ", why as String,
-      ], "") as NonEmptyStr }
+      ], "") as std.types.NonEmptyStr }
       Absent => serving_capacity_intent(
-        cold_sequence_budgets: map(nat_range_inclusive(lo: 1, hi: p.guaranteed_cold_seqs), _ => p.max_model_len),
+        cold_sequence_budgets: map(std.nat.nat_range_inclusive(lo: 1, hi: p.guaranteed_cold_seqs), _ => p.max_model_len),
         max_batched_tokens: p.max_num_batched_tokens)
     }
   } else {
     serving_capacity_intent(
-      cold_sequence_budgets: map(nat_range_inclusive(lo: 1, hi: p.guaranteed_cold_seqs), _ => p.max_model_len),
+      cold_sequence_budgets: map(std.nat.nat_range_inclusive(lo: 1, hi: p.guaranteed_cold_seqs), _ => p.max_model_len),
       max_batched_tokens: p.max_num_batched_tokens)
   }
 }
 
 type IntentProfileCoverage
   = IntentCoversProfile
-  | IntentExceedsProfile { cause: NonEmptyStr }
+  | IntentExceedsProfile { cause: std.types.NonEmptyStr }
 
-fn intent_covers_profile(i: ServingCapacityIntent, p: ServingLaunchProfile) -> IntentProfileCoverage {
+fn intent_covers_profile(i: ServingCapacityIntent, p: gunbc.spark.serving_arm.ServingLaunchProfile) -> IntentProfileCoverage {
   if intent_max_active_sequences(i: i) > p.max_num_seqs {
     IntentExceedsProfile {
       cause: join([
         "the service owes ", to_string(intent_max_active_sequences(i: i)),
         " cold seats but the profile admits only ", to_string(p.max_num_seqs),
         " sequences: max_num_seqs is the admission cap and the seat population exceeds it",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
-  } else if token_count_value(t: intent_max_single_sequence_tokens(i: i)) > token_count_value(t: p.max_model_len) {
+  } else if std.measure.token_count_value(t: intent_max_single_sequence_tokens(i: i)) > std.measure.token_count_value(t: p.max_model_len) {
     IntentExceedsProfile {
       cause: join([
-        "the largest seat budget is ", to_string(token_count_value(t: intent_max_single_sequence_tokens(i: i))),
-        " tokens against a profile whose max_model_len is ", to_string(token_count_value(t: p.max_model_len)),
+        "the largest seat budget is ", to_string(std.measure.token_count_value(t: intent_max_single_sequence_tokens(i: i))),
+        " tokens against a profile whose max_model_len is ", to_string(std.measure.token_count_value(t: p.max_model_len)),
         ": the engine cannot admit that seat at full length",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else {
     IntentCoversProfile

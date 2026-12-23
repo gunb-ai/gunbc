@@ -1,113 +1,92 @@
 module test.claim.runner.runner_qualification_attempt_run_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.exec.command { argv_words }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.anchored_host_transport { anchored_host_transport_live_per_boot, AnchoredBindingAnchorAbsent }
-import gunbc.runner.runner_host_unit_slot { host_unit_listener_wait, HostUnitListenerReady, HostUnitListenerUnbuilt, ListenerOwnLifetime }
-import gunbc.runner.runner_service_slot_controller { ListenerRun, ListenerExited, ListenerEndedUnclean, ListenerOutcomeUnobserved, ListenerNotLaunched }
-import gunbc.runner.runner_qualification_attempt_run {
-  attempt_listener_run_of, qualification_attempt_label, qualification_attempt_verdict, AttemptQualified, AttemptNotQualified,
-}
-import gunbc.runner.runner_qualification_attempt_pass {
-  AttemptPassed, AttemptPinRefused, AttemptDispatchRefused, AttemptRan, AttemptNothingRegistered,
-}
-import gunbc.runner.runner_qualification_ref_pin {
-  qualification_branch_name, QualificationBranchNamed, QualificationBranchNameRefused, QualificationBranchRemoved, PinBranchCreateAmbiguous,
-}
-import gunbc.runner.runner_qualification_dispatch { DispatchTokenForAnotherInstallation, QualificationRunRefused, RunReadUnreadable }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import extdeps.transports.rest { RestExchangeUnreached }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data grounded_version: String = "systemd 255 (255.4-1ubuntu8)"
 
-fn run_over(version_line: String, stderr: String) -> ListenerRun? {
-  match host_unit_listener_wait(listener_unit: "gunbc-qualification-fixture-q-1.service" as NonEmptyStr, user: "gunbc-runner" as NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as NonEmptyStr, lifetime: ListenerOwnLifetime) {
-    HostUnitListenerUnbuilt { cause: _ } => none
-    HostUnitListenerReady { wait: w } => Present { value: attempt_listener_run_of(launcher: w, version_line: version_line, stderr: stderr) }
+fn run_over(version_line: String, stderr: String) -> gunbc.runner.runner_service_slot_controller.ListenerRun? {
+  match gunbc.runner.runner_host_unit_slot.host_unit_listener_wait(listener_unit: "gunbc-qualification-fixture-q-1.service" as std.types.NonEmptyStr, user: "gunbc-runner" as std.types.NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as std.types.NonEmptyStr, lifetime: gunbc.runner.runner_host_unit_slot.ListenerOwnLifetime) {
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerUnbuilt { cause: _ } => none
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerReady { wait: w } => std.optional.Present { value: gunbc.runner.runner_qualification_attempt_run.attempt_listener_run_of(launcher: w, version_line: version_line, stderr: stderr) }
   }
 }
 
 test fn a_success_summary_is_a_clean_end() -> Bool {
   match run_over(version_line: grounded_version, stderr: "Finished with result: exit-code\nrunner output\nFinished with result: success\nMemory peak: 1.2G\n") {
-    Present { value: ListenerExited { exit_code: 0 } } => true
+    std.optional.Present { value: gunbc.runner.runner_service_slot_controller.ListenerExited { exit_code: 0 } } => true
     _ => false
   }
 }
 
 test fn an_exit_code_summary_is_an_unclean_end_naming_its_result() -> Bool {
   match run_over(version_line: grounded_version, stderr: "Finished with result: exit-code\nMain processes terminated with: code=exited/status=3\n") {
-    Present { value: ListenerEndedUnclean { result: r } } => (r as String) == "exit-code"
+    std.optional.Present { value: gunbc.runner.runner_service_slot_controller.ListenerEndedUnclean { result: r } } => (r as String) == "exit-code"
     _ => false
   }
 }
 
 test fn a_missing_or_ungrounded_summary_is_unobserved() -> Bool {
   (match run_over(version_line: grounded_version, stderr: "ssh: connect to host mtcollins1 port 22: Connection refused\n") {
-    Present { value: ListenerOutcomeUnobserved { cause: _ } } => true
+    std.optional.Present { value: gunbc.runner.runner_service_slot_controller.ListenerOutcomeUnobserved { cause: _ } } => true
     _ => false
   }) && (match run_over(version_line: "", stderr: "Finished with result: success\n") {
-    Present { value: ListenerOutcomeUnobserved { cause: _ } } => true
+    std.optional.Present { value: gunbc.runner.runner_service_slot_controller.ListenerOutcomeUnobserved { cause: _ } } => true
     _ => false
   })
 }
 
 test fn the_attempt_unit_runs_as_the_runner_user_and_prints_its_summary() -> Bool {
-  match host_unit_listener_wait(listener_unit: "gunbc-qualification-fixture-q-1.service" as NonEmptyStr, user: "gunbc-runner" as NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as NonEmptyStr, lifetime: ListenerOwnLifetime) {
-    HostUnitListenerUnbuilt { cause: _ } => false
-    HostUnitListenerReady { wait: w } => {
-      let text = join(argv_words(command: w.command), " ")
-      string_contains(s: text, pattern: "User=gunbc-runner")
-        && string_contains(s: text, pattern: "Delegate=yes")
-        && string_contains(s: text, pattern: "--wait")
-        && string_contains(s: text, pattern: "--pipe")
-        && !string_contains(s: text, pattern: "--quiet")
-        && string_contains(s: text, pattern: "MemorySwapMax=0")
-        && string_contains(s: text, pattern: "/opt/actions-runner/slots/q-1")
+  match gunbc.runner.runner_host_unit_slot.host_unit_listener_wait(listener_unit: "gunbc-qualification-fixture-q-1.service" as std.types.NonEmptyStr, user: "gunbc-runner" as std.types.NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as std.types.NonEmptyStr, lifetime: gunbc.runner.runner_host_unit_slot.ListenerOwnLifetime) {
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerUnbuilt { cause: _ } => false
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerReady { wait: w } => {
+      let text = join(extdeps.exec.command.argv_words(command: w.command), " ")
+      std.algebra.string_contains(s: text, pattern: "User=gunbc-runner")
+        && std.algebra.string_contains(s: text, pattern: "Delegate=yes")
+        && std.algebra.string_contains(s: text, pattern: "--wait")
+        && std.algebra.string_contains(s: text, pattern: "--pipe")
+        && !std.algebra.string_contains(s: text, pattern: "--quiet")
+        && std.algebra.string_contains(s: text, pattern: "MemorySwapMax=0")
+        && std.algebra.string_contains(s: text, pattern: "/opt/actions-runner/slots/q-1")
     }
   }
 }
 
 test fn the_attempt_label_is_one_per_run_and_attempt() -> Bool {
-  (match qualification_attempt_label(run_id: "40519299734", run_attempt: "2") {
-    Present { value: a } => (a as String) == "q-40519299734-2"
-    Absent => false
-  }) && (match qualification_attempt_label(run_id: "", run_attempt: "1") {
-    Absent => true
-    Present { value: _ } => false
+  (match gunbc.runner.runner_qualification_attempt_run.qualification_attempt_label(run_id: "40519299734", run_attempt: "2") {
+    std.optional.Present { value: a } => (a as String) == "q-40519299734-2"
+    std.optional.Absent => false
+  }) && (match gunbc.runner.runner_qualification_attempt_run.qualification_attempt_label(run_id: "", run_attempt: "1") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   })
 }
 
 test fn the_live_transport_to_mtcollins1_refuses_without_an_anchor_and_contacts_nothing() -> Bool {
-  match anchored_host_transport_live_per_boot(host: operator_host_mtcollins1, attempt_raw: "q-1", host_key: none, expected_boot_id: "aaaaaaaa-0000-4000-8000-000000000001" as NonEmptyStr) {
-    AnchoredBindingAnchorAbsent { cause: c } => string_contains(s: c, pattern: "nothing contacted")
+  match gunbc.host.anchored_host_transport.anchored_host_transport_live_per_boot(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, attempt_raw: "q-1", host_key: none, expected_boot_id: "aaaaaaaa-0000-4000-8000-000000000001" as std.types.NonEmptyStr) {
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: c } => std.algebra.string_contains(s: c, pattern: "nothing contacted")
     _ => false
   }
 }
 
 fn removed_branch_pass(run_is_refused_dispatch: Bool) -> String {
-  match qualification_branch_name(attempt: "q-1" as NonEmptyStr) {
-    QualificationBranchNameRefused { attempt: _, cause: _ } => "no branch"
-    QualificationBranchNamed { name: n } =>
-      match qualification_attempt_verdict(pass: AttemptPassed {
+  match gunbc.runner.runner_qualification_ref_pin.qualification_branch_name(attempt: "q-1" as std.types.NonEmptyStr) {
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNameRefused { attempt: _, cause: _ } => "no branch"
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNamed { name: n } =>
+      match gunbc.runner.runner_qualification_attempt_run.qualification_attempt_verdict(pass: (gunbc.runner.runner_qualification_attempt_pass.AttemptPassed {
         run: if run_is_refused_dispatch {
-          AttemptDispatchRefused { refusal: DispatchTokenForAnotherInstallation }
+          (gunbc.runner.runner_qualification_attempt_pass.AttemptDispatchRefused { refusal: gunbc.runner.runner_qualification_dispatch.DispatchTokenForAnotherInstallation })
         } else {
-          AttemptRan {
-            listener: ListenerEndedUnclean { result: "exit-code" as NonEmptyStr },
-            collection: QualificationRunRefused { run_id: GitHubWorkflowRunId { value: 1 }, refusal: RunReadUnreadable { refusal: RestExchangeUnreached { cause: "x" } } },
-          }
+          (gunbc.runner.runner_qualification_attempt_pass.AttemptRan {
+            listener: (gunbc.runner.runner_service_slot_controller.ListenerEndedUnclean { result: "exit-code" as std.types.NonEmptyStr }),
+            collection: (gunbc.runner.runner_qualification_dispatch.QualificationRunRefused { run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 1 }), refusal: (gunbc.runner.runner_qualification_dispatch.RunReadUnreadable { refusal: (extdeps.transports.rest.RestExchangeUnreached { cause: "x" }) }) }),
+          })
         },
-        retirement: AttemptNothingRegistered,
-        unpin: QualificationBranchRemoved { name: n, deleted: true },
-      }) {
-        AttemptQualified => "qualified"
-        AttemptNotQualified { cause: c } => c as String
+        retirement: gunbc.runner.runner_qualification_attempt_pass.AttemptNothingRegistered,
+        unpin: (gunbc.runner.runner_qualification_ref_pin.QualificationBranchRemoved { name: n, deleted: true }),
+      })) {
+        gunbc.runner.runner_qualification_attempt_run.AttemptQualified => "qualified"
+        gunbc.runner.runner_qualification_attempt_run.AttemptNotQualified { cause: c } => c as String
       }
   }
 }
@@ -121,8 +100,8 @@ test fn an_unclean_listener_end_is_not_qualified_and_names_its_result() -> Bool 
 }
 
 test fn a_refused_pin_is_not_qualified_even_with_nothing_to_remove() -> Bool {
-  match qualification_attempt_verdict(pass: AttemptPinRefused { attempt: "q-1" as NonEmptyStr, refusal: PinBranchCreateAmbiguous { detail: "lost" as NonEmptyStr }, unpin: none }) {
-    AttemptNotQualified { cause: c } => (c as String) == "the qualification ref pin was refused"
-    AttemptQualified => false
+  match gunbc.runner.runner_qualification_attempt_run.qualification_attempt_verdict(pass: (gunbc.runner.runner_qualification_attempt_pass.AttemptPinRefused { attempt: "q-1" as std.types.NonEmptyStr, refusal: (gunbc.runner.runner_qualification_ref_pin.PinBranchCreateAmbiguous { detail: "lost" as std.types.NonEmptyStr }), unpin: none })) {
+    gunbc.runner.runner_qualification_attempt_run.AttemptNotQualified { cause: c } => (c as String) == "the qualification ref pin was refused"
+    gunbc.runner.runner_qualification_attempt_run.AttemptQualified => false
   }
 }

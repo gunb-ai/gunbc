@@ -1,40 +1,26 @@
 module gunbc.demo.board_artifacts
 
-import std.types { String, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.compute_board.emission_entry {
-  BoardEmission,
-  BoardEmitted,
-  BoardArticleNotAdmitted,
-  BoardTargetRefused,
-  emit_verilog,
-  emit_spice,
-  emit_ngspice_run,
-  emit_pin_constraints,
-  emit_truth_table,
-}
 
 type BoardArtifactRendering
   = ArtifactRendered { path: String, source: String }
   | ArtifactRefusedByTarget { path: String }
   | ArtifactArticleNotAdmitted { path: String }
 
-fn rendering_of<R>(path: String, e: BoardEmission<R>) -> BoardArtifactRendering {
+fn rendering_of<R>(path: String, e: product.compute_board.emission_entry.BoardEmission<R>) -> BoardArtifactRendering {
   match e {
-    BoardEmitted { source: s } => ArtifactRendered { path: path, source: s }
-    BoardTargetRefused { cause: _ } => ArtifactRefusedByTarget { path: path }
-    BoardArticleNotAdmitted { causes: _ } => ArtifactArticleNotAdmitted { path: path }
+    product.compute_board.emission_entry.BoardEmitted { source: s } => ArtifactRendered { path: path, source: s }
+    product.compute_board.emission_entry.BoardTargetRefused { cause: _ } => ArtifactRefusedByTarget { path: path }
+    product.compute_board.emission_entry.BoardArticleNotAdmitted { causes: _ } => ArtifactArticleNotAdmitted { path: path }
   }
 }
 
-fn board_artifact_renderings() -> List<BoardArtifactRendering> {
+fn board_artifact_renderings() -> std.types.List<BoardArtifactRendering> {
   [
-    rendering_of(path: "target/demo/board_power_interlock.v", e: emit_verilog()),
-    rendering_of(path: "target/demo/conditioning_network.spice", e: emit_spice()),
-    rendering_of(path: "target/demo/conditioning_network.cir", e: emit_ngspice_run()),
-    rendering_of(path: "target/demo/board_power_interlock.pcf", e: emit_pin_constraints()),
-    rendering_of(path: "target/demo/board_power_interlock_truth_table.md", e: emit_truth_table()),
+    rendering_of(path: "target/demo/board_power_interlock.v", e: product.compute_board.emission_entry.emit_verilog()),
+    rendering_of(path: "target/demo/conditioning_network.spice", e: product.compute_board.emission_entry.emit_spice()),
+    rendering_of(path: "target/demo/conditioning_network.cir", e: product.compute_board.emission_entry.emit_ngspice_run()),
+    rendering_of(path: "target/demo/board_power_interlock.pcf", e: product.compute_board.emission_entry.emit_pin_constraints()),
+    rendering_of(path: "target/demo/board_power_interlock_truth_table.md", e: product.compute_board.emission_entry.emit_truth_table()),
   ]
 }
 
@@ -62,26 +48,26 @@ fn rendering_source_or_empty(r: BoardArtifactRendering) -> String {
   }
 }
 
-fn first_failure(acc: ProcessExit, next: ProcessExit) -> ProcessExit {
+fn first_failure(acc: std.process.ProcessExit, next: std.process.ProcessExit) -> std.process.ProcessExit {
   match acc {
-    ExitFailure { code: c, reason: r } => ExitFailure { code: c, reason: r }
-    ExitSuccess => next
+    std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
+    std.process.ExitSuccess => next
   }
 }
 
-fn write_one(r: BoardArtifactRendering) -> ProcessExit {
+fn write_one(r: BoardArtifactRendering) -> std.process.ProcessExit {
   match r {
-    ArtifactArticleNotAdmitted { path: p } => exit_failure(reason: concat("article not admitted for ", p))
-    ArtifactRefusedByTarget { path: p } => exit_failure(reason: concat("target refused for ", p))
+    ArtifactArticleNotAdmitted { path: p } => std.process.exit_failure(reason: concat("article not admitted for ", p))
+    ArtifactRefusedByTarget { path: p } => std.process.exit_failure(reason: concat("target refused for ", p))
     ArtifactRendered { path: p, source: s } => {
-      let w = Filesystem.Write(path: p, content: s)
-      if w.success { ExitSuccess } else { exit_failure(reason: concat("unwritable: ", p)) }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: p, content: s)
+      if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("unwritable: ", p)) }
     }
   }
 }
 
-fn write_artifacts() -> ProcessExit {
-  fold(board_artifact_renderings(), init: ExitSuccess, f: fn(acc, r) {
+fn write_artifacts() -> std.process.ProcessExit {
+  fold(board_artifact_renderings(), init: std.process.ExitSuccess, f: fn(acc, r) {
     first_failure(acc: acc, next: write_one(r: r))
   })
 }

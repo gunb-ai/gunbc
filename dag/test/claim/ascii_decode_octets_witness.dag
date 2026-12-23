@@ -1,17 +1,16 @@
 module test.claim.ascii_decode_octets_witness
 
-import std.encoding { ascii_decode_octets, AsciiDecoded, AsciiNonAscii }
 
 test fn ascii_octets_decode_exactly_including_nul() -> Bool {
-  match ascii_decode_octets(octets: [0, 9, 65, 127]) {
-    AsciiDecoded { text } => text == concat(concat("\u{0}", "\u{9}"), concat("A", "\u{7f}"))
-    AsciiNonAscii { at: _, octet: _ } => false
+  match std.encoding.ascii_decode_octets(octets: [0, 9, 65, 127]) {
+    std.encoding.AsciiDecoded { text } => text == concat(concat("\u{0}", "\u{9}"), concat("A", "\u{7f}"))
+    std.encoding.AsciiNonAscii { at: _, octet: _ } => false
   }
 }
 
 test fn a_high_octet_refuses_at_its_position_rather_than_becoming_latin1() -> Bool {
-  match ascii_decode_octets(octets: [46, 255, 128]) {
-    AsciiNonAscii { at: 1, octet: 255 } => true
+  match std.encoding.ascii_decode_octets(octets: [46, 255, 128]) {
+    std.encoding.AsciiNonAscii { at: 1, octet: 255 } => true
     _ => false
   }
 }

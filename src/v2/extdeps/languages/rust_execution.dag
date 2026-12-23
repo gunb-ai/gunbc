@@ -1,113 +1,81 @@
 module v2.extdeps.languages.rust_execution
 
-import v2.extdeps.languages.rust {
-  rust_runtime_row,
-  rust_type_expression_projection_bundle_node,
-  rust_value_expression_projection
-}
-import v2.extdeps.languages.rust_fixtures {
-  rust_match_binding_spellings,
-  rust_match_bodied_arrow_statement_scaffold,
-  rust_match_lex,
-  rust_match_runtime_row
-}
-import std.types { Map }
-import std.algebra { empty_map }
-import v2.std.compilers.lexing { LexRules, VoidLexRules }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired,
-  TargetBodiedArrowStatementScaffold,
-  TargetModel,
-  grammar_relation_row_attach_bodied_scaffold,
-  target_model_emit_transforms_empty,
-  target_model_named_edge,
-  target_model_type_conj_node,
-  target_operator_realizations_catalog_node,
-  value_expr_projection_bundle_node
-}
-import v2.std.host_transport {
-  TargetEmitHostRuntimeRow,
-  target_emit_host_runtime_row_unconfigured
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rust_execution_runtime_target(runtime_row: TargetEmitHostRuntimeRow) -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
-    produced_decl_support: ProducedDeclUnwired,
-    bundle: target_model_type_conj_node(children: []),
-    lex: VoidLexRules,
-    binding_spellings: empty_map(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+fn rust_execution_runtime_target(runtime_row: v2.std.host_transport.TargetEmitHostRuntimeRow) -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: v2.std.compilers.target_model.target_model_type_conj_node(children: []),
+    lex: v2.std.compilers.lexing.VoidLexRules,
+    binding_spellings: std.algebra.empty_map(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
     authority_source_text: "",
     runtime_row: runtime_row
   }
 }
 
-fn rust_execution_unused_target() -> TargetModel {
-  rust_execution_runtime_target(runtime_row: target_emit_host_runtime_row_unconfigured)
+fn rust_execution_unused_target() -> v2.std.compilers.target_model.TargetModel {
+  rust_execution_runtime_target(runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured)
 }
 
-fn rust_execution_wire_target() -> TargetModel {
-  rust_execution_runtime_target(runtime_row: rust_runtime_row())
+fn rust_execution_wire_target() -> v2.std.compilers.target_model.TargetModel {
+  rust_execution_runtime_target(runtime_row: v2.extdeps.languages.rust.rust_runtime_row())
 }
 
-fn rust_execution_match_runtime_target() -> TargetModel {
-  rust_execution_runtime_target(runtime_row: rust_match_runtime_row())
+fn rust_execution_match_runtime_target() -> v2.std.compilers.target_model.TargetModel {
+  rust_execution_runtime_target(runtime_row: v2.extdeps.languages.rust_fixtures.rust_match_runtime_row())
 }
 
 fn rust_execution_bodied_target(
-  scaffold: TargetBodiedArrowStatementScaffold,
-  lex: LexRules,
-  bindings: Map<Symbol, String>,
-  runtime_row: TargetEmitHostRuntimeRow
-) -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
-    produced_decl_support: ProducedDeclUnwired,
-    bundle: target_model_type_conj_node(children: [
-      target_model_named_edge(
+  scaffold: v2.std.compilers.target_model.TargetBodiedArrowStatementScaffold,
+  lex: v2.std.compilers.lexing.LexRules,
+  bindings: std.types.Map<v2.std.node.Symbol, String>,
+  runtime_row: v2.std.host_transport.TargetEmitHostRuntimeRow
+) -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: v2.std.compilers.target_model.target_model_type_conj_node(children: [
+      v2.std.compilers.target_model.target_model_named_edge(
         name: ^target_model_edge_type_expression_projection,
-        target: rust_type_expression_projection_bundle_node()
+        target: v2.extdeps.languages.rust.rust_type_expression_projection_bundle_node()
       ),
-      target_model_named_edge(
+      v2.std.compilers.target_model.target_model_named_edge(
         name: ^target_model_edge_translation_rules,
-        target: target_model_type_conj_node(children: [
-          target_model_named_edge(
+        target: v2.std.compilers.target_model.target_model_type_conj_node(children: [
+          v2.std.compilers.target_model.target_model_named_edge(
             name: ^rust_execution_relation,
-            target: grammar_relation_row_attach_bodied_scaffold(
-              row: target_model_type_conj_node(children: []),
+            target: v2.std.compilers.target_model.grammar_relation_row_attach_bodied_scaffold(
+              row: v2.std.compilers.target_model.target_model_type_conj_node(children: []),
               scaffold: scaffold
             )
           )
         ])
       ),
-      target_model_named_edge(
+      v2.std.compilers.target_model.target_model_named_edge(
         name: ^target_model_edge_value_expression_projection,
-        target: value_expr_projection_bundle_node(projection: rust_value_expression_projection())
+        target: v2.std.compilers.target_model.value_expr_projection_bundle_node(projection: v2.extdeps.languages.rust.rust_value_expression_projection())
       ),
-      target_model_named_edge(
+      v2.std.compilers.target_model.target_model_named_edge(
         name: ^target_model_edge_operator_realizations,
-        target: target_operator_realizations_catalog_node(rows: [])
+        target: v2.std.compilers.target_model.target_operator_realizations_catalog_node(rows: [])
       )
     ]),
     lex: lex,
     binding_spellings: bindings,
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
     authority_source_text: "",
     runtime_row: runtime_row
   }
 }
 
-fn rust_execution_match_target() -> TargetModel {
+fn rust_execution_match_target() -> v2.std.compilers.target_model.TargetModel {
   rust_execution_bodied_target(
-    scaffold: rust_match_bodied_arrow_statement_scaffold(),
-    lex: rust_match_lex(),
-    bindings: rust_match_binding_spellings(),
-    runtime_row: rust_match_runtime_row()
+    scaffold: v2.extdeps.languages.rust_fixtures.rust_match_bodied_arrow_statement_scaffold(),
+    lex: v2.extdeps.languages.rust_fixtures.rust_match_lex(),
+    bindings: v2.extdeps.languages.rust_fixtures.rust_match_binding_spellings(),
+    runtime_row: v2.extdeps.languages.rust_fixtures.rust_match_runtime_row()
   )
 }

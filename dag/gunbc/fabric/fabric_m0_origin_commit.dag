@@ -1,173 +1,116 @@
 module gunbc.fabric.fabric_m0_origin_commit
 
-import std.types { NonEmptyStr, FilePath, List, Bool, String }
-import std.process { ProcessExit, exit_failure }
-import std.content_hash { Sha256Digest, ContentHash, Sha256Hash }
-import std.scoped_authorization { AttemptIdentity }
-import std.durable_compare_and_set {
-  CasCommitted,
-  CasPreconditionFailed,
-  CasStoreRefused,
-  CasSlotVersion,
-  CasReadablePresent,
-  ExpectSlotAbsent,
-  CasGenerationPublicationRefused,
-  cas_generation_first,
-}
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.fabric.fabric_m0_origin_readback {
-  OriginFetchOutcome,
-  OriginObjectStaged,
-  OriginObjectAbsent,
-  OriginFetchUnavailable,
-  origin_reading_digest,
-}
-import gunbc.fabric.fabric_m0_job_ending { JobEnding, process_exit_of_job_ending, publication_exit_reason }
-import gunbc.cloudflare.r2_staged_transfer {
-  WriteCredentialCustody, WriteCredentialShredded, WriteCredentialResidueRemains,
-  R2StagingCustody, R2StagingNotCreated, R2StagingRemoved, R2StagingResidue,
-}
-import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain }
-import gunbc.cloudflare.r2_origin_object {
-  OriginPut,
-  OriginPutStep,
-  OriginPutPreconditionRefused,
-  OriginPutAnswer,
-  OriginObjectStored,
-  OriginObjectAlreadyPresent,
-  OriginPutStoreRefused,
-  OriginPutUnanswered,
-  put_origin_object,
-  OriginFetch,
-  fetch_origin_object,
-}
-import gunbc.fabric.fabric_m0_completion { OriginReadback, ReadbackAbsent, ReadbackUnknown, origin_readback_of_fetch }
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.data_category { BuildOutput }
-import product.data_class {
-  Classified, DataEffectPermit, classify_build_output, SinkKind, DurableOrigin, DataOperation, StoreDurably,
-}
-import product.fabric.provider_route { ProviderRoute, provider_route_eq }
-import gunbc.fabric.fabric_m0_commit {
-  CommitNamespace,
-  CommitTransportOutcome,
-  StoreAnswered,
-  StoreDidNotAnswer,
-  ManifestReadbackObservation,
-  commit_slot_key,
-  manifest_read_of_origin_fetch,
-}
 
-fn transport_of_origin_put(slot: NonEmptyStr, manifest_digest: Sha256Digest, put: Delivery<OriginPutAnswer, OriginPutUnanswered>, fetch: OriginFetchOutcome) -> CommitTransportOutcome {
+fn transport_of_origin_put(slot: std.types.NonEmptyStr, manifest_digest: std.content_hash.Sha256Digest, put: std.delivery.Delivery<gunbc.cloudflare.r2_origin_object.OriginPutAnswer, gunbc.cloudflare.r2_origin_object.OriginPutUnanswered>, fetch: gunbc.fabric.fabric_m0_origin_readback.OriginFetchOutcome) -> gunbc.fabric.fabric_m0_commit.CommitTransportOutcome {
   match put {
-    Answered { answer: OriginObjectStored { key: _ }, running: _ } =>
-      StoreAnswered {
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginObjectStored { key: _ }, running: _ } =>
+      gunbc.fabric.fabric_m0_commit.StoreAnswered {
         slot: slot,
-        outcome: CasCommitted { committed: first_version(digest: manifest_digest) },
+        outcome: std.durable_compare_and_set.CasCommitted { committed: first_version(digest: manifest_digest) },
       }
-    Answered { answer: OriginPutStoreRefused { key: _, cause: c }, running: _ } =>
-      StoreAnswered { slot: slot, outcome: CasStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }
-    ProvenNotSent { cause: u } => StoreDidNotAnswer { slot: slot, cause: u.cause }
-    Uncertain { cause: u } => StoreDidNotAnswer { slot: slot, cause: u.cause }
-    Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } =>
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginPutStoreRefused { key: _, cause: c }, running: _ } =>
+      gunbc.fabric.fabric_m0_commit.StoreAnswered { slot: slot, outcome: std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: c } } }
+    std.delivery.ProvenNotSent { cause: u } => gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: slot, cause: u.cause }
+    std.delivery.Uncertain { cause: u } => gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: slot, cause: u.cause }
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginObjectAlreadyPresent { key: _ }, running: _ } =>
       match fetch {
-        OriginObjectStaged { key: _, reading: r } =>
-          StoreAnswered {
+        gunbc.fabric.fabric_m0_origin_readback.OriginObjectStaged { key: _, reading: r } =>
+          gunbc.fabric.fabric_m0_commit.StoreAnswered {
             slot: slot,
-            outcome: CasPreconditionFailed {
-              expected: ExpectSlotAbsent,
-              observed: CasReadablePresent { version: first_version(digest: origin_reading_digest(reading: r)) },
+            outcome: std.durable_compare_and_set.CasPreconditionFailed {
+              expected: std.durable_compare_and_set.ExpectSlotAbsent,
+              observed: std.durable_compare_and_set.CasReadablePresent { version: first_version(digest: gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: r)) },
             },
           }
-        OriginObjectAbsent { key: _ } =>
-          StoreDidNotAnswer { slot: slot, cause: "origin answered 412 (occupied) at the slot and the fetch found nothing there; the occupant was not observed" }
-        OriginFetchUnavailable { key: _, cause: c } =>
-          StoreDidNotAnswer { slot: slot, cause: "origin answered 412 (occupied) at the slot and the fetch could not be taken: " + c }
+        gunbc.fabric.fabric_m0_origin_readback.OriginObjectAbsent { key: _ } =>
+          gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: slot, cause: "origin answered 412 (occupied) at the slot and the fetch found nothing there; the occupant was not observed" }
+        gunbc.fabric.fabric_m0_origin_readback.OriginFetchUnavailable { key: _, cause: c } =>
+          gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: slot, cause: "origin answered 412 (occupied) at the slot and the fetch could not be taken: " + c }
       }
   }
 }
 
-fn first_version(digest: Sha256Digest) -> CasSlotVersion<Sha256Digest> {
-  CasSlotVersion { generation: cas_generation_first(), content: Sha256Hash(digest), value: digest }
+fn first_version(digest: std.content_hash.Sha256Digest) -> std.durable_compare_and_set.CasSlotVersion<std.content_hash.Sha256Digest> {
+  std.durable_compare_and_set.CasSlotVersion { generation: std.durable_compare_and_set.cas_generation_first(), content: std.content_hash.Sha256Hash(digest), value: digest }
 }
 
 type OriginCommitObservation sole_constructor {
-  slot: NonEmptyStr
-  transport: CommitTransportOutcome
-  observed: ManifestReadbackObservation
-  credential: WriteCredentialCustody
-  staging: R2StagingCustody
+  slot: std.types.NonEmptyStr
+  transport: gunbc.fabric.fabric_m0_commit.CommitTransportOutcome
+  observed: gunbc.fabric.fabric_m0_commit.ManifestReadbackObservation
+  credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody
+  staging: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody
 }
 
 fn commit_manifest_to_origin(
-  namespace: CommitNamespace,
-  attempt: AttemptIdentity,
-  manifest_path: FilePath,
-  manifest_digest: Sha256Digest,
-  token_source: AccessTokenSource,
+  namespace: gunbc.fabric.fabric_m0_commit.CommitNamespace,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  manifest_path: std.types.FilePath,
+  manifest_digest: std.content_hash.Sha256Digest,
+  token_source: gunbc.auth.access_token_source.AccessTokenSource,
 ) -> OriginCommitObservation {
-  let slot = commit_slot_key(namespace: namespace, attempt: attempt)
-  let put = put_origin_object(local_path: manifest_path, key: slot, token_source: token_source)
-  let fetch = fetch_origin_object(key: slot, token_source: token_source)
+  let slot = gunbc.fabric.fabric_m0_commit.commit_slot_key(namespace: namespace, attempt: attempt)
+  let put = gunbc.cloudflare.r2_origin_object.put_origin_object(local_path: manifest_path, key: slot, token_source: token_source)
+  let fetch = gunbc.cloudflare.r2_origin_object.fetch_origin_object(key: slot, token_source: token_source)
   OriginCommitObservation {
     slot: slot,
     transport: match put.verdict {
-      OriginPutStep { delivery: delivery } => transport_of_origin_put(slot: slot, manifest_digest: manifest_digest, put: delivery, fetch: fetch.outcome)
-      OriginPutPreconditionRefused { key: _, cause: cause } => StoreDidNotAnswer { slot: slot, cause: cause }
+      gunbc.cloudflare.r2_origin_object.OriginPutStep { delivery: delivery } => transport_of_origin_put(slot: slot, manifest_digest: manifest_digest, put: delivery, fetch: fetch.outcome)
+      gunbc.cloudflare.r2_origin_object.OriginPutPreconditionRefused { key: _, cause: cause } => gunbc.fabric.fabric_m0_commit.StoreDidNotAnswer { slot: slot, cause: cause }
     },
-    observed: manifest_read_of_origin_fetch(fetch: fetch.outcome),
+    observed: gunbc.fabric.fabric_m0_commit.manifest_read_of_origin_fetch(fetch: fetch.outcome),
     credential: put.credential,
     staging: fetch.staging,
   }
 }
 
-fn object_readback_of_origin_put(put: Delivery<OriginPutAnswer, OriginPutUnanswered>, fetch: OriginFetchOutcome) -> OriginReadback {
+fn object_readback_of_origin_put(put: std.delivery.Delivery<gunbc.cloudflare.r2_origin_object.OriginPutAnswer, gunbc.cloudflare.r2_origin_object.OriginPutUnanswered>, fetch: gunbc.fabric.fabric_m0_origin_readback.OriginFetchOutcome) -> gunbc.fabric.fabric_m0_completion.OriginReadback {
   match fetch {
-    OriginObjectAbsent { key: k } =>
+    gunbc.fabric.fabric_m0_origin_readback.OriginObjectAbsent { key: k } =>
       match put {
-        Answered { answer: OriginPutStoreRefused { key: _, cause: _ }, running: _ } => ReadbackAbsent
-        ProvenNotSent { cause: _ } => ReadbackAbsent
-        Uncertain { cause: u } =>
-          ReadbackUnknown { cause: "the PUT at " + k + " reached no verdict (" + u.cause + ") and the fetch found nothing; the object may land after the read" }
-        Answered { answer: OriginObjectStored { key: _ }, running: _ } =>
-          ReadbackUnknown { cause: "origin said stored at " + k + " and the fetch found nothing there" }
-        Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } =>
-          ReadbackUnknown { cause: "origin said present at " + k + " and the fetch found nothing there" }
+        std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginPutStoreRefused { key: _, cause: _ }, running: _ } => gunbc.fabric.fabric_m0_completion.ReadbackAbsent
+        std.delivery.ProvenNotSent { cause: _ } => gunbc.fabric.fabric_m0_completion.ReadbackAbsent
+        std.delivery.Uncertain { cause: u } =>
+          gunbc.fabric.fabric_m0_completion.ReadbackUnknown { cause: "the PUT at " + k + " reached no verdict (" + u.cause + ") and the fetch found nothing; the object may land after the read" }
+        std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginObjectStored { key: _ }, running: _ } =>
+          gunbc.fabric.fabric_m0_completion.ReadbackUnknown { cause: "origin said stored at " + k + " and the fetch found nothing there" }
+        std.delivery.Answered { answer: gunbc.cloudflare.r2_origin_object.OriginObjectAlreadyPresent { key: _ }, running: _ } =>
+          gunbc.fabric.fabric_m0_completion.ReadbackUnknown { cause: "origin said present at " + k + " and the fetch found nothing there" }
       }
-    other => origin_readback_of_fetch(fetch: fetch)
+    other => gunbc.fabric.fabric_m0_completion.origin_readback_of_fetch(fetch: fetch)
   }
 }
 
-fn job_output_bytes(local_path: FilePath) -> Classified<BuildOutput, FilePath> {
-  classify_build_output(value: local_path)
+fn job_output_bytes(local_path: std.types.FilePath) -> product.data_class.Classified<product.data_category.BuildOutput, std.types.FilePath> {
+  product.data_class.classify_build_output(value: local_path)
 }
 
-fn fabric_durable_origin_route() -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "extdeps.vendor.cloudflare", decl_name: "cloudflare"),
-    service: decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "extdeps_external_authority_anchor"),
-    region: decl_ref(module_path: "gunbc.cloudflare.r2_origin", decl_name: "gunbc_fleet_r2_bucket_allocations"),
+fn fabric_durable_origin_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "extdeps.vendor.cloudflare", decl_name: "cloudflare"),
+    service: std.decl_ref.decl_ref(module_path: "extdeps.cloudflare.r2", decl_name: "extdeps_external_authority_anchor"),
+    region: std.decl_ref.decl_ref(module_path: "gunbc.cloudflare.r2_origin", decl_name: "gunbc_fleet_r2_bucket_allocations"),
   }
 }
 
 type OriginObjectCommit sole_constructor {
-  readback: OriginReadback
-  credential: WriteCredentialCustody
-  staging: R2StagingCustody
+  readback: gunbc.fabric.fabric_m0_completion.OriginReadback
+  credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody
+  staging: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody
 }
 
 type OriginWritePermitStanding
   = PermitAuthorisesThisOrigin
-  | PermitNamesAnotherSink { sink: SinkKind }
-  | PermitNamesAnotherRoute { route: ProviderRoute }
-  | PermitNamesAnotherOperation { operation: DataOperation }
+  | PermitNamesAnotherSink { sink: product.data_class.SinkKind }
+  | PermitNamesAnotherRoute { route: product.fabric.provider_route.ProviderRoute }
+  | PermitNamesAnotherOperation { operation: product.data_class.DataOperation }
 
-fn origin_write_permit_standing(permit: DataEffectPermit<BuildOutput, FilePath>) -> OriginWritePermitStanding {
+fn origin_write_permit_standing(permit: product.data_class.DataEffectPermit<product.data_category.BuildOutput, std.types.FilePath>) -> OriginWritePermitStanding {
   match permit.sink.kind {
-    DurableOrigin { route: r } =>
-      if provider_route_eq(a: r, b: fabric_durable_origin_route()) {
+    product.data_class.DurableOrigin { route: r } =>
+      if product.fabric.provider_route.provider_route_eq(a: r, b: fabric_durable_origin_route()) {
         match permit.operation {
-          StoreDurably => PermitAuthorisesThisOrigin
+          product.data_class.StoreDurably => PermitAuthorisesThisOrigin
           other => PermitNamesAnotherOperation { operation: permit.operation }
         }
       } else {
@@ -181,15 +124,15 @@ type OriginObjectWrite
   = OriginObjectWritten { commit: OriginObjectCommit }
   | OriginObjectWriteRefused { standing: OriginWritePermitStanding }
 
-fn commit_object_to_origin(permit: DataEffectPermit<BuildOutput, FilePath>, key: NonEmptyStr, token_source: AccessTokenSource) -> OriginObjectWrite {
+fn commit_object_to_origin(permit: product.data_class.DataEffectPermit<product.data_category.BuildOutput, std.types.FilePath>, key: std.types.NonEmptyStr, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> OriginObjectWrite {
   match origin_write_permit_standing(permit: permit) {
     PermitAuthorisesThisOrigin => {
-      let put = put_origin_object(local_path: permit.value, key: key, token_source: token_source)
-      let fetch = fetch_origin_object(key: key, token_source: token_source)
+      let put = gunbc.cloudflare.r2_origin_object.put_origin_object(local_path: permit.value, key: key, token_source: token_source)
+      let fetch = gunbc.cloudflare.r2_origin_object.fetch_origin_object(key: key, token_source: token_source)
       OriginObjectWritten { commit: OriginObjectCommit {
         readback: match put.verdict {
-          OriginPutStep { delivery: delivery } => object_readback_of_origin_put(put: delivery, fetch: fetch.outcome)
-          OriginPutPreconditionRefused { key: _, cause: _ } => ReadbackAbsent
+          gunbc.cloudflare.r2_origin_object.OriginPutStep { delivery: delivery } => object_readback_of_origin_put(put: delivery, fetch: fetch.outcome)
+          gunbc.cloudflare.r2_origin_object.OriginPutPreconditionRefused { key: _, cause: _ } => gunbc.fabric.fabric_m0_completion.ReadbackAbsent
         },
         credential: put.credential,
         staging: fetch.staging,
@@ -199,35 +142,35 @@ fn commit_object_to_origin(permit: DataEffectPermit<BuildOutput, FilePath>, key:
   }
 }
 
-fn residue_cause_text(c: WriteCredentialCustody) -> String {
+fn residue_cause_text(c: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody) -> String {
   match c {
-    WriteCredentialShredded => ""
-    WriteCredentialResidueRemains { cause: r } => "write credential material may remain: " + (r as String)
+    gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded => ""
+    gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: r } => "write credential material may remain: " + (r as String)
   }
 }
 
-fn staging_residue_text(s: R2StagingCustody) -> String {
+fn staging_residue_text(s: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody) -> String {
   match s {
-    R2StagingNotCreated => ""
-    R2StagingRemoved => ""
-    R2StagingResidue { path: p } => "the origin fetch's staging directory was not removed: " + (p as String)
+    gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => ""
+    gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => ""
+    gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => "the origin fetch's staging directory was not removed: " + (p as String)
   }
 }
 
-fn credential_residue_causes(custodies: List<WriteCredentialCustody>) -> List<String> {
+fn credential_residue_causes(custodies: std.types.List<gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody>) -> std.types.List<String> {
   custodies |> map(c => residue_cause_text(c: c)) |> filter(t => (t == "") == false)
 }
 
-fn staging_residue_causes(stagings: List<R2StagingCustody>) -> List<String> {
+fn staging_residue_causes(stagings: std.types.List<gunbc.cloudflare.r2_staged_transfer.R2StagingCustody>) -> std.types.List<String> {
   stagings |> map(s => staging_residue_text(s: s)) |> filter(t => (t == "") == false)
 }
 
-fn process_exit_with_credential_custody(ending: JobEnding, custodies: List<WriteCredentialCustody>, stagings: List<R2StagingCustody>) -> ProcessExit {
+fn process_exit_with_credential_custody(ending: gunbc.fabric.fabric_m0_job_ending.JobEnding, custodies: std.types.List<gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody>, stagings: std.types.List<gunbc.cloudflare.r2_staged_transfer.R2StagingCustody>) -> std.process.ProcessExit {
   let residue = [join(credential_residue_causes(custodies: custodies), "; "), join(staging_residue_causes(stagings: stagings), "; ")] |> filter(t => (t == "") == false)
   if residue.count() == 0 {
-    process_exit_of_job_ending(ending: ending)
+    gunbc.fabric.fabric_m0_job_ending.process_exit_of_job_ending(ending: ending)
   } else {
     let joined = join(residue, "; ")
-    exit_failure(reason: "residue remains and requires cleanup (" + joined + "); publication: " + publication_exit_reason(publication: ending.publication))
+    std.process.exit_failure(reason: "residue remains and requires cleanup (" + joined + "); publication: " + gunbc.fabric.fabric_m0_job_ending.publication_exit_reason(publication: ending.publication))
   }
 }

@@ -1,153 +1,114 @@
 module v2.lens.parallelism
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import v2.lens.common.algebraic_composition {
-  BarrierCoupled,
-  DataDependent,
-  EffectCoupled,
-  KnownParallelismRelation,
-  ParallelismKindPolicy,
-  ParallelismRelation,
-  ReadsParallelismFacts,
-  StructuralNotACoupling,
-  UnresolvedCoupling,
-  parallelism_classifier
-}
-import std.disposition { SingleAuthority }
 
-import v2.compiler.infer { InferredFacts, InferredTree, inferred_facts_descent, inferred_facts_subject_node, infer_facts_lookup_miss_diagnostic }
-import std.algebra { list_snoc_item, bag_eq }
 
-import std.optional {
-  Optional,
-  optional_absent,
-  optional_prefer_first_present,
-  optional_present
-}
-import v2.std.dependency {
-  ClassifiedDependencyView,
-  DependencyView,
-  classify_dependency_kind,
-  classified_dependency_view_eq
-}
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile,
-  node_locus
-}
-import v2.std.node { Symbol }
-import v2.std.witness { Holds, Violates, Witness, witness_from_optional, optional_present_witness }
 
 type ParallelismFact {
-  dependencies: List<ClassifiedDependencyView<ParallelismRelation>>
+  dependencies: std.types.List<v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.ParallelismRelation>>
 }
 
 fn parallelism_relation_for_view(
-  tree: InferredTree,
-  view: DependencyView
-) -> ParallelismRelation {
+  tree: v2.compiler.inferred_tree.InferredTree,
+  view: v2.std.dependency.DependencyView
+) -> v2.lens.common.algebraic_composition.ParallelismRelation {
   parallelism_relation_for_policy(
     tree: tree,
     view: view,
-    policy: classify_dependency_kind(
-      classifier: parallelism_classifier,
+    policy: v2.std.dependency.classify_dependency_kind(
+      classifier: v2.lens.common.algebraic_composition.parallelism_classifier,
       kind: view.kind
     )
   )
 }
 
-fn parallelism_witness_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn parallelism_witness_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^parallelism_reason_unresolved_projection,
-    at: Textual { file: ^parallelism_projection_virtual_file, extent: WholeFile },
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.Textual { file: ^parallelism_projection_virtual_file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn parallelism_facts_for_source(tree: InferredTree, view: DependencyView) -> Witness<InferredFacts> {
-  witness_from_optional(opt: tree.facts.lookup(view.source), absent: infer_facts_lookup_miss_diagnostic(key: view.source))
+fn parallelism_facts_for_source(tree: v2.compiler.inferred_tree.InferredTree, view: v2.std.dependency.DependencyView) -> v2.std.witness.Witness<v2.compiler.inferred_tree.InferredFacts> {
+  v2.std.witness.witness_from_optional(opt: tree.facts.lookup(view.source), absent: v2.compiler.infer.infer_facts_lookup_miss_diagnostic(key: view.source))
 }
 
-fn parallelism_coupling_absent_diagnostic(facts: InferredFacts) -> Diagnostic {
-  Diagnostic {
+fn parallelism_coupling_absent_diagnostic(facts: v2.compiler.inferred_tree.InferredFacts) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^parallelism_reason_coupling_carrier_absent,
-    at: node_locus(node: inferred_facts_subject_node(facts: facts)),
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.node_locus(node: v2.compiler.infer.inferred_facts_subject_node(facts: facts)),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn parallelism_relation_from_admitted_facts(facts: InferredFacts) -> ParallelismRelation {
-  match inferred_facts_descent(facts: facts) {
-    Violates { diagnostic: d } => UnresolvedCoupling { diagnostic: d }
-    Holds { value: _ } => UnresolvedCoupling { diagnostic: parallelism_coupling_absent_diagnostic(facts: facts) }
+fn parallelism_relation_from_admitted_facts(facts: v2.compiler.inferred_tree.InferredFacts) -> v2.lens.common.algebraic_composition.ParallelismRelation {
+  match v2.compiler.infer.inferred_facts_descent(facts: facts) {
+    v2.std.witness.Violates { diagnostic: d } => v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: d }
+    v2.std.witness.Holds { value: _ } => v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: parallelism_coupling_absent_diagnostic(facts: facts) }
   }
 }
 
 fn parallelism_relation_from_source_facts_witness(
-  source_facts: Witness<InferredFacts>
-) -> ParallelismRelation {
+  source_facts: v2.std.witness.Witness<v2.compiler.inferred_tree.InferredFacts>
+) -> v2.lens.common.algebraic_composition.ParallelismRelation {
   match source_facts {
-    Violates { diagnostic: d } => UnresolvedCoupling { diagnostic: d }
-    Holds { value: facts } => parallelism_relation_from_admitted_facts(facts: facts)
+    v2.std.witness.Violates { diagnostic: d } => v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: d }
+    v2.std.witness.Holds { value: facts } => parallelism_relation_from_admitted_facts(facts: facts)
   }
 }
 
 fn parallelism_relation_for_reads_parallelism_facts(
-  tree: InferredTree,
-  view: DependencyView
-) -> ParallelismRelation {
+  tree: v2.compiler.inferred_tree.InferredTree,
+  view: v2.std.dependency.DependencyView
+) -> v2.lens.common.algebraic_composition.ParallelismRelation {
   parallelism_relation_from_source_facts_witness(
     source_facts: parallelism_facts_for_source(tree: tree, view: view)
   )
 }
 
-fn parallelism_structural_view_diagnostic(view: DependencyView) -> Diagnostic {
-  Diagnostic {
+fn parallelism_structural_view_diagnostic(view: v2.std.dependency.DependencyView) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^parallelism_reason_structural_view_is_not_a_coupling,
-    at: node_locus(node: view.usage_site),
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.node_locus(node: view.usage_site),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
 fn parallelism_relation_for_policy(
-  tree: InferredTree,
-  view: DependencyView,
-  policy: ParallelismKindPolicy
-) -> ParallelismRelation {
+  tree: v2.compiler.inferred_tree.InferredTree,
+  view: v2.std.dependency.DependencyView,
+  policy: v2.lens.common.algebraic_composition.ParallelismKindPolicy
+) -> v2.lens.common.algebraic_composition.ParallelismRelation {
   match policy {
-    KnownParallelismRelation { relation: r } => r
-    ReadsParallelismFacts => parallelism_relation_for_reads_parallelism_facts(tree: tree, view: view)
-    StructuralNotACoupling => UnresolvedCoupling { diagnostic: parallelism_structural_view_diagnostic(view: view) }
+    v2.lens.common.algebraic_composition.KnownParallelismRelation { relation: r } => r
+    v2.lens.common.algebraic_composition.ReadsParallelismFacts => parallelism_relation_for_reads_parallelism_facts(tree: tree, view: view)
+    v2.lens.common.algebraic_composition.StructuralNotACoupling => v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: parallelism_structural_view_diagnostic(view: view) }
   }
 }
 
 fn parallelism_classify(
-  tree: InferredTree,
-  view: DependencyView
-) -> ClassifiedDependencyView<ParallelismRelation> {
-  ClassifiedDependencyView {
+  tree: v2.compiler.inferred_tree.InferredTree,
+  view: v2.std.dependency.DependencyView
+) -> v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.ParallelismRelation> {
+  v2.std.dependency.ClassifiedDependencyView {
     dependency: view,
     classification: parallelism_relation_for_view(tree: tree, view: view)
   }
 }
 
-fn parallelism_fact(tree: InferredTree, dependencies: List<DependencyView>) -> ParallelismFact {
+fn parallelism_fact(tree: v2.compiler.inferred_tree.InferredTree, dependencies: std.types.List<v2.std.dependency.DependencyView>) -> ParallelismFact {
   ParallelismFact {
     dependencies: fold(dependencies, init: [], f: fn(acc, view) {
-      list_snoc_item(xs: acc, item: parallelism_classify(tree: tree, view: view))
+      std.algebra.list_snoc_item(xs: acc, item: parallelism_classify(tree: tree, view: view))
     })
   }
 }
 
-fn parallelism_relation_unresolved(relation: ParallelismRelation) -> Bool {
+fn parallelism_relation_unresolved(relation: v2.lens.common.algebraic_composition.ParallelismRelation) -> Bool {
   match relation {
-    UnresolvedCoupling { diagnostic: _ } => true
-    DataDependent => false
-    EffectCoupled => false
-    BarrierCoupled => false
+    v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: _ } => true
+    v2.lens.common.algebraic_composition.DataDependent => false
+    v2.lens.common.algebraic_composition.EffectCoupled => false
+    v2.lens.common.algebraic_composition.BarrierCoupled => false
   }
 }
 
@@ -157,46 +118,46 @@ fn parallelism_fact_unresolved(fact: ParallelismFact) -> Bool {
   })
 }
 
-fn parallelism_first_unresolved_coupling_diagnostic(fact: ParallelismFact) -> Optional<Diagnostic> {
-  fold(fact.dependencies, init: optional_absent(), f: fn(acc, dep) {
-    optional_prefer_first_present(
+fn parallelism_first_unresolved_coupling_diagnostic(fact: ParallelismFact) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  fold(fact.dependencies, init: std.optional.optional_absent(), f: fn(acc, dep) {
+    std.optional.optional_prefer_first_present(
       left: acc,
       right: match dep.classification {
-        UnresolvedCoupling { diagnostic: d } => optional_present(value: d)
-        DataDependent => optional_absent()
-        EffectCoupled => optional_absent()
-        BarrierCoupled => optional_absent()
+        v2.lens.common.algebraic_composition.UnresolvedCoupling { diagnostic: d } => std.optional.optional_present(value: d)
+        v2.lens.common.algebraic_composition.DataDependent => std.optional.optional_absent()
+        v2.lens.common.algebraic_composition.EffectCoupled => std.optional.optional_absent()
+        v2.lens.common.algebraic_composition.BarrierCoupled => std.optional.optional_absent()
       }
     )
   })
 }
 
-fn parallelism_witness(tree: InferredTree, dependencies: List<DependencyView>) -> Witness<ParallelismFact> {
+fn parallelism_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: std.types.List<v2.std.dependency.DependencyView>) -> v2.std.witness.Witness<ParallelismFact> {
   let fact = parallelism_fact(tree: tree, dependencies: dependencies)
   let unresolved_diagnostic = parallelism_first_unresolved_coupling_diagnostic(fact: fact)
-  match optional_present_witness(opt: unresolved_diagnostic) {
-    Holds { value: d } =>
-      Violates { diagnostic: d }
-    Violates { diagnostic: _ } =>
+  match v2.std.witness.optional_present_witness(opt: unresolved_diagnostic) {
+    v2.std.witness.Holds { value: d } =>
+      v2.std.witness.Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: _ } =>
       if parallelism_fact_unresolved(fact: fact) {
-        Violates { diagnostic: parallelism_witness_diagnostic() }
+        v2.std.witness.Violates { diagnostic: parallelism_witness_diagnostic() }
       } else {
-        Holds { value: fact }
+        v2.std.witness.Holds { value: fact }
       }
   }
 }
 
 fn parallelism_classified_eq(
-  a: ClassifiedDependencyView<ParallelismRelation>,
-  b: ClassifiedDependencyView<ParallelismRelation>
+  a: v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.ParallelismRelation>,
+  b: v2.std.dependency.ClassifiedDependencyView<v2.lens.common.algebraic_composition.ParallelismRelation>
 ) -> Bool {
-  classified_dependency_view_eq(a: a, b: b, classification_eq: fn(a, b) { a == b })
+  v2.std.dependency.classified_dependency_view_eq(a: a, b: b, classification_eq: fn(a, b) { a == b })
 }
 
 fn parallelism_fact_eq(a: ParallelismFact, b: ParallelismFact) -> Bool {
-  bag_eq(xs: a.dependencies, ys: b.dependencies, eq: parallelism_classified_eq)
+  std.algebra.bag_eq(xs: a.dependencies, ys: b.dependencies, eq: parallelism_classified_eq)
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }

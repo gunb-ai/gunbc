@@ -1,82 +1,56 @@
 module test.claim.emit_summary_map_consumer_partition
 
-import std.types { Bool, Int }
-import gunbc.emit_summary_map_consumer_partition {
-  emit_summary_map_consumers,
-  consumer_holds_node_at_ask,
-  consumer_ask_is_spelling_only,
-  consumer_severance_is_rostered,
-  consumer_ask_is_composite,
-  consumer_ask_is_scan,
-  consumer_use_is_terminal,
-  partition_member_count,
-  partition_lookup_expression_total,
-  partition_holds_node_count,
-  partition_spelling_only_count,
-  partition_composite_count,
-  partition_scan_count,
-  partition_terminal_use_count,
-  partition_holds_node_but_rekeys,
-  partition_repaired_by_rekey_alone,
-  whole_tree_collision_upper_bound,
-  largest_measured_pool_collision_count,
-  measured_pool_row_count,
-  emit_summary_map_guard_rows,
-  guard_row_count,
-  guards_written_correctly_but_unable_to_fire,
-  guards_preserving_their_trigger
-}
 
 test fn ask_column_partitions_every_member() -> Bool {
-  partition_holds_node_count() + partition_spelling_only_count() + partition_composite_count() + partition_scan_count() == partition_member_count()
+  gunbc.emit_summary_map_consumer_partition.partition_holds_node_count() + gunbc.emit_summary_map_consumer_partition.partition_spelling_only_count() + gunbc.emit_summary_map_consumer_partition.partition_composite_count() + gunbc.emit_summary_map_consumer_partition.partition_scan_count() == gunbc.emit_summary_map_consumer_partition.partition_member_count()
 }
 
 test fn holding_a_node_does_not_imply_a_terminal_use() -> Bool {
-  (partition_holds_node_but_rekeys() |> count) > 0
+  (gunbc.emit_summary_map_consumer_partition.partition_holds_node_but_rekeys() |> count) > 0
 }
 
 test fn rekey_alone_repairs_nothing_on_this_roster() -> Bool {
-  (partition_repaired_by_rekey_alone() |> count) == 0
+  (gunbc.emit_summary_map_consumer_partition.partition_repaired_by_rekey_alone() |> count) == 0
 }
 
 test fn every_severance_fold_named_is_rostered() -> Bool {
-  emit_summary_map_consumers |> all(c =>
-    if consumer_ask_is_spelling_only(c: c) {
-      consumer_severance_is_rostered(c: c)
+  gunbc.emit_summary_map_consumer_partition.emit_summary_map_consumers |> all(c =>
+    if gunbc.emit_summary_map_consumer_partition.consumer_ask_is_spelling_only(c: c) {
+      gunbc.emit_summary_map_consumer_partition.consumer_severance_is_rostered(c: c)
     } else { true }
   )
 }
 
 test fn every_member_reads_the_map() -> Bool {
-  emit_summary_map_consumers |> all(c => c.lookup_expression_count > 0)
+  gunbc.emit_summary_map_consumer_partition.emit_summary_map_consumers |> all(c => c.lookup_expression_count > 0)
 }
 
 test fn lookup_total_covers_every_member() -> Bool {
-  partition_lookup_expression_total() >= partition_member_count()
+  gunbc.emit_summary_map_consumer_partition.partition_lookup_expression_total() >= gunbc.emit_summary_map_consumer_partition.partition_member_count()
 }
 
 test fn derived_counts_lie_within_the_roster() -> Bool {
-  partition_terminal_use_count() <= partition_member_count()
-    && partition_holds_node_count() <= partition_member_count()
-    && partition_member_count() > 0
+  gunbc.emit_summary_map_consumer_partition.partition_terminal_use_count() <= gunbc.emit_summary_map_consumer_partition.partition_member_count()
+    && gunbc.emit_summary_map_consumer_partition.partition_holds_node_count() <= gunbc.emit_summary_map_consumer_partition.partition_member_count()
+    && gunbc.emit_summary_map_consumer_partition.partition_member_count() > 0
 }
 
 test fn no_pool_collides_more_than_the_whole_tree_bound() -> Bool {
-  largest_measured_pool_collision_count() <= whole_tree_collision_upper_bound()
+  gunbc.emit_summary_map_consumer_partition.largest_measured_pool_collision_count() <= gunbc.emit_summary_map_consumer_partition.whole_tree_collision_upper_bound()
 }
 
 test fn the_collision_population_is_measured_at_pool_grain() -> Bool {
-  measured_pool_row_count() > 0
+  gunbc.emit_summary_map_consumer_partition.measured_pool_row_count() > 0
 }
 
 test fn some_guard_is_correct_and_unable_to_fire() -> Bool {
-  (guards_written_correctly_but_unable_to_fire() |> count) > 0
+  (gunbc.emit_summary_map_consumer_partition.guards_written_correctly_but_unable_to_fire() |> count) > 0
 }
 
 test fn some_guard_preserves_its_trigger() -> Bool {
-  (guards_preserving_their_trigger() |> count) > 0
+  (gunbc.emit_summary_map_consumer_partition.guards_preserving_their_trigger() |> count) > 0
 }
 
 test fn every_guard_row_is_counted() -> Bool {
-  guard_row_count() == (emit_summary_map_guard_rows |> count)
+  gunbc.emit_summary_map_consumer_partition.guard_row_count() == (gunbc.emit_summary_map_consumer_partition.emit_summary_map_guard_rows |> count)
 }

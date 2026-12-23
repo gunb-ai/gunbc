@@ -1,43 +1,25 @@
 module test.claim.compute.restricted_compile_operation_lines_wet_witness
 
-import extdeps.shell
-import std.types { Bool, Int, String, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.compute.work_provider_local { compute_exec, ComputeExecOk, ComputeExecFailed }
-import gunbc.compute.restricted_compile_units {
-  restricted_compile_main_commands, restricted_compile_approved_bundles, restricted_compile_limit_maximums,
-  restricted_compile_bundle_for, RestrictedCompileBundleSelected,
-  restricted_compile_built_gunbc, restricted_compile_output_dir, restricted_compile_path_file, restricted_compile_claims_file,
-  restricted_compile_claim_command, restricted_compile_recorded, restricted_compile_output_policy_commands,
-}
-import extdeps.tools.findutils { xargs_trace_line }
-import extdeps.tools.gnu_time { gnu_time_verbose_reports, GnuTimeVerboseReport }
-import extdeps.toolchain.types { Aarch64 }
-import gunbc.compute.restricted_compile_serve { RestrictedClaimRunMember, restricted_claim_members_claims_text }
-import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn w_operation_lines() -> List<List<String>> {
-  match restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: Aarch64) {
-    RestrictedCompileBundleSelected { bundle } => restricted_compile_main_commands(bundle: bundle, limits: restricted_compile_limit_maximums()) |> skip(n: 2 + count(restricted_compile_output_policy_commands()))
+fn w_operation_lines() -> std.types.List<std.types.List<String>> {
+  match gunbc.compute.restricted_compile_units.restricted_compile_bundle_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, architecture: extdeps.toolchain.types.Aarch64) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileBundleSelected { bundle } => gunbc.compute.restricted_compile_units.restricted_compile_main_commands(bundle: bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()) |> skip(n: 2 + count(gunbc.compute.restricted_compile_units.restricted_compile_output_policy_commands()))
     _ => []
   }
 }
 
-fn w_line(i: Int) -> List<String> {
-  match w_operation_lines() |> skip(n: i) |> first { Present { value: line } => line  Absent => [] }
+fn w_line(i: Int) -> std.types.List<String> {
+  match w_operation_lines() |> skip(n: i) |> first { std.optional.Present { value: line } => line  std.optional.Absent => [] }
 }
 
-fn w_stubbed(line: List<String>, items_file: String, request_file: String) -> List<String> {
+fn w_stubbed(line: std.types.List<String>, items_file: String, request_file: String) -> std.types.List<String> {
   w_stubbed_with(line: line, items_file: items_file, request_file: request_file, program: "/usr/bin/echo")
 }
 
-fn w_stubbed_with(line: List<String>, items_file: String, request_file: String, program: String) -> List<String> {
-  map(line, w => if w == request_file { items_file } else if w == restricted_compile_built_gunbc() { program } else { w })
+fn w_stubbed_with(line: std.types.List<String>, items_file: String, request_file: String, program: String) -> std.types.List<String> {
+  map(line, w => if w == request_file { items_file } else if w == gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc() { program } else { w })
 }
 
 type WRan {
@@ -45,40 +27,40 @@ type WRan {
   stderr: String
 }
 
-fn w_run(line: List<String>, request_file: String, items: String) -> String? {
-  match w_run_both(line: line, request_file: request_file, items: items) { Present { value: r } => Present { value: r.stdout }  Absent => none }
+fn w_run(line: std.types.List<String>, request_file: String, items: String) -> String? {
+  match w_run_both(line: line, request_file: request_file, items: items) { std.optional.Present { value: r } => std.optional.Present { value: r.stdout }  std.optional.Absent => none }
 }
 
-fn w_run_both(line: List<String>, request_file: String, items: String) -> WRan? {
-  let stage = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_operation_lines.XXXXXX").path
+fn w_run_both(line: std.types.List<String>, request_file: String, items: String) -> WRan? {
+  let stage = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_operation_lines.XXXXXX").path
   let items_file = concat(stage, "/items")
-  let wrote = Filesystem.Write(path: items_file, content: items)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: items_file, content: items)
   let argv = w_stubbed(line: line, items_file: items_file, request_file: request_file)
   let ran = if !wrote.success { none } else {
-    match compute_exec(program: match argv |> first { Present { value: p } => p  Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
-      ComputeExecOk { stdout, stderr } => Present { value: WRan { stdout: trim(s: stdout), stderr: trim(s: stderr) } }
-      ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    match gunbc.compute.work_provider_local.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
+      gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr } => std.optional.Present { value: WRan { stdout: std.algebra.trim(s: stdout), stderr: std.algebra.trim(s: stderr) } }
+      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: stage)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
   ran
 }
 
 test fn an_empty_request_file_runs_neither_operation() -> Bool {
-  match w_run(line: w_line(i: 0), request_file: restricted_compile_path_file(), items: "") {
-    Present { value: printed } => printed == ""
-    Absent => false
+  match w_run(line: w_line(i: 0), request_file: gunbc.compute.restricted_compile_units.restricted_compile_path_file(), items: "") {
+    std.optional.Present { value: printed } => printed == ""
+    std.optional.Absent => false
   }
-    && match w_run(line: w_line(i: 1), request_file: restricted_compile_claims_file(), items: "") {
-      Present { value: printed } => printed == ""
-      Absent => false
+    && match w_run(line: w_line(i: 1), request_file: gunbc.compute.restricted_compile_units.restricted_compile_claims_file(), items: "") {
+      std.optional.Present { value: printed } => printed == ""
+      std.optional.Absent => false
     }
 }
 
-fn w_member(entry: String, functions: List<String>, labels: List<String>) -> RestrictedClaimRunMember {
-  RestrictedClaimRunMember {
+fn w_member(entry: String, functions: std.types.List<String>, labels: std.types.List<String>) -> gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
+  gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
     entry: entry,
-    op: remote_build_claim_module_operation(claim_module: RemoteClaimModule { entry: entry as FilePath, functions: map(functions, f => f as NonEmptyStr) }),
+    op: gunbc.compute.remote_build.remote_build_claim_module_operation(claim_module: gunbc.compute.remote_build.RemoteClaimModule { entry: entry as std.types.FilePath, functions: map(functions, f => f as std.types.NonEmptyStr) }),
     identity: concat("identity-", entry),
     labels: labels,
   }
@@ -87,51 +69,51 @@ fn w_member(entry: String, functions: List<String>, labels: List<String>) -> Res
 test fn the_claim_line_runs_once_per_module_and_traces_each_run() -> Bool {
   let a = ["//test/claim/a_witness:f", "//test/claim/a_witness:g"]
   let b = ["//test/claim/b_witness:h"]
-  let stubbed = w_stubbed(line: restricted_compile_claim_command(), items_file: "", request_file: "")
+  let stubbed = w_stubbed(line: gunbc.compute.restricted_compile_units.restricted_compile_claim_command(), items_file: "", request_file: "")
   let members = [w_member(entry: "dag/test/claim/a_witness.dag", functions: ["f", "g"], labels: a), w_member(entry: "dag/test/claim/b_witness.dag", functions: ["h"], labels: b)]
-  match w_run_both(line: w_line(i: 1), request_file: restricted_compile_claims_file(), items: restricted_claim_members_claims_text(members: members)) {
-    Present { value: ran } =>
-      w_reports_words(reports: gnu_time_verbose_reports(text: ran.stderr)) == [w_report_words(command: concat(stubbed, a), status: 0), w_report_words(command: concat(stubbed, b), status: 0)]
+  match w_run_both(line: w_line(i: 1), request_file: gunbc.compute.restricted_compile_units.restricted_compile_claims_file(), items: gunbc.compute.restricted_compile_serve.restricted_claim_members_claims_text(members: members)) {
+    std.optional.Present { value: ran } =>
+      w_reports_words(reports: extdeps.tools.gnu_time.gnu_time_verbose_reports(text: ran.stderr)) == [w_report_words(command: concat(stubbed, a), status: 0), w_report_words(command: concat(stubbed, b), status: 0)]
         && ran.stdout == concat("test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/a_witness:f //test/claim/a_witness:g\n", "test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/b_witness:h")
-        && any(split(s: ran.stderr, delimiter: "\n"), l => l == xargs_trace_line(command: restricted_compile_recorded(command: stubbed), words: a))
-        && any(split(s: ran.stderr, delimiter: "\n"), l => l == xargs_trace_line(command: restricted_compile_recorded(command: stubbed), words: b))
+        && any(split(s: ran.stderr, delimiter: "\n"), l => l == extdeps.tools.findutils.xargs_trace_line(command: gunbc.compute.restricted_compile_units.restricted_compile_recorded(command: stubbed), words: a))
+        && any(split(s: ran.stderr, delimiter: "\n"), l => l == extdeps.tools.findutils.xargs_trace_line(command: gunbc.compute.restricted_compile_units.restricted_compile_recorded(command: stubbed), words: b))
         && !any(split(s: ran.stdout, delimiter: " "), w => w == "--wet" || w == "--record" || w == "--fixture-store")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn the_compile_line_runs_once_with_its_entry_last() -> Bool {
-  match w_run(line: w_line(i: 0), request_file: restricted_compile_path_file(), items: "dag/test/claim/a_witness.dag\u{0}") {
-    Present { value: printed } => printed == join(["compile --source-root dag --source-root src/v2 --output-dir ", restricted_compile_output_dir(), " --target dag --entry dag/test/claim/a_witness.dag"], "")
-    Absent => false
+  match w_run(line: w_line(i: 0), request_file: gunbc.compute.restricted_compile_units.restricted_compile_path_file(), items: "dag/test/claim/a_witness.dag\u{0}") {
+    std.optional.Present { value: printed } => printed == join(["compile --source-root dag --source-root src/v2 --output-dir ", gunbc.compute.restricted_compile_units.restricted_compile_output_dir(), " --target dag --entry dag/test/claim/a_witness.dag"], "")
+    std.optional.Absent => false
   }
 }
 
-fn w_report_words(command: List<String>, status: Int) -> String {
+fn w_report_words(command: std.types.List<String>, status: Int) -> String {
   join([join(command, " "), "exit", to_string(value: status), "signal none"], " ")
 }
 
-fn w_reports_words(reports: List<GnuTimeVerboseReport>) -> List<String> {
-  map(reports, r => join([r.command_line, "exit", to_string(value: r.exit_status), match r.terminating_signal { Present { value: n } => concat("signal ", to_string(value: n))  Absent => "signal none" }], " "))
+fn w_reports_words(reports: std.types.List<extdeps.tools.gnu_time.GnuTimeVerboseReport>) -> std.types.List<String> {
+  map(reports, r => join([r.command_line, "exit", to_string(value: r.exit_status), match r.terminating_signal { std.optional.Present { value: n } => concat("signal ", to_string(value: n))  std.optional.Absent => "signal none" }], " "))
 }
 
 test fn each_claim_run_records_its_own_exit_status_that_xargs_collapses() -> Bool {
   let a = ["//test/claim/a_witness:f", "//test/claim/a_witness:g"]
   let b = ["//test/claim/b_witness:h"]
   let members = [w_member(entry: "dag/test/claim/a_witness.dag", functions: ["f", "g"], labels: a), w_member(entry: "dag/test/claim/b_witness.dag", functions: ["h"], labels: b)]
-  let stage = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_operation_lines.XXXXXX").path
+  let stage = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_operation_lines.XXXXXX").path
   let items_file = concat(stage, "/items")
-  let wrote = Filesystem.Write(path: items_file, content: restricted_claim_members_claims_text(members: members))
-  let failing = w_stubbed_with(line: restricted_compile_claim_command(), items_file: "", request_file: "", program: "/usr/bin/false")
-  let argv = w_stubbed_with(line: w_line(i: 1), items_file: items_file, request_file: restricted_compile_claims_file(), program: "/usr/bin/false")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: items_file, content: gunbc.compute.restricted_compile_serve.restricted_claim_members_claims_text(members: members))
+  let failing = w_stubbed_with(line: gunbc.compute.restricted_compile_units.restricted_compile_claim_command(), items_file: "", request_file: "", program: "/usr/bin/false")
+  let argv = w_stubbed_with(line: w_line(i: 1), items_file: items_file, request_file: gunbc.compute.restricted_compile_units.restricted_compile_claims_file(), program: "/usr/bin/false")
   let held = if !wrote.success { false } else {
-    match compute_exec(program: match argv |> first { Present { value: p } => p  Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
-      ComputeExecOk { stdout: _, stderr: _ } => false
-      ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    match gunbc.compute.work_provider_local.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
+      gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => false
+      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
         exit_code == 123
-          && w_reports_words(reports: gnu_time_verbose_reports(text: stderr)) == [w_report_words(command: concat(failing, a), status: 1), w_report_words(command: concat(failing, b), status: 1)]
+          && w_reports_words(reports: extdeps.tools.gnu_time.gnu_time_verbose_reports(text: stderr)) == [w_report_words(command: concat(failing, a), status: 1), w_report_words(command: concat(failing, b), status: 1)]
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: stage)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
   held
 }

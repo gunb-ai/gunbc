@@ -1,183 +1,59 @@
 module product.altra_motherboard.pcb_world
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.decl_ref { declaration_ref_eq }
-import std.measure { micrometer_count }
-import std.affine_space { signed_frame_component_count }
-import std.orthogonal_geometry {
-  AxisAlignedRectangle2,
-  OrthogonalReady,
-  OrthogonalRefused,
-  rectangle2_max,
-}
-import product.pcb.physical { BodyEnvelopesAdmitted, PhysicallyRefused }
-import product.pcb.world {
-  PcbWorld,
-  PcbWorldConstruction,
-  PartialPcbWorldReady,
-  AdmittedPcbWorld,
-  PcbWorldRefused,
-  PcbBoardOutlineRefused,
-  PcbDesignPlanUnavailable,
-  PcbPlacementNotAdmitted,
-  PcbOutlineCopiedFromCitedForeignBoard,
-  PcbBoard,
-  PcbPhysicalWorld,
-  PcbBodyLayoutStanding,
-  PcbBodyLayoutAdmittedOverEveryRequiredPart,
-  PcbBodyLayoutAdmittedOverEstablishedSubsetOnly,
-  PcbBodyLayoutRefusedOverEstablishedSubset,
-  PcbBodyLayoutRefusedOverCompletePopulation,
-  PcbElectricalWorld,
-  PcbManufacturingWorld,
-  PcbComponentObligation,
-  PcbAttachmentObligation,
-  PcbFunctionalObligation,
-  PcbObligationCause,
-  MissingDocument,
-  CommercialAccess,
-  LegalCarriage,
-  UnselectedPart,
-  DrawingMustBeRead,
-  StandingIsSelfContradictory,
-  pcb_world,
-  capability_pending,
-  first_unsettled_capability,
-  pcb_world_design,
-  PcbPlanWasBuiltFromADifferentDesign,
-  EstablishedEnvelopeRead,
-}
-import product.altra_motherboard.placement {
-  BoardComponentRole,
-  BoardControlCpld,
-  BoardPlacementPlan,
-  BootFirmwareEeprom,
-  DebugConnector,
-  EnvelopeEstablished,
-  EnvelopeNotEstablished,
-  FirmwareFlash,
-  MemoryModuleSlot,
-  HostNetworkPhy,
-  ManagementNetworkPath,
-  PlacementAdmitted,
-  PlacementRefused,
-  PlanWasBuiltFromADifferentDesign,
-  ComponentEnvelopeNotEstablished,
-  RequiredRoleUnfilled,
-  ComponentFillsNoRequiredRole,
-  PlannedIdentityRepeated,
-  RoleFilledMoreThanOnce,
-  PlacementRefusal,
-  ProcessorRailSequencer,
-  ProcessorPowerStage,
-  ProcessorPowerGoodSupervisor,
-  ProcessorPackage,
-  ProcessorSocket,
-  ResetController,
-  StorageEndpoint,
-  PlannedComponent,
-  BoardBodyLayoutStanding,
-  BodyLayoutAdmittedOverEveryRequiredPart,
-  BodyLayoutCheckedOverEstablishedSubsetOnly,
-  BodyLayoutRefused,
-  placeable_components,
-  board_body_layout_standing,
-  altra_reference_plan,
-  BoardPlanDesignNotAdmitted,
-  BoardPlanUnavailableForDesign,
-  BoardPlanOutlineRefused,
-  BoardPlanReady,
-  altra_1p_minimum_ref,
-  admit_placement,
-}
-import product.altra_motherboard.realization {
-  board_functional_obligations,
-  functional_requirement_name,
-  functional_requirement_reason,
-}
-import product.altra_motherboard.attachment_stack {
-  LayerBlocker,
-  FactAuthorityBlocker,
-  NeedsSomeoneToFindTheDocument,
-  NeedsCommercialAccess,
-  NeedsARedistributionDecision,
-  NeedsAHumanToReadTheDrawing,
-  NeedsTheStandingItselfRepaired,
-  authority_standing_refusal_text,
-  attachment_layer_name,
-  open_blockers,
-}
-import extdeps.ocp.mt_jade.platform { mt_jade_motherboard_mechanical }
-import extdeps.cpu_attachment.ilm4926 { ilm4926 }
-import product.altra_motherboard.minimal_design {
-  complete_design_eq,
-  DesignRefusalSet,
-  AltraMinimalMotherboard, RoutedDdrTopology, MemoryPopulationLifecycle,
-  ShipsWithProductionPopulation, BringUpThenFill, EngineeringFixturePopulation, routed_slot_identities,
-  ActiveDdrTopology,
-  DdrSlotIdentity,
-
-  EngineeringBringUp,
-  Production,
-  ddr_slot_identity_eq,
-  topology_slot_identities,
-  altra_1p_minimum,
-}
 
 fn mt_jade_reference_board_width_um() -> Int {
-  micrometer_count(m: mt_jade_motherboard_mechanical.outline_width)
+  std.measure.micrometer_count(m: extdeps.ocp.mt_jade.platform.mt_jade_motherboard_mechanical.outline_width)
 }
 
 fn mt_jade_reference_board_depth_um() -> Int {
-  micrometer_count(m: mt_jade_motherboard_mechanical.outline_depth)
+  std.measure.micrometer_count(m: extdeps.ocp.mt_jade.platform.mt_jade_motherboard_mechanical.outline_depth)
 }
 
-fn outline_copies_mt_jade_reference(o: AxisAlignedRectangle2) -> Bool {
-  let hi = rectangle2_max(r: o)
-  signed_frame_component_count(c: hi.x) == mt_jade_reference_board_width_um()
-    && signed_frame_component_count(c: hi.y) == mt_jade_reference_board_depth_um()
+fn outline_copies_mt_jade_reference(o: std.orthogonal_geometry.AxisAlignedRectangle2) -> Bool {
+  let hi = std.orthogonal_geometry.rectangle2_max(r: o)
+  std.affine_space.signed_frame_component_count(c: hi.x) == mt_jade_reference_board_width_um()
+    && std.affine_space.signed_frame_component_count(c: hi.y) == mt_jade_reference_board_depth_um()
 }
 
-fn cause_from_unresolved_role(r: BoardComponentRole, w: NonEmptyStr) -> PcbObligationCause {
+fn cause_from_unresolved_role(r: product.altra_motherboard.placement.BoardComponentRole, w: std.types.NonEmptyStr) -> product.pcb.world.PcbObligationCause {
   match r {
-    ProcessorSocket => NamedAttachmentTypePartUnresolved { designation: ilm4926.designator, missing: w }
-    ProcessorPackage => MissingDocument { what_is_missing: w }
-    BoardControlCpld => UnselectedPart { because: w }
-    MemoryModuleSlot { slot: _ } => UnselectedPart { because: w }
-    BootFirmwareEeprom => UnselectedPart { because: w }
-    FirmwareFlash => UnselectedPart { because: w }
-    ResetController => UnselectedPart { because: w }
-    ProcessorRailSequencer => UnselectedPart { because: w }
-    ProcessorPowerStage => UnselectedPart { because: w }
-    ProcessorPowerGoodSupervisor => UnselectedPart { because: w }
-    HostNetworkPhy => UnselectedPart { because: w }
-    ManagementNetworkPath => UnselectedPart { because: w }
-    StorageEndpoint => UnselectedPart { because: w }
-    DebugConnector => UnselectedPart { because: w }
+    product.altra_motherboard.placement.ProcessorSocket => NamedAttachmentTypePartUnresolved { designation: extdeps.cpu_attachment.ilm4926.ilm4926.designator, missing: w }
+    product.altra_motherboard.placement.ProcessorPackage => product.pcb.world.MissingDocument { what_is_missing: w }
+    product.altra_motherboard.placement.BoardControlCpld => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.MemoryModuleSlot { slot: _ } => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.BootFirmwareEeprom => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.FirmwareFlash => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.ResetController => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.ProcessorRailSequencer => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.ProcessorPowerStage => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.ProcessorPowerGoodSupervisor => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.HostNetworkPhy => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.ManagementNetworkPath => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.StorageEndpoint => product.pcb.world.UnselectedPart { because: w }
+    product.altra_motherboard.placement.DebugConnector => product.pcb.world.UnselectedPart { because: w }
   }
 }
 
-fn cause_from_outstanding(c: PlannedComponent, g: FactAuthorityBlocker) -> PcbObligationCause {
+fn cause_from_outstanding(c: product.altra_motherboard.placement.PlannedComponent, g: product.altra_motherboard.attachment_stack.FactAuthorityBlocker) -> product.pcb.world.PcbObligationCause {
   match g {
-    NeedsSomeoneToFindTheDocument { what_is_missing: w } =>
+    product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: w } =>
       cause_from_unresolved_role(r: c.role, w: w)
-    NeedsCommercialAccess { subject: s, access_route: _ } =>
-      CommercialAccess { subject: s }
-    NeedsARedistributionDecision { reason: r } =>
-      LegalCarriage { reason: r }
-    NeedsAHumanToReadTheDrawing { figure: f, what_is_drawn: d } =>
-      DrawingMustBeRead { figure: f, what_is_drawn: d }
-    NeedsTheStandingItselfRepaired { refusal: r } =>
-      StandingIsSelfContradictory { what_is_wrong: authority_standing_refusal_text(r: r) }
+    product.altra_motherboard.attachment_stack.NeedsCommercialAccess { subject: s, access_route: _ } =>
+      product.pcb.world.CommercialAccess { subject: s }
+    product.altra_motherboard.attachment_stack.NeedsARedistributionDecision { reason: r } =>
+      product.pcb.world.LegalCarriage { reason: r }
+    product.altra_motherboard.attachment_stack.NeedsAHumanToReadTheDrawing { figure: f, what_is_drawn: d } =>
+      product.pcb.world.DrawingMustBeRead { figure: f, what_is_drawn: d }
+    product.altra_motherboard.attachment_stack.NeedsTheStandingItselfRepaired { refusal: r } =>
+      product.pcb.world.StandingIsSelfContradictory { what_is_wrong: product.altra_motherboard.attachment_stack.authority_standing_refusal_text(r: r) }
   }
 }
 
-fn obligations_from_plan(plan: BoardPlacementPlan) -> List<PcbComponentObligation> {
+fn obligations_from_plan(plan: product.altra_motherboard.placement.BoardPlacementPlan) -> std.types.List<product.pcb.world.PcbComponentObligation> {
   fold(plan.components, init: [], f: fn(acc, c) {
     match c.envelope {
-      EnvelopeEstablished { envelope: _, source: _ } => acc
-      EnvelopeNotEstablished { gap: g } => concat(acc, [PcbComponentObligation {
+      product.altra_motherboard.placement.EnvelopeEstablished { envelope: _, source: _ } => acc
+      product.altra_motherboard.placement.EnvelopeNotEstablished { gap: g } => concat(acc, [product.pcb.world.PcbComponentObligation {
         identity: c.identity,
         origin: c.origin,
         cause: cause_from_outstanding(c: c, g: g),
@@ -186,133 +62,133 @@ fn obligations_from_plan(plan: BoardPlacementPlan) -> List<PcbComponentObligatio
   })
 }
 
-fn cause_from_attachment_blocker(g: FactAuthorityBlocker) -> PcbObligationCause {
+fn cause_from_attachment_blocker(g: product.altra_motherboard.attachment_stack.FactAuthorityBlocker) -> product.pcb.world.PcbObligationCause {
   match g {
-    NeedsSomeoneToFindTheDocument { what_is_missing: w } =>
-      MissingDocument { what_is_missing: w }
-    NeedsCommercialAccess { subject: s, access_route: _ } =>
-      CommercialAccess { subject: s }
-    NeedsARedistributionDecision { reason: r } =>
-      LegalCarriage { reason: r }
-    NeedsAHumanToReadTheDrawing { figure: f, what_is_drawn: d } =>
-      DrawingMustBeRead { figure: f, what_is_drawn: d }
-    NeedsTheStandingItselfRepaired { refusal: r } =>
-      StandingIsSelfContradictory { what_is_wrong: authority_standing_refusal_text(r: r) }
+    product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: w } =>
+      product.pcb.world.MissingDocument { what_is_missing: w }
+    product.altra_motherboard.attachment_stack.NeedsCommercialAccess { subject: s, access_route: _ } =>
+      product.pcb.world.CommercialAccess { subject: s }
+    product.altra_motherboard.attachment_stack.NeedsARedistributionDecision { reason: r } =>
+      product.pcb.world.LegalCarriage { reason: r }
+    product.altra_motherboard.attachment_stack.NeedsAHumanToReadTheDrawing { figure: f, what_is_drawn: d } =>
+      product.pcb.world.DrawingMustBeRead { figure: f, what_is_drawn: d }
+    product.altra_motherboard.attachment_stack.NeedsTheStandingItselfRepaired { refusal: r } =>
+      product.pcb.world.StandingIsSelfContradictory { what_is_wrong: product.altra_motherboard.attachment_stack.authority_standing_refusal_text(r: r) }
   }
 }
 
-fn attachment_obligation_from_blocker(b: LayerBlocker) -> PcbAttachmentObligation {
-  PcbAttachmentObligation {
-    layer: attachment_layer_name(l: b.layer),
+fn attachment_obligation_from_blocker(b: product.altra_motherboard.attachment_stack.LayerBlocker) -> product.pcb.world.PcbAttachmentObligation {
+  product.pcb.world.PcbAttachmentObligation {
+    layer: product.altra_motherboard.attachment_stack.attachment_layer_name(l: b.layer),
     cause: cause_from_attachment_blocker(g: b.blocker),
   }
 }
 
-fn attachment_obligations() -> List<PcbAttachmentObligation> {
-  fold(open_blockers(), init: [], f: fn(acc, b) {
+fn attachment_obligations() -> std.types.List<product.pcb.world.PcbAttachmentObligation> {
+  fold(product.altra_motherboard.attachment_stack.open_blockers(), init: [], f: fn(acc, b) {
     concat(acc, [attachment_obligation_from_blocker(b: b)])
   })
 }
 
-fn project_body_layout(s: BoardBodyLayoutStanding) -> PcbBodyLayoutStanding {
+fn project_body_layout(s: product.altra_motherboard.placement.BoardBodyLayoutStanding) -> product.pcb.world.PcbBodyLayoutStanding {
   match s {
-    BodyLayoutAdmittedOverEveryRequiredPart { article: _ } =>
-      PcbBodyLayoutAdmittedOverEveryRequiredPart
-    BodyLayoutCheckedOverEstablishedSubsetOnly { parts_still_owed: n, geometry: g } =>
+    product.altra_motherboard.placement.BodyLayoutAdmittedOverEveryRequiredPart { article: _ } =>
+      product.pcb.world.PcbBodyLayoutAdmittedOverEveryRequiredPart
+    product.altra_motherboard.placement.BodyLayoutCheckedOverEstablishedSubsetOnly { parts_still_owed: n, geometry: g } =>
       match g {
-        BodyEnvelopesAdmitted { article: _ } =>
-          PcbBodyLayoutAdmittedOverEstablishedSubsetOnly { parts_still_owed: n }
-        PhysicallyRefused { causes: cs } =>
-          PcbBodyLayoutRefusedOverEstablishedSubset { parts_still_owed: n, causes: cs }
+        product.pcb.physical.BodyEnvelopesAdmitted { article: _ } =>
+          product.pcb.world.PcbBodyLayoutAdmittedOverEstablishedSubsetOnly { parts_still_owed: n }
+        product.pcb.physical.PhysicallyRefused { causes: cs } =>
+          product.pcb.world.PcbBodyLayoutRefusedOverEstablishedSubset { parts_still_owed: n, causes: cs }
       }
-    BodyLayoutRefused { causes: cs } =>
-      PcbBodyLayoutRefusedOverCompletePopulation { causes: cs }
+    product.altra_motherboard.placement.BodyLayoutRefused { causes: cs } =>
+      product.pcb.world.PcbBodyLayoutRefusedOverCompletePopulation { causes: cs }
   }
 }
 
-fn envelope_reads_from_plan(plan: BoardPlacementPlan) -> List<EstablishedEnvelopeRead> {
+fn envelope_reads_from_plan(plan: product.altra_motherboard.placement.BoardPlacementPlan) -> std.types.List<product.pcb.world.EstablishedEnvelopeRead> {
   fold(plan.components, init: [], f: fn(acc, c) {
     match c.envelope {
-      EnvelopeEstablished { envelope: _, source: s } =>
-        concat(acc, [EstablishedEnvelopeRead { identity: c.identity, source: s }])
-      EnvelopeNotEstablished { gap: _ } => acc
+      product.altra_motherboard.placement.EnvelopeEstablished { envelope: _, source: s } =>
+        concat(acc, [product.pcb.world.EstablishedEnvelopeRead { identity: c.identity, source: s }])
+      product.altra_motherboard.placement.EnvelopeNotEstablished { gap: _ } => acc
     }
   })
 }
 
-fn functional_obligations() -> List<PcbFunctionalObligation> {
-  fold(board_functional_obligations(), init: [], f: fn(acc, f) {
-    concat(acc, [PcbFunctionalObligation {
-      function: functional_requirement_name(f: f),
-      cause: UnselectedPart { because: functional_requirement_reason(f: f) },
+fn functional_obligations() -> std.types.List<product.pcb.world.PcbFunctionalObligation> {
+  fold(product.altra_motherboard.realization.board_functional_obligations(), init: [], f: fn(acc, f) {
+    concat(acc, [product.pcb.world.PcbFunctionalObligation {
+      function: product.altra_motherboard.realization.functional_requirement_name(f: f),
+      cause: product.pcb.world.UnselectedPart { because: product.altra_motherboard.realization.functional_requirement_reason(f: f) },
     }])
   })
 }
 
-fn physical_world_from_plan(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> PcbPhysicalWorld {
-  PcbPhysicalWorld {
-    board: PcbBoard { frame: plan.frame, outline: plan.outline },
-    components: placeable_components(plan: plan),
+fn physical_world_from_plan(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, d_ref: DeclarationRef, plan: product.altra_motherboard.placement.BoardPlacementPlan) -> product.pcb.world.PcbPhysicalWorld {
+  product.pcb.world.PcbPhysicalWorld {
+    board: product.pcb.world.PcbBoard { frame: plan.frame, outline: plan.outline },
+    components: product.altra_motherboard.placement.placeable_components(plan: plan),
     envelope_reads: envelope_reads_from_plan(plan: plan),
     obligations: obligations_from_plan(plan: plan),
     attachment_obligations: attachment_obligations(),
     functional_obligations: functional_obligations(),
-    body_layout: project_body_layout(s: board_body_layout_standing(d: d, d_ref: d_ref, plan: plan)),
-    stackup: capability_pending(what_is_owed: "a cited dielectric stackup for this board; no fabricator profile has been joined"),
-    footprints: capability_pending(what_is_owed: "vendor land patterns placed on this board; body envelopes are not footprints"),
-    pads: capability_pending(what_is_owed: "a pad population derived from placed footprints"),
-    routes: capability_pending(what_is_owed: "a route population; routing has not been modeled for this board"),
+    body_layout: project_body_layout(s: product.altra_motherboard.placement.board_body_layout_standing(d: d, d_ref: d_ref, plan: plan)),
+    stackup: product.pcb.world.capability_pending(what_is_owed: "a cited dielectric stackup for this board; no fabricator profile has been joined"),
+    footprints: product.pcb.world.capability_pending(what_is_owed: "vendor land patterns placed on this board; body envelopes are not footprints"),
+    pads: product.pcb.world.capability_pending(what_is_owed: "a pad population derived from placed footprints"),
+    routes: product.pcb.world.capability_pending(what_is_owed: "a route population; routing has not been modeled for this board"),
   }
 }
 
-fn pcb_world_from_plan(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> PcbWorld {
-  pcb_world(
+fn pcb_world_from_plan(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, d_ref: DeclarationRef, plan: product.altra_motherboard.placement.BoardPlacementPlan) -> product.pcb.world.PcbWorld {
+  product.pcb.world.pcb_world(
     design: plan.design,
-    electrical: PcbElectricalWorld {
-      nets: capability_pending(what_is_owed: "a netlist joined to this board; electrical connectivity has not been modeled"),
+    electrical: product.pcb.world.PcbElectricalWorld {
+      nets: product.pcb.world.capability_pending(what_is_owed: "a netlist joined to this board; electrical connectivity has not been modeled"),
     },
     physical: physical_world_from_plan(d: d, d_ref: d_ref, plan: plan),
-    manufacturing: PcbManufacturingWorld {
-      artifacts: capability_pending(what_is_owed: "manufacturing artifacts (gerber, drill, fab drawing); none have been emitted"),
+    manufacturing: product.pcb.world.PcbManufacturingWorld {
+      artifacts: product.pcb.world.capability_pending(what_is_owed: "manufacturing artifacts (gerber, drill, fab drawing); none have been emitted"),
     },
   )
 }
 
-fn altra_pcb_world_for(d: AltraMinimalMotherboard) -> PcbWorldConstruction<PcbWorld> {
-  if !complete_design_eq(a: d, b: altra_1p_minimum) {
-    PcbWorldRefused { cause: PcbDesignPlanUnavailable { only_available: altra_1p_minimum_ref() } }
+fn altra_pcb_world_for(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard) -> product.pcb.world.PcbWorldConstruction<product.pcb.world.PcbWorld> {
+  if !product.altra_motherboard.minimal_design.complete_design_eq(a: d, b: product.altra_motherboard.minimal_design.altra_1p_minimum) {
+    product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbDesignPlanUnavailable { only_available: product.altra_motherboard.placement.altra_1p_minimum_ref() } }
   } else {
-    match altra_reference_plan() {
-      BoardPlanDesignNotAdmitted { causes: _ } => PcbWorldRefused { cause: PcbPlacementNotAdmitted }
-      BoardPlanUnavailableForDesign { only_available: r } => PcbWorldRefused { cause: PcbDesignPlanUnavailable { only_available: r } }
-      BoardPlanOutlineRefused { cause: c } => PcbWorldRefused { cause: PcbBoardOutlineRefused { cause: c } }
-      BoardPlanReady { value: plan } =>
+    match product.altra_motherboard.placement.altra_reference_plan() {
+      product.altra_motherboard.placement.BoardPlanDesignNotAdmitted { causes: _ } => product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbPlacementNotAdmitted }
+      product.altra_motherboard.placement.BoardPlanUnavailableForDesign { only_available: r } => product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbDesignPlanUnavailable { only_available: r } }
+      product.altra_motherboard.placement.BoardPlanOutlineRefused { cause: c } => product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbBoardOutlineRefused { cause: c } }
+      product.altra_motherboard.placement.BoardPlanReady { value: plan } =>
         if outline_copies_mt_jade_reference(o: plan.outline) {
-          PcbWorldRefused { cause: PcbOutlineCopiedFromCitedForeignBoard }
+          product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbOutlineCopiedFromCitedForeignBoard }
         } else {
-          PartialPcbWorldReady { value: pcb_world_from_plan(d: d, d_ref: altra_1p_minimum_ref(), plan: plan) }
+          product.pcb.world.PartialPcbWorldReady { value: pcb_world_from_plan(d: d, d_ref: product.altra_motherboard.placement.altra_1p_minimum_ref(), plan: plan) }
         }
     }
   }
 }
 
-fn altra_pcb_world() -> PcbWorldConstruction<PcbWorld> {
-  altra_pcb_world_for(d: altra_1p_minimum)
+fn altra_pcb_world() -> product.pcb.world.PcbWorldConstruction<product.pcb.world.PcbWorld> {
+  altra_pcb_world_for(d: product.altra_motherboard.minimal_design.altra_1p_minimum)
 }
 
-fn design_mismatch_from_causes(cs: List<PlacementRefusal>) -> PcbWorldRefusal? {
+fn design_mismatch_from_causes(cs: std.types.List<product.altra_motherboard.placement.PlacementRefusal>) -> PcbWorldRefusal? {
   fold(cs, init: none, f: fn(acc, c) {
     match acc {
       Present { value: v } => Present { value: v }
       Absent =>
         match c {
-          PlanWasBuiltFromADifferentDesign { plan_design: a, admitted_against: b } =>
-            Present { value: PcbPlanWasBuiltFromADifferentDesign { plan_design: a, admitted_against: b } }
-          ComponentEnvelopeNotEstablished { component: _, gap: _ } => none
-          RequiredRoleUnfilled { role: _ } => none
-          ComponentFillsNoRequiredRole { component: _, role_named: _ } => none
-          PlannedIdentityRepeated { component: _ } => none
-          RoleFilledMoreThanOnce { role: _, fills: _ } => none
+          product.altra_motherboard.placement.PlanWasBuiltFromADifferentDesign { plan_design: a, admitted_against: b } =>
+            Present { value: product.pcb.world.PcbPlanWasBuiltFromADifferentDesign { plan_design: a, admitted_against: b } }
+          product.altra_motherboard.placement.ComponentEnvelopeNotEstablished { component: _, gap: _ } => none
+          product.altra_motherboard.placement.RequiredRoleUnfilled { role: _ } => none
+          product.altra_motherboard.placement.ComponentFillsNoRequiredRole { component: _, role_named: _ } => none
+          product.altra_motherboard.placement.PlannedIdentityRepeated { component: _ } => none
+          product.altra_motherboard.placement.RoleFilledMoreThanOnce { role: _, fills: _ } => none
           RequiredFunctionWithoutJustifiedPartOnBoard { requirement: _ } => none
           DesignIsNotAdmitted { causes: _ } => none
         }
@@ -321,27 +197,27 @@ fn design_mismatch_from_causes(cs: List<PlacementRefusal>) -> PcbWorldRefusal? {
 }
 
 type AltraPcbWorldConstruction
-  = AltraPcbWorldDesignNotAdmitted { causes: DesignRefusalSet }
-  | AltraPcbWorldPlacementNotAdmitted { causes: List<PlacementRefusal> }
-  | AltraPcbWorldSettledInHub { inner: PcbWorldConstruction<PcbWorld> }
+  = AltraPcbWorldDesignNotAdmitted { causes: product.altra_motherboard.minimal_design.DesignRefusalSet }
+  | AltraPcbWorldPlacementNotAdmitted { causes: std.types.List<product.altra_motherboard.placement.PlacementRefusal> }
+  | AltraPcbWorldSettledInHub { inner: product.pcb.world.PcbWorldConstruction<product.pcb.world.PcbWorld> }
 
-fn admit_pcb_world(d: AltraMinimalMotherboard, d_ref: DeclarationRef, w: PcbWorld) -> AltraPcbWorldConstruction {
-  match altra_reference_plan() {
-    BoardPlanDesignNotAdmitted { causes: c } => AltraPcbWorldDesignNotAdmitted { causes: c }
-    BoardPlanUnavailableForDesign { only_available: r } => AltraPcbWorldSettledInHub { inner: PcbWorldRefused { cause: PcbDesignPlanUnavailable { only_available: r } } }
-    BoardPlanOutlineRefused { cause: c } => AltraPcbWorldSettledInHub { inner: PcbWorldRefused { cause: PcbBoardOutlineRefused { cause: c } } }
-    BoardPlanReady { value: plan } =>
-      if !declaration_ref_eq(a: pcb_world_design(w: w), b: plan.design) {
-        AltraPcbWorldSettledInHub { inner: PcbWorldRefused { cause: PcbPlanWasBuiltFromADifferentDesign { plan_design: plan.design, admitted_against: pcb_world_design(w: w) } } }
+fn admit_pcb_world(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, d_ref: DeclarationRef, w: product.pcb.world.PcbWorld) -> AltraPcbWorldConstruction {
+  match product.altra_motherboard.placement.altra_reference_plan() {
+    product.altra_motherboard.placement.BoardPlanDesignNotAdmitted { causes: c } => AltraPcbWorldDesignNotAdmitted { causes: c }
+    product.altra_motherboard.placement.BoardPlanUnavailableForDesign { only_available: r } => AltraPcbWorldSettledInHub { inner: product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbDesignPlanUnavailable { only_available: r } } }
+    product.altra_motherboard.placement.BoardPlanOutlineRefused { cause: c } => AltraPcbWorldSettledInHub { inner: product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbBoardOutlineRefused { cause: c } } }
+    product.altra_motherboard.placement.BoardPlanReady { value: plan } =>
+      if !std.decl_ref.declaration_ref_eq(a: product.pcb.world.pcb_world_design(w: w), b: plan.design) {
+        AltraPcbWorldSettledInHub { inner: product.pcb.world.PcbWorldRefused { cause: product.pcb.world.PcbPlanWasBuiltFromADifferentDesign { plan_design: plan.design, admitted_against: product.pcb.world.pcb_world_design(w: w) } } }
       } else {
-        match first_unsettled_capability(w: w) {
-          Present { value: r } => AltraPcbWorldSettledInHub { inner: PcbWorldRefused { cause: r } }
+        match product.pcb.world.first_unsettled_capability(w: w) {
+          Present { value: r } => AltraPcbWorldSettledInHub { inner: product.pcb.world.PcbWorldRefused { cause: r } }
           Absent =>
-            match admit_placement(d: d, d_ref: d_ref, plan: plan) {
-              PlacementAdmitted { plan: _ } => AltraPcbWorldSettledInHub { inner: AdmittedPcbWorld { value: w } }
-              PlacementRefused { causes: cs } =>
+            match product.altra_motherboard.placement.admit_placement(d: d, d_ref: d_ref, plan: plan) {
+              product.altra_motherboard.placement.PlacementAdmitted { plan: _ } => AltraPcbWorldSettledInHub { inner: product.pcb.world.AdmittedPcbWorld { value: w } }
+              product.altra_motherboard.placement.PlacementRefused { causes: cs } =>
                 match design_mismatch_from_causes(cs: cs) {
-                  Present { value: r } => AltraPcbWorldSettledInHub { inner: PcbWorldRefused { cause: r } }
+                  Present { value: r } => AltraPcbWorldSettledInHub { inner: product.pcb.world.PcbWorldRefused { cause: r } }
                   Absent => AltraPcbWorldPlacementNotAdmitted { causes: cs }
                 }
             }

@@ -1,25 +1,9 @@
 module gunbc.firmware_network_boot_probe
 
-import std.types { Bool, EpochMs, List, NonEmptyStr }
-import std.algebra { Cons, Empty }
-import std.optional { Present, Absent }
-import extdeps.bmc.endpoint { BmcFirmwareFamily, AmiMegaRac, OpenBmc }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import std.dissolution { DissolutionCondition, DissolutionStatus, BoundDissolution, DeclarationAppears, dissolution_status }
-import std.decl_ref { DeclarationRef, decl_ref }
 
-import gunbc.secure_boot_observation { FirmwareReadRefusal, SecureBootObservation, SecureBootEnabled, SecureBootDisabled, SecureBootUnobserved, SecureBootRefused }
-import gunbc.firmware_network_boot_standing {
-  FirmwareBootObservation, BootOrderEntry, BootOption, firmware_boot_observation,
-  BootOrderObservation, BootOptionsObservation, NicsObservation, BiosVersionObservation,
-  BootOrderObserved, BootOrderUnobserved, BootOrderRefused,
-  BootOptionsObserved, BootOptionsUnobserved, BootOptionsRefused,
-  NicsObserved, NicsUnobserved, NicsRefused,
-  BiosVersionObserved, BiosVersionUnobserved, BiosVersionRefused,
-}
 
 type BmcStack
-  = FirmwareFamilyStack { family: BmcFirmwareFamily }
+  = FirmwareFamilyStack { family: extdeps.bmc.endpoint.BmcFirmwareFamily }
   | RedfishOnlyStack
 
 type BmcReach
@@ -28,7 +12,7 @@ type BmcReach
 
 type FamilyKey {
   stack: BmcStack
-  release_line: NonEmptyStr?
+  release_line: std.types.NonEmptyStr?
   reach: BmcReach
 }
 
@@ -46,20 +30,20 @@ type ObservationAxis
 
 type AxisCoverage
   = TransportAnswers { axis: ObservationAxis }
-  | TransportCannotAnswer { axis: ObservationAxis, why: NonEmptyStr }
+  | TransportCannotAnswer { axis: ObservationAxis, why: std.types.NonEmptyStr }
 
 type FirmwareBootFamilyRow {
   family: FamilyKey
-  authority: CitedFigureStanding
+  authority: extdeps.external_authority.CitedFigureStanding
   route: ReadRoute
-  coverage: List<AxisCoverage>
+  coverage: std.types.List<AxisCoverage>
 }
 
 fn firmware_boot_family_row(
   family: FamilyKey,
-  authority: CitedFigureStanding,
+  authority: extdeps.external_authority.CitedFigureStanding,
   route: ReadRoute,
-  coverage: List<AxisCoverage>
+  coverage: std.types.List<AxisCoverage>
 ) -> FirmwareBootFamilyRow {
   FirmwareBootFamilyRow { family: family, authority: authority, route: route, coverage: coverage }
 }
@@ -72,7 +56,7 @@ type ProbeRequest
 
 type RouteVerdict
   = Routed { route: ReadRoute }
-  | RequestRefused { why: NonEmptyStr }
+  | RequestRefused { why: std.types.NonEmptyStr }
 
 fn route_for(row: FirmwareBootFamilyRow, request: ProbeRequest) -> RouteVerdict {
   match request {
@@ -90,14 +74,14 @@ fn route_for(row: FirmwareBootFamilyRow, request: ProbeRequest) -> RouteVerdict 
 }
 
 type AxisReply
-  = ReplyBootOrder { devices: List<BootOrderEntry> }
-  | ReplyBootOptions { options: List<BootOption> }
-  | ReplyNics { nics: List<NonEmptyStr> }
+  = ReplyBootOrder { devices: std.types.List<gunbc.firmware_network_boot_standing.BootOrderEntry> }
+  | ReplyBootOptions { options: std.types.List<gunbc.firmware_network_boot_standing.BootOption> }
+  | ReplyNics { nics: std.types.List<std.types.NonEmptyStr> }
   | ReplySecureBootEnabled
   | ReplySecureBootDisabled
-  | ReplyBiosVersion { version: NonEmptyStr }
-  | ReplyRefusedByBmc { axis: ObservationAxis, refusal: FirmwareReadRefusal }
-  | ReplyBeyondDecoder { axis: ObservationAxis, why: NonEmptyStr }
+  | ReplyBiosVersion { version: std.types.NonEmptyStr }
+  | ReplyRefusedByBmc { axis: ObservationAxis, refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
+  | ReplyBeyondDecoder { axis: ObservationAxis, why: std.types.NonEmptyStr }
 
 type ContactAttempt
   = NoRouteToBmc
@@ -105,18 +89,18 @@ type ContactAttempt
   | ConnectionRefusedByBmc
 
 type ReadAttemptReceipt {
-  observed_at: EpochMs
-  attempt_identity: NonEmptyStr
+  observed_at: std.types.EpochMs
+  attempt_identity: std.types.NonEmptyStr
   route: ReadRoute
 }
 
 type ReadResponseReceipt {
   attempt: ReadAttemptReceipt
-  response_identity: NonEmptyStr
+  response_identity: std.types.NonEmptyStr
 }
 
 type BmcContact
-  = BmcResponded { receipt: ReadResponseReceipt, replies: List<AxisReply> }
+  = BmcResponded { receipt: ReadResponseReceipt, replies: std.types.List<AxisReply> }
   | BmcSilent { receipt: ReadAttemptReceipt, attempt: ContactAttempt }
 
 type ReadReceiptStanding
@@ -138,7 +122,7 @@ fn contact_standing(contact: BmcContact) -> ReadReceiptStanding {
 }
 
 type ProbeSubject {
-  unit_label: NonEmptyStr
+  unit_label: std.types.NonEmptyStr
 }
 
 type SuppliedProbeInput {
@@ -154,14 +138,14 @@ fn supplied_probe_input(subject: ProbeSubject, row: FirmwareBootFamilyRow, conta
 type ReadProvenance {
   family: FamilyKey
   route: ReadRoute
-  authority: CitedFigureStanding
+  authority: extdeps.external_authority.CitedFigureStanding
   receipt: ReadReceiptStanding
 }
 
 type FirmwareBootProbeOutcome
   = SuppliedSilence { subject: ProbeSubject, provenance: ReadProvenance, attempt: ContactAttempt }
   | SuppliedRouteMismatch { subject: ProbeSubject, row_route: ReadRoute, receipt_route: ReadRoute }
-  | DecodedFromSuppliedReplies { subject: ProbeSubject, provenance: ReadProvenance, observation: FirmwareBootObservation }
+  | DecodedFromSuppliedReplies { subject: ProbeSubject, provenance: ReadProvenance, observation: gunbc.firmware_network_boot_standing.FirmwareBootObservation }
 
 fn reply_axis(reply: AxisReply) -> ObservationAxis {
   match reply {
@@ -184,8 +168,8 @@ fn coverage_axis(coverage: AxisCoverage) -> ObservationAxis {
 }
 
 type AxisResolution
-  = AxisNotObserved { reason: NonEmptyStr }
-  | AxisRefused { refusal: FirmwareReadRefusal }
+  = AxisNotObserved { reason: std.types.NonEmptyStr }
+  | AxisRefused { refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
   | AxisPayload { reply: AxisReply }
 
 type CoverageMatch
@@ -215,7 +199,7 @@ fn row_coverage_of(row: FirmwareBootFamilyRow, axis: ObservationAxis) -> Coverag
   )
 }
 
-fn reply_for_axis(replies: List<AxisReply>, axis: ObservationAxis) -> ReplyMatch {
+fn reply_for_axis(replies: std.types.List<AxisReply>, axis: ObservationAxis) -> ReplyMatch {
   fold(
     replies,
     init: NoReply,
@@ -232,7 +216,7 @@ fn reply_for_axis(replies: List<AxisReply>, axis: ObservationAxis) -> ReplyMatch
   )
 }
 
-fn resolve_axis(row: FirmwareBootFamilyRow, replies: List<AxisReply>, axis: ObservationAxis) -> AxisResolution {
+fn resolve_axis(row: FirmwareBootFamilyRow, replies: std.types.List<AxisReply>, axis: ObservationAxis) -> AxisResolution {
   match route_for(row: row, request: ReadAxisRequest { axis: axis }) {
     RequestRefused { why: w } => AxisNotObserved { reason: w }
     Routed { route: _ } =>
@@ -246,65 +230,65 @@ fn resolve_axis(row: FirmwareBootFamilyRow, replies: List<AxisReply>, axis: Obse
   }
 }
 
-fn no_reply_reason() -> NonEmptyStr {
+fn no_reply_reason() -> std.types.NonEmptyStr {
   "the BMC responded but returned nothing for this axis"
 }
 
-fn conflicting_replies_reason() -> NonEmptyStr {
+fn conflicting_replies_reason() -> std.types.NonEmptyStr {
   "the BMC returned more than one reply for this axis; refusing to pick one"
 }
 
-fn mismatched_reply_reason() -> NonEmptyStr {
+fn mismatched_reply_reason() -> std.types.NonEmptyStr {
   "a reply for a different axis was routed here; refusing to reinterpret it"
 }
 
-fn read_boot_order(row: FirmwareBootFamilyRow, replies: List<AxisReply>) -> BootOrderObservation {
+fn read_boot_order(row: FirmwareBootFamilyRow, replies: std.types.List<AxisReply>) -> gunbc.firmware_network_boot_standing.BootOrderObservation {
   match resolve_axis(row: row, replies: replies, axis: BootOrderAxis) {
-    AxisNotObserved { reason: r } => BootOrderUnobserved { reason: r }
-    AxisRefused { refusal: f } => BootOrderRefused { refusal: f }
-    AxisPayload { reply: ReplyBootOrder { devices: d } } => BootOrderObserved { devices: d }
-    AxisPayload { reply: _ } => BootOrderUnobserved { reason: mismatched_reply_reason() }
+    AxisNotObserved { reason: r } => gunbc.firmware_network_boot_standing.BootOrderUnobserved { reason: r }
+    AxisRefused { refusal: f } => gunbc.firmware_network_boot_standing.BootOrderRefused { refusal: f }
+    AxisPayload { reply: ReplyBootOrder { devices: d } } => gunbc.firmware_network_boot_standing.BootOrderObserved { devices: d }
+    AxisPayload { reply: _ } => gunbc.firmware_network_boot_standing.BootOrderUnobserved { reason: mismatched_reply_reason() }
   }
 }
 
-fn read_boot_options(row: FirmwareBootFamilyRow, replies: List<AxisReply>) -> BootOptionsObservation {
+fn read_boot_options(row: FirmwareBootFamilyRow, replies: std.types.List<AxisReply>) -> gunbc.firmware_network_boot_standing.BootOptionsObservation {
   match resolve_axis(row: row, replies: replies, axis: BootOptionsAxis) {
-    AxisNotObserved { reason: r } => BootOptionsUnobserved { reason: r }
-    AxisRefused { refusal: f } => BootOptionsRefused { refusal: f }
-    AxisPayload { reply: ReplyBootOptions { options: o } } => BootOptionsObserved { options: o }
-    AxisPayload { reply: _ } => BootOptionsUnobserved { reason: mismatched_reply_reason() }
+    AxisNotObserved { reason: r } => gunbc.firmware_network_boot_standing.BootOptionsUnobserved { reason: r }
+    AxisRefused { refusal: f } => gunbc.firmware_network_boot_standing.BootOptionsRefused { refusal: f }
+    AxisPayload { reply: ReplyBootOptions { options: o } } => gunbc.firmware_network_boot_standing.BootOptionsObserved { options: o }
+    AxisPayload { reply: _ } => gunbc.firmware_network_boot_standing.BootOptionsUnobserved { reason: mismatched_reply_reason() }
   }
 }
 
-fn read_nics(row: FirmwareBootFamilyRow, replies: List<AxisReply>) -> NicsObservation {
+fn read_nics(row: FirmwareBootFamilyRow, replies: std.types.List<AxisReply>) -> gunbc.firmware_network_boot_standing.NicsObservation {
   match resolve_axis(row: row, replies: replies, axis: NicsAxis) {
-    AxisNotObserved { reason: r } => NicsUnobserved { reason: r }
-    AxisRefused { refusal: f } => NicsRefused { refusal: f }
+    AxisNotObserved { reason: r } => gunbc.firmware_network_boot_standing.NicsUnobserved { reason: r }
+    AxisRefused { refusal: f } => gunbc.firmware_network_boot_standing.NicsRefused { refusal: f }
     AxisPayload { reply: ReplyNics { nics: n } } =>
       match n {
-        Empty => NicsUnobserved { reason: "the BMC returned an empty NIC list, which may be a badly asked read" }
-        Cons { head: _, tail: _ } => NicsObserved { nics: n }
+        std.algebra.Empty => gunbc.firmware_network_boot_standing.NicsUnobserved { reason: "the BMC returned an empty NIC list, which may be a badly asked read" }
+        std.algebra.Cons { head: _, tail: _ } => gunbc.firmware_network_boot_standing.NicsObserved { nics: n }
       }
-    AxisPayload { reply: _ } => NicsUnobserved { reason: mismatched_reply_reason() }
+    AxisPayload { reply: _ } => gunbc.firmware_network_boot_standing.NicsUnobserved { reason: mismatched_reply_reason() }
   }
 }
 
-fn read_secure_boot(row: FirmwareBootFamilyRow, replies: List<AxisReply>) -> SecureBootObservation {
+fn read_secure_boot(row: FirmwareBootFamilyRow, replies: std.types.List<AxisReply>) -> gunbc.secure_boot_observation.SecureBootObservation {
   match resolve_axis(row: row, replies: replies, axis: SecureBootAxis) {
-    AxisNotObserved { reason: r } => SecureBootUnobserved { reason: r }
-    AxisRefused { refusal: f } => SecureBootRefused { refusal: f }
-    AxisPayload { reply: ReplySecureBootEnabled } => SecureBootEnabled
-    AxisPayload { reply: ReplySecureBootDisabled } => SecureBootDisabled
-    AxisPayload { reply: _ } => SecureBootUnobserved { reason: mismatched_reply_reason() }
+    AxisNotObserved { reason: r } => gunbc.secure_boot_observation.SecureBootUnobserved { reason: r }
+    AxisRefused { refusal: f } => gunbc.secure_boot_observation.SecureBootRefused { refusal: f }
+    AxisPayload { reply: ReplySecureBootEnabled } => gunbc.secure_boot_observation.SecureBootEnabled
+    AxisPayload { reply: ReplySecureBootDisabled } => gunbc.secure_boot_observation.SecureBootDisabled
+    AxisPayload { reply: _ } => gunbc.secure_boot_observation.SecureBootUnobserved { reason: mismatched_reply_reason() }
   }
 }
 
-fn read_bios_version(row: FirmwareBootFamilyRow, replies: List<AxisReply>) -> BiosVersionObservation {
+fn read_bios_version(row: FirmwareBootFamilyRow, replies: std.types.List<AxisReply>) -> gunbc.firmware_network_boot_standing.BiosVersionObservation {
   match resolve_axis(row: row, replies: replies, axis: BiosVersionAxis) {
-    AxisNotObserved { reason: r } => BiosVersionUnobserved { reason: r }
-    AxisRefused { refusal: f } => BiosVersionRefused { refusal: f }
-    AxisPayload { reply: ReplyBiosVersion { version: v } } => BiosVersionObserved { version: v }
-    AxisPayload { reply: _ } => BiosVersionUnobserved { reason: mismatched_reply_reason() }
+    AxisNotObserved { reason: r } => gunbc.firmware_network_boot_standing.BiosVersionUnobserved { reason: r }
+    AxisRefused { refusal: f } => gunbc.firmware_network_boot_standing.BiosVersionRefused { refusal: f }
+    AxisPayload { reply: ReplyBiosVersion { version: v } } => gunbc.firmware_network_boot_standing.BiosVersionObserved { version: v }
+    AxisPayload { reply: _ } => gunbc.firmware_network_boot_standing.BiosVersionUnobserved { reason: mismatched_reply_reason() }
   }
 }
 
@@ -323,7 +307,7 @@ fn probe(input: SuppliedProbeInput) -> FirmwareBootProbeOutcome {
       BmcResponded { receipt: _, replies: rs } => DecodedFromSuppliedReplies {
         subject: input.subject,
         provenance: provenance,
-        observation: FirmwareBootObservation {
+        observation: gunbc.firmware_network_boot_standing.FirmwareBootObservation {
           boot_order: read_boot_order(row: input.row, replies: rs),
           boot_options: read_boot_options(row: input.row, replies: rs),
           nics: read_nics(row: input.row, replies: rs),
@@ -335,7 +319,7 @@ fn probe(input: SuppliedProbeInput) -> FirmwareBootProbeOutcome {
   }
 }
 
-fn all_axes_answered() -> List<AxisCoverage> {
+fn all_axes_answered() -> std.types.List<AxisCoverage> {
   [
     TransportAnswers { axis: BootOrderAxis },
     TransportAnswers { axis: BootOptionsAxis },
@@ -349,7 +333,7 @@ fn secure_boot_not_exposed() -> AxisCoverage {
   TransportCannotAnswer { axis: SecureBootAxis, why: "the family's boot-parameter surface carries no Secure Boot state" }
 }
 
-fn megarac_coverage() -> List<AxisCoverage> {
+fn megarac_coverage() -> std.types.List<AxisCoverage> {
   [
     TransportAnswers { axis: BootOrderAxis },
     TransportAnswers { axis: BootOptionsAxis },
@@ -359,56 +343,56 @@ fn megarac_coverage() -> List<AxisCoverage> {
   ]
 }
 
-fn firmware_boot_family_rows() -> List<FirmwareBootFamilyRow> {
+fn firmware_boot_family_rows() -> std.types.List<FirmwareBootFamilyRow> {
   [
     firmware_boot_family_row(
-      family: FamilyKey { stack: FirmwareFamilyStack { family: AmiMegaRac }, release_line: none, reach: DedicatedManagementPort },
-      authority: TranscribedUncited { read_obligation: "Read the AMI MegaRAC SP-X Redfish and IPMI references for the boot-parameter and BIOS inventory surface; extdeps.bmc.megarac holds the transport." },
+      family: FamilyKey { stack: FirmwareFamilyStack { family: extdeps.bmc.endpoint.AmiMegaRac }, release_line: none, reach: DedicatedManagementPort },
+      authority: extdeps.external_authority.TranscribedUncited { read_obligation: "Read the AMI MegaRAC SP-X Redfish and IPMI references for the boot-parameter and BIOS inventory surface; extdeps.bmc.megarac holds the transport." },
       route: MegaRacRestGetRoute,
       coverage: megarac_coverage()
     ),
     firmware_boot_family_row(
-      family: FamilyKey { stack: FirmwareFamilyStack { family: AmiMegaRac }, release_line: Present { value: "2.11.104000" }, reach: DedicatedManagementPort },
-      authority: TranscribedUncited { read_obligation: "Read the MegaRAC 2.11.104000 release notes for which Redfish Systems properties it serves; extdeps.bmc.megarac holds the transport." },
+      family: FamilyKey { stack: FirmwareFamilyStack { family: extdeps.bmc.endpoint.AmiMegaRac }, release_line: std.optional.Present { value: "2.11.104000" }, reach: DedicatedManagementPort },
+      authority: extdeps.external_authority.TranscribedUncited { read_obligation: "Read the MegaRAC 2.11.104000 release notes for which Redfish Systems properties it serves; extdeps.bmc.megarac holds the transport." },
       route: MegaRacRestGetRoute,
       coverage: megarac_coverage()
     ),
     firmware_boot_family_row(
-      family: FamilyKey { stack: FirmwareFamilyStack { family: OpenBmc }, release_line: Present { value: "3.22" }, reach: DedicatedManagementPort },
-      authority: TranscribedUncited { read_obligation: "Read bmcweb's Redfish Systems schema for the OpenBMC 3.22 build (extdeps.bmc.openbmc); cite the release that serves Boot and SecureBoot." },
+      family: FamilyKey { stack: FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc }, release_line: std.optional.Present { value: "3.22" }, reach: DedicatedManagementPort },
+      authority: extdeps.external_authority.TranscribedUncited { read_obligation: "Read bmcweb's Redfish Systems schema for the OpenBMC 3.22 build (extdeps.bmc.openbmc); cite the release that serves Boot and SecureBoot." },
       route: OpenBmcRedfishGetRoute,
       coverage: all_axes_answered()
     ),
     firmware_boot_family_row(
-      family: FamilyKey { stack: FirmwareFamilyStack { family: OpenBmc }, release_line: none, reach: SharedHostNic },
-      authority: TranscribedUncited { read_obligation: "Read the board's manual for how the shared-NIC management port behaves while the host NIC is down; the Redfish surface is extdeps.bmc.openbmc's." },
+      family: FamilyKey { stack: FirmwareFamilyStack { family: extdeps.bmc.endpoint.OpenBmc }, release_line: none, reach: SharedHostNic },
+      authority: extdeps.external_authority.TranscribedUncited { read_obligation: "Read the board's manual for how the shared-NIC management port behaves while the host NIC is down; the Redfish surface is extdeps.bmc.openbmc's." },
       route: OpenBmcRedfishGetRoute,
       coverage: all_axes_answered()
     ),
     firmware_boot_family_row(
       family: FamilyKey { stack: RedfishOnlyStack, release_line: none, reach: DedicatedManagementPort },
-      authority: TranscribedUncited { read_obligation: "Read Supermicro's Redfish reference guide for the Systems/Boot and SecureBoot GETs; only GETs are modeled (extdeps.bmc.redfish)." },
+      authority: extdeps.external_authority.TranscribedUncited { read_obligation: "Read Supermicro's Redfish reference guide for the Systems/Boot and SecureBoot GETs; only GETs are modeled (extdeps.bmc.redfish)." },
       route: RedfishGetRoute,
       coverage: all_axes_answered()
     ),
   ]
 }
 
-data firmware_boot_axis_reader_frontier: DissolutionCondition = BoundDissolution {
-  trigger: DeclarationAppears { ref: firmware_boot_axis_reader_ref() },
+data firmware_boot_axis_reader_frontier: std.dissolution.DissolutionCondition = std.dissolution.BoundDissolution {
+  trigger: std.dissolution.DeclarationAppears { ref: firmware_boot_axis_reader_ref() },
 }
 
-fn firmware_boot_axis_reader_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.firmware_network_boot_readers", decl_name: "observe_redfish_boot_axes")
+fn firmware_boot_axis_reader_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_readers", decl_name: "observe_redfish_boot_axes")
 }
 
-fn firmware_boot_axis_reader_frontier_status(present_decls: List<DeclarationRef>) -> DissolutionStatus {
-  dissolution_status(condition: firmware_boot_axis_reader_frontier, present_decls: present_decls)
+fn firmware_boot_axis_reader_frontier_status(present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> std.dissolution.DissolutionStatus {
+  std.dissolution.dissolution_status(condition: firmware_boot_axis_reader_frontier, present_decls: present_decls)
 }
 
 type AxisReplyInhabitation
-  = AxisReplyUninhabited { owed_by: DeclarationRef, over: NonEmptyStr, falsified_by: NonEmptyStr }
-  | AxisReplyInhabitedByReader { observed: NonEmptyStr }
+  = AxisReplyUninhabited { owed_by: std.decl_ref.DeclarationRef, over: std.types.NonEmptyStr, falsified_by: std.types.NonEmptyStr }
+  | AxisReplyInhabitedByReader { observed: std.types.NonEmptyStr }
 
 data firmware_boot_axis_reply_inhabitation: AxisReplyInhabitation = AxisReplyUninhabited {
   owed_by: firmware_boot_axis_reader_ref(),

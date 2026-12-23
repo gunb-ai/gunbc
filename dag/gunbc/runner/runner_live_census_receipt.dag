@@ -1,10 +1,9 @@
 module gunbc.runner.runner_live_census_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data census_attempt: NonEmptyStr = "slice4-census-47eac00e"
-data census_evidence: NonEmptyStr = "artifacts/bmc/mtcollins1-live-census.log"
-data census_evidence_sha256: NonEmptyStr = "303fbca14dd47ce3032fee474f23301f42e1efe46a75032c549d980681d91dbd"
+data census_attempt: std.types.NonEmptyStr = "slice4-census-47eac00e"
+data census_evidence: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-live-census.log"
+data census_evidence_sha256: std.types.NonEmptyStr = "303fbca14dd47ce3032fee474f23301f42e1efe46a75032c549d980681d91dbd"
 data census_evidence_byte_count: Int = 199481
 
 type ExecTransitionEvidence {
@@ -24,11 +23,11 @@ data census_exec_transition: ExecTransitionEvidence = ExecTransitionEvidence {
 type CensusPrivilege {
   uid: Int
   gid: Int
-  cap_effective: NonEmptyStr
-  cap_permitted: NonEmptyStr
-  cap_inheritable: NonEmptyStr
-  cap_ambient: NonEmptyStr
-  cap_bounding: NonEmptyStr
+  cap_effective: std.types.NonEmptyStr
+  cap_permitted: std.types.NonEmptyStr
+  cap_inheritable: std.types.NonEmptyStr
+  cap_ambient: std.types.NonEmptyStr
+  cap_bounding: std.types.NonEmptyStr
   no_new_privs: Bool
   seccomp_mode: Int
 }
@@ -45,16 +44,16 @@ data census_privilege: CensusPrivilege = CensusPrivilege {
   seccomp_mode: 2,
 }
 
-data census_privilege_reading: NonEmptyStr = "zero effective, permitted, inheritable and ambient capabilities; no_new_privs set; seccomp in filter mode. The BOUNDING set is undropped, so the process could regain capabilities only by a path the empty permitted set already forecloses -- but the axis is not clear and is not claimed to be."
+data census_privilege_reading: std.types.NonEmptyStr = "zero effective, permitted, inheritable and ambient capabilities; no_new_privs set; seccomp in filter mode. The BOUNDING set is undropped, so the process could regain capabilities only by a path the empty permitted set already forecloses -- but the axis is not clear and is not claimed to be."
 
 type CensusNamespace {
-  kind: NonEmptyStr
-  supervisor_inode: NonEmptyStr
-  jailed_inode: NonEmptyStr
-  relation: NonEmptyStr
+  kind: std.types.NonEmptyStr
+  supervisor_inode: std.types.NonEmptyStr
+  jailed_inode: std.types.NonEmptyStr
+  relation: std.types.NonEmptyStr
 }
 
-data census_namespaces: List<CensusNamespace> = [
+data census_namespaces: std.types.List<CensusNamespace> = [
   CensusNamespace { kind: "mnt", supervisor_inode: "mnt:[4026531841]", jailed_inode: "mnt:[4026533570]", relation: "distinct" },
   CensusNamespace { kind: "pid", supervisor_inode: "pid:[4026531836]", jailed_inode: "pid:[4026531836]", relation: "shared" },
   CensusNamespace { kind: "net", supervisor_inode: "net:[4026531840]", jailed_inode: "net:[4026531840]", relation: "shared" },
@@ -65,8 +64,8 @@ data census_namespaces: List<CensusNamespace> = [
 ]
 
 type CgroupContainmentFinding
-  = AttemptPlacedInOwnCgroup { path: NonEmptyStr }
-  | AttemptRanInRootCgroup { observed: NonEmptyStr, consequence: NonEmptyStr }
+  = AttemptPlacedInOwnCgroup { path: std.types.NonEmptyStr }
+  | AttemptRanInRootCgroup { observed: std.types.NonEmptyStr, consequence: std.types.NonEmptyStr }
   | CgroupPlacementUnread { detail: String }
 
 data census_cgroup_finding: CgroupContainmentFinding = AttemptRanInRootCgroup {
@@ -76,7 +75,7 @@ data census_cgroup_finding: CgroupContainmentFinding = AttemptRanInRootCgroup {
 
 type WatcherObservation {
   pid: Int
-  command_name: NonEmptyStr
+  command_name: std.types.NonEmptyStr
   uid: Int
   parent_pid: Int
 }
@@ -88,7 +87,7 @@ data census_deadline_watcher: WatcherObservation = WatcherObservation {
   parent_pid: 1,
 }
 
-data census_live_population: List<NonEmptyStr> = [
+data census_live_population: std.types.List<std.types.NonEmptyStr> = [
   "pid 1 init -- HostSupervisor",
   "pid 1649 firecracker uid 1000 -- AttemptExecution in its FirecrackerRunning phase",
   "pid 1651 busybox uid 0 -- AttemptDeadlineWatcher",
@@ -96,9 +95,9 @@ data census_live_population: List<NonEmptyStr> = [
   "pid 2400 busybox uid 0 -- UNDECLARED console shell",
 ]
 
-data census_population_verdict: NonEmptyStr = "the observed population is NOT an exact match for the declared qualification surface: two console shells exist that no process class names"
+data census_population_verdict: std.types.NonEmptyStr = "the observed population is NOT an exact match for the declared qualification surface: two console shells exist that no process class names"
 
-data census_vm_descriptors: List<NonEmptyStr> = [
+data census_vm_descriptors: std.types.List<std.types.NonEmptyStr> = [
   "/dev/kvm -- the jailed device node, opened after the privilege drop",
   "anon_inode:kvm-vm",
   "anon_inode:kvm-vcpu:0",
@@ -107,7 +106,7 @@ data census_vm_descriptors: List<NonEmptyStr> = [
   "/rootfs.squashfs -- the guest root, by its in-jail name",
 ]
 
-data census_closed: List<NonEmptyStr> = [
+data census_closed: std.types.List<std.types.NonEmptyStr> = [
   "one process identity passed through the jailer into Firecracker, confirmed by pid equality across both phases",
   "the full privilege standing: five capability sets, no_new_privs and seccomp mode",
   "exact namespace relationships by inode, distinct for mount and shared for the other six",
@@ -116,7 +115,7 @@ data census_closed: List<NonEmptyStr> = [
   "that the declared qualification surface does not yet match the machine",
 ]
 
-data census_open: List<NonEmptyStr> = [
+data census_open: std.types.List<std.types.NonEmptyStr> = [
   "a post-cleanup snapshot joined to this one by identity rather than by name",
   "cgroup.procs membership read from the cgroup side, which this run did not take",
   "mount identities of the root before and after switch_root",

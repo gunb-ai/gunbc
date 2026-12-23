@@ -1,27 +1,12 @@
 module test.claim.emitter_nat_int_cast_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_total_count
-}
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn blocking_count(source: String) -> Int {
   match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows))
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
   }
 }
 
@@ -39,13 +24,13 @@ test fn w_nat_as_int_compiles() -> Bool {
   blocking_count(nat_int_source()) == 0
 }
 
-test data w_nat_as_int_is_the_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(nat_int_source())), "src/nat_int_cast.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
+test data w_nat_as_int_is_the_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nat_int_source())), "src/nat_int_cast.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
 
 data cross_module_nat_int_source: String = "module probe_cross_module_nat_int\n\nimport std.types { Int }\nimport extdeps.units.iso8601 { iso8601_minutes_per_hour }\n\nfn widen() -> Int {\n  (iso8601_minutes_per_hour() as Int) * 2\n}\n"
 
-test data w_cross_module_nat_as_int_is_the_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cross_module_nat_int_source)), "src/probe_cross_module_nat_int.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
+test data w_cross_module_nat_as_int_is_the_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cross_module_nat_int_source)), "src/probe_cross_module_nat_int.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
 
 data structural_int_onto_nat_source: String = "module probe_structural_int_onto_nat\n\nimport std.integer { Int }\nimport std.nat { Nat }\n\nfn narrow(i: Int) -> Nat {\n  i as Nat\n}\n"
 
@@ -61,8 +46,8 @@ test fn w_nat_onto_structural_int_compiles() -> Bool {
   blocking_count(nat_onto_structural_int_source) == 0
 }
 
-test data w_nat_onto_structural_int_is_the_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(nat_onto_structural_int_source)), "src/probe_nat_onto_structural_int.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
+test data w_nat_onto_structural_int_is_the_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nat_onto_structural_int_source)), "src/probe_nat_onto_structural_int.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
 
 test fn w_foreign_nat_onto_int_is_refused() -> Bool {
   blocking_count(foreign_nat_onto_int_source) >= 1

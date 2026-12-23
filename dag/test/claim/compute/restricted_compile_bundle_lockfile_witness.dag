@@ -1,16 +1,7 @@
 module test.claim.compute.restricted_compile_bundle_lockfile_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.algebra { string_contains }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome }
-import gunbc.compute.restricted_compile_units { RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundleBuiltByTheRecipe, restricted_compile_approved_bundles }
-import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data lockfile_path: String = "Cargo.lock"
 
@@ -24,18 +15,18 @@ fn lockfile_remedy(versions: String) -> String {
   ], "")
 }
 
-fn lockfile_verdict(approved: RestrictedCompileApprovedBundles?, read: FilesystemReadOutcome) -> ProcessExit {
+fn lockfile_verdict(approved: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles?, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.process.ProcessExit {
   match approved {
-    Absent => exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundles and is withdrawn with them")
-    Present { value: bundle } =>
+    std.optional.Absent => std.process.exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundles and is withdrawn with them")
+    std.optional.Present { value: bundle } =>
       match read {
-        FilesystemReadRefused { error } => exit_failure(reason: join(["Cargo.lock could not be read: ", error], ""))
-        FilesystemReadSucceeded { content } => {
-          let observed = sha256_hex_of_text(text: content)
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read: ", error], ""))
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
+          let observed = std.content_hash.sha256_hex_of_text(text: content)
           if observed == (bundle.lockfile_sha256.hex as String) {
-            ExitSuccess
+            std.process.ExitSuccess
           } else {
-            exit_failure(reason: join([
+            std.process.exit_failure(reason: join([
               "Cargo.lock has sha256 ", observed,
               ", but the approved restricted-compile bundle was built from a Cargo.lock with sha256 ",
               bundle.lockfile_sha256.hex as String, ". ",
@@ -47,51 +38,51 @@ fn lockfile_verdict(approved: RestrictedCompileApprovedBundles?, read: Filesyste
   }
 }
 
-fn verdict_held(v: ProcessExit) -> Bool {
-  match v { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false }
+fn verdict_held(v: std.process.ProcessExit) -> Bool {
+  match v { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false }
 }
 
-fn verdict_reason(v: ProcessExit) -> String {
-  match v { ExitSuccess => ""  ExitFailure { code: _, reason } => reason }
+fn verdict_reason(v: std.process.ProcessExit) -> String {
+  match v { std.process.ExitSuccess => ""  std.process.ExitFailure { code: _, reason } => reason }
 }
 
 data w_approved_text: String = "fixture Cargo.lock, approved\n"
 data w_changed_text: String = "fixture Cargo.lock, a dependency line added\n"
 
-fn w_bundle() -> RestrictedCompileApprovedBundles? {
-  match sha256_hex_digest(hex: sha256_hex_of_text(text: w_approved_text)) {
-    Present { value: d } => Present { value: RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: [
-      RestrictedCompileBundleBuild { triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock", digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: d, archive_sha256: d } },
-      RestrictedCompileBundleBuild { triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock-x86_64-unknown-linux-gnu", digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: d, archive_sha256: d } },
+fn w_bundle() -> gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles? {
+  match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: w_approved_text)) {
+    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: [
+      gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild { triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } }, version: "fixture-lock", digests: gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: d, archive_sha256: d } },
+      gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild { triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } }, version: "fixture-lock-x86_64-unknown-linux-gnu", digests: gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: d, archive_sha256: d } },
     ] } }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
 test fn the_bundles_own_lockfile_holds() -> Bool {
   let bundle = w_bundle()
   match bundle {
-    Absent => false
-    Present { value: _ } => verdict_held(v: lockfile_verdict(approved: bundle, read: FilesystemReadSucceeded { content: w_approved_text }))
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => verdict_held(v: lockfile_verdict(approved: bundle, read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_approved_text }))
   }
 }
 
 test fn a_changed_lockfile_refuses_and_says_a_new_bundle_comes_first() -> Bool {
-  let v = lockfile_verdict(approved: w_bundle(), read: FilesystemReadSucceeded { content: w_changed_text })
+  let v = lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_changed_text })
   !verdict_held(v: v)
-    && string_contains(s: verdict_reason(v: v), pattern: "dependency change needs new approved bundles first")
-    && string_contains(s: verdict_reason(v: v), pattern: "fixture-lock, fixture-lock-x86_64-unknown-linux-gnu")
+    && std.algebra.string_contains(s: verdict_reason(v: v), pattern: "dependency change needs new approved bundles first")
+    && std.algebra.string_contains(s: verdict_reason(v: v), pattern: "fixture-lock, fixture-lock-x86_64-unknown-linux-gnu")
 }
 
 test fn an_unreadable_lockfile_refuses() -> Bool {
-  !verdict_held(v: lockfile_verdict(approved: w_bundle(), read: FilesystemReadRefused { error: "fixture: no such file" }))
+  !verdict_held(v: lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "fixture: no such file" }))
 }
 
 test fn no_approved_bundle_refuses() -> Bool {
-  !verdict_held(v: lockfile_verdict(approved: none, read: FilesystemReadSucceeded { content: w_approved_text }))
+  !verdict_held(v: lockfile_verdict(approved: none, read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_approved_text }))
 }
 
-test fn the_repository_cargo_lock_is_the_approved_bundles() -> ProcessExit {
-  let read = Filesystem.Read(path: lockfile_path)
-  lockfile_verdict(approved: restricted_compile_approved_bundles, read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+test fn the_repository_cargo_lock_is_the_approved_bundles() -> std.process.ProcessExit {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: lockfile_path)
+  lockfile_verdict(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
 }

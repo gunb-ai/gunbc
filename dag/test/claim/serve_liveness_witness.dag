@@ -1,87 +1,70 @@
 module test.claim.serve_liveness_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, NonEmptyStr, CommitSha }
-import gunbc.serve_liveness {
-  serve_liveness_path,
-  ServeLivenessRead,
-  ServeLivenessObserved, ServeLivenessBodyUnparseable, ServeLivenessBodyNotAnObject,
-  ServeLivenessRevisionAbsent, ServeLivenessRevisionDuplicated, ServeLivenessRevisionNotAString,
-  ServeLivenessRevisionMalformed,
-  observe_serve_liveness,
-  serve_liveness_document,
-}
-import gunbc.running_release_identity { running_release_revision_key }
-import gunbc.auth.approval_broker_cutover {
-  ReleaseReadback, ReleaseReadBack, ReleaseNotReadBack,
-  release_readback_from_read,
-}
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_port, approval_broker_liveness_url }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data liveness_fixture_revision: String = "0123456789abcdef0123456789abcdef01234567"
 
 data seed_liveness_body: String = join([
-  "{\"live\":true,\"", running_release_revision_key, "\":\"", liveness_fixture_revision,
+  "{\"live\":true,\"", gunbc.running_release_identity.running_release_revision_key, "\":\"", liveness_fixture_revision,
   "\",\"entry_function\":\"approval_broker_handle\",\"bound_host\":\"0.0.0.0\",\"bound_port\":8085}",
 ], "")
 
 test fn the_liveness_reader_accepts_the_served_document() -> Bool {
-  match observe_serve_liveness(body: seed_liveness_body) {
-    ServeLivenessObserved { revision: rev } => rev as String == liveness_fixture_revision
+  match gunbc.serve_liveness.observe_serve_liveness(body: seed_liveness_body) {
+    gunbc.serve_liveness.ServeLivenessObserved { revision: rev } => rev as String == liveness_fixture_revision
     _ => false
   }
 }
 
 test fn the_liveness_reader_accepts_the_document_the_producer_writes() -> Bool {
-  match observe_serve_liveness(body: serve_liveness_document(revision: liveness_fixture_revision as CommitSha, entry_function: "approval_broker_handle", bound_host: "127.0.0.1", bound_port: 8085)) {
-    ServeLivenessObserved { revision: rev } => rev as String == liveness_fixture_revision
+  match gunbc.serve_liveness.observe_serve_liveness(body: gunbc.serve_liveness.serve_liveness_document(revision: liveness_fixture_revision as std.types.CommitSha, entry_function: "approval_broker_handle", bound_host: "127.0.0.1", bound_port: 8085)) {
+    gunbc.serve_liveness.ServeLivenessObserved { revision: rev } => rev as String == liveness_fixture_revision
     _ => false
   }
 }
 
 test fn a_liveness_document_without_the_revision_refuses() -> Bool {
-  match observe_serve_liveness(body: "{\"live\":true,\"bound_port\":8085}") {
-    ServeLivenessRevisionAbsent => true
+  match gunbc.serve_liveness.observe_serve_liveness(body: "{\"live\":true,\"bound_port\":8085}") {
+    gunbc.serve_liveness.ServeLivenessRevisionAbsent => true
     _ => false
   }
 }
 
 test fn a_liveness_document_with_a_branch_name_refuses() -> Bool {
-  let body = join(["{\"", running_release_revision_key, "\":\"main\"}"], "")
-  match observe_serve_liveness(body: body) {
-    ServeLivenessRevisionMalformed { text: t } => t == "main"
+  let body = join(["{\"", gunbc.running_release_identity.running_release_revision_key, "\":\"main\"}"], "")
+  match gunbc.serve_liveness.observe_serve_liveness(body: body) {
+    gunbc.serve_liveness.ServeLivenessRevisionMalformed { text: t } => t == "main"
     _ => false
   }
 }
 
 test fn a_non_object_liveness_body_is_distinguished_from_unparseable_bytes() -> Bool {
-  let not_object = match observe_serve_liveness(body: "[1,2,3]") {
-    ServeLivenessBodyNotAnObject => true
+  let not_object = match gunbc.serve_liveness.observe_serve_liveness(body: "[1,2,3]") {
+    gunbc.serve_liveness.ServeLivenessBodyNotAnObject => true
     _ => false
   }
-  let unparseable = match observe_serve_liveness(body: "not json at all") {
-    ServeLivenessBodyUnparseable => true
+  let unparseable = match gunbc.serve_liveness.observe_serve_liveness(body: "not json at all") {
+    gunbc.serve_liveness.ServeLivenessBodyUnparseable => true
     _ => false
   }
   not_object && unparseable
 }
 
 test fn the_cutover_release_evidence_is_decided_by_the_served_document() -> Bool {
-  let good = match release_readback_from_read(read: observe_serve_liveness(body: seed_liveness_body)) {
-    ReleaseReadBack { revision: rev } => rev as String == liveness_fixture_revision
-    ReleaseNotReadBack { detail: _ } => false
+  let good = match gunbc.auth.approval_broker_cutover.release_readback_from_read(read: gunbc.serve_liveness.observe_serve_liveness(body: seed_liveness_body)) {
+    gunbc.auth.approval_broker_cutover.ReleaseReadBack { revision: rev } => rev as String == liveness_fixture_revision
+    gunbc.auth.approval_broker_cutover.ReleaseNotReadBack { detail: _ } => false
   }
-  let bad = match release_readback_from_read(read: observe_serve_liveness(body: "{\"live\":true}")) {
-    ReleaseNotReadBack { detail: _ } => true
-    ReleaseReadBack { revision: _ } => false
+  let bad = match gunbc.auth.approval_broker_cutover.release_readback_from_read(read: gunbc.serve_liveness.observe_serve_liveness(body: "{\"live\":true}")) {
+    gunbc.auth.approval_broker_cutover.ReleaseNotReadBack { detail: _ } => true
+    gunbc.auth.approval_broker_cutover.ReleaseReadBack { revision: _ } => false
   }
   good && bad
 }
 
 test fn the_stage_two_probe_targets_the_liveness_path_on_the_broker_port() -> Bool {
-  let url = approval_broker_liveness_url(port: approval_broker_listen_port) as String
-  string_contains(s: url, pattern: serve_liveness_path as String)
-    && string_contains(s: url, pattern: join(["127.0.0.1:", to_string(approval_broker_listen_port)], ""))
+  let url = gunbc.auth.approval_broker_endpoint.approval_broker_liveness_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String
+  string_contains(s: url, pattern: gunbc.serve_liveness.serve_liveness_path as String)
+    && string_contains(s: url, pattern: join(["127.0.0.1:", to_string(gunbc.auth.approval_broker_endpoint.approval_broker_listen_port)], ""))
 }

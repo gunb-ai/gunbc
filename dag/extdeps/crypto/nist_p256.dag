@@ -1,46 +1,37 @@
 module extdeps.crypto.nist_p256
 
-import std.types { Int, List, Bool }
-import std.bignat { BigNat, bignat_from_octets }
-import std.measure { bit_width }
-import extdeps.crypto.sha2 { sha256 }
-import extdeps.crypto.nist_prime_curve {
-  PrimeCurve, prime_curve, JacobianPoint, jacobian_is_infinity, curve_affine, curve_double_scalar, curve_on_curve, curve_ecdsa_verify_octets,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "csrc.nist.gov/pubs/sp/800/186/final"
   }
 }
 
-data p256_p_octets: List<Int> = [255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
-data p256_n_octets: List<Int> = [255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 188, 230, 250, 173, 167, 23, 158, 132, 243, 185, 202, 194, 252, 99, 37, 81]
-data p256_b_octets: List<Int> = [90, 198, 53, 216, 170, 58, 147, 231, 179, 235, 189, 85, 118, 152, 134, 188, 101, 29, 6, 176, 204, 83, 176, 246, 59, 206, 60, 62, 39, 210, 96, 75]
-data p256_gx_octets: List<Int> = [107, 23, 209, 242, 225, 44, 66, 71, 248, 188, 230, 229, 99, 164, 64, 242, 119, 3, 125, 129, 45, 235, 51, 160, 244, 161, 57, 69, 216, 152, 194, 150]
-data p256_gy_octets: List<Int> = [79, 227, 66, 226, 254, 26, 127, 155, 142, 231, 235, 74, 124, 15, 158, 22, 43, 206, 51, 87, 107, 49, 94, 206, 203, 182, 64, 104, 55, 191, 81, 245]
+data p256_p_octets: std.types.List<Int> = [255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+data p256_n_octets: std.types.List<Int> = [255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 188, 230, 250, 173, 167, 23, 158, 132, 243, 185, 202, 194, 252, 99, 37, 81]
+data p256_b_octets: std.types.List<Int> = [90, 198, 53, 216, 170, 58, 147, 231, 179, 235, 189, 85, 118, 152, 134, 188, 101, 29, 6, 176, 204, 83, 176, 246, 59, 206, 60, 62, 39, 210, 96, 75]
+data p256_gx_octets: std.types.List<Int> = [107, 23, 209, 242, 225, 44, 66, 71, 248, 188, 230, 229, 99, 164, 64, 242, 119, 3, 125, 129, 45, 235, 51, 160, 244, 161, 57, 69, 216, 152, 194, 150]
+data p256_gy_octets: std.types.List<Int> = [79, 227, 66, 226, 254, 26, 127, 155, 142, 231, 235, 74, 124, 15, 158, 22, 43, 206, 51, 87, 107, 49, 94, 206, 203, 182, 64, 104, 55, 191, 81, 245]
 
-data p256_n: BigNat = bignat_from_octets(octets: p256_n_octets)
-data p256_gx: BigNat = bignat_from_octets(octets: p256_gx_octets)
-data p256_gy: BigNat = bignat_from_octets(octets: p256_gy_octets)
+data p256_n: std.bignat.BigNat = std.bignat.bignat_from_octets(octets: p256_n_octets)
+data p256_gx: std.bignat.BigNat = std.bignat.bignat_from_octets(octets: p256_gx_octets)
+data p256_gy: std.bignat.BigNat = std.bignat.bignat_from_octets(octets: p256_gy_octets)
 
-data p256_curve: PrimeCurve = prime_curve(p_octets: p256_p_octets, n_octets: p256_n_octets, b_octets: p256_b_octets, gx_octets: p256_gx_octets, gy_octets: p256_gy_octets, coordinate_bits: bit_width(count: 256))
+data p256_curve: extdeps.crypto.nist_prime_curve.PrimeCurve = extdeps.crypto.nist_prime_curve.prime_curve(p_octets: p256_p_octets, n_octets: p256_n_octets, b_octets: p256_b_octets, gx_octets: p256_gx_octets, gy_octets: p256_gy_octets, coordinate_bits: std.measure.bit_width(count: 256))
 
-fn p256_affine(x: BigNat, y: BigNat) -> JacobianPoint {
-  curve_affine(c: p256_curve, x: x, y: y)
+fn p256_affine(x: std.bignat.BigNat, y: std.bignat.BigNat) -> extdeps.crypto.nist_prime_curve.JacobianPoint {
+  extdeps.crypto.nist_prime_curve.curve_affine(c: p256_curve, x: x, y: y)
 }
 
-fn p256_double_scalar(u1: BigNat, g: JacobianPoint, u2: BigNat, q: JacobianPoint) -> JacobianPoint {
-  curve_double_scalar(c: p256_curve, u1: u1, g: g, u2: u2, q: q)
+fn p256_double_scalar(u1: std.bignat.BigNat, g: extdeps.crypto.nist_prime_curve.JacobianPoint, u2: std.bignat.BigNat, q: extdeps.crypto.nist_prime_curve.JacobianPoint) -> extdeps.crypto.nist_prime_curve.JacobianPoint {
+  extdeps.crypto.nist_prime_curve.curve_double_scalar(c: p256_curve, u1: u1, g: g, u2: u2, q: q)
 }
 
-fn p256_on_curve(x: BigNat, y: BigNat) -> Bool {
-  curve_on_curve(c: p256_curve, x: x, y: y)
+fn p256_on_curve(x: std.bignat.BigNat, y: std.bignat.BigNat) -> Bool {
+  extdeps.crypto.nist_prime_curve.curve_on_curve(c: p256_curve, x: x, y: y)
 }
 
-fn p256_ecdsa_verify_octets(key: List<Int>, signature: List<Int>, message: List<Int>) -> Bool? {
-  curve_ecdsa_verify_octets(c: p256_curve, key: key, signature: signature, digest: sha256(message: message))
+fn p256_ecdsa_verify_octets(key: std.types.List<Int>, signature: std.types.List<Int>, message: std.types.List<Int>) -> Bool? {
+  extdeps.crypto.nist_prime_curve.curve_ecdsa_verify_octets(c: p256_curve, key: key, signature: signature, digest: extdeps.crypto.sha2.sha256(message: message))
 }

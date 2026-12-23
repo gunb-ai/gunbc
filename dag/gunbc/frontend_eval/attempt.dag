@@ -1,11 +1,5 @@
 module gunbc.frontend_eval.attempt
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.measure { Millisecond, TokenCount, token_count, token_count_value, measure_add }
-import gunbc.frontend_eval.task { EvalTask, mutation_class_scored_separately, frontend_eval_tasks }
-import gunbc.frontend_eval.attempt_arm { EvalArm, eval_arm_key, eval_arms }
-import gunbc.frontend_eval.experiment { EvalCohort, EvalExperiment, ExperimentsAdmitted, ExperimentsRefused, admit_experiments, experiment_for }
-import gunbc.frontend_eval.serving_identity { realized_serving_identity }
 
 type EvalOutcome
   = AcceptedRepair
@@ -27,62 +21,62 @@ fn eval_outcome_accepted(outcome: EvalOutcome) -> Bool {
 }
 
 type EvalUsage {
-  prompt_tokens: TokenCount
-  completion_tokens: TokenCount
-  reasoning_tokens: TokenCount
+  prompt_tokens: std.measure.TokenCount
+  completion_tokens: std.measure.TokenCount
+  reasoning_tokens: std.measure.TokenCount
 }
 
 type ModelContextIdentity
-  = ModelContextHashed { sha256: NonEmptyStr }
+  = ModelContextHashed { sha256: std.types.NonEmptyStr }
   | ModelContextUnrecorded
 
 type EvalAttempt {
-  task_id: NonEmptyStr
-  arm: EvalArm
-  experiment: NonEmptyStr
-  answered_by: NonEmptyStr
-  record_sha256: NonEmptyStr
+  task_id: std.types.NonEmptyStr
+  arm: gunbc.frontend_eval.attempt_arm.EvalArm
+  experiment: std.types.NonEmptyStr
+  answered_by: std.types.NonEmptyStr
+  record_sha256: std.types.NonEmptyStr
   model_context: ModelContextIdentity
   usage: EvalUsage
   cycles: Int
   tool_calls: Int
   edits: Int
   outcome: EvalOutcome
-  wall: Millisecond
+  wall: std.measure.Millisecond
 }
 
 type ReportAdmission
-  = ReportAdmitted { attempts: List<EvalAttempt> }
+  = ReportAdmitted { attempts: std.types.List<EvalAttempt> }
   | ReportRefused { detail: String }
 
 fn task_known(a: EvalAttempt) -> Bool {
-  count(frontend_eval_tasks |> filter(t => t.id == a.task_id)) == 1
+  count(gunbc.frontend_eval.task.frontend_eval_tasks |> filter(t => t.id == a.task_id)) == 1
 }
 
-fn duplicate_cell(attempts: List<EvalAttempt>, a: EvalAttempt) -> Bool {
+fn duplicate_cell(attempts: std.types.List<EvalAttempt>, a: EvalAttempt) -> Bool {
   count(attempts |> filter(b => b.arm == a.arm && b.task_id == a.task_id)) > 1
 }
 
-fn manifest_disagrees(experiments: List<EvalExperiment>, attempts: List<EvalAttempt>, a: EvalAttempt) -> Bool {
-  let named = experiment_for(experiments: experiments, identity: a.experiment)
+fn manifest_disagrees(experiments: std.types.List<gunbc.frontend_eval.experiment.EvalExperiment>, attempts: std.types.List<EvalAttempt>, a: EvalAttempt) -> Bool {
+  let named = gunbc.frontend_eval.experiment.experiment_for(experiments: experiments, identity: a.experiment)
   count(named) != 1
     || count(named |> filter(e => e.treatment.arm == a.arm)) != 1
     || count(attempts |> filter(b => b.arm == a.arm && b.experiment != a.experiment)) > 0
 }
 
-fn first_task_id(rows: List<EvalAttempt>) -> String {
+fn first_task_id(rows: std.types.List<EvalAttempt>) -> String {
   match rows |> first {
     Present { value: a } => a.task_id as String
     Absent => ""
   }
 }
 
-fn admit_report_population(cohort: EvalCohort, experiments: List<EvalExperiment>, attempts: List<EvalAttempt>) -> ReportAdmission {
-  let serving = realized_serving_identity(s: cohort.serving)
+fn admit_report_population(cohort: gunbc.frontend_eval.experiment.EvalCohort, experiments: std.types.List<gunbc.frontend_eval.experiment.EvalExperiment>, attempts: std.types.List<EvalAttempt>) -> ReportAdmission {
+  let serving = gunbc.frontend_eval.serving_identity.realized_serving_identity(s: cohort.serving)
   let other_engine = attempts |> filter(a => a.answered_by != serving)
-  match admit_experiments(cohort: cohort, experiments: experiments) {
-    ExperimentsRefused { detail } => ReportRefused { detail: detail }
-    ExperimentsAdmitted =>
+  match gunbc.frontend_eval.experiment.admit_experiments(cohort: cohort, experiments: experiments) {
+    gunbc.frontend_eval.experiment.ExperimentsRefused { detail } => ReportRefused { detail: detail }
+    gunbc.frontend_eval.experiment.ExperimentsAdmitted =>
       if count(other_engine) > 0 {
         ReportRefused { detail: join(["attempt answered by a serving realization other than the cohort's: ", first_task_id(rows: other_engine)], "") }
       } else {
@@ -91,7 +85,7 @@ fn admit_report_population(cohort: EvalCohort, experiments: List<EvalExperiment>
   }
 }
 
-fn admit_rows(experiments: List<EvalExperiment>, attempts: List<EvalAttempt>) -> ReportAdmission {
+fn admit_rows(experiments: std.types.List<gunbc.frontend_eval.experiment.EvalExperiment>, attempts: std.types.List<EvalAttempt>) -> ReportAdmission {
   let unknown = attempts |> filter(a => task_known(a: a) == false)
   let duplicated = attempts |> filter(a => duplicate_cell(attempts: attempts, a: a))
   let mixed = attempts |> filter(a => manifest_disagrees(experiments: experiments, attempts: attempts, a: a))
@@ -115,32 +109,32 @@ type PopulationSummary {
   run: Int
   accepted: Int
   accepted_in_one_cycle: Int
-  reasoning_tokens: TokenCount
-  reasoning_tokens_accepted: TokenCount
-  completion_tokens: TokenCount
+  reasoning_tokens: std.measure.TokenCount
+  reasoning_tokens_accepted: std.measure.TokenCount
+  completion_tokens: std.measure.TokenCount
   cycles: Int
   tool_calls: Int
 }
 
 type ArmSummary {
-  arm: EvalArm
+  arm: gunbc.frontend_eval.attempt_arm.EvalArm
   language: PopulationSummary
   sentinel: PopulationSummary
 }
 
-fn tokens_int(t: TokenCount) -> Int {
-  token_count_value(t: t)
+fn tokens_int(t: std.measure.TokenCount) -> Int {
+  std.measure.token_count_value(t: t)
 }
 
-fn rows_for(attempts: List<EvalAttempt>, arm: EvalArm, tasks: List<EvalTask>) -> List<EvalAttempt> {
+fn rows_for(attempts: std.types.List<EvalAttempt>, arm: gunbc.frontend_eval.attempt_arm.EvalArm, tasks: std.types.List<gunbc.frontend_eval.task.EvalTask>) -> std.types.List<EvalAttempt> {
   attempts |> filter(a => a.arm == arm && count(tasks |> filter(t => t.id == a.task_id)) > 0)
 }
 
-fn sum_tokens(rows: List<EvalAttempt>, pick: fn(EvalAttempt) -> TokenCount) -> TokenCount {
-  fold(rows, init: token_count(count: 0), f: (acc, a) => measure_add(a: acc, b: pick(a)))
+fn sum_tokens(rows: std.types.List<EvalAttempt>, pick: fn(EvalAttempt) -> std.measure.TokenCount) -> std.measure.TokenCount {
+  fold(rows, init: std.measure.token_count(count: 0), f: (acc, a) => std.measure.measure_add(a: acc, b: pick(a)))
 }
 
-fn eval_population_summary(attempts: List<EvalAttempt>, arm: EvalArm, tasks: List<EvalTask>) -> PopulationSummary {
+fn eval_population_summary(attempts: std.types.List<EvalAttempt>, arm: gunbc.frontend_eval.attempt_arm.EvalArm, tasks: std.types.List<gunbc.frontend_eval.task.EvalTask>) -> PopulationSummary {
   let rows = rows_for(attempts: attempts, arm: arm, tasks: tasks)
   let accepted = rows |> filter(a => eval_outcome_accepted(outcome: a.outcome))
   PopulationSummary {
@@ -156,15 +150,15 @@ fn eval_population_summary(attempts: List<EvalAttempt>, arm: EvalArm, tasks: Lis
   }
 }
 
-fn language_tasks() -> List<EvalTask> {
-  frontend_eval_tasks |> filter(t => mutation_class_scored_separately(class: t.class) == false)
+fn language_tasks() -> std.types.List<gunbc.frontend_eval.task.EvalTask> {
+  gunbc.frontend_eval.task.frontend_eval_tasks |> filter(t => gunbc.frontend_eval.task.mutation_class_scored_separately(class: t.class) == false)
 }
 
-fn sentinel_tasks() -> List<EvalTask> {
-  frontend_eval_tasks |> filter(t => mutation_class_scored_separately(class: t.class))
+fn sentinel_tasks() -> std.types.List<gunbc.frontend_eval.task.EvalTask> {
+  gunbc.frontend_eval.task.frontend_eval_tasks |> filter(t => gunbc.frontend_eval.task.mutation_class_scored_separately(class: t.class))
 }
 
-fn arm_summary(attempts: List<EvalAttempt>, arm: EvalArm) -> ArmSummary {
+fn arm_summary(attempts: std.types.List<EvalAttempt>, arm: gunbc.frontend_eval.attempt_arm.EvalArm) -> ArmSummary {
   ArmSummary {
     arm: arm,
     language: eval_population_summary(attempts: attempts, arm: arm, tasks: language_tasks()),
@@ -200,7 +194,7 @@ fn population_cells(p: PopulationSummary) -> String {
 }
 
 fn arm_summary_line(s: ArmSummary) -> String {
-  join(["| ", eval_arm_key(arm: s.arm), " | ", population_cells(p: s.language), " | ", population_cells(p: s.sentinel), " |"], "")
+  join(["| ", gunbc.frontend_eval.attempt_arm.eval_arm_key(arm: s.arm), " | ", population_cells(p: s.language), " | ", population_cells(p: s.sentinel), " |"], "")
 }
 
 data report_header: String = "| arm | language accepted | lang accepted in one cycle | lang mean reasoning tok (all) | lang mean reasoning tok (accepted) | lang mean cycles (all) | lang mean tool calls (all) | sentinel accepted | sent accepted in one cycle | sent mean reasoning tok (all) | sent mean reasoning tok (accepted) | sent mean cycles (all) | sent mean tool calls (all) |"
@@ -228,7 +222,7 @@ fn report_standing_line(standing: ReportStanding) -> String {
   }
 }
 
-fn frontend_eval_report(cohort: EvalCohort, experiments: List<EvalExperiment>, attempts: List<EvalAttempt>) -> ReportRead {
+fn frontend_eval_report(cohort: gunbc.frontend_eval.experiment.EvalCohort, experiments: std.types.List<gunbc.frontend_eval.experiment.EvalExperiment>, attempts: std.types.List<EvalAttempt>) -> ReportRead {
   match admit_report_population(cohort: cohort, experiments: experiments, attempts: attempts) {
     ReportRefused { detail } => ReportNotRendered { detail: detail }
     ReportAdmitted { attempts: admitted } => {
@@ -236,7 +230,7 @@ fn frontend_eval_report(cohort: EvalCohort, experiments: List<EvalExperiment>, a
       let standing = if unrecorded == 0 { ReportDriverDerived } else { ReportProvisional { unrecorded_contexts: unrecorded } }
       ReportRendered {
         text: join(concat([report_standing_line(standing: standing), "", report_header, report_rule],
-          eval_arms |> map(arm => arm_summary_line(s: arm_summary(attempts: admitted, arm: arm)))), "\n"),
+          gunbc.frontend_eval.attempt_arm.eval_arms |> map(arm => arm_summary_line(s: arm_summary(attempts: admitted, arm: arm)))), "\n"),
         standing: standing,
       }
     }

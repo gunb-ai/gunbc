@@ -1,15 +1,7 @@
 module test.claim.qualified_call_classification_census_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, row_completed_emission, rows_all,
-  selector_all_rows, selector_all_blocking, cmp_eq, cmp_at_least, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn qc_provider_b() -> String {
   "module a.b\n\nfn f(xs: List<Int>) -> List<Int> {\n  xs\n}\n"
@@ -23,48 +15,48 @@ fn qc_service() -> String {
   "module svc.probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\n"
 }
 
-fn qc_run(consumer: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "a/b.dag", content: qc_provider_b()),
-    inline_fixture_module_at(path: "a/c.dag", content: qc_provider_c()),
-    inline_fixture_module_at(path: "svc/probe.dag", content: qc_service()),
-    inline_fixture_module_at(path: "consumer.dag", content: consumer)],
+fn qc_run(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a/b.dag", content: qc_provider_b()),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a/c.dag", content: qc_provider_c()),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "svc/probe.dag", content: qc_service()),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "consumer.dag", content: consumer)],
     entry: "consumer.dag")
 }
 
-fn qc_accepts(consumer: String) -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(fixture: qc_run(consumer)),
-    row_count(fixture: qc_run(consumer), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+fn qc_accepts(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: qc_run(consumer)),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: qc_run(consumer), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test data module_path_call_in_call_position_accepts: CompileFixtureRow =
+test data module_path_call_in_call_position_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport a.b { f }\n\nfn run() -> Int {\n  a.b.f(xs: [1, 0, 2]) |> count\n}\n")
 
-test data module_path_call_in_pipe_position_accepts: CompileFixtureRow =
+test data module_path_call_in_pipe_position_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport a.b { f }\n\nfn run() -> Int {\n  [1, 0, 2] |> a.b.f() |> count\n}\n")
 
-test data module_path_call_without_importing_the_leaf_accepts: CompileFixtureRow =
+test data module_path_call_without_importing_the_leaf_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport a.b\n\nfn run() -> Int {\n  a.b.f(xs: [1]) |> count\n}\n")
 
-test data same_leaf_in_two_modules_each_reaches_its_own_accepts: CompileFixtureRow =
+test data same_leaf_in_two_modules_each_reaches_its_own_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport a.b\nimport a.c\n\nfn run() -> Int {\n  let l = a.b.f(xs: [1])\n  a.c.f(xs: l)\n}\n")
 
-test data same_named_local_fn_does_not_capture_the_qualified_call_accepts: CompileFixtureRow =
+test data same_named_local_fn_does_not_capture_the_qualified_call_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport a.b\n\nfn f(xs: List<Int>) -> Int {\n  0\n}\n\nfn run() -> Int {\n  let l = a.b.f(xs: [1])\n  f(xs: l)\n}\n")
 
-test data kernel_method_on_a_local_stays_a_method_accepts: CompileFixtureRow =
+test data kernel_method_on_a_local_stays_a_method_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport a.b\n\nfn run(xs: List<Int>) -> Int {\n  xs |> count\n}\n")
 
-test data local_root_shadowing_a_module_root_is_a_receiver_accepts: CompileFixtureRow =
+test data local_root_shadowing_a_module_root_is_a_receiver_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport a.b\n\ntype Inner {\n  items: List<Int>\n}\n\ntype Holder {\n  b: Inner\n}\n\nfn run(a: Holder) -> Int {\n  a.b.items |> count\n}\n")
 
-test data service_operation_through_an_imported_service_name_accepts: CompileFixtureRow =
+test data service_operation_through_an_imported_service_name_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   qc_accepts("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = Probe.Version()\n  \"\"\n}\n")
 
-test data module_qualified_service_spelling_is_refused_not_reclassified: CompileFixtureRow =
-  row_count(
+test data module_qualified_service_spelling_is_refused_not_reclassified: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: qc_run("module consumer\n\nimport svc.probe { Probe }\n\nfn run() -> String {\n  let r = svc.probe.Probe.Version()\n  \"\"\n}\n"),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())

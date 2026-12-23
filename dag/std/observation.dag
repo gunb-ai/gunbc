@@ -1,77 +1,29 @@
 module std.observation
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.algebra { fold_list, is_prefix_of }
-import std.measure { ClockBasis, CpuClock, WallClock, clock_basis_eq, clock_basis_label }
-import std.measure { ObservationInstant, ClockDomain, clock_domain_eq }
-import std.measure {
-  Nanosecond,
-  Millisecond,
-  ByteSize,
-  BasisPoint,
-  measure_le,
-  measure_add,
-  millisecond,
-  millisecond_count,
-  millisecond_to_nanosecond,
-}
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter }
-import std.symbols {
-  SymbolId,
-  NodeRunning,
-  NodeCompleted,
-  NodeFailed,
-  NodeSkipped,
-  StatusInfo,
-  StatusWarning,
-  StatusRefused,
-  StatusBlocked,
-  StatusTimedOut,
-  StatusDwell,
-  StatusFinal,
-  ChangeAdded,
-  ChangeModified,
-  ChangeRemoved,
-}
-import std.change {
-  KeyedDiffHunk,
-  KeyedDiffAddedHunk,
-  KeyedDiffRemovedHunk,
-  KeyedDiffModifiedHunk,
-}
-import std.disposition { Disposition, Terminal, Scaffold, SingleAuthority }
-import std.temporal_effect {
-  EffectStallBudget,
-  StallBudgetVerdict,
-  StallWithinBudget,
-  StallBudgetExceeded,
-  stall_budget_verdict,
-}
 
 type ObservationSegment
-  = RunSegment { id: NonEmptyStr }
-  | BatchSegment { index: Nat, label: NonEmptyStr }
-  | EntrySegment { source_path: NonEmptyStr }
-  | ModuleSegment { module_path: NonEmptyStr }
-  | DeclarationSegment { declaration: DeclarationRef }
-  | PhaseSegment { name: NonEmptyStr }
+  = RunSegment { id: std.types.NonEmptyStr }
+  | BatchSegment { index: std.nat.Nat, label: std.types.NonEmptyStr }
+  | EntrySegment { source_path: std.types.NonEmptyStr }
+  | ModuleSegment { module_path: std.types.NonEmptyStr }
+  | DeclarationSegment { declaration: std.decl_ref.DeclarationRef }
+  | PhaseSegment { name: std.types.NonEmptyStr }
 
 data observation_segment_grounding_note: String = "The subject is a CONTAINMENT PATH — run contains batch contains entry contains module contains declaration contains phase, the tree the floor already walks — decomposed into typed segments rather than carried as one opaque string (gunbc.design_argument::minimize_redundancy deep decomposition). DeclarationSegment carries std.decl_ref.DeclarationRef (already imported), the single declaration-identity authority — never a parallel function String. Two other segments name identities other authorities own, and are carried here in the same representation std already uses for them, not in a fresh one: module_path matches DeclarationRef.module_path, and source_path is a repo-relative source path. Convergence, not fork: module_path becomes v2.std.qualified_name.QualifiedName and source_path becomes the typed SourceRef when the namespace and module-identity lanes land those carriers (DESIGN open threads). Until then the representation is std's existing one, so there is nothing new to migrate."
 
 type ObservationSubject {
-  segments: List<ObservationSegment>
+  segments: std.types.List<ObservationSegment>
 }
 
-fn observation_decl_field_key(field: DeclField) -> String {
+fn observation_decl_field_key(field: std.decl_ref.DeclField) -> String {
   match field {
-    WholeDeclaration => "whole"
-    NamedField { field_name: f } => concat("field=", f)
-    TypeParameter { name: t } => concat("type_parameter=", t)
+    std.decl_ref.WholeDeclaration => "whole"
+    std.decl_ref.NamedField { field_name: f } => concat("field=", f)
+    std.decl_ref.TypeParameter { name: t } => concat("type_parameter=", t)
   }
 }
 
-fn observation_declaration_key(d: DeclarationRef) -> String {
+fn observation_declaration_key(d: std.decl_ref.DeclarationRef) -> String {
   concat(
     "decl=",
     concat(
@@ -92,12 +44,12 @@ fn observation_segment_key(seg: ObservationSegment) -> String {
   }
 }
 
-fn observation_subject_path(subject: ObservationSubject) -> List<String> {
+fn observation_subject_path(subject: ObservationSubject) -> std.types.List<String> {
   map(subject.segments, seg => observation_segment_key(seg: seg))
 }
 
 fn observation_subject_contains(ancestor: ObservationSubject, descendant: ObservationSubject) -> Bool {
-  is_prefix_of(
+  std.algebra.is_prefix_of(
     prefix: observation_subject_path(subject: ancestor),
     xs: observation_subject_path(subject: descendant),
     eq: fn(a, b) { a == b }
@@ -123,7 +75,7 @@ fn observation_grain_of_segment(seg: ObservationSegment) -> ObservationGrain {
   }
 }
 
-fn observation_grain_depth(g: ObservationGrain) -> Nat {
+fn observation_grain_depth(g: ObservationGrain) -> std.nat.Nat {
   match g {
     RunGrain => 0
     BatchGrain => 1
@@ -138,7 +90,7 @@ fn observation_subject_grain(subject: ObservationSubject) -> ObservationGrain {
   fold(subject.segments, init: RunGrain, f: (acc, seg) => observation_grain_of_segment(seg: seg))
 }
 
-fn observation_subject_entry_path(subject: ObservationSubject) -> NonEmptyStr? {
+fn observation_subject_entry_path(subject: ObservationSubject) -> std.types.NonEmptyStr? {
   fold(subject.segments, init: Absent, f: (acc, seg) =>
     match seg {
       EntrySegment { source_path: p } => Present { value: p }
@@ -151,7 +103,7 @@ fn observation_subject_entry_path(subject: ObservationSubject) -> NonEmptyStr? {
   )
 }
 
-fn observation_subject_declaration(subject: ObservationSubject) -> DeclarationRef? {
+fn observation_subject_declaration(subject: ObservationSubject) -> std.decl_ref.DeclarationRef? {
   fold(subject.segments, init: Absent, f: (acc, seg) =>
     match seg {
       DeclarationSegment { declaration: d } => Present { value: d }
@@ -164,7 +116,7 @@ fn observation_subject_declaration(subject: ObservationSubject) -> DeclarationRe
   )
 }
 
-fn observation_subject_phase_name(subject: ObservationSubject) -> NonEmptyStr? {
+fn observation_subject_phase_name(subject: ObservationSubject) -> std.types.NonEmptyStr? {
   fold(subject.segments, init: Absent, f: (acc, seg) =>
     match seg {
       PhaseSegment { name: n } => Present { value: n }
@@ -177,7 +129,7 @@ fn observation_subject_phase_name(subject: ObservationSubject) -> NonEmptyStr? {
   )
 }
 
-fn observation_subject_module_path(subject: ObservationSubject) -> NonEmptyStr? {
+fn observation_subject_module_path(subject: ObservationSubject) -> std.types.NonEmptyStr? {
   fold(subject.segments, init: Absent, f: (acc, seg) =>
     match seg {
       ModuleSegment { module_path: p } => Present { value: p }
@@ -196,52 +148,52 @@ fn observation_grain_at_or_above_entry(g: ObservationGrain) -> Bool {
 
 type Measured<T>
   = MeasuredValue { value: T }
-  | MeasuredUnavailable { cause: NonEmptyStr }
+  | MeasuredUnavailable { cause: std.types.NonEmptyStr }
 
 type TimedMeasurement {
-  basis: ClockBasis
-  elapsed: Measured<Nanosecond>
+  basis: std.measure.ClockBasis
+  elapsed: Measured<std.measure.Nanosecond>
 }
 
-fn timed_measurement_basis(t: TimedMeasurement) -> ClockBasis {
+fn timed_measurement_basis(t: TimedMeasurement) -> std.measure.ClockBasis {
   t.basis
 }
 
-fn timed_measurement_elapsed(t: TimedMeasurement) -> Measured<Nanosecond> {
+fn timed_measurement_elapsed(t: TimedMeasurement) -> Measured<std.measure.Nanosecond> {
   t.elapsed
 }
 
 type ObservationOutcome
   = Done
-  | Refused { diagnostic: NonEmptyStr }
-  | Failed { error: NonEmptyStr, output: String }
-  | TimedOut { basis: ClockBasis, budget: Millisecond, elapsed: Millisecond }
-  | Skipped { reason: NonEmptyStr }
-  | Final { shown_failures: Nat }
+  | Refused { diagnostic: std.types.NonEmptyStr }
+  | Failed { error: std.types.NonEmptyStr, output: String }
+  | TimedOut { basis: std.measure.ClockBasis, budget: std.measure.Millisecond, elapsed: std.measure.Millisecond }
+  | Skipped { reason: std.types.NonEmptyStr }
+  | Final { shown_failures: std.nat.Nat }
 
 type ObservationTransition
   = Begin
-  | Step { k: Nat, n: Nat }
+  | Step { k: std.nat.Nat, n: std.nat.Nat }
   | Concluded { outcome: ObservationOutcome }
 
 type ObservationEvent {
   subject: ObservationSubject
   transition: ObservationTransition
-  durations: List<TimedMeasurement>
-  rss: Measured<ByteSize>
+  durations: std.types.List<TimedMeasurement>
+  rss: Measured<std.measure.ByteSize>
 }
 
 type ClockLookup
   = ClockNotFound
-  | ClockFound { elapsed: Measured<Nanosecond> }
+  | ClockFound { elapsed: Measured<std.measure.Nanosecond> }
   | ClockAmbiguous
 
 fn observation_clock_lookup(
-  durations: List<TimedMeasurement>,
-  basis: ClockBasis
+  durations: std.types.List<TimedMeasurement>,
+  basis: std.measure.ClockBasis
 ) -> ClockLookup {
   fold(durations, init: ClockNotFound, f: (acc, t) =>
-    if clock_basis_eq(a: timed_measurement_basis(t: t), b: basis) {
+    if std.measure.clock_basis_eq(a: timed_measurement_basis(t: t), b: basis) {
       match acc {
         ClockNotFound => ClockFound { elapsed: timed_measurement_elapsed(t: t) }
         ClockFound { elapsed: _ } => ClockAmbiguous
@@ -254,62 +206,62 @@ fn observation_clock_lookup(
 }
 
 fn observation_duration_of(
-  durations: List<TimedMeasurement>,
-  basis: ClockBasis
-) -> Measured<Nanosecond> {
+  durations: std.types.List<TimedMeasurement>,
+  basis: std.measure.ClockBasis
+) -> Measured<std.measure.Nanosecond> {
   match observation_clock_lookup(durations: durations, basis: basis) {
     ClockNotFound =>
       MeasuredUnavailable {
         cause: concat(
-          concat("no ", clock_basis_label(b: basis) as String),
+          concat("no ", std.measure.clock_basis_label(b: basis) as String),
           " duration was recorded on this event"
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
     ClockFound { elapsed: e } => e
     ClockAmbiguous =>
       MeasuredUnavailable {
         cause: concat(
-          concat("two ", clock_basis_label(b: basis) as String),
+          concat("two ", std.measure.clock_basis_label(b: basis) as String),
           " durations were recorded on one event; the observation is ambiguous"
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
   }
 }
 
-fn observation_duration(event: ObservationEvent, basis: ClockBasis) -> Measured<Nanosecond> {
+fn observation_duration(event: ObservationEvent, basis: std.measure.ClockBasis) -> Measured<std.measure.Nanosecond> {
   observation_duration_of(durations: event.durations, basis: basis)
 }
 
-fn observation_wall(event: ObservationEvent) -> Measured<Nanosecond> {
-  observation_duration(event: event, basis: WallClock)
+fn observation_wall(event: ObservationEvent) -> Measured<std.measure.Nanosecond> {
+  observation_duration(event: event, basis: std.measure.WallClock)
 }
 
-fn observation_durations_wall(elapsed: Nanosecond) -> List<TimedMeasurement> {
-  [TimedMeasurement { basis: WallClock, elapsed: MeasuredValue { value: elapsed } }]
+fn observation_durations_wall(elapsed: std.measure.Nanosecond) -> std.types.List<TimedMeasurement> {
+  [TimedMeasurement { basis: std.measure.WallClock, elapsed: MeasuredValue { value: elapsed } }]
 }
 
-fn observation_durations_wall_unavailable(cause: NonEmptyStr) -> List<TimedMeasurement> {
-  [TimedMeasurement { basis: WallClock, elapsed: MeasuredUnavailable { cause: cause } }]
+fn observation_durations_wall_unavailable(cause: std.types.NonEmptyStr) -> std.types.List<TimedMeasurement> {
+  [TimedMeasurement { basis: std.measure.WallClock, elapsed: MeasuredUnavailable { cause: cause } }]
 }
 
 fn observation_durations_cpu_and_wall(
-  cpu: Nanosecond,
-  wall: Nanosecond
-) -> List<TimedMeasurement> {
+  cpu: std.measure.Nanosecond,
+  wall: std.measure.Nanosecond
+) -> std.types.List<TimedMeasurement> {
   [
-    TimedMeasurement { basis: CpuClock, elapsed: MeasuredValue { value: cpu } },
-    TimedMeasurement { basis: WallClock, elapsed: MeasuredValue { value: wall } }
+    TimedMeasurement { basis: std.measure.CpuClock, elapsed: MeasuredValue { value: cpu } },
+    TimedMeasurement { basis: std.measure.WallClock, elapsed: MeasuredValue { value: wall } }
   ]
 }
 
 type SchedulerHold
-  = WindowFull { active: Nat, target: Nat }
-  | CurrentHighWater { current: ByteSize, high_water: ByteSize }
-  | PsiPressure { avg10: BasisPoint }
-  | SwapGrowth { delta: ByteSize }
-  | AwaitFirstCost { undigested: Nat }
-  | InsufficientHeadroom { current: ByteSize, share: ByteSize, high_water: ByteSize }
-  | AdmissionCeiling { current: ByteSize, ceiling: ByteSize }
+  = WindowFull { active: std.nat.Nat, target: std.nat.Nat }
+  | CurrentHighWater { current: std.measure.ByteSize, high_water: std.measure.ByteSize }
+  | PsiPressure { avg10: std.measure.BasisPoint }
+  | SwapGrowth { delta: std.measure.ByteSize }
+  | AwaitFirstCost { undigested: std.nat.Nat }
+  | InsufficientHeadroom { current: std.measure.ByteSize, share: std.measure.ByteSize, high_water: std.measure.ByteSize }
+  | AdmissionCeiling { current: std.measure.ByteSize, ceiling: std.measure.ByteSize }
 
 type ContendedResource
   = MemoryBudget
@@ -317,12 +269,12 @@ type ContendedResource
   | MaturationReserve
 
 type ContentionRemaining
-  = RemainingUnknown { cause: NonEmptyStr }
-  | RemainingBounded { by: Millisecond }
+  = RemainingUnknown { cause: std.types.NonEmptyStr }
+  | RemainingBounded { by: std.measure.Millisecond }
 
 type BlockedOn {
   resource: ContendedResource
-  holders: List<ObservationSubject>
+  holders: std.types.List<ObservationSubject>
   remaining: ContentionRemaining
 }
 
@@ -338,7 +290,7 @@ fn observation_hold_resource(hold: SchedulerHold) -> ContendedResource {
   }
 }
 
-fn observation_blocked_on(hold: SchedulerHold, holders: List<ObservationSubject>, remaining: ContentionRemaining) -> BlockedOn {
+fn observation_blocked_on(hold: SchedulerHold, holders: std.types.List<ObservationSubject>, remaining: ContentionRemaining) -> BlockedOn {
   BlockedOn {
     resource: observation_hold_resource(hold: hold),
     holders: holders,
@@ -352,8 +304,8 @@ type AttentionLevel
   | Anomaly
 
 type AttentionBasis {
-  average: Millisecond
-  maximum: Millisecond
+  average: std.measure.Millisecond
+  maximum: std.measure.Millisecond
 }
 
 fn observation_outcome_is_anomaly(o: ObservationOutcome) -> Bool {
@@ -367,10 +319,10 @@ fn observation_outcome_is_anomaly(o: ObservationOutcome) -> Bool {
   }
 }
 
-fn observation_attention_of_elapsed(elapsed: Nanosecond, basis: AttentionBasis) -> AttentionLevel {
-  if measure_le(a: elapsed, b: millisecond_to_nanosecond(m: basis.average)) {
+fn observation_attention_of_elapsed(elapsed: std.measure.Nanosecond, basis: AttentionBasis) -> AttentionLevel {
+  if std.measure.measure_le(a: elapsed, b: std.measure.millisecond_to_nanosecond(m: basis.average)) {
     Ambient
-  } else if measure_le(a: elapsed, b: millisecond_to_nanosecond(m: basis.maximum)) {
+  } else if std.measure.measure_le(a: elapsed, b: std.measure.millisecond_to_nanosecond(m: basis.maximum)) {
     Notable
   } else {
     Anomaly
@@ -379,7 +331,7 @@ fn observation_attention_of_elapsed(elapsed: Nanosecond, basis: AttentionBasis) 
 
 type ObservationAttention
   = AttentionAssigned { level: AttentionLevel }
-  | AttentionRefused { cause: NonEmptyStr }
+  | AttentionRefused { cause: std.types.NonEmptyStr }
 
 fn observation_attention_with_measured_basis(
   event: ObservationEvent,
@@ -447,7 +399,7 @@ type ObservationEventClass
   | ClassBlocked
   | ClassDwellEscalation
 
-data observation_event_classes: List<ObservationEventClass> = [
+data observation_event_classes: std.types.List<ObservationEventClass> = [
   ClassBegin,
   ClassStep,
   ClassDone,
@@ -480,7 +432,7 @@ fn observation_event_class(event: ObservationEvent) -> ObservationEventClass {
 }
 
 type ObservationPresentation {
-  glyph: SymbolId
+  glyph: std.symbols.SymbolId
   collapsible: Bool
   expands_fully: Bool
 }
@@ -525,18 +477,18 @@ fn observation_class_is_intrinsic_anomaly(c: ObservationEventClass) -> Bool {
   observation_density_expands_fully(d: observation_class_density(c: c))
 }
 
-fn observation_class_glyph(c: ObservationEventClass) -> SymbolId {
+fn observation_class_glyph(c: ObservationEventClass) -> std.symbols.SymbolId {
   match c {
-    ClassBegin => NodeRunning
-    ClassStep => NodeRunning
-    ClassDone => NodeCompleted
-    ClassRefused => StatusRefused
-    ClassFailed => NodeFailed
-    ClassTimedOut => StatusTimedOut
-    ClassSkipped => NodeSkipped
-    ClassFinal => StatusFinal
-    ClassBlocked => StatusBlocked
-    ClassDwellEscalation => StatusDwell
+    ClassBegin => std.symbols.NodeRunning
+    ClassStep => std.symbols.NodeRunning
+    ClassDone => std.symbols.NodeCompleted
+    ClassRefused => std.symbols.StatusRefused
+    ClassFailed => std.symbols.NodeFailed
+    ClassTimedOut => std.symbols.StatusTimedOut
+    ClassSkipped => std.symbols.NodeSkipped
+    ClassFinal => std.symbols.StatusFinal
+    ClassBlocked => std.symbols.StatusBlocked
+    ClassDwellEscalation => std.symbols.StatusDwell
   }
 }
 
@@ -550,29 +502,29 @@ fn observation_presentation(c: ObservationEventClass) -> ObservationPresentation
 }
 
 type ChangePresentation {
-  symbol: SymbolId
-  tag: NonEmptyStr
+  symbol: std.symbols.SymbolId
+  tag: std.types.NonEmptyStr
 }
 
-fn observation_change_presentation<K, V>(hunk: KeyedDiffHunk<K, V>) -> ChangePresentation {
+fn observation_change_presentation<K, V>(hunk: std.change.KeyedDiffHunk<K, V>) -> ChangePresentation {
   match hunk {
-    KeyedDiffAddedHunk { hunk_key: _, to: _ } =>
-      ChangePresentation { symbol: ChangeAdded, tag: "new" as NonEmptyStr }
-    KeyedDiffRemovedHunk { hunk_key: _, from: _ } =>
-      ChangePresentation { symbol: ChangeRemoved, tag: "removed" as NonEmptyStr }
-    KeyedDiffModifiedHunk { hunk_key: _, from: _, to: _ } =>
-      ChangePresentation { symbol: ChangeModified, tag: "edited" as NonEmptyStr }
+    std.change.KeyedDiffAddedHunk { hunk_key: _, to: _ } =>
+      ChangePresentation { symbol: std.symbols.ChangeAdded, tag: "new" as std.types.NonEmptyStr }
+    std.change.KeyedDiffRemovedHunk { hunk_key: _, from: _ } =>
+      ChangePresentation { symbol: std.symbols.ChangeRemoved, tag: "removed" as std.types.NonEmptyStr }
+    std.change.KeyedDiffModifiedHunk { hunk_key: _, from: _, to: _ } =>
+      ChangePresentation { symbol: std.symbols.ChangeModified, tag: "edited" as std.types.NonEmptyStr }
   }
 }
 
 type SelectionNoOp
   = DocsPolicy
-  | Uncovered { declaration: NonEmptyStr }
+  | Uncovered { declaration: std.types.NonEmptyStr }
   | NoDeclsTouched
-  | GeneratedArtifactNoOp { drift_gate_authority: NonEmptyStr }
-  | DepartedPath { cause: NonEmptyStr }
+  | GeneratedArtifactNoOp { drift_gate_authority: std.types.NonEmptyStr }
+  | DepartedPath { cause: std.types.NonEmptyStr }
 
-fn selection_noop_generated_artifact(drift_gate_authority: NonEmptyStr) -> SelectionNoOp {
+fn selection_noop_generated_artifact(drift_gate_authority: std.types.NonEmptyStr) -> SelectionNoOp {
   GeneratedArtifactNoOp { drift_gate_authority: drift_gate_authority }
 }
 
@@ -596,31 +548,31 @@ fn observation_no_op_attention(n: SelectionNoOp) -> AttentionLevel {
   }
 }
 
-fn observation_no_op_symbol(n: SelectionNoOp) -> SymbolId {
+fn observation_no_op_symbol(n: SelectionNoOp) -> std.symbols.SymbolId {
   match n {
-    DocsPolicy => NodeSkipped
-    Uncovered { declaration: _ } => StatusWarning
-    NoDeclsTouched => NodeSkipped
-    GeneratedArtifactNoOp { drift_gate_authority: _ } => StatusInfo
-    DepartedPath { cause: _ } => StatusWarning
+    DocsPolicy => std.symbols.NodeSkipped
+    Uncovered { declaration: _ } => std.symbols.StatusWarning
+    NoDeclsTouched => std.symbols.NodeSkipped
+    GeneratedArtifactNoOp { drift_gate_authority: _ } => std.symbols.StatusInfo
+    DepartedPath { cause: _ } => std.symbols.StatusWarning
   }
 }
 
-fn observation_no_op_explanation(n: SelectionNoOp) -> NonEmptyStr {
+fn observation_no_op_explanation(n: SelectionNoOp) -> std.types.NonEmptyStr {
   match n {
-    DocsPolicy => "documentation never selects executable work" as NonEmptyStr
-    Uncovered { declaration: d } => concat("no witness covers this change: ", d) as NonEmptyStr
-    NoDeclsTouched => "only comments or whitespace changed" as NonEmptyStr
-    GeneratedArtifactNoOp { drift_gate_authority: a } => concat("generated artifact — checked by drift against ", a) as NonEmptyStr
-    DepartedPath { cause: c } => concat("a deleted module cannot be scoped, so selection widened: ", c) as NonEmptyStr
+    DocsPolicy => "documentation never selects executable work" as std.types.NonEmptyStr
+    Uncovered { declaration: d } => concat("no witness covers this change: ", d) as std.types.NonEmptyStr
+    NoDeclsTouched => "only comments or whitespace changed" as std.types.NonEmptyStr
+    GeneratedArtifactNoOp { drift_gate_authority: a } => concat("generated artifact — checked by drift against ", a) as std.types.NonEmptyStr
+    DepartedPath { cause: c } => concat("a deleted module cannot be scoped, so selection widened: ", c) as std.types.NonEmptyStr
   }
 }
 
-data observation_heartbeat_period: Millisecond = millisecond(count: 60000)
+data observation_heartbeat_period: std.measure.Millisecond = std.measure.millisecond(count: 60000)
 
 type DwellThreshold {
-  period: Millisecond
-  basis: NonEmptyStr
+  period: std.measure.Millisecond
+  basis: std.types.NonEmptyStr
 }
 
 data observation_dwell_threshold: DwellThreshold = DwellThreshold {
@@ -628,24 +580,24 @@ data observation_dwell_threshold: DwellThreshold = DwellThreshold {
   basis: "one heartbeat period — the log's existing clock. Law 2 requires that no subject stay quiet past T without a line naming it, and the heartbeat is already the cadence at which the log speaks, so T is DERIVED from the emitter's own period rather than picked. Escalation at 2T and 4T rides the same clock, which is why depth is a division and not a table of tuned constants."
 }
 
-data observation_dwell_threshold_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data observation_dwell_threshold_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "std.observation",
     decl_name: "observation_dwell_threshold",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn observation_escalation_depth(quiet: Millisecond, t: DwellThreshold) -> Nat {
-  millisecond_count(m: quiet) / millisecond_count(m: t.period)
+fn observation_escalation_depth(quiet: std.measure.Millisecond, t: DwellThreshold) -> std.nat.Nat {
+  std.measure.millisecond_count(m: quiet) / std.measure.millisecond_count(m: t.period)
 }
 
-fn observation_escalation_reveal_depth(quiet_subject: ObservationSubject, quiet: Millisecond, t: DwellThreshold) -> Nat {
+fn observation_escalation_reveal_depth(quiet_subject: ObservationSubject, quiet: std.measure.Millisecond, t: DwellThreshold) -> std.nat.Nat {
   count(quiet_subject.segments) + observation_escalation_depth(quiet: quiet, t: t)
 }
 
-fn observation_escalation_subject(quiet_subject: ObservationSubject, active_leaf: ObservationSubject, quiet: Millisecond, t: DwellThreshold) -> ObservationSubject {
+fn observation_escalation_subject(quiet_subject: ObservationSubject, active_leaf: ObservationSubject, quiet: std.measure.Millisecond, t: DwellThreshold) -> ObservationSubject {
   if observation_subject_contains(ancestor: quiet_subject, descendant: active_leaf) {
     ObservationSubject {
       segments: active_leaf.segments.take(n: observation_escalation_reveal_depth(quiet_subject: quiet_subject, quiet: quiet, t: t))
@@ -657,24 +609,24 @@ fn observation_escalation_subject(quiet_subject: ObservationSubject, active_leaf
 
 type WatchdogVerdict
   = WatchdogQuiet
-  | WatchdogOrphanedBegin { subject: ObservationSubject, elapsed: Millisecond, budget: Millisecond }
+  | WatchdogOrphanedBegin { subject: ObservationSubject, elapsed: std.measure.Millisecond, budget: std.measure.Millisecond }
 
-fn observation_watchdog(subject: ObservationSubject, elapsed: Millisecond, budget: Millisecond) -> WatchdogVerdict {
-  match stall_budget_verdict(budget: EffectStallBudget {
+fn observation_watchdog(subject: ObservationSubject, elapsed: std.measure.Millisecond, budget: std.measure.Millisecond) -> WatchdogVerdict {
+  match std.temporal_effect.stall_budget_verdict(budget: (std.temporal_effect.EffectStallBudget {
     step_id: observation_subject_render(subject: subject),
     limit_ms: budget,
     elapsed_ms: elapsed
-  }) {
-    StallWithinBudget => WatchdogQuiet
-    StallBudgetExceeded { step_id: _, elapsed_ms: e, limit_ms: l } =>
+  })) {
+    std.temporal_effect.StallWithinBudget => WatchdogQuiet
+    std.temporal_effect.StallBudgetExceeded { step_id: _, elapsed_ms: e, limit_ms: l } =>
       WatchdogOrphanedBegin { subject: subject, elapsed: e, budget: l }
   }
 }
 
-fn observation_subject_render(subject: ObservationSubject) -> NonEmptyStr {
+fn observation_subject_render(subject: ObservationSubject) -> std.types.NonEmptyStr {
   match join(observation_subject_path(subject: subject), " ") {
-    "" => "run=unattributed" as NonEmptyStr
-    rendered => rendered as NonEmptyStr
+    "" => "run=unattributed" as std.types.NonEmptyStr
+    rendered => rendered as std.types.NonEmptyStr
   }
 }
 
@@ -686,62 +638,62 @@ fn observation_watchdog_attention(v: WatchdogVerdict) -> AttentionLevel {
 }
 
 type ObservationLaw {
-  id: NonEmptyStr
-  statement: NonEmptyStr
-  enforced_by: DeclarationRef
+  id: std.types.NonEmptyStr
+  statement: std.types.NonEmptyStr
+  enforced_by: std.decl_ref.DeclarationRef
 }
 
 data observation_law_process_to_outcome: ObservationLaw = ObservationLaw {
-  id: "observation.process-to-outcome" as NonEmptyStr,
-  statement: "Every subject at entry grain and above emits a matched Begin and exactly one Outcome; quiet past budget becomes a typed line, never an interpreted silence." as NonEmptyStr,
-  enforced_by: DeclarationRef {
+  id: "observation.process-to-outcome" as std.types.NonEmptyStr,
+  statement: "Every subject at entry grain and above emits a matched Begin and exactly one Outcome; quiet past budget becomes a typed line, never an interpreted silence." as std.types.NonEmptyStr,
+  enforced_by: std.decl_ref.DeclarationRef {
     module_path: "std.observation",
     decl_name: "observation_watchdog",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 data observation_law_heartbeat_identity: ObservationLaw = ObservationLaw {
-  id: "observation.heartbeat-carries-identity" as NonEmptyStr,
-  statement: "The heartbeat carries identity, not just vitals: phase, entry, module and k of n. No phase exceeds T without a line naming its current subject." as NonEmptyStr,
-  enforced_by: DeclarationRef {
+  id: "observation.heartbeat-carries-identity" as std.types.NonEmptyStr,
+  statement: "The heartbeat carries identity, not just vitals: phase, entry, module and k of n. No phase exceeds T without a line naming its current subject." as std.types.NonEmptyStr,
+  enforced_by: std.decl_ref.DeclarationRef {
     module_path: "std.observation",
     decl_name: "observation_subject_render",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 data observation_law_dwell_escalation: ObservationLaw = ObservationLaw {
-  id: "observation.attention-escalates-by-dwell" as NonEmptyStr,
-  statement: "Attention escalates by dwell time, recursively: quiet past T surfaces the child, past 2T the grandchild, down to the leaf. T is a data row with a measured basis." as NonEmptyStr,
-  enforced_by: DeclarationRef {
+  id: "observation.attention-escalates-by-dwell" as std.types.NonEmptyStr,
+  statement: "Attention escalates by dwell time, recursively: quiet past T surfaces the child, past 2T the grandchild, down to the leaf. T is a data row with a measured basis." as std.types.NonEmptyStr,
+  enforced_by: std.decl_ref.DeclarationRef {
     module_path: "std.observation",
     decl_name: "observation_escalation_subject",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 data observation_law_quiet_at_arms_length: ObservationLaw = ObservationLaw {
-  id: "observation.quiet-at-arms-length" as NonEmptyStr,
-  statement: "Sub-threshold work is silent and collapses to summaries; a red or a refusal expands fully and names itself. The asymmetry is the design, and expansion stays bounded." as NonEmptyStr,
-  enforced_by: DeclarationRef {
+  id: "observation.quiet-at-arms-length" as std.types.NonEmptyStr,
+  statement: "Sub-threshold work is silent and collapses to summaries; a red or a refusal expands fully and names itself. The asymmetry is the design, and expansion stays bounded." as std.types.NonEmptyStr,
+  enforced_by: std.decl_ref.DeclarationRef {
     module_path: "std.observation",
     decl_name: "observation_presentation",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 data observation_law_every_response_true: ObservationLaw = ObservationLaw {
-  id: "observation.every-response-true" as NonEmptyStr,
-  statement: "Every rendered number is a projection of a receipt fact. No vibes strings, no per-site log levels, no fabricated value standing in for an unavailable measurement." as NonEmptyStr,
-  enforced_by: DeclarationRef {
+  id: "observation.every-response-true" as std.types.NonEmptyStr,
+  statement: "Every rendered number is a projection of a receipt fact. No vibes strings, no per-site log levels, no fabricated value standing in for an unavailable measurement." as std.types.NonEmptyStr,
+  enforced_by: std.decl_ref.DeclarationRef {
     module_path: "std.observation",
     decl_name: "observation_attention",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data observation_laws: List<ObservationLaw> = [
+data observation_laws: std.types.List<ObservationLaw> = [
   observation_law_process_to_outcome,
   observation_law_heartbeat_identity,
   observation_law_dwell_escalation,
@@ -749,29 +701,29 @@ data observation_laws: List<ObservationLaw> = [
   observation_law_every_response_true
 ]
 
-data observation_outcome_predicate_contract: Disposition = Terminal {
+data observation_outcome_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over ObservationOutcome and ObservationEventClass (observation_outcome_is_anomaly, observation_outcome_class, observation_event_class, observation_class_density and the density projections) — closed by the declared outcome and class variants, not interim scaffolds. Terminal because the sums are closed by construction and the class roster is censused: a new variant cannot be added without the totality witness naming it. Discriminating corpus: dag/test/claim/observation_model_witness.dag, which reds when a class loses its presentation, when Refused and Failed collapse onto one glyph, and when the density authority disagrees with what the presentation projects."
 }
 
-data observation_subject_predicate_contract: Disposition = Terminal {
+data observation_subject_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural readers over ObservationSegment, ObservationGrain and SchedulerHold (observation_grain_of_segment, observation_grain_depth, observation_subject_grain, observation_subject_entry_path, observation_subject_declaration, observation_subject_phase_name, observation_subject_module_path, observation_grain_at_or_above_entry, observation_hold_resource) — closed by declared variants. The hold reader is Terminal on the .dag side and additionally pinned to its realization: the lockstep witness reads the seed governor by execution, so a variant added on one side without the other reds rather than drifting."
 }
 
-data observation_selection_predicate_contract: Disposition = Terminal {
+data observation_selection_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over SelectionNoOp (observation_no_op_is_actually_a_widen, observation_no_op_attention, observation_no_op_symbol, observation_no_op_explanation) — closed by the declared no-op variants. Terminal, and load-bearing rather than decorative: the widen reader is what keeps a departed path from being rendered as a no-op, which is the distinction the operator's closed-sum ruling exists to preserve."
 }
 
-data observation_renders_nothing_disposition: Disposition = Terminal {
+data observation_renders_nothing_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "P0 carries the model only. Renderers are P1 and later, and the CI renderer's wiring lands after the atomic CI PR because both touch the floor's emit sites and churning them twice is the migration class the operator ruled out. This module therefore holds no line formatting, no glyph text, and no ANSI: it holds the vocabulary those renderers project from."
 }
 
 type ObservationCounts {
-  begun: Nat
-  done: Nat
-  skipped: Nat
-  refused: Nat
-  failed: Nat
-  timed_out: Nat
+  begun: std.nat.Nat
+  done: std.nat.Nat
+  skipped: std.nat.Nat
+  refused: std.nat.Nat
+  failed: std.nat.Nat
+  timed_out: std.nat.Nat
 }
 
 fn observation_counts_zero() -> ObservationCounts {
@@ -793,7 +745,7 @@ fn observation_counts_accept(counts: ObservationCounts, c: ObservationEventClass
   }
 }
 
-fn observation_counts_anomalies(counts: ObservationCounts) -> Nat {
+fn observation_counts_anomalies(counts: ObservationCounts) -> std.nat.Nat {
   counts.refused + counts.failed + counts.timed_out
 }
 
@@ -816,9 +768,9 @@ type ObservationRollup {
   subject: ObservationSubject
   counts: ObservationCounts
   active_leaf: ObservationSubject?
-  elapsed: Measured<Nanosecond>
-  peak_rss: Measured<ByteSize>
-  measurement_absent: Nat
+  elapsed: Measured<std.measure.Nanosecond>
+  peak_rss: Measured<std.measure.ByteSize>
+  measurement_absent: std.nat.Nat
 }
 
 fn observation_rollup_open(subject: ObservationSubject) -> ObservationRollup {
@@ -833,34 +785,34 @@ fn observation_rollup_open(subject: ObservationSubject) -> ObservationRollup {
 }
 
 fn observation_rollup_add_elapsed(
-  acc: Measured<Nanosecond>,
-  reading: Measured<Nanosecond>,
-) -> Measured<Nanosecond> {
+  acc: Measured<std.measure.Nanosecond>,
+  reading: Measured<std.measure.Nanosecond>,
+) -> Measured<std.measure.Nanosecond> {
   match reading {
     MeasuredUnavailable { cause: _ } => acc
     MeasuredValue { value: v } =>
       match acc {
         MeasuredUnavailable { cause: _ } => MeasuredValue { value: v }
-        MeasuredValue { value: a } => MeasuredValue { value: measure_add(a: a, b: v) }
+        MeasuredValue { value: a } => MeasuredValue { value: std.measure.measure_add(a: a, b: v) }
       }
   }
 }
 
 fn observation_rollup_max_rss(
-  acc: Measured<ByteSize>,
-  reading: Measured<ByteSize>,
-) -> Measured<ByteSize> {
+  acc: Measured<std.measure.ByteSize>,
+  reading: Measured<std.measure.ByteSize>,
+) -> Measured<std.measure.ByteSize> {
   match reading {
     MeasuredUnavailable { cause: _ } => acc
     MeasuredValue { value: v } =>
       match acc {
         MeasuredUnavailable { cause: _ } => MeasuredValue { value: v }
-        MeasuredValue { value: a } => if measure_le(a: a, b: v) { MeasuredValue { value: v } } else { acc }
+        MeasuredValue { value: a } => if std.measure.measure_le(a: a, b: v) { MeasuredValue { value: v } } else { acc }
       }
   }
 }
 
-fn observation_measurement_absent_delta(reading: Measured<Nanosecond>) -> Nat {
+fn observation_measurement_absent_delta(reading: Measured<std.measure.Nanosecond>) -> std.nat.Nat {
   match reading {
     MeasuredUnavailable { cause: _ } => 1
     MeasuredValue { value: _ } => 0
@@ -891,18 +843,18 @@ fn observation_rollup_accept(
   }
 }
 
-data observation_rollup_contract: Disposition = Terminal {
+data observation_rollup_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "The rollup fold is a pure reader over the vocabulary this module already owns — subject containment (observation_subject_contains, itself std.algebra is_prefix_of), grain depth, and the single density table. It mints no grain taxonomy, no second collapse rule and no threshold: which grain to roll up to is the consumer's parameter, and when to emit is the renderer's projection over these counts. Terminal because the fold is total over the closed event-class roster; a new class must extend observation_counts_accept, which the exhaustive match forces."
 }
 
 type LedgerTail
   = TailComplete
-  | TailIncomplete { bytes: Nat }
+  | TailIncomplete { bytes: std.nat.Nat }
 
 type ProducerState
   = ProducerLive
   | ProducerDead
-  | ProducerLivenessUnknown { cause: NonEmptyStr }
+  | ProducerLivenessUnknown { cause: std.types.NonEmptyStr }
 
 type ProducerLiveness sole_constructor {
   tail_witnessed: LedgerTail
@@ -915,9 +867,9 @@ fn probe_liveness_for(tail: LedgerTail, observed: ProducerState) -> ProducerLive
 
 type LedgerTailVerdict
   = TailRecordsComplete
-  | TailTorn { bytes: Nat }
-  | TailPending { bytes: Nat }
-  | TailIndeterminate { bytes: Nat, cause: NonEmptyStr }
+  | TailTorn { bytes: std.nat.Nat }
+  | TailPending { bytes: std.nat.Nat }
+  | TailIndeterminate { bytes: std.nat.Nat, cause: std.types.NonEmptyStr }
 
 fn classify_ledger_tail(observed: ProducerLiveness) -> LedgerTailVerdict {
   match observed.tail_witnessed {
@@ -933,8 +885,8 @@ fn classify_ledger_tail(observed: ProducerLiveness) -> LedgerTailVerdict {
 
 type ObservationProducer
   = CoordinatorProducer
-  | OrdinaryWorkerProducer { worker_index: Nat }
-  | ScopedWorkerProducer { scope_id: NonEmptyStr }
+  | OrdinaryWorkerProducer { worker_index: std.nat.Nat }
+  | ScopedWorkerProducer { scope_id: std.types.NonEmptyStr }
 
 fn observation_producer_key(p: ObservationProducer) -> String {
   match p {
@@ -949,14 +901,14 @@ fn observation_producer_eq(a: ObservationProducer, b: ObservationProducer) -> Bo
 }
 
 type AttemptOccurrenceId {
-  attempt: NonEmptyStr
-  id: NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  id: std.types.NonEmptyStr
 }
 
 type OccurrenceComparison
   = SameOccurrence
   | DifferentOccurrence
-  | OccurrenceCrossAttempt { left: NonEmptyStr, right: NonEmptyStr }
+  | OccurrenceCrossAttempt { left: std.types.NonEmptyStr, right: std.types.NonEmptyStr }
 
 fn compare_occurrences(a: AttemptOccurrenceId, b: AttemptOccurrenceId) -> OccurrenceComparison {
   if a.attempt != b.attempt {
@@ -968,18 +920,18 @@ fn compare_occurrences(a: AttemptOccurrenceId, b: AttemptOccurrenceId) -> Occurr
 
 type OccurrenceOrigin
   = RootOccurrence
-  | ChildOf { parent_id: NonEmptyStr }
+  | ChildOf { parent_id: std.types.NonEmptyStr }
 
 type RecordedObservation {
   producer: ObservationProducer
-  producer_sequence: Nat
+  producer_sequence: std.nat.Nat
   occurrence: AttemptOccurrenceId
   origin: OccurrenceOrigin
-  at: ObservationInstant
+  at: std.measure.ObservationInstant
   event: ObservationEvent
 }
 
-fn recorded_attempt(r: RecordedObservation) -> NonEmptyStr {
+fn recorded_attempt(r: RecordedObservation) -> std.types.NonEmptyStr {
   r.occurrence.attempt
 }
 
@@ -992,8 +944,8 @@ fn parent_occurrence(r: RecordedObservation) -> AttemptOccurrenceId? {
 
 type SequenceVerdict
   = SequenceIntact
-  | SequenceGap { after: Nat, before: Nat }
-  | SequenceReordered { at_index: Nat, previous: Nat, observed: Nat }
+  | SequenceGap { after: std.nat.Nat, before: std.nat.Nat }
+  | SequenceReordered { at_index: std.nat.Nat, previous: std.nat.Nat, observed: std.nat.Nat }
   | SequenceForeignProducer { expected: String, observed: String }
   | SequenceEmpty
 
@@ -1010,7 +962,7 @@ fn sequence_verdict_meet(a: SequenceVerdict, b: SequenceVerdict) -> SequenceVerd
 type SequenceScan {
   started: Bool
   prev_key: String
-  prev_sequence: Nat
+  prev_sequence: std.nat.Nat
   verdict: SequenceVerdict
 }
 
@@ -1043,8 +995,8 @@ fn sequence_scan_step(acc: SequenceScan, r: RecordedObservation) -> SequenceScan
   }
 }
 
-fn classify_producer_file(records: List<RecordedObservation>) -> SequenceVerdict {
-  fold_list(
+fn classify_producer_file(records: std.types.List<RecordedObservation>) -> SequenceVerdict {
+  std.algebra.fold_list(
     records,
     SequenceScan { started: false, prev_key: "", prev_sequence: 0, verdict: SequenceEmpty },
     (acc, r) => sequence_scan_step(acc: acc, r: r)
@@ -1058,17 +1010,17 @@ type LedgerReadScope
 type ParentResolution
   = OccurrenceIsRoot
   | ParentResolved { parent: AttemptOccurrenceId }
-  | ParentOutsideReadScope { scope: ObservationProducer, parent_id: NonEmptyStr }
-  | ParentMissingFromAttempt { parent_id: NonEmptyStr }
+  | ParentOutsideReadScope { scope: ObservationProducer, parent_id: std.types.NonEmptyStr }
+  | ParentMissingFromAttempt { parent_id: std.types.NonEmptyStr }
 
-fn occurrence_present_in(records: List<RecordedObservation>, target: AttemptOccurrenceId) -> Bool {
-  fold_list(records, false, (acc, r) =>
+fn occurrence_present_in(records: std.types.List<RecordedObservation>, target: AttemptOccurrenceId) -> Bool {
+  std.algebra.fold_list(records, false, (acc, r) =>
     acc || (r.occurrence.id == target.id && r.occurrence.attempt == target.attempt))
 }
 
 fn resolve_parent(
   child: RecordedObservation,
-  records: List<RecordedObservation>,
+  records: std.types.List<RecordedObservation>,
   scope: LedgerReadScope,
 ) -> ParentResolution {
   match parent_occurrence(r: child) {
@@ -1088,18 +1040,18 @@ fn resolve_parent(
 
 type ActiveOccurrences {
   scope: LedgerReadScope
-  occurrences: List<AttemptOccurrenceId>
+  occurrences: std.types.List<AttemptOccurrenceId>
 }
 
-fn occurrence_concluded_in(records: List<RecordedObservation>, target: AttemptOccurrenceId) -> Bool {
-  fold_list(records, false, (acc, r) =>
+fn occurrence_concluded_in(records: std.types.List<RecordedObservation>, target: AttemptOccurrenceId) -> Bool {
+  std.algebra.fold_list(records, false, (acc, r) =>
     acc || (r.occurrence.id == target.id
       && r.occurrence.attempt == target.attempt
       && match r.event.transition { Concluded { outcome: _ } => true, Begin => false, Step { k: _, n: _ } => false }))
 }
 
 fn active_occurrences(
-  records: List<RecordedObservation>,
+  records: std.types.List<RecordedObservation>,
   scope: LedgerReadScope,
 ) -> ActiveOccurrences {
   let begun = filter(records, r => match r.event.transition { Begin => true, Step { k: _, n: _ } => false, Concluded { outcome: _ } => false })

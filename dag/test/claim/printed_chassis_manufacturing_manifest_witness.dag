@@ -1,43 +1,26 @@
 module test.claim.printed_chassis_manufacturing_manifest_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.placement_supply { PhysicalAsset, PhysicalAssetIdentity }
-import product.printed_chassis.manufacturing_manifest {
-  AdmittedPrinterAsset,
-  PrinterAssetAdmission,
-  PrinterAssetAdmitted,
-  PrinterAssetAbsent,
-  PrinterAssetDuplicate,
-  PrinterCatalogModuleMismatch,
-  admit_printer_asset,
-  asset_catalog_qualifies,
-  admitted_printer_identity,
-  a1_mini_catalog_module,
-  owned_printer_inventory,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn a1_mini_catalog() -> DeclarationRef {
-  DeclarationRef {
+fn a1_mini_catalog() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "extdeps.printing.bambu_lab_a1_mini",
     decl_name: "a1_mini_build_envelope",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn foreign_catalog() -> DeclarationRef {
-  DeclarationRef {
+fn foreign_catalog() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "extdeps.printing.bambu_studio",
     decl_name: "bambu_studio_platform_support",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn printer_row(id: NonEmptyStr, catalog: DeclarationRef) -> PhysicalAsset {
-  PhysicalAsset {
-    identity: id as PhysicalAssetIdentity,
+fn printer_row(id: std.types.NonEmptyStr, catalog: std.decl_ref.DeclarationRef) -> product.placement_supply.PhysicalAsset {
+  product.placement_supply.PhysicalAsset {
+    identity: id as product.placement_supply.PhysicalAssetIdentity,
     catalog: catalog,
     physical_serial: Absent,
     procurement: Absent
@@ -45,37 +28,37 @@ fn printer_row(id: NonEmptyStr, catalog: DeclarationRef) -> PhysicalAsset {
 }
 
 test fn w_an_unregistered_identity_is_refused_rather_than_admitted() -> Bool {
-  match admit_printer_asset(inventory: [], requested: "printer-a" as PhysicalAssetIdentity) {
-    PrinterAssetAbsent { requested: r } => r as String == "printer-a"
-    PrinterAssetAdmitted { binding: _ } => false
-    PrinterAssetDuplicate { requested: _, matches: _ } => false
-    PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
+  match product.printed_chassis.manufacturing_manifest.admit_printer_asset(inventory: [], requested: "printer-a" as product.placement_supply.PhysicalAssetIdentity) {
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAbsent { requested: r } => r as String == "printer-a"
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAdmitted { binding: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
   }
 }
 
 test fn w_an_identity_missing_from_a_populated_roster_is_refused() -> Bool {
   let inv = [printer_row(id: "printer-a", catalog: a1_mini_catalog())]
-  match admit_printer_asset(inventory: inv, requested: "printer-zzz" as PhysicalAssetIdentity) {
-    PrinterAssetAbsent { requested: r } => r as String == "printer-zzz"
-    PrinterAssetAdmitted { binding: _ } => false
-    PrinterAssetDuplicate { requested: _, matches: _ } => false
-    PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
+  match product.printed_chassis.manufacturing_manifest.admit_printer_asset(inventory: inv, requested: "printer-zzz" as product.placement_supply.PhysicalAssetIdentity) {
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAbsent { requested: r } => r as String == "printer-zzz"
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAdmitted { binding: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
   }
 }
 
 test fn w_every_live_inventory_row_names_the_qualifiable_product() -> Bool {
-  fold(owned_printer_inventory, init: true, f: fn(acc, a) {
-    acc && asset_catalog_qualifies(a: a)
+  fold(product.printed_chassis.manufacturing_manifest.owned_printer_inventory, init: true, f: fn(acc, a) {
+    acc && product.printed_chassis.manufacturing_manifest.asset_catalog_qualifies(a: a)
   })
 }
 
 test fn w_a_registered_a1_mini_is_admitted_under_its_own_identity() -> Bool {
   let inv = [printer_row(id: "printer-a", catalog: a1_mini_catalog())]
-  match admit_printer_asset(inventory: inv, requested: "printer-a" as PhysicalAssetIdentity) {
-    PrinterAssetAdmitted { binding: b } => admitted_printer_identity(a: b) as String == "printer-a"
-    PrinterAssetAbsent { requested: _ } => false
-    PrinterAssetDuplicate { requested: _, matches: _ } => false
-    PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
+  match product.printed_chassis.manufacturing_manifest.admit_printer_asset(inventory: inv, requested: "printer-a" as product.placement_supply.PhysicalAssetIdentity) {
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAdmitted { binding: b } => product.printed_chassis.manufacturing_manifest.admitted_printer_identity(a: b) as String == "printer-a"
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAbsent { requested: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
   }
 }
 
@@ -84,11 +67,11 @@ test fn w_the_admitted_asset_is_the_one_requested_not_the_first_row() -> Bool {
     printer_row(id: "printer-a", catalog: a1_mini_catalog()),
     printer_row(id: "printer-b", catalog: a1_mini_catalog()),
   ]
-  match admit_printer_asset(inventory: inv, requested: "printer-b" as PhysicalAssetIdentity) {
-    PrinterAssetAdmitted { binding: b } => admitted_printer_identity(a: b) as String == "printer-b"
-    PrinterAssetAbsent { requested: _ } => false
-    PrinterAssetDuplicate { requested: _, matches: _ } => false
-    PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
+  match product.printed_chassis.manufacturing_manifest.admit_printer_asset(inventory: inv, requested: "printer-b" as product.placement_supply.PhysicalAssetIdentity) {
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAdmitted { binding: b } => product.printed_chassis.manufacturing_manifest.admitted_printer_identity(a: b) as String == "printer-b"
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAbsent { requested: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
   }
 }
 
@@ -97,27 +80,27 @@ test fn w_a_duplicated_identity_refuses_and_counts_the_matches() -> Bool {
     printer_row(id: "printer-a", catalog: a1_mini_catalog()),
     printer_row(id: "printer-a", catalog: a1_mini_catalog()),
   ]
-  match admit_printer_asset(inventory: inv, requested: "printer-a" as PhysicalAssetIdentity) {
-    PrinterAssetDuplicate { requested: r, matches: n } => r as String == "printer-a" && n == 2
-    PrinterAssetAdmitted { binding: _ } => false
-    PrinterAssetAbsent { requested: _ } => false
-    PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
+  match product.printed_chassis.manufacturing_manifest.admit_printer_asset(inventory: inv, requested: "printer-a" as product.placement_supply.PhysicalAssetIdentity) {
+    product.printed_chassis.manufacturing_manifest.PrinterAssetDuplicate { requested: r, matches: n } => r as String == "printer-a" && n == 2
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAdmitted { binding: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAbsent { requested: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterCatalogModuleMismatch { requested: _, expected_module: _, found_module: _ } => false
   }
 }
 
 test fn w_a_registered_asset_with_a_foreign_catalog_refuses() -> Bool {
   let inv = [printer_row(id: "printer-a", catalog: foreign_catalog())]
-  match admit_printer_asset(inventory: inv, requested: "printer-a" as PhysicalAssetIdentity) {
-    PrinterCatalogModuleMismatch { requested: r, expected_module: e, found_module: f } =>
+  match product.printed_chassis.manufacturing_manifest.admit_printer_asset(inventory: inv, requested: "printer-a" as product.placement_supply.PhysicalAssetIdentity) {
+    product.printed_chassis.manufacturing_manifest.PrinterCatalogModuleMismatch { requested: r, expected_module: e, found_module: f } =>
       r as String == "printer-a"
         && e as String == "extdeps.printing.bambu_lab_a1_mini"
         && f as String == "extdeps.printing.bambu_studio"
-    PrinterAssetAdmitted { binding: _ } => false
-    PrinterAssetAbsent { requested: _ } => false
-    PrinterAssetDuplicate { requested: _, matches: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAdmitted { binding: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetAbsent { requested: _ } => false
+    product.printed_chassis.manufacturing_manifest.PrinterAssetDuplicate { requested: _, matches: _ } => false
   }
 }
 
 test fn w_the_expected_catalog_module_comes_from_the_manifest() -> Bool {
-  a1_mini_catalog_module as String == "extdeps.printing.bambu_lab_a1_mini"
+  product.printed_chassis.manufacturing_manifest.a1_mini_catalog_module as String == "extdeps.printing.bambu_lab_a1_mini"
 }

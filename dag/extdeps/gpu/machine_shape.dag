@@ -1,37 +1,19 @@
 module extdeps.gpu.machine_shape
 
-import std.machine_shape {
-  DomainId,
-  LevelId,
-  MachineShape,
-  ExecutionDomain,
-  MemoryLevel,
-  MemoryShape,
-  MachineShapeConstruction,
-  MachineShapeOk,
-  MachineShapeRefused,
-  CatalogExecutionLanesUnstated,
-  execution_shape_independent_lanes,
-}
-import extdeps.gpu.types { GpuDeviceCatalogRow, GpuSmCacheGeometry }
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#compute-capabilities"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.gpu.machine_shape",
       decl_name: "ShapeFromCatalogInput",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -40,15 +22,15 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type ShapeFromCatalogInput
   = FromGpuModelCatalog {
-      domain: DomainId
-      register_level: LevelId
-      shared_level: LevelId
-      device_level: LevelId
-      row: GpuDeviceCatalogRow
+      domain: std.machine_shape.DomainId
+      register_level: std.machine_shape.LevelId
+      shared_level: std.machine_shape.LevelId
+      device_level: std.machine_shape.LevelId
+      row: extdeps.gpu.types.GpuDeviceCatalogRow
     }
 
-fn memory_level_from_gpu_device_dram(level_id: LevelId, row: GpuDeviceCatalogRow) -> MemoryLevel {
-  MemoryLevel {
+fn memory_level_from_gpu_device_dram(level_id: std.machine_shape.LevelId, row: extdeps.gpu.types.GpuDeviceCatalogRow) -> std.machine_shape.MemoryLevel {
+  std.machine_shape.MemoryLevel {
     id: level_id
     capacity: row.memory.capacity
     transfer_grain: none
@@ -57,8 +39,8 @@ fn memory_level_from_gpu_device_dram(level_id: LevelId, row: GpuDeviceCatalogRow
   }
 }
 
-fn memory_level_from_sm_register_file(level_id: LevelId, geometry: GpuSmCacheGeometry) -> MemoryLevel {
-  MemoryLevel {
+fn memory_level_from_sm_register_file(level_id: std.machine_shape.LevelId, geometry: extdeps.gpu.types.GpuSmCacheGeometry) -> std.machine_shape.MemoryLevel {
+  std.machine_shape.MemoryLevel {
     id: level_id
     capacity: geometry.register_file_per_sm
     transfer_grain: none
@@ -67,8 +49,8 @@ fn memory_level_from_sm_register_file(level_id: LevelId, geometry: GpuSmCacheGeo
   }
 }
 
-fn memory_level_from_sm_shared_memory(level_id: LevelId, geometry: GpuSmCacheGeometry) -> MemoryLevel {
-  MemoryLevel {
+fn memory_level_from_sm_shared_memory(level_id: std.machine_shape.LevelId, geometry: extdeps.gpu.types.GpuSmCacheGeometry) -> std.machine_shape.MemoryLevel {
+  std.machine_shape.MemoryLevel {
     id: level_id
     capacity: geometry.shared_memory_per_sm
     transfer_grain: none
@@ -78,14 +60,14 @@ fn memory_level_from_sm_shared_memory(level_id: LevelId, geometry: GpuSmCacheGeo
 }
 
 fn memory_shape_from_gpu_catalog(
-  register_level: LevelId,
-  shared_level: LevelId,
-  device_level: LevelId,
-  row: GpuDeviceCatalogRow
-) -> MemoryShape {
+  register_level: std.machine_shape.LevelId,
+  shared_level: std.machine_shape.LevelId,
+  device_level: std.machine_shape.LevelId,
+  row: extdeps.gpu.types.GpuDeviceCatalogRow
+) -> std.machine_shape.MemoryShape {
   let device_dram = memory_level_from_gpu_device_dram(level_id: device_level, row: row)
   match row.sm_cache {
-    Present { value: geometry } =>
+    std.optional.Present { value: geometry } =>
       concat(
         [
           memory_level_from_sm_register_file(level_id: register_level, geometry: geometry),
@@ -93,11 +75,11 @@ fn memory_shape_from_gpu_catalog(
         ],
         [device_dram]
       )
-    Absent => [device_dram]
+    std.optional.Absent => [device_dram]
   }
 }
 
-fn gpu_shape_from_catalog(input: ShapeFromCatalogInput) -> MachineShapeConstruction {
+fn gpu_shape_from_catalog(input: ShapeFromCatalogInput) -> std.machine_shape.MachineShapeConstruction {
   match input {
     FromGpuModelCatalog {
       domain: domain,
@@ -107,14 +89,14 @@ fn gpu_shape_from_catalog(input: ShapeFromCatalogInput) -> MachineShapeConstruct
       row: row,
     } =>
       match row.execution_lane_count {
-        Absent => MachineShapeRefused { cause: CatalogExecutionLanesUnstated }
-        Present { value: lanes } =>
-          MachineShapeOk {
-            shape: MachineShape {
+        std.optional.Absent => std.machine_shape.MachineShapeRefused { cause: std.machine_shape.CatalogExecutionLanesUnstated }
+        std.optional.Present { value: lanes } =>
+          std.machine_shape.MachineShapeOk {
+            shape: std.machine_shape.MachineShape {
               domains: [
-                ExecutionDomain {
+                std.machine_shape.ExecutionDomain {
                   id: domain
-                  execution: execution_shape_independent_lanes(lane_count: lanes)
+                  execution: std.machine_shape.execution_shape_independent_lanes(lane_count: lanes)
                   memory: memory_shape_from_gpu_catalog(
                     register_level: register_level,
                     shared_level: shared_level,

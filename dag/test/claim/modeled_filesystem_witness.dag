@@ -1,108 +1,75 @@
 module test.claim.modeled_filesystem_witness
 
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
-import std.types { Bool, List, NonEmptyStr, String, FilePath }
-import std.algebra { trim }
-import extdeps.shell
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_grant {
-  Read, Write, ServiceOpTree, NamespacePosition,
-  ModeledRealization, LifecycleByConstruction, Grant, Envelope,
-}
-import v2.std.operation_realization {
-  OperationRealization, OperationBinding, OperationCall, OperationStep, DispatchRecord,
-  OperationObserved, ShellObserved, DispatchObserved,
-  virtual_clock_origin,
-}
-import v2.std.witness_evaluation {
-  WitnessEvaluationFrame, WitnessReturned, WitnessRefused, WitnessInterrupted,
-  evaluate_in_witness_frame, witness_diagnostic_rendered_reason,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { second }
-import extdeps.transports.shell { ShellProcessExited }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemFailureKindAdmitted, FilesystemAlreadyExists, admit_filesystem_failure_kind,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire, FileHoldAcquired, FileHoldOccupied,
-}
-import gunbc.host.managed_host_unit_hold { boot_run_owner, unit_hold_store_path }
-import gunbc.host_state_root { host_state_tree, host_state_tree_path }
-import gunbc.filesystem_model {
-  ModeledFilesystem, ModeledFile, ModeledPathStat, filesystem_bindings, filesystem_ownership_bindings, filesystem_operation,
-  owner_only_directory_mode,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data realization_identity: NonEmptyStr = "modeled-filesystem-witness" as NonEmptyStr
+data realization_identity: std.types.NonEmptyStr = "modeled-filesystem-witness" as std.types.NonEmptyStr
 
-data hold_root: NonEmptyStr = unit_hold_store_path(tree: host_state_tree())
+data hold_root: std.types.NonEmptyStr = gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree())
 
-data hold_key: NonEmptyStr = "operator-host-mtcollins1" as NonEmptyStr
+data hold_key: std.types.NonEmptyStr = "operator-host-mtcollins1" as std.types.NonEmptyStr
 
-fn filesystem_grant(verb: std.effect_grant.Verb) -> Grant {
-  Grant {
+fn filesystem_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
     verb: verb
-    root: NamespacePosition { tree: ServiceOpTree { service: "Filesystem" }, path: [] }
-    binding: ModeledRealization { realization: realization_identity as String }
-    lifecycle: LifecycleByConstruction
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "Filesystem" }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: realization_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
   }
 }
 
-fn filesystem_frame(initial: ModeledFilesystem) -> WitnessEvaluationFrame<ModeledFilesystem> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "modeled-filesystem-witness", kind: SharedStateFrame }
-      grants: [filesystem_grant(verb: Read), filesystem_grant(verb: Write)]
+fn filesystem_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "modeled-filesystem-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [filesystem_grant(verb: std.effect_grant.Read), filesystem_grant(verb: std.effect_grant.Write)]
     }
     rest_fixtures: []
-    realization: Present { value: OperationRealization {
+    realization: Present { value: v2.std.operation_realization.OperationRealization {
       identity: realization_identity,
       initial: initial,
-      epoch: virtual_clock_origin(),
-      bindings: filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }),
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }),
       advance: fn(fs, now) { fs },
     } }
   }
 }
 
-fn empty_hold_store() -> ModeledFilesystem {
-  ModeledFilesystem { directories: ["/", "/var", "/var/lib", host_state_tree_path(tree: host_state_tree()) as String, hold_root as String], files: [], refused_reads: [], stats: [] }
+fn empty_hold_store() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem { directories: ["/", "/var", "/var/lib", gunbc.host_state_root.host_state_tree_path(tree: gunbc.host_state_root.host_state_tree()) as String, hold_root as String], files: [], refused_reads: [], stats: [] }
 }
 
-fn route_operations(route: List<DispatchRecord>) -> List<String> {
+fn route_operations(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
   map(route, r => r.invocation.at.operation)
 }
 
 fn acquired(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> Bool {
   match o {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => true
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => true
     _ => false
   }
 }
 
 fn occupied_by(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome, owner: String) -> Bool {
   match o {
-    FileHoldOccupied { slot_key: _, holder: h, generation: _ } => (h as String) == owner
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: h, generation: _ } => (h as String) == owner
     _ => false
   }
 }
 
 test fn two_contenders_for_one_unit_get_one_hold() -> Bool {
-  let first_owner = boot_run_owner(run_id: "run-a" as NonEmptyStr, process: ProcessIdentity { boot_id: "b" as NonEmptyStr, pid: 10, start_time: "1" as NonEmptyStr }, pid_namespace: "pid:[1]" as NonEmptyStr)
-  let second_owner = boot_run_owner(run_id: "run-b" as NonEmptyStr, process: ProcessIdentity { boot_id: "b" as NonEmptyStr, pid: 11, start_time: "2" as NonEmptyStr }, pid_namespace: "pid:[1]" as NonEmptyStr)
-  let result = evaluate_in_witness_frame(
+  let first_owner = gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "run-a" as std.types.NonEmptyStr, process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: "b" as std.types.NonEmptyStr, pid: 10, start_time: "1" as std.types.NonEmptyStr }, pid_namespace: "pid:[1]" as std.types.NonEmptyStr)
+  let second_owner = gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "run-b" as std.types.NonEmptyStr, process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: "b" as std.types.NonEmptyStr, pid: 11, start_time: "2" as std.types.NonEmptyStr }, pid_namespace: "pid:[1]" as std.types.NonEmptyStr)
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: filesystem_frame(initial: empty_hold_store()),
     subject: fn(_scope) {
-      let first = file_hold_acquire(root: hold_root, slot_key: hold_key, requested_owner: first_owner)
-      let second = file_hold_acquire(root: hold_root, slot_key: hold_key, requested_owner: second_owner)
+      let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: hold_root, slot_key: hold_key, requested_owner: first_owner)
+      let second = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: hold_root, slot_key: hold_key, requested_owner: second_owner)
       acquired(o: first) && occupied_by(o: second, owner: first_owner as String)
     }
   )
   match result {
-    WitnessReturned { value, route, state } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       value
         && count(filter(route, r => r.invocation.at.service == "Filesystem")) == count(route)
         && count(filter(route, r => starts_with(s: r.invocation.at.operation, prefix: "WriteCreateNew"))) == 1
@@ -111,142 +78,142 @@ test fn two_contenders_for_one_unit_get_one_hold() -> Bool {
   }
 }
 
-fn store_holds_one_slot(fs: ModeledFilesystem) -> Bool {
+fn store_holds_one_slot(fs: gunbc.filesystem_model.ModeledFilesystem) -> Bool {
   count(filter(fs.files, f => starts_with(s: f.path, prefix: hold_root as String))) == 1
 }
 
 test fn a_create_exclusive_write_over_an_existing_file_is_already_exists() -> Bool {
-  let seeded = ModeledFilesystem { directories: ["/", "/tmp"], files: [ModeledFile { path: "/tmp/slot", content: "held" }], refused_reads: [], stats: [] }
-  match evaluate_in_witness_frame(
+  let seeded = gunbc.filesystem_model.ModeledFilesystem { directories: ["/", "/tmp"], files: [gunbc.filesystem_model.ModeledFile { path: "/tmp/slot", content: "held" }], refused_reads: [], stats: [] }
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: filesystem_frame(initial: seeded),
     subject: fn(_scope) {
-      let w = Filesystem.WriteCreateNew(path: "/tmp/slot", content: "mine")
-      !w.success && match admit_filesystem_failure_kind(observed: w.error_kind) {
-        FilesystemFailureKindAdmitted { kind: k } => match k { FilesystemAlreadyExists => true _ => false }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: "/tmp/slot", content: "mine")
+      !w.success && match extdeps.filesystem.filesystem_io.admit_filesystem_failure_kind(observed: w.error_kind) {
+        extdeps.filesystem.filesystem_io.FilesystemFailureKindAdmitted { kind: k } => match k { extdeps.filesystem.filesystem_io.FilesystemAlreadyExists => true _ => false }
         _ => false
       }
     }
   ) {
-    WitnessReturned { value, state } => value && match state { Present { value: fs } => untouched(fs: fs) Absent => false }
+    v2.std.witness_evaluation.WitnessReturned { value, state } => value && match state { Present { value: fs } => untouched(fs: fs) Absent => false }
     _ => false
   }
 }
 
-fn untouched(fs: ModeledFilesystem) -> Bool {
+fn untouched(fs: gunbc.filesystem_model.ModeledFilesystem) -> Bool {
   all(fs.files, f => f.content == "held")
 }
 
 test fn a_listing_is_sorted_immediate_children() -> Bool {
-  let fs = ModeledFilesystem {
+  let fs = gunbc.filesystem_model.ModeledFilesystem {
     directories: ["/", "/d", "/d/sub", "/d/sub/deeper"],
-    files: [ModeledFile { path: "/d/b", content: "" }, ModeledFile { path: "/d/a", content: "" }, ModeledFile { path: "/d/sub/c", content: "" }],
+    files: [gunbc.filesystem_model.ModeledFile { path: "/d/b", content: "" }, gunbc.filesystem_model.ModeledFile { path: "/d/a", content: "" }, gunbc.filesystem_model.ModeledFile { path: "/d/sub/c", content: "" }],
     refused_reads: [],
     stats: [],
   }
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: filesystem_frame(initial: fs),
     subject: fn(_scope) {
-      let listed = Filesystem.List(path: "/d")
-      let as_dir = Filesystem.List(path: "/d/a")
+      let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: "/d")
+      let as_dir = extdeps.filesystem.filesystem_io.Filesystem.List(path: "/d/a")
       listed.success && listed.entries == "a\nb\nsub" && !as_dir.success && as_dir.error_kind == "not_a_directory"
     }
   ) {
-    WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessReturned { value } => value
     _ => false
   }
 }
 
 test fn a_file_operation_answered_as_a_shell_run_refuses() -> Bool {
-  let realization = OperationRealization {
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: empty_hold_store(),
-    epoch: virtual_clock_origin(),
-    bindings: [OperationBinding {
-      at: filesystem_operation(operation: "Read"),
-      handler: fn(s, c) { OperationObserved { observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: "x", stderr: "" } }, state: s, elapsed: second(count: 0) } },
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [v2.std.operation_realization.OperationBinding {
+      at: gunbc.filesystem_model.filesystem_operation(operation: "Read"),
+      handler: fn(s, c) { v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "x", stderr: "" } }, state: s, elapsed: std.measure.second(count: 0) } },
     }],
     advance: fn(s, now) { s },
   }
   let frame = filesystem_frame(initial: empty_hold_store())
-  match evaluate_in_witness_frame(
-    frame: WitnessEvaluationFrame { envelope: frame.envelope, rest_fixtures: [], realization: Present { value: realization } },
-    subject: fn(_scope) { Filesystem.Read(path: "/x").success }
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: (v2.std.witness_evaluation.WitnessEvaluationFrame { envelope: frame.envelope, rest_fixtures: [], realization: Present { value: realization } }),
+    subject: fn(_scope) { extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/x").success }
   ) {
-    WitnessRefused { diagnostic } =>
-      string_contains(s: witness_diagnostic_rendered_reason(diagnostic: diagnostic), pattern: "needs FileObserved")
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } =>
+      string_contains(s: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic), pattern: "needs FileObserved")
     _ => false
   }
 }
 
 
-fn shell_grant(service: String, verb: std.effect_grant.Verb) -> Grant {
-  Grant {
+fn shell_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
     verb: verb
-    root: NamespacePosition { tree: ServiceOpTree { service: service }, path: [] }
-    binding: ModeledRealization { realization: realization_identity as String }
-    lifecycle: LifecycleByConstruction
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: realization_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
   }
 }
 
-fn ownership_frame(initial: ModeledFilesystem) -> WitnessEvaluationFrame<ModeledFilesystem> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "modeled-filesystem-witness", kind: SharedStateFrame }
-      grants: [shell_grant(service: "shell.Mkdir", verb: Read), shell_grant(service: "shell.Mkdir", verb: Write), shell_grant(service: "shell.Stat", verb: Read), shell_grant(service: "shell.Stat", verb: Write)]
+fn ownership_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "modeled-filesystem-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [shell_grant(service: "shell.Mkdir", verb: std.effect_grant.Read), shell_grant(service: "shell.Mkdir", verb: std.effect_grant.Write), shell_grant(service: "shell.Stat", verb: std.effect_grant.Read), shell_grant(service: "shell.Stat", verb: std.effect_grant.Write)]
     }
     rest_fixtures: []
-    realization: Present { value: OperationRealization {
+    realization: Present { value: v2.std.operation_realization.OperationRealization {
       identity: realization_identity,
       initial: initial,
-      epoch: virtual_clock_origin(),
-      bindings: filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }, principal: fn(fs) { "runner" }),
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: gunbc.filesystem_model.filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }, principal: fn(fs) { "runner" }),
       advance: fn(fs, now) { fs },
     } }
   }
 }
 
-fn temp_only() -> ModeledFilesystem {
-  ModeledFilesystem { directories: ["/", "/tmp"], files: [ModeledFile { path: "/tmp/f", content: "" }], refused_reads: [], stats: [ModeledPathStat { path: "/tmp", mode: owner_only_directory_mode, owner: "root" }] }
+fn temp_only() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem { directories: ["/", "/tmp"], files: [gunbc.filesystem_model.ModeledFile { path: "/tmp/f", content: "" }], refused_reads: [], stats: [gunbc.filesystem_model.ModeledPathStat { path: "/tmp", mode: gunbc.filesystem_model.owner_only_directory_mode, owner: "root" }] }
 }
 
 test fn an_owner_only_directory_reads_back_its_mode_and_its_creator() -> Bool {
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: ownership_frame(initial: temp_only()),
     subject: fn(_scope) {
-      let made = shell.Mkdir.NewOwnerOnly(path: "/tmp/mux" as FilePath)
-      let mode = shell.Stat.ModeOf(path: "/tmp/mux" as FilePath)
-      let owner = shell.Stat.OwnerOf(path: "/tmp/mux" as FilePath)
-      let parent = shell.Stat.OwnerOf(path: "/tmp" as FilePath)
-      made.success && mode.success && trim(s: mode.stdout) == "700" && owner.success && trim(s: owner.stdout) == "runner"
-        && parent.success && trim(s: parent.stdout) == "root"
+      let made = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: "/tmp/mux" as std.types.FilePath)
+      let mode = extdeps.shell.shell.Stat.ModeOf(path: "/tmp/mux" as std.types.FilePath)
+      let owner = extdeps.shell.shell.Stat.OwnerOf(path: "/tmp/mux" as std.types.FilePath)
+      let parent = extdeps.shell.shell.Stat.OwnerOf(path: "/tmp" as std.types.FilePath)
+      made.success && mode.success && std.algebra.trim(s: mode.stdout) == "700" && owner.success && std.algebra.trim(s: owner.stdout) == "runner"
+        && parent.success && std.algebra.trim(s: parent.stdout) == "root"
     }
   ) {
-    WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessReturned { value } => value
     _ => false
   }
 }
 
 test fn an_owner_only_mkdir_fails_on_an_existing_name_or_a_missing_parent() -> Bool {
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: ownership_frame(initial: temp_only()),
     subject: fn(_scope) {
-      !shell.Mkdir.NewOwnerOnly(path: "/tmp" as FilePath).success
-        && !shell.Mkdir.NewOwnerOnly(path: "/tmp/f" as FilePath).success
-        && !shell.Mkdir.NewOwnerOnly(path: "/absent/mux" as FilePath).success
-        && !shell.Stat.ModeOf(path: "/absent/mux" as FilePath).success
+      !extdeps.shell.shell.Mkdir.NewOwnerOnly(path: "/tmp" as std.types.FilePath).success
+        && !extdeps.shell.shell.Mkdir.NewOwnerOnly(path: "/tmp/f" as std.types.FilePath).success
+        && !extdeps.shell.shell.Mkdir.NewOwnerOnly(path: "/absent/mux" as std.types.FilePath).success
+        && !extdeps.shell.shell.Stat.ModeOf(path: "/absent/mux" as std.types.FilePath).success
     }
   ) {
-    WitnessReturned { value, state } => value && match state { Present { value: fs } => count(fs.stats) == 1 Absent => false }
+    v2.std.witness_evaluation.WitnessReturned { value, state } => value && match state { Present { value: fs } => count(fs.stats) == 1 Absent => false }
     _ => false
   }
 }
 
 test fn stat_of_a_path_with_no_recorded_mode_refuses() -> Bool {
-  match evaluate_in_witness_frame(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: ownership_frame(initial: temp_only()),
-    subject: fn(_scope) { shell.Stat.ModeOf(path: "/tmp/f" as FilePath).success }
+    subject: fn(_scope) { extdeps.shell.shell.Stat.ModeOf(path: "/tmp/f" as std.types.FilePath).success }
   ) {
-    WitnessRefused { diagnostic } => string_contains(s: witness_diagnostic_rendered_reason(diagnostic: diagnostic), pattern: "records no mode or owner")
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => string_contains(s: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic), pattern: "records no mode or owner")
     _ => false
   }
 }

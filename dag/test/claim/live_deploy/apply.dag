@@ -1,100 +1,42 @@
 module test.claim.live_deploy.apply
 
-import gunbc.live_deploy.apply {
-  live_deploy_apply_readiness_gate_with_readiness,
-  live_deploy_dispatch_readback_effect,
-  LiveDeployAppliedSubject,
-}
-import gunbc.roadmap.roadmap_static_site { roadmap_site_dispatch_json_body_over }
-import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_projection }
-import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_dispatch_url_path }
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjectionRefused }
-import gunbc.host.host_effect_realize {
-  live_deploy_dispatch_readback_verdict,
-  live_deploy_dispatch_readback_argv,
-  host_effect_apply,
-}
-import extdeps.http.client { http_client_localhost_connect_timeout_flag, http_client_max_time_flag }
-import extdeps.tools.curl { curl_localhost_max_time }
-import std.materialization_ladder { string_list_contains }
-import gunbc.live_deploy.spec { deployment_plan_listen_port }
-import gunbc.live_deploy.readiness {
-  ServiceReadiness,
-  ServiceReadinessPollBound,
-  ServiceProbeUnanswered,
-  service_readiness_reason,
-}
-import gunbc.readiness { Refused, Pending }
-import gunbc.live_deploy.service_ready {
-  ServiceNotReady,
-  live_deploy_service_ready_poll_bound,
-  live_deploy_service_ready_unit_authority,
-  live_deploy_service_ready_endpoint_authority,
-  UnitDiagnosisUnavailable,
-}
-import gunbc.host.host_effect {
-  HostEffectEvidence,
-  ShellEffectApplied,
-  ConvergePlanApplied,
-  ToolchainHomeInterferenceDiscriminated,
-  BootstrapFragment,
-  ThinInvocation,
-  HostEffectIntent,
-  LocalShell,
-  HostOs,
-  LiveDeployDispatchReadback,
-  host_effect_identity_evidence,
-}
-import gunbc.fleet.fleet_intent { srv1_host }
-import std.algebra { string_contains }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.live_deploy.candidate_identity { CandidateRelease }
-import std.content_hash { Fnv1a64Structural }
-import std.types { CommitSha, NonEmptyStr }
-import std.realization_reconcile {
-  Reconciliation,
-  reconciliation_converged,
-  Converged,
-  NotConverged,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_converged_mutation() -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
-  Converged {
-    evidence: ShellEffectApplied {
+fn fixture_converged_mutation() -> std.realization_reconcile.Reconciliation<gunbc.live_deploy.apply.LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
+  std.realization_reconcile.Converged {
+    evidence: gunbc.host.host_effect.ShellEffectApplied {
       exit_code: 0,
       stdout: "live-deploy-mutation-applied",
       stderr: "",
     },
-    applied: LiveDeployAppliedSubject {
-      spec: deployment_spec_srv1(),
-      candidate: CandidateRelease {
-        revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
-        expected_surface_identity: Fnv1a64Structural { digest: "0123456789abcdef" as NonEmptyStr },
+    applied: gunbc.live_deploy.apply.LiveDeployAppliedSubject {
+      spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+      candidate: gunbc.live_deploy.candidate_identity.CandidateRelease {
+        revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha,
+        expected_surface_identity: std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" as std.types.NonEmptyStr },
       },
     },
   }
 }
 
-fn fixture_service_not_ready_readiness() -> ServiceReadiness {
-  Refused {
-    cause: ServiceReadinessPollBound {
-      refusal: ServiceNotReady {
-        unit: live_deploy_service_ready_unit_authority,
-        endpoint: live_deploy_service_ready_endpoint_authority,
-        waited: live_deploy_service_ready_poll_bound,
+fn fixture_service_not_ready_readiness() -> gunbc.live_deploy.readiness.ServiceReadiness {
+  gunbc.readiness.Refused {
+    cause: gunbc.live_deploy.readiness.ServiceReadinessPollBound {
+      refusal: gunbc.live_deploy.service_ready.ServiceNotReady {
+        unit: gunbc.live_deploy.service_ready.live_deploy_service_ready_unit_authority,
+        endpoint: gunbc.live_deploy.service_ready.live_deploy_service_ready_endpoint_authority,
+        waited: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
         last_probe: "health probe never succeeded",
-        unit_diagnosis: UnitDiagnosisUnavailable,
+        unit_diagnosis: gunbc.live_deploy.service_ready.UnitDiagnosisUnavailable,
       },
     },
   }
 }
 
 test fn witness_red_control_mutation_without_readiness_cannot_converge() -> Bool {
-  !reconciliation_converged(
-    r: live_deploy_apply_readiness_gate_with_readiness(
+  !std.realization_reconcile.reconciliation_converged(
+    r: gunbc.live_deploy.apply.live_deploy_apply_readiness_gate_with_readiness(
       mutation: fixture_converged_mutation(),
       readiness: fixture_service_not_ready_readiness(),
     )
@@ -102,38 +44,38 @@ test fn witness_red_control_mutation_without_readiness_cannot_converge() -> Bool
 }
 
 test fn witness_red_control_service_not_ready_reason_surfaces_on_blocked_apply() -> Bool {
-  match live_deploy_apply_readiness_gate_with_readiness(
+  match gunbc.live_deploy.apply.live_deploy_apply_readiness_gate_with_readiness(
     mutation: fixture_converged_mutation(),
     readiness: fixture_service_not_ready_readiness(),
   ) {
-    NotConverged { reason: why, applied: _ } =>
-      string_contains(s: why, pattern: "ServiceNotReady")
-        && string_contains(s: why, pattern: "health probe never succeeded")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
+      std.algebra.string_contains(s: why, pattern: "ServiceNotReady")
+        && std.algebra.string_contains(s: why, pattern: "health probe never succeeded")
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_red_control_pending_readiness_cannot_converge() -> Bool {
-  !reconciliation_converged(
-    r: live_deploy_apply_readiness_gate_with_readiness(
+  !std.realization_reconcile.reconciliation_converged(
+    r: gunbc.live_deploy.apply.live_deploy_apply_readiness_gate_with_readiness(
       mutation: fixture_converged_mutation(),
-      readiness: Pending {
-        cause: ServiceProbeUnanswered { detail: "not answering yet" },
+      readiness: gunbc.readiness.Pending {
+        cause: gunbc.live_deploy.readiness.ServiceProbeUnanswered { detail: "not answering yet" },
       },
     )
   )
 }
 
 fn dispatch_readback_boundary_port() -> Int {
-  deployment_plan_listen_port(spec: deployment_spec_srv1())
+  gunbc.live_deploy.spec.deployment_plan_listen_port(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
 }
 
-fn dispatch_readback_boundary_intent() -> HostEffectIntent {
-  HostEffectIntent {
-    target: HostOs { node: srv1_host },
-    effect: LiveDeployDispatchReadback { port: dispatch_readback_boundary_port() },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+fn dispatch_readback_boundary_intent() -> gunbc.host.host_effect.HostEffectIntent {
+  gunbc.host.host_effect.HostEffectIntent {
+    target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
+    effect: gunbc.host.host_effect.LiveDeployDispatchReadback { port: dispatch_readback_boundary_port() },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
     privilege_denial: none,
   }
 }
@@ -141,138 +83,138 @@ fn dispatch_readback_boundary_intent() -> HostEffectIntent {
 fn dispatch_readback_url() -> String {
   concat(
     concat("http://127.0.0.1:", to_string(dispatch_readback_boundary_port())),
-    roadmap_site_dispatch_url_path as String,
+    gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path as String,
   )
 }
 
 fn dispatch_readback_tree_body() -> String {
-  roadmap_site_dispatch_json_body_over(plan: roadmap_site_tree_projection())
+  gunbc.roadmap.roadmap_static_site.roadmap_site_dispatch_json_body_over(plan: gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_projection())
 }
 
 test fn witness_dispatch_readback_curl_failure_refuses_verbatim() -> Bool {
-  match live_deploy_dispatch_readback_verdict(
+  match gunbc.host.host_effect_realize.live_deploy_dispatch_readback_verdict(
     intent: dispatch_readback_boundary_intent(),
     url: dispatch_readback_url(),
     success: false,
     body: "",
   ) {
-    NotConverged { reason: r, applied: _ } =>
-      string_contains(s: r, pattern: "roadmap-site-readback: curl failed url=")
-        && string_contains(s: r, pattern: roadmap_site_dispatch_url_path as String)
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "roadmap-site-readback: curl failed url=")
+        && std.algebra.string_contains(s: r, pattern: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path as String)
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_dispatch_readback_dispatch_body_converges_with_readback_bytes() -> Bool {
   let body = dispatch_readback_tree_body()
-  match live_deploy_dispatch_readback_verdict(
+  match gunbc.host.host_effect_realize.live_deploy_dispatch_readback_verdict(
     intent: dispatch_readback_boundary_intent(),
     url: dispatch_readback_url(),
     success: true,
     body: body,
   ) {
-    Converged { evidence: ShellEffectApplied { exit_code: code, stdout: out, stderr: err }, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ShellEffectApplied { exit_code: code, stdout: out, stderr: err }, applied: _ } =>
       code == 0 && out == body && err == ""
-    Converged { evidence: ConvergePlanApplied { exit_code: _, stdout: _ }, applied: _ } => false
-    Converged { evidence: ToolchainHomeInterferenceDiscriminated, applied: _ } => false
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ConvergePlanApplied { exit_code: _, stdout: _ }, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ToolchainHomeInterferenceDiscriminated, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
 test fn witness_dispatch_readback_unparseable_or_empty_body_fails_parse_leg() -> Bool {
   let parse_refusal = "roadmap-site-readback: dispatch json parse failed"
-  let not_json = match live_deploy_dispatch_readback_verdict(
+  let not_json = match gunbc.host.host_effect_realize.live_deploy_dispatch_readback_verdict(
     intent: dispatch_readback_boundary_intent(),
     url: dispatch_readback_url(),
     success: true,
     body: "not json at all",
   ) {
-    NotConverged { reason: r, applied: _ } => r == parse_refusal
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } => r == parse_refusal
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
-  let empty = match live_deploy_dispatch_readback_verdict(
+  let empty = match gunbc.host.host_effect_realize.live_deploy_dispatch_readback_verdict(
     intent: dispatch_readback_boundary_intent(),
     url: dispatch_readback_url(),
     success: true,
     body: "",
   ) {
-    NotConverged { reason: r, applied: _ } => r == parse_refusal
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } => r == parse_refusal
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
   not_json && empty
 }
 
 test fn witness_dispatch_readback_argv_is_bounded_typed_words() -> Bool {
-  let argv = live_deploy_dispatch_readback_argv(port: dispatch_readback_boundary_port())
-  string_list_contains(xs: argv, wanted: "curl")
-    && string_list_contains(xs: argv, wanted: "-fsS")
-    && string_list_contains(xs: argv, wanted: "--connect-timeout")
-    && string_list_contains(xs: argv, wanted: "--max-time")
-    && string_list_contains(xs: argv, wanted: http_client_localhost_connect_timeout_flag())
-    && string_list_contains(xs: argv, wanted: http_client_max_time_flag(max_time: curl_localhost_max_time) as String)
-    && string_list_contains(xs: argv, wanted: dispatch_readback_url())
+  let argv = gunbc.host.host_effect_realize.live_deploy_dispatch_readback_argv(port: dispatch_readback_boundary_port())
+  std.materialization_ladder.string_list_contains(xs: argv, wanted: "curl")
+    && std.materialization_ladder.string_list_contains(xs: argv, wanted: "-fsS")
+    && std.materialization_ladder.string_list_contains(xs: argv, wanted: "--connect-timeout")
+    && std.materialization_ladder.string_list_contains(xs: argv, wanted: "--max-time")
+    && std.materialization_ladder.string_list_contains(xs: argv, wanted: extdeps.http.client.http_client_localhost_connect_timeout_flag())
+    && std.materialization_ladder.string_list_contains(xs: argv, wanted: extdeps.http.client.http_client_max_time_flag(max_time: extdeps.tools.curl.curl_localhost_max_time) as String)
+    && std.materialization_ladder.string_list_contains(xs: argv, wanted: dispatch_readback_url())
 }
 
 test fn witness_dispatch_readback_local_route_typed_curl_failure() -> Bool {
-  match host_effect_apply(
-    target: HostOs { node: srv1_host },
-    effect: LiveDeployDispatchReadback { port: dispatch_readback_boundary_port() },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+  match gunbc.host.host_effect_realize.host_effect_apply(
+    target: (gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }),
+    effect: (gunbc.host.host_effect.LiveDeployDispatchReadback { port: dispatch_readback_boundary_port() }),
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    NotConverged { reason: r, applied: _ } =>
-      string_contains(s: r, pattern: "roadmap-site-readback: curl failed url=")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "roadmap-site-readback: curl failed url=")
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_dispatch_readback_emit_transport_refuses_typed_not_shell() -> Bool {
-  match host_effect_apply(
-    target: HostOs { node: srv1_host },
-    effect: LiveDeployDispatchReadback { port: dispatch_readback_boundary_port() },
-    evidence: host_effect_identity_evidence,
+  match gunbc.host.host_effect_realize.host_effect_apply(
+    target: (gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }),
+    effect: (gunbc.host.host_effect.LiveDeployDispatchReadback { port: dispatch_readback_boundary_port() }),
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
     transport: EmitArtifactThenThinRun {
-      bootstrap: BootstrapFragment { script: "" },
-      invocation: ThinInvocation { argv: [] },
+      bootstrap: (gunbc.host.host_effect.BootstrapFragment { script: "" }),
+      invocation: (gunbc.host.host_effect.ThinInvocation { argv: [] }),
     },
   ) {
-    NotConverged { reason: r, applied: _ } =>
-      string_contains(s: r, pattern: "typed mismatch")
-        && string_contains(s: r, pattern: "LiveDeployDispatchReadback")
-        && !string_contains(s: r, pattern: "retained shell")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "typed mismatch")
+        && std.algebra.string_contains(s: r, pattern: "LiveDeployDispatchReadback")
+        && !std.algebra.string_contains(s: r, pattern: "retained shell")
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_dispatch_readback_admits_every_event_set_the_route_can_fold() -> Bool {
   let tree_body = dispatch_readback_tree_body()
-  let refused_body = roadmap_site_dispatch_json_body_over(plan: supplied_refused_projection())
+  let refused_body = gunbc.roadmap.roadmap_static_site.roadmap_site_dispatch_json_body_over(plan: supplied_refused_projection())
   tree_body != refused_body
     && dispatch_readback_converges(body: tree_body)
     && dispatch_readback_converges(body: refused_body)
 }
 
 fn dispatch_readback_converges(body: String) -> Bool {
-  match live_deploy_dispatch_readback_verdict(
+  match gunbc.host.host_effect_realize.live_deploy_dispatch_readback_verdict(
     intent: dispatch_readback_boundary_intent(),
     url: dispatch_readback_url(),
     success: true,
     body: body,
   ) {
-    Converged { evidence: _, applied: _ } => true
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => true
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
 test fn witness_dispatch_readback_effect_names_the_deployment_port() -> Bool {
-  match live_deploy_dispatch_readback_effect(spec: deployment_spec_srv1()) {
-    LiveDeployDispatchReadback { port: p } => p == dispatch_readback_boundary_port()
+  match gunbc.live_deploy.apply.live_deploy_dispatch_readback_effect(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    gunbc.host.host_effect.LiveDeployDispatchReadback { port: p } => p == dispatch_readback_boundary_port()
     _ => false
   }
 }
 
-fn supplied_refused_projection() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjectionRefused {
+fn supplied_refused_projection() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused {
     detail: "runtime task roster is unreadable; the plan is refused rather than shown without its runtime tasks",
   }
 }

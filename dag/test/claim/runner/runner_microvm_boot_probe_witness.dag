@@ -1,69 +1,36 @@
 module test.claim.runner.runner_microvm_boot_probe_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains, for_all }
-import std.measure { second, second_count }
-import extdeps.github.actions_runner { actions_runner_release_2_336_0 }
-import extdeps.virtualization.firecracker {
-  firecracker_vm_config_document, firecracker_run_config_command,
-}
-import gunbc.runner.runner_microvm {
-  gunbc_runner_guest_image, gunbc_runner_microvm_declared_size, gunbc_runner_jit_transport,
-  GuestNetworkAbsent, runner_microvm_vm_config,
-}
-import gunbc.runner.runner_microvm_boot_probe {
-  BootProbeVerdict, BootPrintedRunnerVersion, BootProducedNoConsole,
-  BootConsoleLacksRunnerVersion, BootConsoleLacksGuestBooted,
-  BootNotAttempted, BootExceededHostDeadline, BootDeadlineEnforcementUnobservable,
-  BootConsoleUnreadable, BootVmmFailed,
-  BootProbeConsole, EnforcementMismatch,
-  SignalledWithoutOurKill, ReapNeverAnswered, ReapRefusedAfterOurSignal, GroupSignalRefused,
-  ConfirmationUnobserved,
-  KillNotConfirmedByReap, GroupUnnameable,
-  boot_probe_verdict, boot_probe_verdict_text, boot_probe_admitted, guest_agent_boot_verdict,
-  runner_microvm_boot_probe_rootfs, runner_microvm_boot_probe_networking,
-    ExecutionBoundReceipt, BoundFired, BoundChildExited, BoundSignalledByOther, BoundReapRefused,
-  BoundReapRefusedAfterOurSignal, BoundKillRefused, BoundDeathUnconfirmedWithinBound,
-  BoundKillUnconfirmed, BoundKillUnnameable,
-  BoundSpawnRefused, NoExecutionBound,
-  ConfirmedDead, ConfirmedExited, ConfirmationRefused, SignalRefusedByTool,
-  DeathUnobservedWithinBound, boot_probe_judge_confirmation,
-}
-import extdeps.posix.process
-import gunbc.runner.runner_guest_image { guest_observation_line, GuestBooted }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn console_of(stdout: String, stderr: String) -> BootProbeConsole {
-  BootProbeConsole {
+fn console_of(stdout: String, stderr: String) -> gunbc.runner.runner_microvm_boot_probe.BootProbeConsole {
+  gunbc.runner.runner_microvm_boot_probe.BootProbeConsole {
     stdout: stdout,
     stderr: stderr,
     source: "witness://classifier-interface",
-    read_cause: Absent,
+    read_cause: std.optional.Absent,
   }
 }
 
-fn refusal_refuses_by_name(receipt: ExecutionBoundReceipt, discriminating: String) -> Bool {
-  let v = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+fn refusal_refuses_by_name(receipt: gunbc.runner.runner_microvm_boot_probe.ExecutionBoundReceipt, discriminating: String) -> Bool {
+  let v = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "[    1.0] console survives", stderr: "stderr survives"),
     receipt: receipt,
   )
-  let text = boot_probe_verdict_text(v: v)
-  !boot_probe_admitted(v: v)
-    && (match v { BootDeadlineEnforcementUnobservable { console: _, console_cause: _, detail: _, cause: _ } => true  _ => false })
-    && string_contains(s: text, pattern: discriminating)
-    && !string_contains(s: text, pattern: "host-deadline-expired")
-    && string_contains(s: text, pattern: "console survives")
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: v)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: v)
+    && (match v { gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable { console: _, console_cause: _, detail: _, cause: _ } => true  _ => false })
+    && std.algebra.string_contains(s: text, pattern: discriminating)
+    && !std.algebra.string_contains(s: text, pattern: "host-deadline-expired")
+    && std.algebra.string_contains(s: text, pattern: "console survives")
 }
 
-fn console_unreadable(path: String, cause: String) -> BootProbeConsole {
-  BootProbeConsole { stdout: "", stderr: "", source: path, read_cause: Present { value: cause } }
+fn console_unreadable(path: String, cause: String) -> gunbc.runner.runner_microvm_boot_probe.BootProbeConsole {
+  gunbc.runner.runner_microvm_boot_probe.BootProbeConsole { stdout: "", stderr: "", source: path, read_cause: std.optional.Present { value: cause } }
 }
 
-fn version_console() -> BootProbeConsole {
+fn version_console() -> gunbc.runner.runner_microvm_boot_probe.BootProbeConsole {
   console_of(
     stdout: concat("[    0.412] systemd[1]: Reached target multi-user.target\n2.", "336.0\n"),
     stderr: "",
@@ -71,404 +38,404 @@ fn version_console() -> BootProbeConsole {
 }
 
 test fn a_console_without_the_cited_runner_version_is_not_a_boot() -> Bool {
-  let good = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let good = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: version_console(),
-    receipt: NoExecutionBound,
+    receipt: gunbc.runner.runner_microvm_boot_probe.NoExecutionBound,
   )
-  let booted_but_empty = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let booted_but_empty = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "[    0.412] systemd[1]: Reached target multi-user.target\n", stderr: ""),
-    receipt: NoExecutionBound,
+    receipt: gunbc.runner.runner_microvm_boot_probe.NoExecutionBound,
   )
-  boot_probe_admitted(v: good)
-    && !boot_probe_admitted(v: booted_but_empty)
+  gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: good)
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: booted_but_empty)
     && (match booted_but_empty {
-      BootConsoleLacksRunnerVersion { expected: e, console: _ } => e == actions_runner_release_2_336_0.version as String
+      gunbc.runner.runner_microvm_boot_probe.BootConsoleLacksRunnerVersion { expected: e, console: _ } => e == extdeps.github.actions_runner.actions_runner_release_2_336_0.version as String
       _ => false
     })
 }
 
 test fn a_failed_vmm_and_a_silent_guest_are_distinguishable_and_both_keep_the_console() -> Bool {
-  let failed = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let failed = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(
       stdout: "[    0.9] Kernel panic - not syncing: VFS: Unable to mount root fs",
       stderr: "Error: cannot open /dev/kvm",
     ),
-    receipt: BoundChildExited { exit_code: 1 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: 1 },
   )
-  let silent = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let silent = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "", stderr: ""),
-    receipt: BoundChildExited { exit_code: 0 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: 0 },
   )
-  !boot_probe_admitted(v: failed)
-    && !boot_probe_admitted(v: silent)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: failed)
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: silent)
     && (match failed {
-      BootVmmFailed { exit_code: x, console: c, detail: e } =>
-        x == 1 && string_contains(s: c, pattern: "Kernel panic") && string_contains(s: e, pattern: "/dev/kvm")
+      gunbc.runner.runner_microvm_boot_probe.BootVmmFailed { exit_code: x, console: c, detail: e } =>
+        x == 1 && std.algebra.string_contains(s: c, pattern: "Kernel panic") && std.algebra.string_contains(s: e, pattern: "/dev/kvm")
       _ => false
     })
-    && (match silent { BootProducedNoConsole { cause: _ } => true  _ => false })
+    && (match silent { gunbc.runner.runner_microvm_boot_probe.BootProducedNoConsole { cause: _ } => true  _ => false })
 }
 
 test fn a_childs_own_124_exit_carries_the_vmm_cause_and_no_deadline_sentence() -> Bool {
-  let v = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let v = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "[    0.4] firecracker: guest exited", stderr: "child exited with 124"),
-    receipt: BoundChildExited { exit_code: 124 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: 124 },
   )
-  let text = boot_probe_verdict_text(v: v)
-  !boot_probe_admitted(v: v)
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: v)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: v)
     && (match v {
-      BootVmmFailed { exit_code: x, console: _, detail: _ } => x == 124
+      gunbc.runner.runner_microvm_boot_probe.BootVmmFailed { exit_code: x, console: _, detail: _ } => x == 124
       _ => false
     })
-    && string_contains(s: text, pattern: "boot=vmm-failed exit=124")
-    && !string_contains(s: text, pattern: "deadline")
+    && std.algebra.string_contains(s: text, pattern: "boot=vmm-failed exit=124")
+    && !std.algebra.string_contains(s: text, pattern: "deadline")
 }
 
 test fn a_childs_own_137_exit_carries_the_vmm_cause_and_no_deadline_sentence() -> Bool {
-  let v = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let v = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "", stderr: "Killed"),
-    receipt: BoundChildExited { exit_code: 137 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: 137 },
   )
-  let text = boot_probe_verdict_text(v: v)
-  !boot_probe_admitted(v: v)
-    && (match v { BootVmmFailed { exit_code: x, console: _, detail: _ } => x == 137  _ => false })
-    && !string_contains(s: text, pattern: "deadline")
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: v)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: v)
+    && (match v { gunbc.runner.runner_microvm_boot_probe.BootVmmFailed { exit_code: x, console: _, detail: _ } => x == 137  _ => false })
+    && !std.algebra.string_contains(s: text, pattern: "deadline")
 }
 
 test fn no_status_and_console_combination_produces_a_deadline_verdict() -> Bool {
-  let statuses = [0, 1, 124, 125, 126, 127, 137, 143, 255] as List<Int>
+  let statuses = [0, 1, 124, 125, 126, 127, 137, 143, 255] as std.types.List<Int>
   let consoles = [
     console_of(stdout: "", stderr: ""),
     version_console(),
     console_of(stdout: "timeout: sending signal TERM to command 'firecracker'", stderr: "timeout: sending signal"),
-  ] as List<BootProbeConsole>
-  for_all(xs: statuses, predicate: fn(code) {
-    for_all(xs: consoles, predicate: fn(c) {
-      let via_receipt = boot_probe_verdict_text(v: boot_probe_verdict(
-        runner: actions_runner_release_2_336_0,
+  ] as std.types.List<gunbc.runner.runner_microvm_boot_probe.BootProbeConsole>
+  std.algebra.for_all(xs: statuses, predicate: fn(code) {
+    std.algebra.for_all(xs: consoles, predicate: fn(c) {
+      let via_receipt = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+        runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
         console: c,
-        receipt: BoundChildExited { exit_code: code },
+        receipt: gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: code },
       ))
-      let via_capture = boot_probe_verdict_text(v: boot_probe_verdict(
-        runner: actions_runner_release_2_336_0,
+      let via_capture = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+        runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
         console: c,
-        receipt: NoExecutionBound,
+        receipt: gunbc.runner.runner_microvm_boot_probe.NoExecutionBound,
       ))
-      !string_contains(s: via_receipt, pattern: "host-deadline-expired")
-        && !string_contains(s: via_capture, pattern: "host-deadline-expired")
+      !std.algebra.string_contains(s: via_receipt, pattern: "host-deadline-expired")
+        && !std.algebra.string_contains(s: via_capture, pattern: "host-deadline-expired")
     })
   })
 }
 
 test fn the_deadline_verdict_renders_the_bound_this_run_imposed() -> Bool {
-  let v = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let v = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "[    3.0] watchdog: hung", stderr: ""),
-    receipt: BoundFired { deadline: second(count: 7), reaped_signal: 15 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundFired { deadline: std.measure.second(count: 7), reaped_signal: 15 },
   )
-  let text = boot_probe_verdict_text(v: v)
-  !boot_probe_admitted(v: v)
-    && (match v { BootExceededHostDeadline { deadline: d, console: _, console_cause: _, detail: _ } => second_count(s: d) == 7  _ => false })
-    && string_contains(s: text, pattern: "host-deadline-expired after 7 seconds")
-    && string_contains(s: text, pattern: "signal 15")
-    && !string_contains(s: text, pattern: "180")
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: v)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: v)
+    && (match v { gunbc.runner.runner_microvm_boot_probe.BootExceededHostDeadline { deadline: d, console: _, console_cause: _, detail: _ } => std.measure.second_count(s: d) == 7  _ => false })
+    && std.algebra.string_contains(s: text, pattern: "host-deadline-expired after 7 seconds")
+    && std.algebra.string_contains(s: text, pattern: "signal 15")
+    && !std.algebra.string_contains(s: text, pattern: "180")
 }
 
 test fn each_unobservable_arm_names_what_was_actually_observed() -> Bool {
   refusal_refuses_by_name(
-    receipt: BoundSignalledByOther { signal: 9 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundSignalledByOther { signal: 9 },
     discriminating: "although this layer had not signalled",
   )
     && refusal_refuses_by_name(
-      receipt: BoundReapRefused { cause: "ECHILD: not our child" },
+      receipt: gunbc.runner.runner_microvm_boot_probe.BoundReapRefused { cause: "ECHILD: not our child" },
       discriminating: "refused this layer's reap",
     )
     && refusal_refuses_by_name(
-      receipt: BoundKillRefused { deadline: second(count: 3), detail: "kill: no such process" },
+      receipt: gunbc.runner.runner_microvm_boot_probe.BoundKillRefused { deadline: std.measure.second(count: 3), detail: "kill: no such process" },
       discriminating: "group signal was refused",
     )
     && refusal_refuses_by_name(
-      receipt: BoundDeathUnconfirmedWithinBound {
-        deadline: second(count: 3),
-        confirmation_bound: second(count: 10),
+      receipt: gunbc.runner.runner_microvm_boot_probe.BoundDeathUnconfirmedWithinBound {
+        deadline: std.measure.second(count: 3),
+        confirmation_bound: std.measure.second(count: 10),
       },
       discriminating: "confirming reap answered no death",
     )
     && refusal_refuses_by_name(
-      receipt: BoundKillUnconfirmed { deadline: second(count: 3), exit_code: 0 },
+      receipt: gunbc.runner.runner_microvm_boot_probe.BoundKillUnconfirmed { deadline: std.measure.second(count: 3), exit_code: 0 },
       discriminating: "as EXITED",
     )
     && refusal_refuses_by_name(
-      receipt: BoundKillUnnameable { pid: 1 },
+      receipt: gunbc.runner.runner_microvm_boot_probe.BoundKillUnnameable { pid: 1 },
       discriminating: "could not be minted",
     )
 }
 
 test fn each_unobservable_cause_carries_its_own_observed_data() -> Bool {
   let c = console_of(stdout: "", stderr: "")
-  let by_signal = boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: BoundSignalledByOther { signal: 9 })
-  let by_reap = boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: BoundReapRefused { cause: "ECHILD" })
-  let by_decline = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let by_signal = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: gunbc.runner.runner_microvm_boot_probe.BoundSignalledByOther { signal: 9 })
+  let by_reap = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: gunbc.runner.runner_microvm_boot_probe.BoundReapRefused { cause: "ECHILD" })
+  let by_decline = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: c,
-    receipt: BoundDeathUnconfirmedWithinBound { deadline: second(count: 4), confirmation_bound: second(count: 10) },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundDeathUnconfirmedWithinBound { deadline: std.measure.second(count: 4), confirmation_bound: std.measure.second(count: 10) },
   )
-  let by_exit = boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: BoundKillUnconfirmed { deadline: second(count: 4), exit_code: 3 })
-  let by_pid = boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: BoundKillUnnameable { pid: 1 })
-  let by_kill = boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: BoundKillRefused { deadline: second(count: 4), detail: "EPERM" })
+  let by_exit = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: gunbc.runner.runner_microvm_boot_probe.BoundKillUnconfirmed { deadline: std.measure.second(count: 4), exit_code: 3 })
+  let by_pid = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: gunbc.runner.runner_microvm_boot_probe.BoundKillUnnameable { pid: 1 })
+  let by_kill = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: gunbc.runner.runner_microvm_boot_probe.BoundKillRefused { deadline: std.measure.second(count: 4), detail: "EPERM" })
   (match by_signal {
-    BootDeadlineEnforcementUnobservable { cause: SignalledWithoutOurKill { signal: s }, console: _, console_cause: _, detail: _ } => s == 9
+    gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable { cause: gunbc.runner.runner_microvm_boot_probe.SignalledWithoutOurKill { signal: s }, console: _, console_cause: _, detail: _ } => s == 9
     _ => false
   })
     && (match by_reap {
-      BootDeadlineEnforcementUnobservable { cause: ReapNeverAnswered { cause: cc }, console: _, console_cause: _, detail: _ } => cc == "ECHILD"
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable { cause: gunbc.runner.runner_microvm_boot_probe.ReapNeverAnswered { cause: cc }, console: _, console_cause: _, detail: _ } => cc == "ECHILD"
       _ => false
     })
     && (match by_decline {
-      BootDeadlineEnforcementUnobservable {
-        cause: ConfirmationUnobserved { deadline: d, confirmation_bound: cb },
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable {
+        cause: gunbc.runner.runner_microvm_boot_probe.ConfirmationUnobserved { deadline: d, confirmation_bound: cb },
         console: _,
         console_cause: _,
         detail: _,
-      } => second_count(s: d) == 4 && second_count(s: cb) == 10
+      } => std.measure.second_count(s: d) == 4 && std.measure.second_count(s: cb) == 10
       _ => false
     })
     && (match by_exit {
-      BootDeadlineEnforcementUnobservable { cause: KillNotConfirmedByReap { deadline: _, exit_code: x }, console: _, console_cause: _, detail: _ } => x == 3
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable { cause: gunbc.runner.runner_microvm_boot_probe.KillNotConfirmedByReap { deadline: _, exit_code: x }, console: _, console_cause: _, detail: _ } => x == 3
       _ => false
     })
     && (match by_pid {
-      BootDeadlineEnforcementUnobservable { cause: GroupUnnameable { pid: p }, console: _, console_cause: _, detail: _ } => p == 1
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable { cause: gunbc.runner.runner_microvm_boot_probe.GroupUnnameable { pid: p }, console: _, console_cause: _, detail: _ } => p == 1
       _ => false
     })
     && (match by_kill {
-      BootDeadlineEnforcementUnobservable { cause: GroupSignalRefused { deadline: _, detail: dd }, console: _, console_cause: _, detail: _ } => dd == "EPERM"
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable { cause: gunbc.runner.runner_microvm_boot_probe.GroupSignalRefused { deadline: _, detail: dd }, console: _, console_cause: _, detail: _ } => dd == "EPERM"
       _ => false
     })
 }
 
 test fn a_delivered_signal_without_a_confirmed_death_refuses_where_the_confirmed_one_reports() -> Bool {
   let c = console_of(stdout: "", stderr: "")
-  let confirmed = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let confirmed = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: c,
-    receipt: BoundFired { deadline: second(count: 3), reaped_signal: 9 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundFired { deadline: std.measure.second(count: 3), reaped_signal: 9 },
   )
-  let unconfirmed = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let unconfirmed = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: c,
-    receipt: BoundDeathUnconfirmedWithinBound {
-      deadline: second(count: 3),
-      confirmation_bound: second(count: 10),
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundDeathUnconfirmedWithinBound {
+      deadline: std.measure.second(count: 3),
+      confirmation_bound: std.measure.second(count: 10),
     },
   )
-  let confirmed_text = boot_probe_verdict_text(v: confirmed)
-  let unconfirmed_text = boot_probe_verdict_text(v: unconfirmed)
+  let confirmed_text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: confirmed)
+  let unconfirmed_text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: unconfirmed)
   (match confirmed {
-    BootExceededHostDeadline { deadline: d, console: _, console_cause: _, detail: _ } => second_count(s: d) == 3
+    gunbc.runner.runner_microvm_boot_probe.BootExceededHostDeadline { deadline: d, console: _, console_cause: _, detail: _ } => std.measure.second_count(s: d) == 3
     _ => false
   })
-    && string_contains(s: confirmed_text, pattern: "host-deadline-expired")
+    && std.algebra.string_contains(s: confirmed_text, pattern: "host-deadline-expired")
     && (match unconfirmed {
-      BootDeadlineEnforcementUnobservable {
-        cause: ConfirmationUnobserved { deadline: d, confirmation_bound: cb },
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable {
+        cause: gunbc.runner.runner_microvm_boot_probe.ConfirmationUnobserved { deadline: d, confirmation_bound: cb },
         console: _,
         console_cause: _,
         detail: _,
-      } => second_count(s: d) == 3 && second_count(s: cb) == 10
+      } => std.measure.second_count(s: d) == 3 && std.measure.second_count(s: cb) == 10
       _ => false
     })
-    && !string_contains(s: unconfirmed_text, pattern: "host-deadline-expired")
-    && string_contains(s: unconfirmed_text, pattern: "deadline-enforcement-unobservable")
-    && !boot_probe_admitted(v: confirmed)
-    && !boot_probe_admitted(v: unconfirmed)
+    && !std.algebra.string_contains(s: unconfirmed_text, pattern: "host-deadline-expired")
+    && std.algebra.string_contains(s: unconfirmed_text, pattern: "deadline-enforcement-unobservable")
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: confirmed)
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: unconfirmed)
 }
 
 test fn an_unreadable_capture_refuses_by_name_rather_than_claiming_an_empty_console() -> Bool {
   let c = console_unreadable(path: "/probe/vmm-console.txt", cause: "EACCES: permission denied")
-  let bounded = boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: BoundChildExited { exit_code: 0 })
-  let captured = boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: NoExecutionBound)
-  let bounded_text = boot_probe_verdict_text(v: bounded)
-  let fired = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let bounded = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: gunbc.runner.runner_microvm_boot_probe.BoundChildExited { exit_code: 0 })
+  let captured = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: gunbc.runner.runner_microvm_boot_probe.NoExecutionBound)
+  let bounded_text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: bounded)
+  let fired = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: c,
-    receipt: BoundFired { deadline: second(count: 7), reaped_signal: 15 },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundFired { deadline: std.measure.second(count: 7), reaped_signal: 15 },
   )
-  let fired_text = boot_probe_verdict_text(v: fired)
+  let fired_text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: fired)
   let refusal_receipts = [
-    BoundSignalledByOther { signal: 9 },
-    BoundReapRefused { cause: "ECHILD" },
-    BoundReapRefusedAfterOurSignal { deadline: second(count: 7), cause: "ECHILD" },
-    BoundKillRefused { deadline: second(count: 7), detail: "EPERM" },
-    BoundDeathUnconfirmedWithinBound { deadline: second(count: 7), confirmation_bound: second(count: 10) },
-    BoundKillUnconfirmed { deadline: second(count: 7), exit_code: 3 },
-    BoundKillUnnameable { pid: 1 },
+    gunbc.runner.runner_microvm_boot_probe.BoundSignalledByOther { signal: 9 },
+    gunbc.runner.runner_microvm_boot_probe.BoundReapRefused { cause: "ECHILD" },
+    gunbc.runner.runner_microvm_boot_probe.BoundReapRefusedAfterOurSignal { deadline: std.measure.second(count: 7), cause: "ECHILD" },
+    gunbc.runner.runner_microvm_boot_probe.BoundKillRefused { deadline: std.measure.second(count: 7), detail: "EPERM" },
+    gunbc.runner.runner_microvm_boot_probe.BoundDeathUnconfirmedWithinBound { deadline: std.measure.second(count: 7), confirmation_bound: std.measure.second(count: 10) },
+    gunbc.runner.runner_microvm_boot_probe.BoundKillUnconfirmed { deadline: std.measure.second(count: 7), exit_code: 3 },
+    gunbc.runner.runner_microvm_boot_probe.BoundKillUnnameable { pid: 1 },
   ]
-  !boot_probe_admitted(v: bounded)
-    && !boot_probe_admitted(v: captured)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: bounded)
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: captured)
     && (match bounded {
-      BootConsoleUnreadable { path: p, cause: cc } => p == "/probe/vmm-console.txt" && string_contains(s: cc, pattern: "EACCES")
+      gunbc.runner.runner_microvm_boot_probe.BootConsoleUnreadable { path: p, cause: cc } => p == "/probe/vmm-console.txt" && std.algebra.string_contains(s: cc, pattern: "EACCES")
       _ => false
     })
-    && (match captured { BootConsoleUnreadable { path: _, cause: _ } => true  _ => false })
-    && string_contains(s: bounded_text, pattern: "boot=console-unreadable")
-    && !string_contains(s: bounded_text, pattern: "boot=no-console")
+    && (match captured { gunbc.runner.runner_microvm_boot_probe.BootConsoleUnreadable { path: _, cause: _ } => true  _ => false })
+    && std.algebra.string_contains(s: bounded_text, pattern: "boot=console-unreadable")
+    && !std.algebra.string_contains(s: bounded_text, pattern: "boot=no-console")
     && (match fired {
-      BootExceededHostDeadline { deadline: d, console: _, console_cause: cc, detail: _ } =>
-        second_count(s: d) == 7 && (match cc { Present { value: why } => string_contains(s: why, pattern: "EACCES")  Absent => false })
+      gunbc.runner.runner_microvm_boot_probe.BootExceededHostDeadline { deadline: d, console: _, console_cause: cc, detail: _ } =>
+        std.measure.second_count(s: d) == 7 && (match cc { std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "EACCES")  std.optional.Absent => false })
       _ => false
     })
-    && string_contains(s: fired_text, pattern: "host-deadline-expired")
-    && string_contains(s: fired_text, pattern: "unreadable")
-    && string_contains(s: fired_text, pattern: "NOT the claim that the guest printed nothing")
-    && for_all(
+    && std.algebra.string_contains(s: fired_text, pattern: "host-deadline-expired")
+    && std.algebra.string_contains(s: fired_text, pattern: "unreadable")
+    && std.algebra.string_contains(s: fired_text, pattern: "NOT the claim that the guest printed nothing")
+    && std.algebra.for_all(
          xs: refusal_receipts,
          predicate: fn(r) {
-           let t = boot_probe_verdict_text(
-             v: boot_probe_verdict(runner: actions_runner_release_2_336_0, console: c, receipt: r),
+           let t = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(
+             v: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(runner: extdeps.github.actions_runner.actions_runner_release_2_336_0, console: c, receipt: r),
            )
-           string_contains(s: t, pattern: "deadline-enforcement-unobservable")
-             && string_contains(s: t, pattern: "unreadable")
-             && string_contains(s: t, pattern: "EACCES")
+           std.algebra.string_contains(s: t, pattern: "deadline-enforcement-unobservable")
+             && std.algebra.string_contains(s: t, pattern: "unreadable")
+             && std.algebra.string_contains(s: t, pattern: "EACCES")
          },
        )
 }
 
 test fn a_refused_reap_after_our_signal_names_the_reap_and_not_the_verb() -> Bool {
-  let v = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let v = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "Linux version", stderr: "virtio: probe failed"),
-    receipt: BoundReapRefusedAfterOurSignal { deadline: second(count: 6), cause: "ECHILD: no child to reap" },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundReapRefusedAfterOurSignal { deadline: std.measure.second(count: 6), cause: "ECHILD: no child to reap" },
   )
-  let text = boot_probe_verdict_text(v: v)
-  let pre = boot_probe_verdict_text(
-    v: boot_probe_verdict(
-      runner: actions_runner_release_2_336_0,
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: v)
+  let pre = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(
+    v: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+      runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
       console: console_of(stdout: "", stderr: ""),
-      receipt: BoundReapRefused { cause: "ECHILD: not our child" },
+      receipt: gunbc.runner.runner_microvm_boot_probe.BoundReapRefused { cause: "ECHILD: not our child" },
     ),
   )
-  !boot_probe_admitted(v: v)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: v)
     && (match v {
-      BootDeadlineEnforcementUnobservable {
-        cause: ReapRefusedAfterOurSignal { deadline: d, cause: rc }, console: _, console_cause: _, detail: _
-      } => second_count(s: d) == 6 && rc == "ECHILD: no child to reap"
+      gunbc.runner.runner_microvm_boot_probe.BootDeadlineEnforcementUnobservable {
+        cause: gunbc.runner.runner_microvm_boot_probe.ReapRefusedAfterOurSignal { deadline: d, cause: rc }, console: _, console_cause: _, detail: _
+      } => std.measure.second_count(s: d) == 6 && rc == "ECHILD: no child to reap"
       _ => false
     })
-    && string_contains(s: text, pattern: "boot=deadline-enforcement-unobservable")
-    && string_contains(s: text, pattern: "confirmation reap")
-    && string_contains(s: text, pattern: "ACCEPTED")
-    && string_contains(s: text, pattern: "6 seconds")
-    && string_contains(s: text, pattern: "ECHILD: no child to reap")
-    && !string_contains(s: text, pattern: "the group signal was refused")
-    && !string_contains(s: text, pattern: "host-deadline-expired")
-    && string_contains(s: pre, pattern: "refused this layer's reap")
-    && !string_contains(s: pre, pattern: "ACCEPTED")
+    && std.algebra.string_contains(s: text, pattern: "boot=deadline-enforcement-unobservable")
+    && std.algebra.string_contains(s: text, pattern: "confirmation reap")
+    && std.algebra.string_contains(s: text, pattern: "ACCEPTED")
+    && std.algebra.string_contains(s: text, pattern: "6 seconds")
+    && std.algebra.string_contains(s: text, pattern: "ECHILD: no child to reap")
+    && !std.algebra.string_contains(s: text, pattern: "the group signal was refused")
+    && !std.algebra.string_contains(s: text, pattern: "host-deadline-expired")
+    && std.algebra.string_contains(s: pre, pattern: "refused this layer's reap")
+    && !std.algebra.string_contains(s: pre, pattern: "ACCEPTED")
 }
 
 test fn a_spawn_refusal_is_not_attempted_and_names_the_program() -> Bool {
-  let v = boot_probe_verdict(
-    runner: actions_runner_release_2_336_0,
+  let v = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: "", stderr: ""),
-    receipt: BoundSpawnRefused { program: "/fc/firecracker", cause: "ENOENT" },
+    receipt: gunbc.runner.runner_microvm_boot_probe.BoundSpawnRefused { program: "/fc/firecracker", cause: "ENOENT" },
   )
-  let text = boot_probe_verdict_text(v: v)
-  !boot_probe_admitted(v: v)
-    && (match v { BootNotAttempted { cause: cc } => string_contains(s: cc, pattern: "/fc/firecracker")  _ => false })
-    && string_contains(s: text, pattern: "boot=not-attempted")
-    && !string_contains(s: text, pattern: "deadline")
+  let text = gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: v)
+  !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: v)
+    && (match v { gunbc.runner.runner_microvm_boot_probe.BootNotAttempted { cause: cc } => std.algebra.string_contains(s: cc, pattern: "/fc/firecracker")  _ => false })
+    && std.algebra.string_contains(s: text, pattern: "boot=not-attempted")
+    && !std.algebra.string_contains(s: text, pattern: "deadline")
 }
 
 test fn the_probe_boots_a_copy_rather_than_the_built_image() -> Bool {
-  runner_microvm_boot_probe_rootfs(root: "/r")
+  gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_rootfs(root: "/r")
     != "/r/images/ubuntu-24.04-aarch64-runner-2.336.0.ext4"
 }
 
 test fn the_config_document_carries_upstreams_own_key_spelling() -> Bool {
-  let doc = firecracker_vm_config_document(
-    config: runner_microvm_vm_config(
+  let doc = extdeps.virtualization.firecracker.firecracker_vm_config_document(
+    config: gunbc.runner.runner_microvm.runner_microvm_vm_config(
       rootfs_path: "/r/probe/probe-rootfs.ext4",
       jit_config_path: "/r/probe/probe-rootfs.ext4",
       kernel_path: "/r/base/vmlinux-6.1.128",
-      net: runner_microvm_boot_probe_networking(),
-      size: gunbc_runner_microvm_declared_size,
-      transport: gunbc_runner_jit_transport,
+      net: gunbc.runner.runner_microvm_boot_probe.runner_microvm_boot_probe_networking(),
+      size: gunbc.runner.runner_microvm.gunbc_runner_microvm_declared_size,
+      transport: gunbc.runner.runner_microvm.gunbc_runner_jit_transport,
     ),
   )
-  string_contains(s: doc, pattern: "\"boot-source\"")
-    && string_contains(s: doc, pattern: "\"machine-config\"")
-    && string_contains(s: doc, pattern: "\"network-interfaces\"")
-    && string_contains(s: doc, pattern: "\"kernel_image_path\"")
-    && string_contains(s: doc, pattern: "\"mem_size_mib\"")
+  std.algebra.string_contains(s: doc, pattern: "\"boot-source\"")
+    && std.algebra.string_contains(s: doc, pattern: "\"machine-config\"")
+    && std.algebra.string_contains(s: doc, pattern: "\"network-interfaces\"")
+    && std.algebra.string_contains(s: doc, pattern: "\"kernel_image_path\"")
+    && std.algebra.string_contains(s: doc, pattern: "\"mem_size_mib\"")
 }
 
 test fn the_run_command_boots_rather_than_waiting_for_an_api_call() -> Bool {
-  let c = firecracker_run_config_command(binary: "/fc/firecracker", config_path: "/r/probe/probe-vm-config.json")
+  let c = extdeps.virtualization.firecracker.firecracker_run_config_command(binary: "/fc/firecracker", config_path: "/r/probe/probe-vm-config.json")
   c.program.invocation as String == "/fc/firecracker"
     && any(xs: c.arguments, predicate: fn(w) { w == "--no-api" })
     && any(xs: c.arguments, predicate: fn(w) { w == "--config-file" })
 }
 
 test fn a_live_boot_requires_the_agents_guest_booted_marker() -> Bool {
-  let marker = guest_observation_line(event: GuestBooted, image: gunbc_runner_guest_image)
-  let marked = guest_agent_boot_verdict(
-    runner: actions_runner_release_2_336_0,
+  let marker = gunbc.runner.runner_guest_image.guest_observation_line(event: gunbc.runner.runner_guest_image.GuestBooted, image: gunbc.runner.runner_microvm.gunbc_runner_guest_image)
+  let marked = gunbc.runner.runner_microvm_boot_probe.guest_agent_boot_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: console_of(stdout: join(["[ 3.1] ", marker, "\n2.", "336.0\n"], ""), stderr: ""),
-    receipt: NoExecutionBound,
+    receipt: gunbc.runner.runner_microvm_boot_probe.NoExecutionBound,
   )
-  let unmarked = guest_agent_boot_verdict(
-    runner: actions_runner_release_2_336_0,
+  let unmarked = gunbc.runner.runner_microvm_boot_probe.guest_agent_boot_verdict(
+    runner: extdeps.github.actions_runner.actions_runner_release_2_336_0,
     console: version_console(),
-    receipt: NoExecutionBound,
+    receipt: gunbc.runner.runner_microvm_boot_probe.NoExecutionBound,
   )
-  boot_probe_admitted(v: marked)
-    && !boot_probe_admitted(v: unmarked)
-    && (match unmarked { BootConsoleLacksGuestBooted { console: _ } => true  _ => false })
+  gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: marked)
+    && !gunbc.runner.runner_microvm_boot_probe.boot_probe_admitted(v: unmarked)
+    && (match unmarked { gunbc.runner.runner_microvm_boot_probe.BootConsoleLacksGuestBooted { console: _ } => true  _ => false })
 }
 
 test fn the_receipt_types_the_observation_and_carries_no_diagnostic_text() -> Bool {
-  let fired = BoundFired { deadline: second(count: 180), reaped_signal: 15 }
+  let fired = gunbc.runner.runner_microvm_boot_probe.BoundFired { deadline: std.measure.second(count: 180), reaped_signal: 15 }
   match fired {
-    BoundFired { deadline: d, reaped_signal: s } => s == 15 && second_count(s: d) == 180
+    gunbc.runner.runner_microvm_boot_probe.BoundFired { deadline: d, reaped_signal: s } => s == 15 && std.measure.second_count(s: d) == 180
     _ => false
   }
 }
 
 test fn the_reap_decides_and_only_the_tools_words_can_refuse_a_delivery() -> Bool {
-  let dead_with_words = boot_probe_judge_confirmation(
-    reaped: Signaled { signal: 9 },
+  let dead_with_words = gunbc.runner.runner_microvm_boot_probe.boot_probe_judge_confirmation(
+    reaped: extdeps.posix.process.Signaled { signal: 9 },
     tool_message: "kill: (4321): Operation not permitted",
   )
-  let self_ended = boot_probe_judge_confirmation(reaped: Exited { code: 124 }, tool_message: "")
-  let reap_refused = boot_probe_judge_confirmation(
-    reaped: ReapRefused { cause: "pid was not started by this process (waitpid ECHILD)" },
+  let self_ended = gunbc.runner.runner_microvm_boot_probe.boot_probe_judge_confirmation(reaped: extdeps.posix.process.Exited { code: 124 }, tool_message: "")
+  let reap_refused = gunbc.runner.runner_microvm_boot_probe.boot_probe_judge_confirmation(
+    reaped: extdeps.posix.process.ReapRefused { cause: "pid was not started by this process (waitpid ECHILD)" },
     tool_message: "",
   )
-  let silent_survivor = boot_probe_judge_confirmation(reaped: StillRunning, tool_message: "")
-  let refusal_with_words = boot_probe_judge_confirmation(
-    reaped: StillRunning,
+  let silent_survivor = gunbc.runner.runner_microvm_boot_probe.boot_probe_judge_confirmation(reaped: extdeps.posix.process.StillRunning, tool_message: "")
+  let refusal_with_words = gunbc.runner.runner_microvm_boot_probe.boot_probe_judge_confirmation(
+    reaped: extdeps.posix.process.StillRunning,
     tool_message: "kill: (4321): Operation not permitted",
   )
   match dead_with_words {
-    ConfirmedDead { signal: s } =>
+    gunbc.runner.runner_microvm_boot_probe.ConfirmedDead { signal: s } =>
       s == 9
-        && (match self_ended { ConfirmedExited { code: c } => c == 124      _ => false })
+        && (match self_ended { gunbc.runner.runner_microvm_boot_probe.ConfirmedExited { code: c } => c == 124      _ => false })
         && (
           match reap_refused {
-            ConfirmationRefused { cause: c } => string_contains(s: c, pattern: "ECHILD")
+            gunbc.runner.runner_microvm_boot_probe.ConfirmationRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "ECHILD")
             _ => false
           }
         )
-        && (match silent_survivor { DeathUnobservedWithinBound => true      _ => false })
+        && (match silent_survivor { gunbc.runner.runner_microvm_boot_probe.DeathUnobservedWithinBound => true      _ => false })
         && (
           match refusal_with_words {
-            SignalRefusedByTool { message: m } => string_contains(s: m, pattern: "Operation not permitted")
+            gunbc.runner.runner_microvm_boot_probe.SignalRefusedByTool { message: m } => std.algebra.string_contains(s: m, pattern: "Operation not permitted")
             _ => false
           }
         )
