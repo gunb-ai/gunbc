@@ -4,7 +4,7 @@ module v2.test.claim.compiler.collection_concat_realization
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data cca_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
+data cca_route_source: String = "module p\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: std.types.List<Pair>, b: std.types.List<Pair>) -> std.types.List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
 
 data cca_row_path: String = "std.algebra.collection_concat_shape"
 
@@ -14,8 +14,8 @@ type CcaRouteReading {
   infer_accepted: Bool
 }
 
-fn cca_route_reading() -> CcaRouteReading {
-  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: cca_route_source) {
+fn cca_reading_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> CcaRouteReading {
+  match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => CcaRouteReading { row_references: 0, parameter_named_concat_bound: false, infer_accepted: false }
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       CcaRouteReading {
@@ -40,9 +40,26 @@ fn cca_route_reading() -> CcaRouteReading {
   }
 }
 
+fn cca_route_reading() -> CcaRouteReading {
+  cca_reading_of(v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: cca_route_source))
+}
+
 test fn cca_route_runs_on_the_real_path() -> Bool {
   let r = cca_route_reading()
   r.row_references == 1 && r.parameter_named_concat_bound && r.infer_accepted
+}
+
+data cca_control_source: String = "module p\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: std.types.List<Pair>, b: std.types.List<Pair>) -> std.types.List<Pair> {\n  concat(a, b)\n}\n"
+
+fn cca_control_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [
+    v2.test.claim.body_let_annotation.bla_source(src: "module std.types\n\ntype List<T> = | Empty | Cons { head: T, tail: List<T> }\n", artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu)
+  ]
+}
+
+test fn cca_control_algebra_absent_not_bound_to_the_row() -> Bool {
+  let r = cca_reading_of(v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: cca_control_source, peers: cca_control_peers()))
+  r.row_references == 0 && !r.infer_accepted
 }
 
 fn cca_formals() -> std.types.List<v2.std.node.Node> {

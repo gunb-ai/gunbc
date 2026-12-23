@@ -29,12 +29,17 @@ test fn optional_mint_row_is_unchanged() -> Bool {
   }
 }
 
-data kodi_concat_red: String = "module p\n\nimport v2.std.collection { List }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
+data kodi_concat_red: String = "module p\n\nfn f(a: std.types.List<Int>, b: std.types.List<Int>) -> std.types.List<Int> {\n  concat(a, b)\n}\n"
+
+data kodi_no_algebra_peers_text: String = "module std.types\n\ntype List<T> = | Empty | Cons { head: T, tail: List<T> }\n"
 
 data kodi_concat_green: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
 
-test fn native_bare_concat_without_import_is_unbound() -> Bool {
-  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_concat_red) {
+test fn native_bare_concat_without_the_row_in_the_program_is_unbound() -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(
+    p_src: kodi_concat_red,
+    peers: [v2.test.claim.body_let_annotation.bla_source(src: kodi_no_algebra_peers_text, artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu)]
+  ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
   }
