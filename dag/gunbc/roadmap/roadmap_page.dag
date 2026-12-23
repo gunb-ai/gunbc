@@ -279,7 +279,7 @@ fn issue_assign_suggestions(viewer: String, recents: List<gunbc.roadmap.roadmap_
   let fabric_row = [gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.fabric_workflow_principal }]
   let self_row = match gunbc.principal_projection.principal_ref_parse_label(s: viewer) {
     Present { value: ref } => [gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: ref }]
-    Absent => if string_contains(s: viewer, pattern: "@") { [gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: viewer as NonEmptyStr, authentication_unestablished: true }] } else { [] }
+    Absent => if string_contains(s: viewer, pattern: "@") { [gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: viewer as std.types.NonEmptyStr, authentication_unestablished: true }] } else { [] }
   }
   fold(concat(fabric_row, concat(self_row, recents)), init: [] as List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, f: (acc, p) =>
     if any(acc, existing => gunbc.roadmap.roadmap_event_log.event_principal_label(p: existing) == gunbc.roadmap.roadmap_event_log.event_principal_label(p: p)) {
@@ -834,7 +834,7 @@ fn node_li_attributes(view: gunbc.roadmap.roadmap_presentation.WorkRowView) -> L
 }
 
 fn node_work_row_view(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: gunbc.roadmap.roadmap_spawner.ReadinessGraph, merged: List<Int>, launch: gunbc.roadmap.roadmap_presentation.LaunchRowContext) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
-  gunbc.roadmap.roadmap_presentation.work_row_view_in(rn: rn, graph: graph, merged: merged, activity: gunbc.roadmap.roadmap_presentation.NoActiveWork, rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as NonEmptyStr }, worker_alive: false, standing: none, launch: launch, attempt_stale: false, profiles: [], assignment: none, standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "this row helper observes no live standings" as NonEmptyStr })
+  gunbc.roadmap.roadmap_presentation.work_row_view_in(rn: rn, graph: graph, merged: merged, activity: gunbc.roadmap.roadmap_presentation.NoActiveWork, rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as std.types.NonEmptyStr }, worker_alive: false, standing: none, launch: launch, attempt_stale: false, profiles: [], assignment: none, standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "this row helper observes no live standings" as std.types.NonEmptyStr })
 }
 
 type PageTree {
@@ -1938,11 +1938,11 @@ fn daily_attempt_progress_for(node_id: String, attempts: List<gunbc.roadmap.road
 
 fn daily_row_rounds(node_id: String, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, attempts_refused: String?) -> gunbc.harness.harness_throughput.HarnessRoundLedger {
   match attempts_refused {
-    Present { value: _ } => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "attempts refused" as NonEmptyStr }
+    Present { value: _ } => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "attempts refused" as std.types.NonEmptyStr }
     Absent =>
       match daily_attempt_progress_for(node_id: node_id, attempts: attempts) {
         Present { value: p } => p.rounds
-        Absent => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as NonEmptyStr }
+        Absent => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as std.types.NonEmptyStr }
       }
   }
 }
