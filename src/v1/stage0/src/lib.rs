@@ -224,6 +224,7 @@ pub mod gunbc_namespace_cut_reference_derived_candidate;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_observation_ci_witness_render;
 #[allow(
     unused_imports,
     unused_variables,
@@ -234,6 +235,7 @@ pub mod gunbc_namespace_cut_reference_derived_candidate;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_observation_duration_render;
 #[allow(
     unused_imports,
     unused_variables,
