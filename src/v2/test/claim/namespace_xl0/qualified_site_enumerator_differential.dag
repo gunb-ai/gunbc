@@ -3,7 +3,7 @@ module v2.test.claim.namespace_xl0.qualified_site_enumerator_differential
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data qsd_source: String = "module v2.test.qsd_subject\n\nimport std.types { Bool }\n\ntype QsdWrapper { fld: v2.test.qsd_provider.QsdFieldType }\n\nfn qsd_param(p: v2.test.qsd_provider.QsdParamType) -> Bool { true }\n\nfn qsd_call() -> Bool { v2.test.qsd_provider.qsd_callee(x: v2.test.qsd_provider.qsd_argument) }\n\nfn qsd_record() -> QsdWrapper { QsdWrapper { fld: v2.test.qsd_provider.qsd_marked } }\n\nfn qsd_infix(a: Bool, b: Bool) -> Bool { a && b }\n\nfn qsd_fn_value() -> Bool { let ok = fn(x) { x }; ok(true) }\n"
+data qsd_source: String = "module v2.test.qsd_subject\n\nimport std.types { Bool }\n\ntype QsdWrapper { fld: v2.test.qsd_provider.QsdFieldType }\n\nfn qsd_param(p: v2.test.qsd_provider.QsdParamType) -> Bool { true }\n\nfn qsd_call() -> Bool { v2.test.qsd_provider.qsd_callee(x: v2.test.qsd_provider.qsd_argument) }\n\nfn qsd_record() -> QsdWrapper { QsdWrapper { fld: v2.test.qsd_provider.qsd_marked } }\n\nfn qsd_infix(a: Bool, b: Bool) -> Bool { a && b }\n\nfn qsd_fn_value() -> Bool { let ok = fn(x) { x }; ok(true) }\n\nfn qsd_fold() -> Int {\n  fold([1, 2], init: 0, f: fn(acc, x) { acc + x })\n}\n\ntype qsd_pair<A> {\n  first: A\n}\n\nfn qsd_ctor() -> Int {\n  let p = qsd_pair<Bool> { first: true }; 1\n}\n"
 
 data qsd_field_spelling: String = "v2.test.qsd_provider.QsdFieldType"
 
@@ -80,4 +80,24 @@ data qsd_placeholder_spelling_fragment: String = "<"
 
 test fn collector_emits_no_placeholder_spelling_sites_holds() -> Bool {
   std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: qsd_placeholder_spelling_fragment) }) == 0
+}
+
+fn qsd_no_site_containing(pattern: String) -> Bool {
+  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: pattern) }) == 0
+}
+
+test fn collector_emits_no_anonymous_param_label_sites_holds() -> Bool {
+  qsd_no_site_containing(v2.std.anonymous_binder.anonymous_param_label_prefix())
+}
+
+test fn collector_emits_no_fresh_type_variable_sites_holds() -> Bool {
+  qsd_no_site_containing(v2.std.anonymous_binder.fresh_type_variable_prefix())
+}
+
+test fn collector_emits_no_constructor_use_sites_holds() -> Bool {
+  qsd_no_site_containing(v2.std.anonymous_binder.constructor_use_variable_prefix())
+}
+
+test fn collector_emits_no_fold_carrier_sites_holds() -> Bool {
+  qsd_no_site_containing(v2.std.anonymous_binder.fold_carrier_prefix())
 }
