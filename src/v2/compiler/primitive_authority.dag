@@ -5,28 +5,14 @@ fn primitive_authority_path(head: v2.std.node.Symbol) -> v2.std.qualified_name.Q
   v2.std.primitive_contract_ref.primitive_contract_qualified_name(head: head)
 }
 
-fn primitive_authority_row_name_field_via_body(row: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  match v2.std.data_initializer_identity.projection_named_child_optional(node: row, label: "arrow_body_edge") {
-    std.optional.Present { value: body } => v2.std.data_initializer_identity.projection_named_child_optional(node: body, label: "name")
-    std.optional.Absent => std.optional.optional_absent()
-  }
-}
-
-fn primitive_authority_row_name_field_optional(row: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  match v2.std.node_query.binder_node_parts(n: row) {
-    std.optional.Present { value: parts } =>
-      match parts.default {
-        std.optional.Present { value: initializer } => v2.std.data_initializer_identity.projection_named_child_optional(node: initializer, label: "name")
-        std.optional.Absent => primitive_authority_row_name_field_via_body(row: row)
-      }
-    std.optional.Absent => primitive_authority_row_name_field_via_body(row: row)
-  }
-}
-
 fn primitive_authority_row_name_optional(row: v2.std.node.Node) -> std.optional.Optional<String> {
-  match primitive_authority_row_name_field_optional(row: row) {
+  match v2.std.data_initializer_identity.projection_named_child_optional(node: row, label: "arrow_body_edge") {
     std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: v } => v2.extdeps.languages.dag.dag_string_literal_value_optional(node: v)
+    std.optional.Present { value: initializer } =>
+      match v2.std.data_initializer_identity.projection_named_child_optional(node: initializer, label: "name") {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: v } => v2.extdeps.languages.dag.dag_string_literal_value_optional(node: v)
+      }
   }
 }
 
@@ -34,20 +20,21 @@ fn primitive_contract_type_path() -> v2.std.qualified_name.QualifiedName {
   v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.primitives.PrimitiveContract")
 }
 
-fn primitive_authority_row_declared_type_node(row: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  v2.std.node_query.node_arrow_declared_type_node_optional(arrow: row)
+fn primitive_authority_row_declared_type_path_optional(module_qn: v2.std.qualified_name.QualifiedName, row: v2.std.node.Node) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+  match fold(v2.std.node.positional_child_target_nodes(node: row), init: std.optional.optional_absent(), f: fn(acc, t) { std.optional.optional_present(value: t) }) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: codomain } =>
+      match v2.std.grammar.node_atom_identity_optional(node: codomain) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: sym } => std.optional.optional_present(value: v2.std.qualified_name.qualified_name_snoc(qn: module_qn, segment: sym))
+      }
+  }
 }
 
 fn primitive_authority_row_is_contract_declaration(module_qn: v2.std.qualified_name.QualifiedName, row: v2.std.node.Node) -> Bool {
-  match primitive_authority_row_declared_type_node(row: row) {
+  match primitive_authority_row_declared_type_path_optional(module_qn: module_qn, row: row) {
     std.optional.Absent => false
-    std.optional.Present { value: declared } =>
-      match v2.std.grammar.node_atom_identity_optional(node: declared) {
-        std.optional.Absent => false
-        std.optional.Present { value: sym } =>
-          v2.std.qualified_name.qualified_name_to_dotted_string(qn: v2.std.qualified_name.qualified_name_snoc(qn: module_qn, segment: sym))
-            == v2.std.qualified_name.qualified_name_to_dotted_string(qn: primitive_contract_type_path())
-      }
+    std.optional.Present { value: declared } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: declared) == v2.std.qualified_name.qualified_name_to_dotted_string(qn: primitive_contract_type_path())
   }
 }
 
