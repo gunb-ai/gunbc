@@ -7011,7 +7011,7 @@ fn emit_struct_field_from_child(struct_name: String, child: v1.std.core.Node, ge
     match v1.std.core.find_field_init_named(fields: child.properties, name: v1.std.core.field_from_key_property_name, source_indices: env.source_indices) {
       Present { value: prop } => match v1.std.core.field_init_node_value(n: prop).expr_data {
         v1.std.core.ExprLiteral { value: lv } => match lv {
-          LitStr { value: key } => concat("    ", v1.compiler.emit_core_support.apply_type_template1(template: rust_serde_rename_template_text(), arg0: key), "\n")
+          LitStr { value: key } => concat("    ", v1.compiler.emit_core_support.apply_type_template1(template: rust_serde_rename_template_text(), arg0: v1.compiler.emit.emit_string_literal(s: key, suffix: "")), "\n")
           _ => ""
         }
         _ => ""
@@ -7027,7 +7027,7 @@ fn emit_rust_field_definition(authored: String, final_ty: String, rename_attr: S
   let snake = v1.compiler.emit_core_support.to_snake(name: authored)
   let emitted = v1.compiler.emit.emit_ident(name: authored, target: v1.compiler.artifact.Rust)
   let keyword_rename = if needs_serde && emitted != snake && rename_attr == "" {
-    concat(indent, "#[serde(rename = \"", snake, "\")]\n")
+    concat(indent, v1.compiler.emit_core_support.apply_type_template1(template: rust_serde_rename_template_text(), arg0: v1.compiler.emit.emit_string_literal(s: snake, suffix: "")), "\n")
   } else { "" }
   concat(keyword_rename, rename_attr, indent, visibility, emitted, ": ", final_ty, ",")
 }
@@ -7241,7 +7241,7 @@ fn wire_variant_rename_attr_for_policy(authored: String, policy: RustEnumWireSer
       match policy.rename_style {
         Present { value: style } =>
           if style == "StripAffixAndSnakeCase" {
-            concat("    #[serde(rename = \"", tag, "\")]\n")
+            concat("    ", v1.compiler.emit_core_support.apply_type_template1(template: rust_serde_rename_template_text(), arg0: v1.compiler.emit.emit_string_literal(s: tag, suffix: "")), "\n")
           } else {
             ""
           }
