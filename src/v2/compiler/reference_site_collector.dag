@@ -285,6 +285,16 @@ fn site_head_is_undecided(scope: SiteScope, head: v2.std.node.Symbol) -> Bool {
     || std.algebra.fold_list(xs: scope.undecided, empty: false, cons: fn(acc, layer) { acc || std.algebra.map_contains_key(m: layer, key: head) })
 }
 
+fn site_member_atom_names(member: v2.std.node.Node, except: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: member), empty: [], cons: fn(acc, n) {
+    match n.kind {
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+        if id == except { acc } else { std.algebra.list_snoc_item(xs: acc, item: id) }
+      _ => acc
+    }
+  })
+}
+
 fn site_root_binding_is_type_declaration(b: v2.compiler.lexical_scope.ModuleRootBinding) -> Bool {
   if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
     false
@@ -307,11 +317,11 @@ fn module_root_constructor_names(root: v2.std.node.Node) -> std.types.List<v2.st
     if site_root_binding_is_type_declaration(b: b) {
       match v2.std.type_binder.type_decl_view(target: b.declaration) {
         v2.std.type_binder.PlainTypeDecl { member: member } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
+          std.algebra.list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
         v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
+          std.algebra.list_append(left: acc, right: site_member_atom_names(member: member, except: b.name))
         v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: aliased))
+          std.algebra.list_append(left: acc, right: site_member_atom_names(member: aliased, except: b.name))
         _ => acc
       }
     } else {
