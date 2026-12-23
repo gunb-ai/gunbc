@@ -50,12 +50,17 @@ fn type_arg_display_spelling(n: v1.std.core.Node, env: v1.compiler.infer_env.Typ
   }
 }
 
-fn forwarded_type_parameter_inhabits_kind(name: String, kind_name: String, env: v1.compiler.infer_env.TypeEnv, binders: List<v1.std.core.Node>) -> Bool {
+fn forwarded_type_parameter_inhabits_kind(name: String, kind_decl: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, binders: List<v1.std.core.Node>) -> Bool {
   match binders |> filter(b => node_authored_or_own_name(n: b, env: env) == name) |> first {
     Present { value: binder } =>
       match v1.std.core.find_property(props: binder.properties, prop_name: v1.std.core.type_param_kind_property_name(), source_indices: env.source_indices) {
         Absent => false
-        Present { value: binder_kind_node } => v1.compiler.infer_env.authored_name(env: env, node: binder_kind_node) == kind_name
+        Present { value: binder_kind_node } =>
+          match parameter_kind_declaration(kind_node: binder_kind_node, env: env) {
+            Absent => false
+            Present { value: forwarded } =>
+              forwarded.span.file == kind_decl.span.file && forwarded.span.start == kind_decl.span.start
+          }
       }
     Absent => type_arg_name_is_bound_generic_parameter(name: name, env: env)
   }
@@ -69,6 +74,9 @@ type KindInhabitance
 
 fn parameter_kind_declaration(kind_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
   let name = v1.compiler.infer_env.authored_name(env: env, node: kind_node)
+  if v1.std.core.qualified_last_segment(name: name) != name {
+    return v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: name)
+  }
   match map_get(env.symbol_index.file_modules, kind_node.span.file) {
     Absent => v1.compiler.infer_env.lookup_type_by_name(env: env, name: name)
     Present { value: owner } =>
@@ -97,7 +105,6 @@ fn type_arg_kind_inhabitance(arg: v1.std.core.Node, kind_node: v1.std.core.Node,
     match parameter_kind_declaration(kind_node: kind_node, env: env) {
       Absent => KindDeclarationUnresolved
       Present { value: kind_decl } =>
-        let kind_name = v1.compiler.infer_env.authored_name(env: env, node: kind_node)
         let arg_name = v1.compiler.infer_env.authored_name(env: env, node: arg)
         if kind_decl.connective == v1.std.core.Disj && v1.std.core.qualified_last_segment(name: arg_name) != arg_name {
           match map_get(env.symbol_index.file_modules, kind_decl.span.file) {
@@ -109,7 +116,7 @@ fn type_arg_kind_inhabitance(arg: v1.std.core.Node, kind_node: v1.std.core.Node,
         } else if kind_decl.children |> any(c => node_authored_or_own_name(n: c, env: env) == arg_name) { KindInhabited }
         else if kind_names_admissible_inhabitant(kind_decl: kind_decl, arg_name: arg_name, env: env) { KindInhabited }
         else if kind_decl.connective != v1.std.core.Disj && kind_inhabitant_matches_resolved(kind_node: kind_node, arg: arg, env: env, module_name: module_name) { KindInhabited }
-        else if forwarded_type_parameter_inhabits_kind(name: arg_name, kind_name: kind_name, env: env, binders: binders) { KindInhabited }
+        else if forwarded_type_parameter_inhabits_kind(name: arg_name, kind_decl: kind_decl, env: env, binders: binders) { KindInhabited }
         else if binders |> count == 0 && (node_is_type_parameter_reference(n: arg) || arg_is_env_bound_type_parameter(arg: arg, env: env)) { KindScopeUnavailable }
         else { KindNotInhabited }
     }
@@ -759,7 +766,8 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
           let structurally_resolved = if resolved.connective == v1.std.core.NoConnective && resolved.children |> count == 0 && resolved.inferred != none {
             match resolved.inferred {
               Present { value: v1.std.core.Resolved { node: target } } =>
-                let target_is_coproduct_use = target.connective == v1.std.core.NoConnective && target.children |> count > 0 && is_user_generic_use_site(n: target, env: env) && resolve_generic_use_decl(env: env, n: target).connective == v1.std.core.Disj
+                let preserve_sequence = v1.compiler.infer_env.authored_name(env: env, node: target) == "std.algebra.FreeMonoid" && !(target.children |> any(ch => v1.std.core.qualified_last_segment(name: v1.compiler.infer_env.authored_name(env: env, node: ch)) == "Char"))
+                let target_is_coproduct_use = !preserve_sequence && target.connective == v1.std.core.NoConnective && target.children |> count > 0 && is_user_generic_use_site(n: target, env: env) && resolve_generic_use_decl(env: env, n: target).connective == v1.std.core.Disj
                 if target_is_coproduct_use {
                   resolve_node_bounded(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: []).resolved
                 } else {
@@ -776,7 +784,9 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
           } else { resolved }
           let type_name = v1.compiler.infer_env.authored_name(env: env, node: n)
           let is_optional = n.return_cardinality == v1.std.core.CardOptional
-          let final_resolved = qualified_reference_with_declaration(n: if is_optional { v1.std.core.with_optional_cardinality(n: structurally_resolved) } else { structurally_resolved }, type_name: type_name, env: env)
+          let qualified_arm = contains(type_name, ".") && resolved.connective == v1.std.core.Disj && (resolved.children |> any(arm => v1.compiler.infer_env.is_unit_variant_node(variant: arm) && v1.compiler.infer_env.authored_name(env: env, node: arm) == v1.std.core.qualified_last_segment(name: type_name)))
+          let shape = if qualified_arm { n } else { structurally_resolved }
+          let final_resolved = qualified_reference_with_declaration(n: if is_optional { v1.std.core.with_optional_cardinality(n: shape) } else { shape }, type_name: type_name, env: env)
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && std.types.is_kernel_type(name: type_name) == false
