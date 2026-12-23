@@ -1,0 +1,348 @@
+module std.demand_occurrence
+
+
+type ActivationStep
+  = TakesArm { choice: String, arm: String, other_arms: std.types.List<String> }
+  | EntersRepeatedBody { body: String }
+
+type KeyEvidence
+  = KeyEstablished { key: String }
+  | KeyUndetermined { cause: String }
+
+type PurityEvidence
+  = PurityProved
+  | EffectProved
+  | PurityUndetermined { cause: String }
+
+type UseEvidence
+  = UsesEstablished { activations: std.types.List<std.types.List<ActivationStep>> }
+  | UsesUndetermined { cause: String }
+
+type DemandOccurrence<Site> {
+  site: Site
+  activation: std.types.List<ActivationStep>
+  key: KeyEvidence
+  purity: PurityEvidence
+  uses: UseEvidence
+}
+
+type RepeatReach
+  = SameRegion
+  | OnSomePathsAfterFirst
+
+type UseFinding<Site>
+  = NeverUsed { site: Site }
+  | UnusedOnSomePaths { site: Site }
+  | UseUndecided { site: Site, cause: String }
+
+type RepeatFinding<Site>
+  = Repeated { first: Site, again: Site, key: String, reach: RepeatReach }
+  | RepeatUndecided { site: Site, cause: String }
+
+type DemandJudgment<Site> {
+  uses: std.types.List<UseFinding<Site>>
+  repeats: std.types.List<RepeatFinding<Site>>
+}
+
+type ActivationTree<Site> {
+  here: std.optional.Optional<Site>
+  groups: Int
+  choices: std.types.Map<String, ActivationChoice<Site>>
+  bodies: std.types.Map<String, ActivationTree<Site>>
+}
+
+type ActivationChoice<Site> {
+  arms: std.types.List<String>
+  taken: std.types.Map<String, ActivationTree<Site>>
+}
+
+type UseCoverage
+  = NoUse
+  | EveryPathUses
+  | SomePathsDoNotUse
+  | MayNotUse
+
+type EqualOccurrences<Site> {
+  proved_pure: ActivationTree<Site>
+  not_proved_pure: ActivationTree<Site>
+}
+
+type RepeatWalk<Site> {
+  by_key: std.types.Map<String, EqualOccurrences<Site>>
+  findings: std.types.List<RepeatFinding<Site>>
+}
+
+fn activation_tree_empty<Site>() -> ActivationTree<Site> {
+  ActivationTree { here: std.optional.Absent, groups: 0, choices: std.algebra.empty_map(), bodies: std.algebra.empty_map() }
+}
+
+fn tree_or_empty<Site>(found: std.optional.Optional<ActivationTree<Site>>) -> ActivationTree<Site> {
+  match found {
+    std.optional.Present { value: tree } => tree
+    std.optional.Absent => activation_tree_empty()
+  }
+}
+
+fn group_added<V>(found: std.optional.Optional<V>) -> Int {
+  match found {
+    std.optional.Present { value: _ } => 0
+    std.optional.Absent => 1
+  }
+}
+
+fn activation_tree_insert<Site>(tree: ActivationTree<Site>, steps: std.types.List<ActivationStep>, site: Site) -> ActivationTree<Site> {
+  match steps.first() {
+    std.optional.Absent => match tree.here {
+      std.optional.Present { value: _ } => tree
+      std.optional.Absent => ActivationTree { here: std.optional.Present { value: site }, groups: tree.groups, choices: tree.choices, bodies: tree.bodies }
+    }
+    std.optional.Present { value: step } => match step {
+      EntersRepeatedBody { body: body } => {
+        let found = std.algebra.map_lookup(m: tree.bodies, key: body)
+        let inner = activation_tree_insert(tree: tree_or_empty(found: found), steps: steps.skip(n: 1), site: site)
+        ActivationTree {
+          here: tree.here,
+          groups: tree.groups + group_added(found: found),
+          choices: tree.choices,
+          bodies: std.algebra.map_insert(tree.bodies, body, inner)
+        }
+      }
+      TakesArm { choice: choice, arm: arm, other_arms: others } => {
+        let found = std.algebra.map_lookup(m: tree.choices, key: choice)
+        let known = match found {
+          std.optional.Present { value: c } => c
+          std.optional.Absent => ActivationChoice { arms: concat([arm], others), taken: std.algebra.empty_map() }
+        }
+        let inner = activation_tree_insert(tree: tree_or_empty(found: std.algebra.map_lookup(m: known.taken, key: arm)), steps: steps.skip(n: 1), site: site)
+        ActivationTree {
+          here: tree.here,
+          groups: tree.groups + group_added(found: found),
+          choices: std.algebra.map_insert(tree.choices, choice, ActivationChoice { arms: known.arms, taken: std.algebra.map_insert(known.taken, arm, inner) }),
+          bodies: tree.bodies
+        }
+      }
+    }
+  }
+}
+
+fn coverage_of_either(a: UseCoverage, b: UseCoverage) -> UseCoverage {
+  match a {
+    NoUse => b
+    EveryPathUses => EveryPathUses
+    SomePathsDoNotUse => match b {
+      NoUse => a
+      EveryPathUses => EveryPathUses
+      SomePathsDoNotUse => MayNotUse
+      MayNotUse => MayNotUse
+    }
+    MayNotUse => match b {
+      EveryPathUses => EveryPathUses
+      _ => MayNotUse
+    }
+  }
+}
+
+fn coverage_of_both_arms(a: UseCoverage, b: UseCoverage) -> UseCoverage {
+  match a {
+    NoUse => SomePathsDoNotUse
+    SomePathsDoNotUse => SomePathsDoNotUse
+    EveryPathUses => match b {
+      NoUse => SomePathsDoNotUse
+      _ => b
+    }
+    MayNotUse => match b {
+      NoUse => SomePathsDoNotUse
+      SomePathsDoNotUse => SomePathsDoNotUse
+      EveryPathUses => MayNotUse
+      MayNotUse => MayNotUse
+    }
+  }
+}
+
+fn choice_coverage<Site>(choice: ActivationChoice<Site>) -> UseCoverage {
+  choice.arms |> fold(init: EveryPathUses, f: (acc, arm) => coverage_of_both_arms(
+    a: acc,
+    b: match std.algebra.map_lookup(m: choice.taken, key: arm) {
+      std.optional.Present { value: tree } => tree_coverage(tree: tree)
+      std.optional.Absent => NoUse
+    }
+  ))
+}
+
+fn tree_coverage<Site>(tree: ActivationTree<Site>) -> UseCoverage {
+  match tree.here {
+    std.optional.Present { value: _ } => EveryPathUses
+    std.optional.Absent => {
+      let bodies = if map_values(tree.bodies).count() == 0 { NoUse } else { MayNotUse }
+      map_values(tree.choices) |> fold(init: bodies, f: (acc, choice) => coverage_of_either(a: acc, b: choice_coverage(choice: choice)))
+    }
+  }
+}
+
+fn use_coverage(activations: std.types.List<std.types.List<ActivationStep>>) -> UseCoverage {
+  let start: ActivationTree<Int> = activation_tree_empty()
+  tree_coverage(tree: activations |> fold(init: start, f: (tree, steps) => activation_tree_insert(tree: tree, steps: steps, site: 0)))
+}
+
+fn unused_finding<Site>(o: DemandOccurrence<Site>, proved: UseFinding<Site>) -> std.types.List<UseFinding<Site>> {
+  match o.purity {
+    PurityProved => [proved]
+    EffectProved => []
+    PurityUndetermined { cause: c } => [UseUndecided { site: o.site, cause: c }]
+  }
+}
+
+fn use_findings_of<Site>(o: DemandOccurrence<Site>) -> std.types.List<UseFinding<Site>> {
+  match o.uses {
+    UsesUndetermined { cause: c } => unused_finding(o: o, proved: UseUndecided { site: o.site, cause: c })
+    UsesEstablished { activations: activations } => match use_coverage(activations: activations) {
+      EveryPathUses => []
+      NoUse => unused_finding(o: o, proved: NeverUsed { site: o.site })
+      SomePathsDoNotUse => unused_finding(o: o, proved: UnusedOnSomePaths { site: o.site })
+      MayNotUse => unused_finding(o: o, proved: UseUndecided { site: o.site, cause: "every use is on a path or in a repeated body that may not run" })
+    }
+  }
+}
+
+fn occurrence_is_never_used<Site>(o: DemandOccurrence<Site>) -> Bool {
+  match o.purity {
+    PurityProved => match o.uses {
+      UsesEstablished { activations: activations } => activations.count() == 0
+      UsesUndetermined { cause: _ } => false
+    }
+    EffectProved => false
+    PurityUndetermined { cause: _ } => false
+  }
+}
+
+fn tree_is_empty<Site>(tree: ActivationTree<Site>) -> Bool {
+  match tree.here {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => tree.groups == 0
+  }
+}
+
+fn tree_can_run_with<Site>(tree: ActivationTree<Site>, steps: std.types.List<ActivationStep>) -> Bool {
+  match tree.here {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => match steps.first() {
+      std.optional.Absent => tree.groups > 0
+      std.optional.Present { value: step } => match step {
+        EntersRepeatedBody { body: body } => match std.algebra.map_lookup(m: tree.bodies, key: body) {
+          std.optional.Absent => tree.groups > 0
+          std.optional.Present { value: inner } => (tree.groups > 1) || tree_can_run_with(tree: inner, steps: steps.skip(n: 1))
+        }
+        TakesArm { choice: choice, arm: arm, other_arms: _ } => match std.algebra.map_lookup(m: tree.choices, key: choice) {
+          std.optional.Absent => tree.groups > 0
+          std.optional.Present { value: known } => (tree.groups > 1) || match std.algebra.map_lookup(m: known.taken, key: arm) {
+            std.optional.Absent => false
+            std.optional.Present { value: inner } => tree_can_run_with(tree: inner, steps: steps.skip(n: 1))
+          }
+        }
+      }
+    }
+  }
+}
+
+type AlwaysRunsFirst<Site>
+  = NoneAlwaysRunsFirst
+  | RunsInSameRegion { site: Site }
+  | RunsInEnclosingRegion { site: Site }
+
+fn enclosing_or<Site>(here: std.optional.Optional<Site>, inner: AlwaysRunsFirst<Site>) -> AlwaysRunsFirst<Site> {
+  match inner {
+    RunsInSameRegion { site: _ } => inner
+    _ => match here {
+      std.optional.Present { value: site } => RunsInEnclosingRegion { site: site }
+      std.optional.Absent => inner
+    }
+  }
+}
+
+fn always_runs_first<Site>(tree: ActivationTree<Site>, steps: std.types.List<ActivationStep>) -> AlwaysRunsFirst<Site> {
+  match steps.first() {
+    std.optional.Absent => match tree.here {
+      std.optional.Present { value: site } => RunsInSameRegion { site: site }
+      std.optional.Absent => NoneAlwaysRunsFirst
+    }
+    std.optional.Present { value: step } => {
+      let inner = match step {
+        EntersRepeatedBody { body: body } => tree_or_empty(found: std.algebra.map_lookup(m: tree.bodies, key: body))
+        TakesArm { choice: choice, arm: arm, other_arms: _ } => match std.algebra.map_lookup(m: tree.choices, key: choice) {
+          std.optional.Present { value: known } => tree_or_empty(found: std.algebra.map_lookup(m: known.taken, key: arm))
+          std.optional.Absent => activation_tree_empty()
+        }
+      }
+      if tree_is_empty(tree: inner) {
+        enclosing_or(here: tree.here, inner: NoneAlwaysRunsFirst)
+      } else {
+        enclosing_or(here: tree.here, inner: always_runs_first(tree: inner, steps: steps.skip(n: 1)))
+      }
+    }
+  }
+}
+
+fn repeat_findings_of<Site>(equal: EqualOccurrences<Site>, o: DemandOccurrence<Site>, key: String) -> std.types.List<RepeatFinding<Site>> {
+  let after_pure = tree_can_run_with(tree: equal.proved_pure, steps: o.activation)
+  let after_unproved = tree_can_run_with(tree: equal.not_proved_pure, steps: o.activation)
+  match o.purity {
+    EffectProved => []
+    PurityUndetermined { cause: c } => if after_pure || after_unproved { [RepeatUndecided { site: o.site, cause: c }] } else { [] }
+    PurityProved => match always_runs_first(tree: equal.proved_pure, steps: o.activation) {
+      RunsInSameRegion { site: first } => [Repeated { first: first, again: o.site, key: key, reach: SameRegion }]
+      RunsInEnclosingRegion { site: first } => [Repeated { first: first, again: o.site, key: key, reach: OnSomePathsAfterFirst }]
+      NoneAlwaysRunsFirst =>
+        if after_pure {
+          [RepeatUndecided { site: o.site, cause: "an equal earlier call runs on some of the paths that reach this one" }]
+        } else if after_unproved {
+          [RepeatUndecided { site: o.site, cause: "an equal earlier call is not proved pure" }]
+        } else {
+          []
+        }
+    }
+  }
+}
+
+fn equal_occurrences_with<Site>(equal: EqualOccurrences<Site>, o: DemandOccurrence<Site>) -> EqualOccurrences<Site> {
+  match o.purity {
+    PurityProved => EqualOccurrences {
+      proved_pure: activation_tree_insert(tree: equal.proved_pure, steps: o.activation, site: o.site),
+      not_proved_pure: equal.not_proved_pure
+    }
+    _ => EqualOccurrences {
+      proved_pure: equal.proved_pure,
+      not_proved_pure: activation_tree_insert(tree: equal.not_proved_pure, steps: o.activation, site: o.site)
+    }
+  }
+}
+
+fn repeat_step<Site>(walk: RepeatWalk<Site>, o: DemandOccurrence<Site>) -> RepeatWalk<Site> {
+  match o.key {
+    KeyUndetermined { cause: c } => match o.purity {
+      EffectProved => walk
+      _ => RepeatWalk { by_key: walk.by_key, findings: std.algebra.list_push(walk.findings, RepeatUndecided { site: o.site, cause: c }) }
+    }
+    KeyEstablished { key: key } => {
+      let equal = match std.algebra.map_lookup(m: walk.by_key, key: key) {
+        std.optional.Present { value: e } => e
+        std.optional.Absent => EqualOccurrences { proved_pure: activation_tree_empty(), not_proved_pure: activation_tree_empty() }
+      }
+      RepeatWalk {
+        by_key: std.algebra.map_insert(walk.by_key, key, equal_occurrences_with(equal: equal, o: o)),
+        findings: repeat_findings_of(equal: equal, o: o, key: key) |> fold(init: walk.findings, f: (acc, f) => std.algebra.list_push(acc, f))
+      }
+    }
+  }
+}
+
+fn repeat_findings<Site>(in_evaluation_order: std.types.List<DemandOccurrence<Site>>) -> std.types.List<RepeatFinding<Site>> {
+  let start: RepeatWalk<Site> = RepeatWalk { by_key: std.algebra.empty_map(), findings: [] }
+  (in_evaluation_order |> fold(init: start, f: (walk, o) => repeat_step(walk: walk, o: o))).findings
+}
+
+fn judge_demand_occurrences<Site>(in_evaluation_order: std.types.List<DemandOccurrence<Site>>) -> DemandJudgment<Site> {
+  DemandJudgment {
+    uses: in_evaluation_order |> flat_map(o => use_findings_of(o: o)),
+    repeats: repeat_findings(in_evaluation_order: in_evaluation_order |> filter(o => !occurrence_is_never_used(o: o)))
+  }
+}

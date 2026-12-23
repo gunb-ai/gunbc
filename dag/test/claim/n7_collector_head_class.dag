@@ -265,6 +265,12 @@ test fn nhc_generic_coproduct_second_arm_is_root_constructor() -> Bool {
 
 data nhc_nullary_arm_coproduct_source: String = "module probe.n7\ntype DivError = DivideByZero | Overflow\nfn k() -> std.types.Bool { DivideByZero }\nfn j() -> std.types.Bool { Overflow }\n"
 
+data nhc_generic_binder_coproduct_source: String = "module probe.n7\ntype Result<ok, err> = Ok { value: ok } | Err { value: err }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
+
+data nhc_data_value_atom_source: String = "module probe.n7\nfn k() -> std.types.Bool { Orphan }\ndata cfg: std.types.Bool = Orphan\n"
+
+data nhc_function_root_source: String = "module probe.n7\nfn helper() -> std.types.Bool { true }\nfn k() -> std.types.Bool { helper() }\n"
+
 test fn nhc_nullary_arm_coproduct_fixture_parses() -> Bool {
   nhc_parse_accepts(text: nhc_nullary_arm_coproduct_source)
 }
@@ -299,6 +305,38 @@ test fn nhc_formal_annotation_path_head_is_lexically_unbound() -> Bool {
 test fn nhc_formal_annotation_instantiation_head_is_lexically_unbound() -> Bool {
   match nhc_site_head_binding(text: nhc_formal_annotation_path_source, name: "Outcome") {
     std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_binder_coproduct_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_generic_binder_coproduct_source)
+}
+
+test fn nhc_generic_binder_first_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Ok") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_binder_second_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Err") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_data_value_atom_is_not_a_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_data_value_atom_source, name: "Orphan") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_function_root_head_is_root_value_not_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_function_root_source, name: "helper") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootValue } => true
     _ => false
   }
 }
