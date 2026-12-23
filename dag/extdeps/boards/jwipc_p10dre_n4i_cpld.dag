@@ -1,0 +1,222 @@
+module extdeps.boards.jwipc_p10dre_n4i_cpld
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "jwipc.cn/upload/download/2026-12/6b0e6adca2ad8.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.boards.jwipc_p10dre_n4i_cpld",
+      decl_name: "jwipc_p10dre_n4i_cpld_v10",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type P10dreCpldChange
+  = FastPowerCyclingRepaired
+  | PowerFaultNoLongerHoldsOffTheNextStart
+
+type P10dreCpldImage {
+  image: std.types.NonEmptyStr
+  dated: std.types.NonEmptyStr
+  device: std.types.NonEmptyStr
+  device_vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  fuse_file_sha256: std.types.NonEmptyStr
+  changes: std.types.List<P10dreCpldChange>
+}
+
+data jwipc_p10dre_n4i_cpld_v10: P10dreCpldImage = P10dreCpldImage {
+  image: "P10DRE_N4I_V10",
+  dated: "2024-04-24",
+  device: "LCMXO3LF-2100C-5CABGA256",
+  device_vendor: extdeps.vendor.lattice_semiconductor.lattice_semiconductor_vendor,
+  fuse_file_sha256: "114451694f3479e8fa6db2813b512e1cb27cf2f148a052cf6eb5d2a976afdee1",
+  changes: [FastPowerCyclingRepaired, PowerFaultNoLongerHoldsOffTheNextStart],
+}
+
+type ProgrammableLogicDirection = ProgrammableLogicInput | ProgrammableLogicOutput
+
+type P10dreProcessorSite = ProcessorSiteZero | ProcessorSiteOne
+
+type P10dreMemoryBank = BankAbc | BankDef | BankGhj | BankKlm
+
+type P10dreMemoryRail = Vpp | Vddq | Vtt
+
+type P10dreBoardRail = P12v | P3v3Aux | P1v8PchAux | P1v05PchAux | PvnnPch | Bmc1v15 | Bmc1v2 | Bmc2v5
+
+type P10dreSupply
+  = ProcessorSupply { site: P10dreProcessorSite, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.XeonSpSupply }
+  | MemorySupply { bank: P10dreMemoryBank, rail: P10dreMemoryRail }
+  | BoardSupply { rail: P10dreBoardRail }
+
+type P10dreLedColor = Amber | Green | Red
+
+type P10dreSignalMeaning
+  = DebugLed { number: std.nat.Nat }
+  | FrontPanelPowerLed { color: P10dreLedColor }
+  | FrontPanelPowerButton
+  | SupplyUnitPowerOk
+  | SocketOccupied { site: P10dreProcessorSite }
+  | SupplyGood { supply: P10dreSupply }
+  | SupplyFault { supply: P10dreSupply }
+  | SupplyEnable { supply: P10dreSupply }
+  | PowerGoodToProcessor { site: P10dreProcessorSite }
+  | ThermalTrip { site: P10dreProcessorSite }
+
+type P10dreCpldSignal {
+  net: std.types.NonEmptyStr
+  ball: std.types.NonEmptyStr
+  direction: ProgrammableLogicDirection
+  meaning: P10dreSignalMeaning
+}
+
+data jwipc_p10dre_n4i_cpld_signals: std.types.List<P10dreCpldSignal> = [
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED1_N", ball: "F8", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 1 } },
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED2_N", ball: "F9", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 2 } },
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED3_N", ball: "D9", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 3 } },
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED4_N", ball: "B9", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 4 } },
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED5_N", ball: "A10", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 5 } },
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED6_N", ball: "E11", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 6 } },
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED7_N", ball: "D10", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 7 } },
+  P10dreCpldSignal { net: "SYS_CPLD_DEBUG_LED8_N", ball: "E10", direction: ProgrammableLogicOutput, meaning: DebugLed { number: 8 } },
+  P10dreCpldSignal { net: "FP_PWR_LED_Y_N", ball: "K4", direction: ProgrammableLogicOutput, meaning: FrontPanelPowerLed { color: Amber } },
+  P10dreCpldSignal { net: "FP_PWR_LED_G_N", ball: "L3", direction: ProgrammableLogicOutput, meaning: FrontPanelPowerLed { color: Green } },
+  P10dreCpldSignal { net: "FP_PWR_BTN_N", ball: "N6", direction: ProgrammableLogicInput, meaning: FrontPanelPowerButton },
+  P10dreCpldSignal { net: "PWRGD_PS_PWROK", ball: "T6", direction: ProgrammableLogicInput, meaning: SupplyUnitPowerOk },
+  P10dreCpldSignal { net: "FM_CPU0_SKTOCC_LVT3_N", ball: "R13", direction: ProgrammableLogicInput, meaning: SocketOccupied { site: ProcessorSiteZero } },
+  P10dreCpldSignal { net: "FM_CPU1_SKTOCC_LVT3_N", ball: "T14", direction: ProgrammableLogicInput, meaning: SocketOccupied { site: ProcessorSiteOne } },
+  P10dreCpldSignal { net: "P3V3_AUX_PWRGD", ball: "P4", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: BoardSupply { rail: P3v3Aux } } },
+  P10dreCpldSignal { net: "PWRGD_P1V8_PCH_AUX", ball: "B1", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: BoardSupply { rail: P1v8PchAux } } },
+  P10dreCpldSignal { net: "P1V05_PCH_AUX_PWRGD", ball: "T5", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: BoardSupply { rail: P1v05PchAux } } },
+  P10dreCpldSignal { net: "PWRGD_PVNN_PCH", ball: "M6", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: BoardSupply { rail: PvnnPch } } },
+  P10dreCpldSignal { net: "BMC_VCC_1V15_PWRGD", ball: "R6", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: BoardSupply { rail: Bmc1v15 } } },
+  P10dreCpldSignal { net: "BMC_VCC_1V2_PWRGD", ball: "R5", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: BoardSupply { rail: Bmc1v2 } } },
+  P10dreCpldSignal { net: "BMC_VCC_2V5_PWRGD", ball: "R3", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: BoardSupply { rail: Bmc2v5 } } },
+  P10dreCpldSignal { net: "PWRGD_PVPP_ABC", ball: "R7", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankAbc, rail: Vpp } } },
+  P10dreCpldSignal { net: "PWRGD_PVDDQ_ABC", ball: "T7", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankAbc, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVTT_PWRGD_ABC", ball: "P8", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankAbc, rail: Vtt } } },
+  P10dreCpldSignal { net: "PWRGD_PVPP_DEF", ball: "P7", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankDef, rail: Vpp } } },
+  P10dreCpldSignal { net: "PWRGD_PVDDQ_DEF", ball: "R8", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankDef, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVTT_PWRGD_DEF", ball: "T8", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankDef, rail: Vtt } } },
+  P10dreCpldSignal { net: "PWRGD_PVPP_GHJ", ball: "M7", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankGhj, rail: Vpp } } },
+  P10dreCpldSignal { net: "PWRGD_PVDDQ_GHJ", ball: "L10", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankGhj, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVTT_PWRGD_GHJ", ball: "N8", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankGhj, rail: Vtt } } },
+  P10dreCpldSignal { net: "PWRGD_PVPP_KLM", ball: "N7", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankKlm, rail: Vpp } } },
+  P10dreCpldSignal { net: "PWRGD_PVDDQ_KLM", ball: "L8", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankKlm, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVTT_PWRGD_KLM", ball: "L9", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: MemorySupply { bank: BankKlm, rail: Vtt } } },
+  P10dreCpldSignal { net: "PWRGD_PVCCIO_CPU0", ball: "R9", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccio } } },
+  P10dreCpldSignal { net: "PWRGD_PVCCSA_CPU0", ball: "G4", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccsa } } },
+  P10dreCpldSignal { net: "PWRGD_PVCCIN_CPU0", ball: "M9", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin } } },
+  P10dreCpldSignal { net: "PWRGD_PVCCIO_CPU1", ball: "T10", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccio } } },
+  P10dreCpldSignal { net: "PWRGD_PVCCSA_CPU1", ball: "R10", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccsa } } },
+  P10dreCpldSignal { net: "PWRGD_PVCCIN_CPU1", ball: "K12", direction: ProgrammableLogicInput, meaning: SupplyGood { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin } } },
+  P10dreCpldSignal { net: "PVDDQ_ABC_VRFAULT_LVT3_N", ball: "L14", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: MemorySupply { bank: BankAbc, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVDDQ_DEF_VRFAULT_LVT3_N", ball: "G6", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: MemorySupply { bank: BankDef, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVDDQ_GHJ_VRFAULT_LVT3_N", ball: "M8", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: MemorySupply { bank: BankGhj, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVDDQ_KLM_VRFAULT_LVT3_N", ball: "L15", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: MemorySupply { bank: BankKlm, rail: Vddq } } },
+  P10dreCpldSignal { net: "PVCCIO_CPU0_VRFAULT_LVT3_N", ball: "P10", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccio } } },
+  P10dreCpldSignal { net: "PVCCIN_CPU0_VRFAULT_LVT3_N", ball: "H14", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin } } },
+  P10dreCpldSignal { net: "PVCCIO_CPU1_VRFAULT_LVT3_N", ball: "R16", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccio } } },
+  P10dreCpldSignal { net: "PVCCIN_CPU1_VRFAULT_LVT3_N", ball: "N14", direction: ProgrammableLogicInput, meaning: SupplyFault { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin } } },
+  P10dreCpldSignal { net: "FM_P12V_EN", ball: "D2", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: BoardSupply { rail: P12v } } },
+  P10dreCpldSignal { net: "VR_PVPP_ABC_VREN", ball: "E1", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankAbc, rail: Vpp } } },
+  P10dreCpldSignal { net: "VR_PVDDQ_ABC_VREN", ball: "F3", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankAbc, rail: Vddq } } },
+  P10dreCpldSignal { net: "VR_PVPP_DEF_VREN", ball: "F2", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankDef, rail: Vpp } } },
+  P10dreCpldSignal { net: "VR_PVDDQ_DEF_VREN", ball: "F1", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankDef, rail: Vddq } } },
+  P10dreCpldSignal { net: "VR_PVPP_GHJ_VREN", ball: "N9", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankGhj, rail: Vpp } } },
+  P10dreCpldSignal { net: "VR_PVDDQ_GHJ_VREN", ball: "P12", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankGhj, rail: Vddq } } },
+  P10dreCpldSignal { net: "VR_PVPP_KLM_VREN", ball: "K13", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankKlm, rail: Vpp } } },
+  P10dreCpldSignal { net: "VR_PVDDQ_KLM_VREN", ball: "P15", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: MemorySupply { bank: BankKlm, rail: Vddq } } },
+  P10dreCpldSignal { net: "VR_PVCCIO_CPU0_VREN", ball: "F5", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccio } } },
+  P10dreCpldSignal { net: "FM_PVCCSA_CPU0_EN_LVC1", ball: "H4", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccsa } } },
+  P10dreCpldSignal { net: "FM_PVCCIN_CPU0_EN_LVC1", ball: "G1", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: ProcessorSupply { site: ProcessorSiteZero, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin } } },
+  P10dreCpldSignal { net: "VR_PVCCIO_CPU1_VREN", ball: "H6", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccio } } },
+  P10dreCpldSignal { net: "FM_PVCCSA_CPU1_EN_LVC1", ball: "L13", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccsa } } },
+  P10dreCpldSignal { net: "FM_PVCCIN_CPU1_EN_LVC1", ball: "C15", direction: ProgrammableLogicOutput, meaning: SupplyEnable { supply: ProcessorSupply { site: ProcessorSiteOne, supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin } } },
+  P10dreCpldSignal { net: "PWRGD_CPU0_LVC3", ball: "J1", direction: ProgrammableLogicOutput, meaning: PowerGoodToProcessor { site: ProcessorSiteZero } },
+  P10dreCpldSignal { net: "PWRGD_CPU1_LVC3", ball: "J3", direction: ProgrammableLogicOutput, meaning: PowerGoodToProcessor { site: ProcessorSiteOne } },
+  P10dreCpldSignal { net: "CPU0_THERMTRIP_LV3_N", ball: "D14", direction: ProgrammableLogicInput, meaning: ThermalTrip { site: ProcessorSiteZero } },
+  P10dreCpldSignal { net: "CPU1_THERMTRIP_LV3_N", ball: "E15", direction: ProgrammableLogicInput, meaning: ThermalTrip { site: ProcessorSiteOne } },
+]
+
+fn p10dre_bank_site(bank: P10dreMemoryBank) -> P10dreProcessorSite {
+  match bank {
+    BankAbc => ProcessorSiteZero
+    BankDef => ProcessorSiteZero
+    BankGhj => ProcessorSiteOne
+    BankKlm => ProcessorSiteOne
+  }
+}
+
+fn p10dre_site_socket(site: P10dreProcessorSite) -> extdeps.boards.jwipc_p10dre_n4i.P10dreProcessorSocket {
+  match site {
+    ProcessorSiteZero => extdeps.boards.jwipc_p10dre_n4i.Cpu1Socket
+    ProcessorSiteOne => extdeps.boards.jwipc_p10dre_n4i.Cpu2Socket
+  }
+}
+
+fn p10dre_supply_required_before_pwrgood(supply: P10dreSupply, site: P10dreProcessorSite) -> Bool {
+  match supply {
+    ProcessorSupply { site: s, supply: r } => (s == site) && extdeps.cpu.intel_xeon_sp_gen2_datasheet.xeon_sp_supply_stable_before_pwrgood(supply: r)
+    MemorySupply { bank: b, rail: r } => (p10dre_bank_site(bank: b) == site) && (r == Vddq)
+      && extdeps.cpu.intel_xeon_sp_gen2_datasheet.xeon_sp_supply_stable_before_pwrgood(supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccd)
+    BoardSupply { rail: _ } => false
+  }
+}
+
+fn jwipc_p10dre_n4i_goods_before_pwrgood(site: P10dreProcessorSite) -> std.types.List<P10dreCpldSignal> {
+  filter(jwipc_p10dre_n4i_cpld_signals, s => match s.meaning {
+    SupplyGood { supply: x } => p10dre_supply_required_before_pwrgood(supply: x, site: site)
+    _ => false
+  })
+}
+
+fn jwipc_p10dre_n4i_debug_leds() -> std.types.List<P10dreCpldSignal> {
+  filter(jwipc_p10dre_n4i_cpld_signals, s => match s.meaning {
+    DebugLed { number: _ } => true
+    _ => false
+  })
+}
+
+data jwipc_p10dre_n4i_debug_led_code_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the user manual, the CPLD V10 package and the BMC 1.36.1 release note name or drive the eight debug LEDs and none states what a pattern means: ask JWIPC support for the power sequence state each SYS_CPLD_DEBUG_LED1 to LED8 pattern stands for in the installed image",
+}
+
+data jwipc_p10dre_n4i_signal_meaning_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "nets, balls and directions are the fuse file's own pin notes; each meaning, and CPLD site 0 and 1 being silkscreen CPU1 and CPU2, is read from the net name: ground both in the board schematic",
+}
+
+type P10dreLedBlink = LedSteady | LedBlinking { rate: std.measure.Hertz }
+
+type P10dreIndicator = PowerIndicator | HealthIndicator
+
+type P10dreIndicatorState = HostInStandby | HostPoweredOn | HealthCaution | HealthCritical
+
+type P10dreIndicatorRow {
+  indicator: P10dreIndicator
+  color: P10dreLedColor
+  blink: P10dreLedBlink
+  state: P10dreIndicatorState
+}
+
+data jwipc_p10dre_n4i_indicator_rows: std.types.List<P10dreIndicatorRow> = [
+  P10dreIndicatorRow { indicator: PowerIndicator, color: Amber, blink: LedSteady, state: HostInStandby },
+  P10dreIndicatorRow { indicator: PowerIndicator, color: Green, blink: LedSteady, state: HostPoweredOn },
+  P10dreIndicatorRow { indicator: HealthIndicator, color: Red, blink: LedSteady, state: HealthCaution },
+  P10dreIndicatorRow { indicator: HealthIndicator, color: Red, blink: LedBlinking { rate: std.measure.hertz(count: 4) }, state: HealthCritical },
+]
+
+fn jwipc_p10dre_n4i_indicator_state(indicator: P10dreIndicator, color: P10dreLedColor, blink: P10dreLedBlink) -> P10dreIndicatorState? {
+  match std.list.first_where(jwipc_p10dre_n4i_indicator_rows, r => (r.indicator == indicator) && (r.color == color) && (r.blink == blink)) {
+    std.optional.Present { value: r } => std.optional.Present { value: r.state }
+    std.optional.Absent => std.optional.Absent
+  }
+}

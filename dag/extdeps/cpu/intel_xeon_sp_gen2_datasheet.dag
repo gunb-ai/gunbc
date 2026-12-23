@@ -1,0 +1,53 @@
+module extdeps.cpu.intel_xeon_sp_gen2_datasheet
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.intel.com/content/dam/www/public/us/en/documents/datasheets/2nd-gen-xeon-scalable-datasheet-vol-1.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.cpu.intel_xeon_sp_gen2_datasheet",
+      decl_name: "intel_xeon_sp_gen2_datasheet_held",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data intel_xeon_sp_gen2_datasheet_held: extdeps.boards.types.HeldManualRevision = extdeps.boards.types.HeldManualRevision {
+  title: std.optional.Present { value: "Second Generation Intel Xeon Scalable Processors Datasheet, Volume One: Electrical" },
+  version_label: "338845-001US",
+  published_label: "April 2019",
+  page_count: 134,
+  sha256_hex: std.optional.Present { value: "9a574237c8381097fedab0d29713c1331171563d2e6d502cdcaa32aeeb66bd2e" },
+  authority: extdeps_external_authority_anchor,
+}
+
+type XeonSpSupply = Vccin | Vccio | Vccsa | Vccd | Vcc33
+
+fn xeon_sp_supply_stable_before_pwrgood(supply: XeonSpSupply) -> Bool {
+  match supply {
+    Vccin => false
+    Vccio => true
+    Vccsa => true
+    Vccd => true
+    Vcc33 => true
+  }
+}
+
+type SocketOccupancySignal = SktoccLowProcessorPresent | SktoccHighSocketEmpty
+
+type VccinRegulatorPermission = RegulatorMayPowerOn | RegulatorMustStayOff
+
+fn xeon_sp_vccin_regulator_permission(occupancy: SocketOccupancySignal) -> VccinRegulatorPermission {
+  match occupancy {
+    SktoccLowProcessorPresent => RegulatorMayPowerOn
+    SktoccHighSocketEmpty => RegulatorMustStayOff
+  }
+}
