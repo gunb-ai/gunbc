@@ -4593,7 +4593,7 @@ fn roster_tag_ctx_inside(inner: RosterByteRange, outer: RosterByteRange) -> Bool
 }
 
 fn roster_tag_ctx_owner_range(x: RosterByteRange, matches: std.types.List<v2.std.node.Node>, spans: v2.std.provenance.SpanIndex) -> std.optional.Optional<RosterByteRange> {
-  let containing = std.algebra.fold_list(xs: matches, empty: [], cons: fn(acc, m) {
+  let containing: std.types.List<RosterByteRange> = std.algebra.fold_list(xs: matches, empty: [], cons: fn(acc, m) {
     match roster_tag_ctx_range(node: m, spans: spans) {
       std.optional.Absent => acc
       std.optional.Present { value: mr } => if roster_tag_ctx_inside(inner: x, outer: mr) { std.algebra.list_snoc_item(xs: acc, item: mr) } else { acc }
@@ -4637,6 +4637,10 @@ type RosterTagScrutiny {
   param_atoms: std.types.List<RosterAtomPair>
 }
 
+fn roster_tag_ctx_atom_pair_seen(xs: std.types.List<RosterAtomPair>, at: Int) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(seen, p) { seen || p.at == at })
+}
+
 fn roster_tag_ctx_scrutiny(parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, call: String, to: String) -> RosterTagScrutiny {
   let caps = std.algebra.list_append(left: roster_primary_heads(parse_root: parse_root, call: call), right: roster_primary_heads(parse_root: parse_root, call: to))
   RosterTagScrutiny {
@@ -4655,7 +4659,7 @@ fn roster_tag_ctx_scrutiny(parse_root: v2.std.node.Node, spans: v2.std.provenanc
               match roster_tag_ctx_range(node: x, spans: spans) {
                 std.optional.Absent => a2
                 std.optional.Present { value: xr } =>
-                  if std.algebra.fold_list(xs: a2, empty: false, cons: fn(seen, p) { seen || p.at == xr.start }) {
+                  if roster_tag_ctx_atom_pair_seen(xs: a2, at: xr.start) {
                     a2
                   } else {
                     std.algebra.list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: v2.std.node.symbol_lexeme(sym: sym) })
@@ -4678,7 +4682,7 @@ fn roster_tag_ctx_atoms(node: v2.std.node.Node, spans: v2.std.provenance.SpanInd
         match roster_tag_ctx_range(node: x, spans: spans) {
           std.optional.Absent => a2
           std.optional.Present { value: xr } =>
-            if std.algebra.fold_list(xs: a2, empty: false, cons: fn(seen, p) { seen || p.at == xr.start }) {
+            if roster_tag_ctx_atom_pair_seen(xs: a2, at: xr.start) {
               a2
             } else {
               std.algebra.list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: v2.std.node.symbol_lexeme(sym: sym) })
@@ -4808,17 +4812,17 @@ fn roster_tag_ctx_toplevel_starts(m: v2.std.node.Node, walk: RosterTagWalk, matc
   match roster_tag_ctx_range(node: m, spans: spans) {
     std.optional.Absent => []
     std.optional.Present { value: mr } =>
-      let arms = std.algebra.fold_list(xs: walk.arms, empty: [], cons: fn(acc, ar) {
+      let arms: std.types.List<RosterByteRange> = std.algebra.fold_list(xs: walk.arms, empty: [], cons: fn(acc, ar) {
         if roster_tag_ctx_inside(inner: ar, outer: mr) { std.algebra.list_snoc_item(xs: acc, item: ar) } else { acc }
       })
-      let own_arms = std.algebra.fold_list(xs: arms, empty: [], cons: fn(acc, ar) {
+      let own_arms: std.types.List<RosterByteRange> = std.algebra.fold_list(xs: arms, empty: [], cons: fn(acc, ar) {
         let innermost = roster_tag_ctx_owner_range(ar, matches, spans)
         match innermost {
           std.optional.Present { value: ir } => if ir.start == mr.start && ir.end == mr.end { std.algebra.list_snoc_item(xs: acc, item: ar) } else { acc }
           std.optional.Absent => acc
         }
       })
-      let own_fps = std.algebra.fold_list(xs: walk.fps, empty: [], cons: fn(acc, fr) {
+      let own_fps: std.types.List<RosterByteRange> = std.algebra.fold_list(xs: walk.fps, empty: [], cons: fn(acc, fr) {
         if !(roster_tag_ctx_inside(inner: fr, outer: mr)) {
           acc
         } else {
