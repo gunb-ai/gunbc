@@ -89,10 +89,11 @@ fn partition_crate_dep_path(from_crate_dir: String, to_crate_dir: String) -> Str
 
 type Stage0ModuleOwnerRefusalCause
   = Stage0ModuleOwnerMissing { module_basename: String }
+  | Stage0ModuleOwnerAmbiguous { module_basename: String, packages: List<String> }
 
-type Stage0ModuleOwnerLookup
-  = Stage0ModuleOwnerFound { package_name: String }
-  | Stage0ModuleOwnerRefused { cause: Stage0ModuleOwnerRefusalCause }
+type Stage0DirectRenderAdmission
+  = Stage0DirectRenderModulesAdmitted
+  | Stage0DirectRenderModuleRefused { cause: Stage0ModuleOwnerRefusalCause }
 
 type Stage0PackageCrateDirRefusalCause
   = Stage0PackageCrateDirMissing { package_name: String }
@@ -134,6 +135,7 @@ type Stage0ReexportLinesOutcome
 
 type Stage0CrateBoundaryEmitRefusalCause
   = Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: String }
+  | Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename: String, packages: List<String> }
   | Stage0CrateBoundaryEmitPackageCrateDirMissing { package_name: String }
   | Stage0CrateBoundaryEmitPackageIdentRefused { cause: gunbc.rust_crate_package_ident.PackageIdentRefusalCause }
   | Stage0CrateBoundaryEmitPackageIdentUnbound { package_name: String }
@@ -141,18 +143,6 @@ type Stage0CrateBoundaryEmitRefusalCause
 type Stage0CrateBoundaryEmitOutcome
   = Stage0CrateBoundaryEmitOk { files: List<v1.std.core.TextFile> }
   | Stage0CrateBoundaryEmitRefused { cause: Stage0CrateBoundaryEmitRefusalCause }
-
-fn stage0_lookup_module_owner_package_name(module_basename: String, rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> Stage0ModuleOwnerLookup {
-  let package_name = gunbc.stage0.stage0_emitted_edge_admission.partition_module_owner_packages_over(module_basename: module_basename, rows: rows)
-    |> fold(init: "", f: fn(acc, pkg) { if acc == "" { pkg } else { acc } })
-  if package_name == "" {
-    Stage0ModuleOwnerRefused {
-      cause: Stage0ModuleOwnerMissing { module_basename: module_basename }
-    }
-  } else {
-    Stage0ModuleOwnerFound { package_name: package_name }
-  }
-}
 
 fn stage0_lookup_package_crate_dir(package_name: String, rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> Stage0PackageCrateDirLookup {
   let matches = rows
@@ -183,6 +173,8 @@ fn stage0_map_module_owner_refusal_to_boundary(
   match cause {
     Stage0ModuleOwnerMissing { module_basename: module_basename } =>
       Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: module_basename }
+    Stage0ModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
+      Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename: module_basename, packages: packages }
   }
 }
 
@@ -194,6 +186,13 @@ fn stage0_crate_boundary_emit_refusal_message(
       concat(
         "stage0 partition emit refused: missing module owner for ",
         module_basename
+      )
+    Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
+      concat(
+        "stage0 partition emit refused: module ",
+        module_basename,
+        " is claimed by several module-bearing partition packages: ",
+        packages |> join(separator: ", ")
       )
     Stage0CrateBoundaryEmitPackageCrateDirMissing { package_name: package_name } =>
       concat(
@@ -495,16 +494,54 @@ fn stage0_layered_core_reexport_lines_outcome(spec: Stage0CrateSpec) -> Stage0Re
     })
 }
 
+fn stage0_direct_render_admission(
+  modules: List<String>,
+  package_name: String,
+  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
+) -> Stage0DirectRenderAdmission {
+  modules
+    |> fold(init: Stage0DirectRenderModulesAdmitted, f: fn(acc, module_basename) {
+      match acc {
+        Stage0DirectRenderModulesAdmitted =>
+          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)) {
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
+              if owner == package_name {
+                Stage0DirectRenderModulesAdmitted
+              } else {
+                Stage0DirectRenderModuleRefused {
+                  cause: Stage0ModuleOwnerAmbiguous { module_basename: module_basename, packages: [package_name, owner] }
+                }
+              }
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
+              Stage0DirectRenderModuleRefused {
+                cause: Stage0ModuleOwnerMissing { module_basename: missing_module }
+              }
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages } =>
+              Stage0DirectRenderModuleRefused {
+                cause: Stage0ModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages }
+              }
+          }
+        Stage0DirectRenderModuleRefused { cause: cause } =>
+          Stage0DirectRenderModuleRefused { cause: cause }
+      }
+    })
+}
+
 fn render_stage0_layered_core_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOutcome {
-  match stage0_layered_core_reexport_lines_outcome(spec: spec) {
-    Stage0ReexportLinesIdentUnbound { package_name: package_name } =>
-      Stage0CrateLibEmitIdentUnbound { package_name: package_name }
-    Stage0ReexportLinesOk { lines: idents } =>
-      Stage0CrateLibEmitOk {
-        file: v1.std.core.TextFile {
-          path: concat(spec.crate_dir, "/src/lib.rs"),
-          content: render_stage0_layered_core_lib(spec: spec, reexport_idents: idents)
-        }
+  match stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, rows: spec.partition_rows) {
+    Stage0DirectRenderModuleRefused { cause: cause } =>
+      Stage0CrateLibEmitRefused { cause: cause }
+    Stage0DirectRenderModulesAdmitted =>
+      match stage0_layered_core_reexport_lines_outcome(spec: spec) {
+        Stage0ReexportLinesIdentUnbound { package_name: package_name } =>
+          Stage0CrateLibEmitIdentUnbound { package_name: package_name }
+        Stage0ReexportLinesOk { lines: idents } =>
+          Stage0CrateLibEmitOk {
+            file: v1.std.core.TextFile {
+              path: concat(spec.crate_dir, "/src/lib.rs"),
+              content: render_stage0_layered_core_lib(spec: spec, reexport_idents: idents)
+            }
+          }
       }
   }
 }
@@ -538,8 +575,8 @@ fn stage0_emit_shell_module_reexports_outcome(
         Stage0EmitShellReexportsIdentUnbound { package_name: missing } =>
           Stage0EmitShellReexportsIdentUnbound { package_name: missing }
         Stage0EmitShellReexportsOk { lines: lines } =>
-          match stage0_lookup_module_owner_package_name(module_basename: module_basename, rows: rows) {
-            Stage0ModuleOwnerFound { package_name: owner } =>
+          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)) {
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
               match gunbc.rust_crate_package_ident.package_ident_bound(bindings: package_idents, package_name: owner) {
                 Absent => Stage0EmitShellReexportsIdentUnbound { package_name: owner }
                 Present { value: ident } =>
@@ -553,8 +590,14 @@ fn stage0_emit_shell_module_reexports_outcome(
                     ])
                   }
               }
-            Stage0ModuleOwnerRefused { cause: cause } =>
-              Stage0EmitShellReexportsRefused { cause: cause }
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
+              Stage0EmitShellReexportsRefused {
+                cause: Stage0ModuleOwnerMissing { module_basename: missing_module }
+              }
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages } =>
+              Stage0EmitShellReexportsRefused {
+                cause: Stage0ModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages }
+              }
           }
       }
     })
@@ -636,11 +679,16 @@ fn partition_facade_wrapper_reexports_outcome(spec: Stage0CrateSpec) -> Stage0Re
 fn emit_stage0_crate_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOutcome {
   match spec.kind {
     FoundationCrate =>
-      Stage0CrateLibEmitOk {
-        file: v1.std.core.TextFile {
-          path: concat(spec.crate_dir, "/src/lib.rs"),
-          content: render_stage0_foundation_lib(spec)
-        }
+      match stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, rows: spec.partition_rows) {
+        Stage0DirectRenderModuleRefused { cause: cause } =>
+          Stage0CrateLibEmitRefused { cause: cause }
+        Stage0DirectRenderModulesAdmitted =>
+          Stage0CrateLibEmitOk {
+            file: v1.std.core.TextFile {
+              path: concat(spec.crate_dir, "/src/lib.rs"),
+              content: render_stage0_foundation_lib(spec)
+            }
+          }
       }
     LayeredCoreCrate => render_stage0_layered_core_lib_outcome(spec: spec)
     EmitCoreCrate => render_stage0_emit_core_lib_outcome(spec)

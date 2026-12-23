@@ -61,6 +61,8 @@ mod source_dir_only_source_root_emitted_test;
 #[cfg(test)]
 mod source_dir_repeated_declared_once_test;
 #[cfg(test)]
+mod stage0_partition_owner_boundary_test;
+#[cfg(test)]
 mod unimported_bare_name_floor_test;
 #[cfg(test)]
 mod variant_reference_identity_test;

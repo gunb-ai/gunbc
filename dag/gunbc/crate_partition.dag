@@ -94,6 +94,18 @@ type Stage0PartitionCrateRow {
   carries_non_empty_wrappers: Bool
 }
 
+fn stage0_partition_crate_row_to_owner_input(row: Stage0PartitionCrateRow) -> gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwnerRow {
+  gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwnerRow {
+    package_name: row.package_name,
+    kind: match row.kind {
+      Stage0FoundationCrate => gunbc.stage0.stage0_partition_package_graph.PartitionModuleBearingFoundation
+      Stage0LayeredCoreCrate => gunbc.stage0.stage0_partition_package_graph.PartitionModuleBearingLayeredCore
+      Stage0EmitCoreCrate => gunbc.stage0.stage0_partition_package_graph.PartitionEmitCore
+    },
+    modules: row.modules
+  }
+}
+
 fn stage0_module_id(basename: String) -> ModuleId {
   basename as std.types.NonEmptyStr
 }

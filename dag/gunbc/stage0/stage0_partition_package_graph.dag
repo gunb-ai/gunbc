@@ -1,13 +1,34 @@
 module gunbc.stage0.stage0_partition_package_graph
 
 
-fn stage0_partition_row_is_module_bearing_package(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> Bool {
-  match row.kind {
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => false
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => false
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => true
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => true
+type Stage0PartitionKind
+  = PartitionModuleBearingFoundation
+  | PartitionModuleBearingLayeredCore
+  | PartitionEmitCore
+  | PartitionFacade
+
+fn stage0_partition_kind_is_module_bearing(kind: Stage0PartitionKind) -> Bool {
+  match kind {
+    PartitionModuleBearingFoundation => true
+    PartitionModuleBearingLayeredCore => true
+    PartitionEmitCore => false
+    PartitionFacade => false
   }
+}
+
+fn stage0_partition_kind_of_generated_crate_kind(kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateKind) -> Stage0PartitionKind {
+  match kind {
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => PartitionModuleBearingFoundation
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => PartitionModuleBearingLayeredCore
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => PartitionEmitCore
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => PartitionFacade
+  }
+}
+
+fn stage0_partition_row_is_module_bearing_package(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> Bool {
+  stage0_partition_kind_is_module_bearing(
+    kind: stage0_partition_kind_of_generated_crate_kind(kind: row.kind)
+  )
 }
 
 fn stage0_partition_module_bearing_package_names() -> std.types.List<String> {

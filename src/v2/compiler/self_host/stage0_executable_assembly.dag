@@ -20,21 +20,18 @@ data stage0_next_pass_bin_name: String = "gunbc"
 
 data stage0_host_shell_partition_dependencies: std.types.List<String> = ["v1-stage0-v1-infer"]
 
-fn stage0_partition_owner_packages(
+fn stage0_module_is_partition_owned(
   module_basename: String,
   partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>
-) -> std.types.List<String> {
-  fold(
-    partition_rows,
-    init: [],
-    f: fn(acc, row) {
-      if any(xs: row.modules, predicate: fn(m) { m == module_basename }) {
-        concat(acc, [row.package_name])
-      } else {
-        acc
-      }
-    }
-  )
+) -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(
+    module_basename: module_basename,
+    rows: partition_rows |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => true
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
+  }
 }
 
 fn stage0_retained_module_file_path(module_basename: String) -> String {
@@ -149,10 +146,15 @@ fn stage0_resolve_executable_module_owner(
   wet_lib_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
   roster_by_path: std.types.Map<String, v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow>
 ) -> Stage0AssemblyOwnerResolution {
-  let partition_packages = stage0_partition_owner_packages(
+  let partition_owner = gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(
     module_basename: module_basename,
-    partition_rows: partition_rows
+    rows: partition_rows |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))
   )
+  let partition_packages = match partition_owner {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: package_name } => [package_name]
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: packages } => packages
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => []
+  }
   let surfaces = stage0_active_ownership_surfaces(
     module_basename: module_basename,
     partition_packages: partition_packages,
@@ -180,10 +182,19 @@ fn stage0_resolve_executable_module_owner(
       }
     }
   } else if std.algebra.length(xs: partition_packages) == 1 {
-    Stage0AssemblyOwnerResolved {
-      owner: EmittedPartitionOwner {
-        module_basename: module_basename,
-        package_name: fold(partition_packages, init: "", f: fn(acc, p) { if acc == "" { p } else { acc } })
+    match partition_owner {
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: package_name } =>
+        Stage0AssemblyOwnerResolved {
+          owner: EmittedPartitionOwner {
+            module_basename: module_basename,
+            package_name: package_name
+          }
+        }
+      _ => Stage0AssemblyOwnerRefused {
+        cause: ModuleOwnedByTwoPartitionPackages {
+          module_basename: module_basename,
+          packages: partition_packages
+        }
       }
     }
   } else {

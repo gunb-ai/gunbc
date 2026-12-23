@@ -3178,16 +3178,32 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
     cli_host_boundary_file |> map(f => f.path),
     test_file_paths
   )
+  let lib_rs_admission = admit_lib_rs_module_owners(
+    all_module_paths: all_mod_paths,
+    has_compiler_tests: has_pipeline,
+    partition_rows: partition_rows
+  )
+  let lib_rs_refusals = match lib_rs_admission {
+    EmitLibRsAdmissionAdmitted { shell_names: _ } => []
+    EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
+      [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.Stage0PartitionOwnerEmissionRefused { module_basename: module_basename, packages: packages, span: v1.std.core.no_span() },
+        module_name: module_basename)]
+  }
+  if lib_rs_refusals |> count > 0 {
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: lib_rs_refusals, emitted_edges: [], rust_crates: [] }
+  }
+  let lib_rs_shell_names = match lib_rs_admission {
+    EmitLibRsAdmissionAdmitted { shell_names: names } => names
+    EmitLibRsAdmissionRefused { module_basename: _, packages: _ } => []
+  }
   let head_files = match output_form {
-    v1.compiler.artifact.StandaloneAssembly => [
-      emit_lib_rs_from_paths(
-        all_module_paths: all_mod_paths,
-        has_compiler_tests: has_pipeline,
-        partition_rows: partition_rows
-      ),
-      main_file
-    ]
-    v1.compiler.artifact.WorkspaceFinalFiles => [main_file]
+    v1.compiler.artifact.StandaloneAssembly => emit_standalone_rust_lane(
+      shell_names: lib_rs_shell_names,
+      has_compiler_tests: has_pipeline,
+      main_file: main_file
+    )
+    v1.compiler.artifact.WorkspaceFinalFiles => emit_workspace_final_lane(main_file: main_file)
   }
   let manifest_files = match output_form {
     v1.compiler.artifact.StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
@@ -3453,14 +3469,6 @@ fn order_partial_lib_rs_mod_names(mod_names: List<String>) -> List<String> {
   )
 }
 
-fn lib_rs_module_is_partition_owned(partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, mod_name: String) -> Bool {
-  partition_rows
-    |> any(row =>
-      gunbc.stage0.stage0_partition_package_graph.stage0_partition_row_is_module_bearing_package(row: row)
-        && (row.modules |> any(m => m == mod_name))
-    )
-}
-
 fn stage0_package_name_to_crate_ident(package_name: String) -> String {
   replace(package_name, "-", "_")
 }
@@ -3471,13 +3479,76 @@ fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
     |> join(separator: "\n")
 }
 
-fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.std.core.TextFile {
-  let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
-  let shell_names = if has_compiler_tests {
-    file_derived_names |> filter(n => !lib_rs_module_is_partition_owned(partition_rows: partition_rows, mod_name: n))
-  } else {
-    file_derived_names
+type EmitLibRsOutcome
+  = EmitLibRsOk { file: v1.std.core.TextFile }
+  | EmitLibRsRefused { module_basename: String, packages: List<String> }
+
+type EmitLibRsAdmission
+  = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
+  | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
+
+fn emit_lib_rs_first_ambiguous(file_derived_names: List<String>, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> String {
+  let ambiguous = file_derived_names
+    |> filter(n => match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: n, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => false
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
+    })
+  match ambiguous |> first {
+    Present { value: n } => n
+    Absent => ""
   }
+}
+
+fn admit_lib_rs_module_owners(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
+  let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
+  let first_ambiguous = if has_compiler_tests {
+    emit_lib_rs_first_ambiguous(file_derived_names: file_derived_names, partition_rows: partition_rows)
+  } else {
+    ""
+  }
+  if first_ambiguous != "" {
+    match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: first_ambiguous, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: m, packages: ps } =>
+        EmitLibRsAdmissionRefused { module_basename: m, packages: ps }
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
+        EmitLibRsAdmissionRefused { module_basename: first_ambiguous, packages: [owner] }
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
+        EmitLibRsAdmissionRefused { module_basename: missing_module, packages: [] }
+    }
+  } else {
+    let shell_names = if has_compiler_tests {
+      file_derived_names |> filter(n => match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: n, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => false
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => true
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
+      })
+    } else {
+      file_derived_names
+    }
+    EmitLibRsAdmissionAdmitted { shell_names: shell_names }
+  }
+}
+
+fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsOutcome {
+  match admit_lib_rs_module_owners(all_module_paths: all_module_paths, has_compiler_tests: has_compiler_tests, partition_rows: partition_rows) {
+    EmitLibRsAdmissionAdmitted { shell_names: shell_names } =>
+      EmitLibRsOk { file: render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests) }
+    EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
+      EmitLibRsRefused { module_basename: module_basename, packages: packages }
+  }
+}
+
+fn emit_standalone_rust_lane(shell_names: List<String>, has_compiler_tests: Bool, main_file: v1.std.core.TextFile) -> List[v1.std.core.TextFile] {
+  let lib_file = render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests)
+  [lib_file, main_file]
+}
+
+fn emit_workspace_final_lane(main_file: v1.std.core.TextFile) -> List[v1.std.core.TextFile] {
+  [main_file]
+}
+
+fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool) -> v1.std.core.TextFile {
   let mod_names = if has_compiler_tests {
     order_lib_rs_mod_names(mod_names: shell_names)
   } else {
