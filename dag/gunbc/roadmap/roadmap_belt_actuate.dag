@@ -1926,7 +1926,7 @@ fn belt_actuate_spawn_exec_modeled(
         provider_wire_label: provider_wire_label, launch: launch, probed_at: probed_at,
         prepared: prepared,
         request: request,
-        run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst,
+        run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst,
       )
     SpawnRouteResume { attempt_key, ordinal } =>
       if attempt_key != addressing.attempt_key {
@@ -1943,7 +1943,7 @@ fn belt_actuate_spawn_exec_modeled(
           provider_wire_label: provider_wire_label, launch: launch, probed_at: probed_at,
           prepared: prepared,
           request: request,
-          run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: ordinal },
+          run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: ordinal },
         )
       }
     SpawnRouteNextAttempt { from_branch } =>
@@ -1952,7 +1952,7 @@ fn belt_actuate_spawn_exec_modeled(
         provider_wire_label: provider_wire_label, launch: launch, probed_at: probed_at,
         prepared: prepared,
         request: request,
-        run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: from_branch },
+        run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: from_branch },
       )
     SpawnRouteRestore { attempt_key, from_branch } =>
       if attempt_key != addressing.attempt_key {
@@ -1969,7 +1969,7 @@ fn belt_actuate_spawn_exec_modeled(
           provider_wire_label: provider_wire_label, launch: launch, probed_at: probed_at,
           prepared: prepared,
           request: request,
-          run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: from_branch },
+          run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: from_branch },
         )
       }
   }
@@ -2154,7 +2154,7 @@ fn belt_branch_head_observe(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   )
 }
 
-fn belt_spawn_order_binding(cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerRun) -> gunbc.roadmap.roadmap_launch_admission.LaunchRefusal? {
+fn belt_spawn_order_binding(cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun) -> gunbc.roadmap.roadmap_launch_admission.LaunchRefusal? {
   match cause {
     gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id } => {
       let order_key = gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: node_id, ordinal: gunbc.roadmap.roadmap_attempt_key.dispatch_first_attempt_ordinal)
@@ -2162,9 +2162,9 @@ fn belt_spawn_order_binding(cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause,
         Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchOrderRefused { cause: gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheOrdersAttempt { attempt_key: attempt_key as std.types.NonEmptyStr, order_attempt_key: order_key as std.types.NonEmptyStr } } }
       } else {
         match run {
-          gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst => none
-          gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal } => Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchOrderRefused { cause: gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheFirstUnit { ordinal: ordinal } } }
-          gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: _ } => Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchOrderRefused { cause: gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheFirstUnit { ordinal: 0 } } }
+          gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst => none
+          gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal } => Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchOrderRefused { cause: gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheFirstUnit { ordinal: ordinal } } }
+          gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: _ } => Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchOrderRefused { cause: gunbc.roadmap.roadmap_spawn_mode.WithheldNotTheFirstUnit { ordinal: 0 } } }
         }
       }
     }
@@ -2181,16 +2181,16 @@ fn belt_actuate_spawn_with_origin(
   probed_at: String,
   prepared: gunbc.dispatch_attempt_launch.PreparedAttemptLaunch,
   request: gunbc.roadmap.roadmap_attempt_request_binding.AttemptLaunchRequest,
-  run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerRun,
+  run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun,
 ) -> BeltSpawnOutcome {
   let addressing = belt_spawn_addressing(prepared: prepared)
   let instance = addressing.instance
   let node = addressing.node
   let attempt_key = addressing.attempt_key
   let declaration_route = match run {
-    gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: _ } => gunbc.roadmap.roadmap_attempt_request_binding.DispatchConsumesBinding
-    gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst => gunbc.roadmap.roadmap_attempt_request_binding.DispatchEstablishesBinding
-    gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: _ } => gunbc.roadmap.roadmap_attempt_request_binding.DispatchEstablishesBinding
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: _ } => gunbc.roadmap.roadmap_attempt_request_binding.DispatchConsumesBinding
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst => gunbc.roadmap.roadmap_attempt_request_binding.DispatchEstablishesBinding
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: _ } => gunbc.roadmap.roadmap_attempt_request_binding.DispatchEstablishesBinding
   }
   match belt_grain_admission_before_staging(instance: instance, node_id: node.node, identity: node.identity, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: declaration_route) {
     Present { value: refused } =>
@@ -2227,7 +2227,7 @@ fn belt_actuate_spawn_with_origin(
           }
         gunbc.roadmap.roadmap_alignment.AlignmentReady { chain, due_levels: _, rendered_prompt: _ } =>
           let binding = gunbc.roadmap.roadmap_alignment.AlignmentBinding {
-            attempt_identity: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_attempt_identity(node_id: node.identity as String, attempt_key: attempt_key),
+            attempt_identity: gunbc.roadmap.dispatch_worker_run_argv.dispatch_worker_attempt_identity(node_id: node.identity as String, attempt_key: attempt_key),
             fingerprint: gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: chain),
           }
           let process_fingerprint = gunbc.dispatch_attempt_launch.prepared_attempt_process_fingerprint(prepared: prepared)
@@ -2328,7 +2328,7 @@ fn belt_spawn_admitted(
   placement: BeltHeldPlacement?,
   request: gunbc.roadmap.roadmap_attempt_request_binding.AttemptLaunchRequest,
   process_fingerprint: std.types.NonEmptyStr,
-  run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerRun,
+  run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun,
   probed_at: String,
 ) -> BeltSpawnOutcome
   admit_callers: [
@@ -2550,7 +2550,7 @@ fn belt_spawn_stage(
   binding: gunbc.roadmap.roadmap_alignment.AlignmentBinding,
   request: gunbc.roadmap.roadmap_attempt_request_binding.AttemptLaunchRequest,
   process_fingerprint: std.types.NonEmptyStr,
-  run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerRun,
+  run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun,
   probed_at: String,
 ) -> BeltSpawnOutcome? {
   let addressing = belt_spawn_addressing(prepared: prepared)
@@ -2558,15 +2558,15 @@ fn belt_spawn_stage(
   let node = addressing.node
   let attempt_key = addressing.attempt_key
   let run_adds_worktree = match run {
-    gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: _ } => false
-    gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst => true
-    gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: _ } => true
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: _ } => false
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst => true
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: _ } => true
   }
   if run_adds_worktree {
         let claim_written = match run {
-          gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
-          gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
-          gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
+          gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: _ } => belt_worktree_claim_for_restore(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
+          gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst => belt_worktree_claim_before_add(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
+          gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: _ } => belt_worktree_claim_before_add(instance: instance, node_id: node.identity as String, attempt_key: attempt_key)
         }
         match claim_written {
           gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimNotRecorded { detail } => Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-claim", detail: detail, provider: provider_wire_label, launch: launch } }
@@ -2808,7 +2808,7 @@ fn belt_resolved_spawn_plan(
   session_uuid: String,
   prepared: gunbc.dispatch_attempt_launch.PreparedAttemptLaunch,
   resolution: gunbc.roadmap.roadmap_alignment.AlignmentResolution,
-  run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerRun,
+  run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun,
 ) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnPlan {
   gunbc.roadmap.roadmap_dispatch_actuator.dispatch_spawn_commands_for_launch(
     prepared: prepared,

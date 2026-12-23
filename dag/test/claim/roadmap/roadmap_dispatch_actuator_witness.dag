@@ -56,7 +56,7 @@ fn fx_snapshot_free_plan(
   let attempt = gunbc.dispatch_attempt.DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key }
   match fx_prepared_launch(requested: attempt, launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: executor }), effort: effort, model: model) {
     std.optional.Present { value: prepared } =>
-      gunbc.roadmap.roadmap_dispatch_actuator.dispatch_spawn_commands_for_launch(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst)
+      gunbc.roadmap.roadmap_dispatch_actuator.dispatch_spawn_commands_for_launch(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst)
     none => gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: "fixture-preparation" as std.types.NonEmptyStr, detail: "the fixture launch was not prepared" }
   }
 }
@@ -329,7 +329,7 @@ test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
     prepared: prepared,
     session_uuid: "uuid-unused-by-codex",
     resolution: fixture_ready_resolution(node_id: "codex-selected", result_ids: []),
-    run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst,
+    run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst,
   ) {
     gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: _, detail: _ } => false
     gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnReady { commands: cmds } =>
@@ -935,7 +935,7 @@ test fn witness_inner_argv_carries_pinned_model_for_codex() -> Bool {
             brief: "brief",
             alignment_chain_fingerprint: "fp",
             supervision_prompt: "the rendered chain",
-            run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst,
+            run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst,
           ),
         ),
         pattern: expected,
@@ -1197,12 +1197,12 @@ test fn valid_attempt_unit_parts_render_as_the_historical_join() -> Bool {
 
 
 test fn the_placement_figure_is_one_fail_closed_projection_of_the_run() -> Bool {
-  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst) == std.optional.Present { value: 0 }
-    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: "feature/x" }) == std.optional.Present { value: 0 }
-    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: 3 }) == std.optional.Present { value: 3 }
-    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: 1 }) == std.optional.Present { value: 1 }
-    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: 0 }) == std.upsert_decision.Absent
-    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: -2 }) == std.upsert_decision.Absent
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst) == std.optional.Present { value: 0 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: "feature/x" }) == std.optional.Present { value: 0 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: 3 }) == std.optional.Present { value: 3 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: 1 }) == std.optional.Present { value: 1 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: 0 }) == std.upsert_decision.Absent
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: -2 }) == std.upsert_decision.Absent
 }
 
 test fn a_name_keyed_branch_refuses_with_its_located_cause() -> Bool {
