@@ -433,6 +433,23 @@ fn a_qualified_reference_does_not_demand_its_module_path_segment() {
         by_value.keys().collect::<Vec<_>>()
     );
 
+    // spelling 3: a plain field-access VALUE read through the module path keeps the leaf, drops the segment.
+    let by_read = realize("entry_value_read");
+    assert!(
+        by_read.contains_key("entry_value_read"),
+        "the seed is realized"
+    );
+    assert!(
+        by_read.contains_key("wanted_row"),
+        "the field-access value still demands its leaf `wanted_row`: {:?}",
+        by_read.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        !by_read.contains_key("measure"),
+        "a module-path segment must not become a bare demand: {:?}",
+        by_read.keys().collect::<Vec<_>>()
+    );
+
     // control: an entry that names `measure` bare in its own module still realizes it.
     let by_control = realize("entry_control");
     assert!(
