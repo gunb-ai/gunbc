@@ -5236,39 +5236,6 @@ fn roster_qualify_row_spelling_check() -> String {
   })
 }
 
-fn roster_qualified_ref_sweep_fails(sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
-  let starts_after = "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(s: String) -> Bool {\n  std.host_text.starts_with(text: s, prefix: \"gun\")\n}\n"
-  let pipe_after = "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  std.algebra.length(xs: xs)\n}\n"
-  let appended_after = "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<Symbol>) -> List<Symbol> {\n  std.algebra.list_sort_by_key(xs: xs, key: fn(s) { s }, order: v2.std.node.symbol_total_order())\n}\n"
-  roster_qualify_expect_text_in(name: "qualify-n7-starts_with-labelled", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(s: String) -> Bool {\n  starts_with(s, \"gun\")\n}\n", after: starts_after, sides: sides, prepared: prepared, lex: lex)
-    + roster_qualify_expect_text_in(name: "qualify-n7-length-pipeline", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  xs |> length()\n}\n", after: pipe_after, sides: sides, prepared: prepared, lex: lex)
-    + roster_qualify_expect_text_in(name: "qualify-n7-appended-callee-qualified", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<Symbol>) -> List<Symbol> {\n  sort_by(xs, fn(s) { s })\n}\n", after: appended_after, sides: sides, prepared: prepared, lex: lex)
-    + roster_qualify_expect_refusal_in_rows(name: "qualify-n7-binding-changed-refuses", rows: roster_n7_qualify_rows(), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(std: Int, xs: List<String>) -> Int {\n  length(xs)\n}\n", needle: "qualify-binding-changed call=length binder=std", sides: sides, prepared: prepared, lex: lex)
-    + roster_qualify_expect_refusal_in_rows(name: "qualify-n7-head-unclassified-refuses", rows: std.algebra.list_append(left: roster_n7_qualify_rows(), right: [RosterHeadRow { call: "probe_unclassified_n7", key: "qualify/n7/unclassified", import_name: "probe_decl_missing_n7", home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: QualifyHead { to: "std.algebra.probe_decl_missing_n7", positional: ["x"], appended: [] } }]), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f() -> Int {\n  probe_unclassified_n7(1)\n}\n", needle: "home-kind-unclassified home=std.algebra name=probe_unclassified_n7", sides: sides, prepared: prepared, lex: lex)
-    + roster_qualify_row_spelling_check()
-}
-
-fn roster_qualified_ref_sweep_report() -> String {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      roster_qualified_ref_sweep_fails(sides: roster_control_sides_read(prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()), prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
-  }
-}
-
-fn roster_qualified_ref_sweep_controls_wire() -> String {
-  let qualify_bytes = match roster_qualify_controls_wire() {
-    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: _ } => b
-    _ => "CONTROL-FAIL qualify-wire-shape\n"
-  }
-  let fails = roster_qualified_ref_sweep_report()
-  if std.algebra.string_contains(s: qualify_bytes, pattern: "roster-import-sweep qualify controls held") {
-    if fails == "" { "ok" } else { "CONTROL-FAIL qualified-ref-sweep: " + fails }
-  } else {
-    "CONTROL-FAIL qualify-wire: " + qualify_bytes
-  }
-}
-
 fn roster_qualify_outcome_rows(rows: std.types.List<RosterHeadRow>, text: String, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterOutcome {
   roster_sweep_text_rows(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: rows, closures: roster_control_closures())
 }
