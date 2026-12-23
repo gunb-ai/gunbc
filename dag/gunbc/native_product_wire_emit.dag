@@ -1,22 +1,9 @@
 module gunbc.native_product_wire_emit
 
-import extdeps.github.actions { github_event_name_env, github_event_name_merge_group }
-import extdeps.languages.rust.string_literal { escape_rust_cooked_string_literal_body }
-import extdeps.tools.rustfmt { rustfmt_max_width }
-import std.types { Int, String }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { NativeProductWireGeneratedRsArtifact }
-import gunbc.native_product_shared_transfer {
-  native_product_committed_marker_name, native_product_executable_name, native_product_key_variable,
-  native_product_local_emission_name, native_product_manifest_name, native_product_receipt_name,
-  native_product_restore_entry_path, native_product_restore_wet_name,
-  native_product_root_variable, native_product_store_directory_name
-}
-
 fn rust_pub_str_const(name: String, value: String) -> String {
-  let quoted = concat(concat("\"", escape_rust_cooked_string_literal_body(s: value)), "\";")
+  let quoted = concat(concat("\"", extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body(s: value)), "\";")
   let prefix = concat(concat("pub(crate) const ", name), ": &str = ")
-  if string_length(s: concat(prefix, quoted)) > rustfmt_max_width {
+  if string_length(s: concat(prefix, quoted)) > extdeps.tools.rustfmt.rustfmt_max_width {
     concat(concat(concat("pub(crate) const ", name), ": &str =\n    "), concat(quoted, "\n"))
   } else {
     concat(concat(prefix, quoted), "\n")
@@ -63,27 +50,27 @@ fn native_product_wire_generated_rust(
 
 fn expected_native_product_wire_generated_rs() -> String {
   native_product_wire_generated_rust(
-    event: github_event_name_merge_group,
-    event_variable: github_event_name_env as String,
-    key_variable: native_product_key_variable as String,
-    root_variable: native_product_root_variable as String,
-    store_directory_name: native_product_store_directory_name,
-    manifest_name: native_product_manifest_name,
-    executable_name: native_product_executable_name,
-    local_emission_name: native_product_local_emission_name,
-    receipt_name: native_product_receipt_name,
-    committed_marker_name: native_product_committed_marker_name,
-    restore_entry_path: native_product_restore_entry_path,
-    restore_wet_name: native_product_restore_wet_name)
+    event: extdeps.github.actions.github_event_name_merge_group,
+    event_variable: extdeps.github.actions.github_event_name_env as String,
+    key_variable: gunbc.native_product_shared_transfer.native_product_key_variable as String,
+    root_variable: gunbc.native_product_shared_transfer.native_product_root_variable as String,
+    store_directory_name: gunbc.native_product_shared_transfer.native_product_store_directory_name,
+    manifest_name: gunbc.native_product_shared_transfer.native_product_manifest_name,
+    executable_name: gunbc.native_product_shared_transfer.native_product_executable_name,
+    local_emission_name: gunbc.native_product_shared_transfer.native_product_local_emission_name,
+    receipt_name: gunbc.native_product_shared_transfer.native_product_receipt_name,
+    committed_marker_name: gunbc.native_product_shared_transfer.native_product_committed_marker_name,
+    restore_entry_path: gunbc.native_product_shared_transfer.native_product_restore_entry_path,
+    restore_wet_name: gunbc.native_product_shared_transfer.native_product_restore_wet_name)
 }
 
-fn native_product_wire_generated_rs_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_native_product_wire_generated_rs() }
+fn native_product_wire_generated_rs_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_native_product_wire_generated_rs() }
 }
 
-data native_product_wire_generated_rs_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: NativeProductWireGeneratedRsArtifact,
+data native_product_wire_generated_rs_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.NativeProductWireGeneratedRsArtifact,
   generate: native_product_wire_generated_rs_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

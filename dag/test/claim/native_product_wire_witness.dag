@@ -1,22 +1,5 @@
 module test.claim.native_product_wire_witness
 
-import extdeps.github.actions { github_event_name_env, github_event_name_merge_group }
-import extdeps.external_authority { FactCitation }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.output_policy { ExpectSuccess }
-import extdeps.tools.rustfmt { rustfmt_max_width, rustfmt_max_width_documented_default }
-import gunbc.native_product_wire_emit {
-  native_product_wire_generated_rust, expected_native_product_wire_generated_rs
-}
-import gunbc.native_product_shared_transfer {
-  native_product_committed_marker_name, native_product_executable_name, native_product_key_variable,
-  native_product_local_emission_name, native_product_manifest_name, native_product_receipt_name,
-  native_product_restore_entry_path, native_product_restore_wet_name,
-  native_product_root_variable, native_product_store_directory_name
-}
-import std.algebra { string_contains }
-import std.types { Bool, List, String }
-
 type Projection {
   name: String
   value: String
@@ -28,18 +11,18 @@ fn declaration(name: String, value: String) -> String {
 
 fn projections() -> List<Projection> {
   [
-    Projection { name: "NATIVE_PRODUCT_PUBLICATION_EVENT", value: github_event_name_merge_group },
-    Projection { name: "NATIVE_PRODUCT_EVENT_VARIABLE", value: github_event_name_env as String },
-    Projection { name: "NATIVE_PRODUCT_KEY_VARIABLE", value: native_product_key_variable as String },
-    Projection { name: "NATIVE_PRODUCT_ROOT_VARIABLE", value: native_product_root_variable as String },
-    Projection { name: "NATIVE_PRODUCT_STORE_DIRECTORY_NAME", value: native_product_store_directory_name },
-    Projection { name: "NATIVE_PRODUCT_MANIFEST_NAME", value: native_product_manifest_name },
-    Projection { name: "NATIVE_PRODUCT_EXECUTABLE_NAME", value: native_product_executable_name },
-    Projection { name: "NATIVE_PRODUCT_LOCAL_EMISSION_NAME", value: native_product_local_emission_name },
-    Projection { name: "NATIVE_PRODUCT_RECEIPT_NAME", value: native_product_receipt_name },
-    Projection { name: "NATIVE_PRODUCT_COMMITTED_MARKER", value: native_product_committed_marker_name },
-    Projection { name: "NATIVE_PRODUCT_RESTORE_ENTRY_PATH", value: native_product_restore_entry_path },
-    Projection { name: "NATIVE_PRODUCT_RESTORE_FUNCTION", value: native_product_restore_wet_name },
+    Projection { name: "NATIVE_PRODUCT_PUBLICATION_EVENT", value: extdeps.github.actions.github_event_name_merge_group },
+    Projection { name: "NATIVE_PRODUCT_EVENT_VARIABLE", value: extdeps.github.actions.github_event_name_env as String },
+    Projection { name: "NATIVE_PRODUCT_KEY_VARIABLE", value: gunbc.native_product_shared_transfer.native_product_key_variable as String },
+    Projection { name: "NATIVE_PRODUCT_ROOT_VARIABLE", value: gunbc.native_product_shared_transfer.native_product_root_variable as String },
+    Projection { name: "NATIVE_PRODUCT_STORE_DIRECTORY_NAME", value: gunbc.native_product_shared_transfer.native_product_store_directory_name },
+    Projection { name: "NATIVE_PRODUCT_MANIFEST_NAME", value: gunbc.native_product_shared_transfer.native_product_manifest_name },
+    Projection { name: "NATIVE_PRODUCT_EXECUTABLE_NAME", value: gunbc.native_product_shared_transfer.native_product_executable_name },
+    Projection { name: "NATIVE_PRODUCT_LOCAL_EMISSION_NAME", value: gunbc.native_product_shared_transfer.native_product_local_emission_name },
+    Projection { name: "NATIVE_PRODUCT_RECEIPT_NAME", value: gunbc.native_product_shared_transfer.native_product_receipt_name },
+    Projection { name: "NATIVE_PRODUCT_COMMITTED_MARKER", value: gunbc.native_product_shared_transfer.native_product_committed_marker_name },
+    Projection { name: "NATIVE_PRODUCT_RESTORE_ENTRY_PATH", value: gunbc.native_product_shared_transfer.native_product_restore_entry_path },
+    Projection { name: "NATIVE_PRODUCT_RESTORE_FUNCTION", value: gunbc.native_product_shared_transfer.native_product_restore_wet_name },
   ]
 }
 
@@ -126,7 +109,7 @@ fn quoted(word: String) -> String {
 }
 
 fn file_source(path: String) -> String {
-  let read = Filesystem.Read(path: path, expect: ExpectSuccess)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess)
   if read.success { read.content } else { "" }
 }
 
@@ -162,7 +145,7 @@ test fn the_seed_has_no_hand_spelling_of_a_publication_word() -> Bool {
 }
 
 fn renders_in_the_form_the_width_demands(rendering: String, name: String, value: String) -> Bool {
-  if string_length(s: declaration(name: name, value: value)) > rustfmt_max_width {
+  if string_length(s: declaration(name: name, value: value)) > extdeps.tools.rustfmt.rustfmt_max_width {
     string_contains(s: rendering, pattern: wrapped_declaration(name: name, value: value))
   } else {
     string_contains(s: rendering, pattern: declaration(name: name, value: value))
@@ -177,7 +160,7 @@ test fn every_projected_constant_renders_within_the_rustfmt_width() -> Bool {
 }
 
 test fn the_rustfmt_width_is_cited_to_its_documentation() -> Bool {
-  let citation: FactCitation = rustfmt_max_width_documented_default
+  let citation: extdeps.external_authority.FactCitation = extdeps.tools.rustfmt.rustfmt_max_width_documented_default
   string_contains(s: citation.fact.decl_name, pattern: "rustfmt_max_width")
     && citation.fact.module_path == "extdeps.tools.rustfmt"
 }
