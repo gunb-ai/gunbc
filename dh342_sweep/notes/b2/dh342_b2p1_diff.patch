@@ -1,0 +1,1332 @@
+diff --git a/dag/gunbc/git_workdir_free_route.dag b/dag/gunbc/git_workdir_free_route.dag
+index 521517bb217..3e6c6762d71 100644
+--- a/dag/gunbc/git_workdir_free_route.dag
++++ b/dag/gunbc/git_workdir_free_route.dag
+@@ -9,7 +9,7 @@ fn run_git_argv_workdir_free(argv: std.types.List<String>) -> GitWorkdirFreeRun
+   match gunbc.git_argv_route_wall.spawn_git_argv_workdir_free(argv: argv) {
+     gunbc.git_argv_route_wall.GitWorkdirFreeSpawnAdmitted { program: gate_program, arguments: arguments } =>
+       {
+-        let out = shell.Exec.RunArgv(program: gate_program, arguments: arguments)
++        let out = extdeps.shell.exec.shell.Exec.RunArgv(program: gate_program, arguments: arguments)
+         GitWorkdirFreeSpawned { exit_code: out.exit_code, stdout: out.stdout }
+       }
+     gunbc.git_argv_route_wall.GitWorkdirFreeSpawnRefused => GitWorkdirFreeRefused
+diff --git a/dag/gunbc/instruments/emission_entry_instrument.dag b/dag/gunbc/instruments/emission_entry_instrument.dag
+index 0de8cd11ed5..0d503fc086f 100644
+--- a/dag/gunbc/instruments/emission_entry_instrument.dag
++++ b/dag/gunbc/instruments/emission_entry_instrument.dag
+@@ -209,13 +209,13 @@ fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> extdeps.
+     }
+   )
+   match content {
+-    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as NonEmptyStr, reason: why }
++    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as std.types.NonEmptyStr, reason: why }
+     ArtifactContentHeld { bytes: observed } => {
+       let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: digest_path, content: observed)
+       if !written.success {
+-        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as NonEmptyStr, reason: written.error }
++        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as std.types.NonEmptyStr, reason: written.error }
+       } else {
+-        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as NonEmptyStr)
++        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as std.types.NonEmptyStr)
+       }
+     }
+   }
+@@ -377,7 +377,7 @@ fn measure_cargo_half(
+           emitted_files: emitted_files
+         }
+       } else {
+-        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as NonEmptyStr)
++        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as std.types.NonEmptyStr)
+         if !listed_rust.success {
+           EmissionCargoUnreached {
+             subject: subject,
+@@ -488,11 +488,11 @@ fn establish_subject(scope: EmissionScope, render_target: EmissionRenderTarget,
+     if !status.success {
+       SubjectUnreadable { cause: "could not read the working-tree standing (git status --porcelain)" }
+     } else {
+-      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as NonEmptyStr) {
++      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as std.types.NonEmptyStr) {
+         extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
+           SubjectUnreadable { cause: concat(concat("could not digest the compiler at ", p as String), concat(": ", r)) }
+         extdeps.tools.sha256sum.Sha256FileDigest { digest: compiler } =>
+-          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as NonEmptyStr) {
++          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as std.types.NonEmptyStr) {
+             extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
+               SubjectUnreadable { cause: concat(concat("could not digest the assembler at ", p as String), concat(": ", r)) }
+             extdeps.tools.sha256sum.Sha256FileDigest { digest: assembler } =>
+diff --git a/dag/gunbc/live_deploy/candidate.dag b/dag/gunbc/live_deploy/candidate.dag
+index 8a02d063d02..6333cf35863 100644
+--- a/dag/gunbc/live_deploy/candidate.dag
++++ b/dag/gunbc/live_deploy/candidate.dag
+@@ -106,8 +106,8 @@ fn scan_ignored_deployed_paths(paths_nul: String) -> std.types.List<String> {
+ }
+ 
+ fn observe_candidate_checkout() -> CandidateCheckoutObservation {
+-  let status = git.Inspect.WorkingTreeStatus(repository_path: git.Inspect.Toplevel().path as String, expect: gunbc.output_policy.ExpectSuccess)
+-  let ignored = git.Inspect.IgnoredFiles(expect: gunbc.output_policy.ExpectSuccess)
++  let status = extdeps.git.inspect.git.Inspect.WorkingTreeStatus(repository_path: extdeps.git.inspect.git.Inspect.Toplevel().path as String, expect: gunbc.output_policy.ExpectSuccess)
++  let ignored = extdeps.git.inspect.git.Inspect.IgnoredFiles(expect: gunbc.output_policy.ExpectSuccess)
+   if !status.success {
+     CandidateCheckoutUnobservable {
+       detail: join(["git status did not answer for the deploying checkout: ", status.stderr], ""),
+@@ -144,7 +144,7 @@ fn observe_candidate_checkout() -> CandidateCheckoutObservation {
+ }
+ 
+ fn observe_candidate_release() -> CandidateObservation {
+-  let head = git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
++  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
+   if !head.success {
+     CandidateUnobservable { cause: CandidateHeadCommitRefused }
+   } else if (head.sha as String) == "" {
+diff --git a/dag/gunbc/live_deploy/plan_serve_entry_verdict.dag b/dag/gunbc/live_deploy/plan_serve_entry_verdict.dag
+index 9174f202276..4565adbda0c 100644
+--- a/dag/gunbc/live_deploy/plan_serve_entry_verdict.dag
++++ b/dag/gunbc/live_deploy/plan_serve_entry_verdict.dag
+@@ -156,7 +156,7 @@ fn plan_serve_entry_compile_report(covered: PlanCoveredRosterRows, demands: std.
+ 
+ fn plan_serve_entry_compile_report_from_roster() -> String {
+   let covered = plan_covered_roster_rows(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+-  let root_path = git.Inspect.Toplevel().path as String
++  let root_path = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+   let bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root_path, bin_name: "gunbc")
+   let source_revision = gunbc.live_deploy.pre_swap_admission.observe_checkout_head_hex()
+   let bin_hex = match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: bin as std.types.NonEmptyStr) {
+@@ -262,7 +262,7 @@ fn record_plan_serve_entry_verdict_after_dir_admitted(
+       join(covered.refusals, " | "),
+     ], ""))
+   } else {
+-    let root = git.Inspect.Toplevel()
++    let root = extdeps.git.inspect.git.Inspect.Toplevel()
+     let root_path = root.path as String
+     let bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root_path, bin_name: "gunbc")
+     match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: bin as std.types.NonEmptyStr) {
+diff --git a/dag/gunbc/principal_mention.dag b/dag/gunbc/principal_mention.dag
+index ba813360e3f..5e8ce0eb0df 100644
+--- a/dag/gunbc/principal_mention.dag
++++ b/dag/gunbc/principal_mention.dag
+@@ -3,7 +3,7 @@ module gunbc.principal_mention
+ 
+ data principal_mention_scheme: String = "gunbc-principal:"
+ fn principal_mention_uri(principal: gunbc.principal_projection.PrincipalRef) -> String {
+-  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: gunbc.principal_projection.principal_ref_label(p: principal) as NonEmptyStr) {
++  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: gunbc.principal_projection.principal_ref_label(p: principal) as std.types.NonEmptyStr) {
+     extdeps.uri.percent_encoding.UriPercentComponentEncoded(wire) => concat(principal_mention_scheme, wire as String)
+     extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => ""
+   }
+diff --git a/dag/gunbc/srv4_uefi_observed.dag b/dag/gunbc/srv4_uefi_observed.dag
+index 81d77469d07..57b56010f76 100644
+--- a/dag/gunbc/srv4_uefi_observed.dag
++++ b/dag/gunbc/srv4_uefi_observed.dag
+@@ -6,7 +6,7 @@ data srv4_uefi_observed_environment: extdeps.firmware.uefi_shell.UefiShellEnviro
+     extdeps.firmware.uefi_shell.UefiDeviceMapping {
+       fs_alias: "FS0",
+       block_aliases: "HD0b;BLK1",
+-      device_path: "PcieRoot(0x40000)/Pci(0x1,0x0)/Pci(0x0,0x0)/NVMe(0x1,04-4A-B4-81-58-38-25-00)/HD(1,GPT,3C65AC38-871A-4633-BE76-2F1FB65522D7,0x800,0x32000)" as NonEmptyStr,
++      device_path: "PcieRoot(0x40000)/Pci(0x1,0x0)/Pci(0x0,0x0)/NVMe(0x1,04-4A-B4-81-58-38-25-00)/HD(1,GPT,3C65AC38-871A-4633-BE76-2F1FB65522D7,0x800,0x32000)" as std.types.NonEmptyStr,
+     },
+   ],
+   boot_options: [
+diff --git a/dag/gunbc/tools/bmc_first_contact.dag b/dag/gunbc/tools/bmc_first_contact.dag
+index 49b2ab30d5d..656ee0af2dd 100644
+--- a/dag/gunbc/tools/bmc_first_contact.dag
++++ b/dag/gunbc/tools/bmc_first_contact.dag
+@@ -4,14 +4,14 @@ module gunbc.tools.bmc_first_contact
+ 
+ fn bmc_first_contact_host(value: String?) -> std.types.NonEmptyStr {
+   match value {
+-    Present { value: host } => host as NonEmptyStr
+-    Absent => "bmc-host-env-unset" as NonEmptyStr
++    Present { value: host } => host as std.types.NonEmptyStr
++    Absent => "bmc-host-env-unset" as std.types.NonEmptyStr
+   }
+ }
+ 
+ fn bmc_first_contact() -> std.process.ProcessExit
+ {
+-  host = shell.Env.Get(name: "BMC_HOST")
++  host = extdeps.shell.shell.Env.Get(name: "BMC_HOST")
+   let bmc = bmc_first_contact_host(value: host.value)
+ 
+   let resp = gunbc.tools.bmc_onboard.bmc_authenticated_call(
+diff --git a/dag/test/claim/build_cache_ensure.dag b/dag/test/claim/build_cache_ensure.dag
+index e73b5f37876..ed9f5dd42e4 100644
+--- a/dag/test/claim/build_cache_ensure.dag
++++ b/dag/test/claim/build_cache_ensure.dag
+@@ -9,14 +9,14 @@ fn session() -> BuildCacheInstance { session_cache_instance(host: "srv1") }
+ fn ci_unit() -> List<String> { render_build_cache_unit(instance: ci()) }
+ 
+ fn current() -> ObservationCurrency {
+-  ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr }
++  ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr }
+ }
+ 
+ fn srv1_stranded_owner() -> ProcessIdentity {
+   ProcessIdentity {
+-    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr,
++    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr,
+     pid: 3975946,
+-    start_time: "79870020" as NonEmptyStr,
++    start_time: "79870020" as std.types.NonEmptyStr,
+   }
+ }
+ 
+@@ -113,7 +113,7 @@ test fn witness_srv4_stale_socket_is_admitted_with_unlink_first() -> Bool {
+   let a = ensure_for(
+     placement: ServerPlacementAbsent,
+     path: EndpointStaleSocket {
+-      detail: "server.sock present, no listener, no fd owner; error log reads Address in use (os error 98)" as NonEmptyStr,
++      detail: "server.sock present, no listener, no fd owner; error log reads Address in use (os error 98)" as std.types.NonEmptyStr,
+     },
+   )
+   ensure_yields_unit(admission: a) && ensure_requires_unlink_first(admission: a)
+@@ -126,7 +126,7 @@ test fn witness_a_clear_path_is_admitted_without_an_unlink() -> Bool {
+ 
+ test fn witness_an_already_managed_endpoint_is_converged_and_emits_nothing() -> Bool {
+   let a = ensure_for(
+-    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as NonEmptyStr },
++    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as std.types.NonEmptyStr },
+     path: EndpointListening { owner: srv1_stranded_owner() },
+   )
+   gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) && (ensure_yields_unit(admission: a) == false)
+@@ -134,9 +134,9 @@ test fn witness_an_already_managed_endpoint_is_converged_and_emits_nothing() ->
+ 
+ test fn witness_our_unit_holding_a_dead_socket_is_not_converged() -> Bool {
+   let a = ensure_for(
+-    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as NonEmptyStr },
++    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as std.types.NonEmptyStr },
+     path: EndpointPathConflict {
+-      detail: "the socket at the endpoint path is held open by a live process but has no listen entry" as NonEmptyStr,
++      detail: "the socket at the endpoint path is held open by a live process but has no listen entry" as std.types.NonEmptyStr,
+     },
+   )
+   (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false)
+@@ -149,9 +149,9 @@ test fn witness_our_unit_holding_a_dead_socket_is_not_converged() -> Bool {
+ 
+ test fn witness_an_unreadable_path_under_our_own_unit_is_not_converged() -> Bool {
+   let a = ensure_for(
+-    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as NonEmptyStr },
++    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as std.types.NonEmptyStr },
+     path: EndpointPathObservationUnavailable {
+-      reason: EndpointPathUnreadable { detail: "stat on the endpoint path was denied" as NonEmptyStr },
++      reason: EndpointPathUnreadable { detail: "stat on the endpoint path was denied" as std.types.NonEmptyStr },
+     },
+   )
+   (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false) && (ensure_yields_unit(admission: a) == false)
+@@ -159,7 +159,7 @@ test fn witness_an_unreadable_path_under_our_own_unit_is_not_converged() -> Bool
+ 
+ test fn witness_a_managed_unit_that_is_not_ours_is_not_converged() -> Bool {
+   let a = ensure_for(
+-    placement: ServerManagedUnitOwned { unit: "ctrl-sccache.service" as NonEmptyStr },
++    placement: ServerManagedUnitOwned { unit: "ctrl-sccache.service" as std.types.NonEmptyStr },
+     path: EndpointListening { owner: srv1_stranded_owner() },
+   )
+   gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false
+@@ -167,7 +167,7 @@ test fn witness_a_managed_unit_that_is_not_ours_is_not_converged() -> Bool {
+ 
+ test fn witness_unknown_placement_refuses_before_reading_the_path() -> Bool {
+   let a = ensure_for(
+-    placement: ServerPlacementUnknown { detail: "owner cgroup unclassifiable" as NonEmptyStr },
++    placement: ServerPlacementUnknown { detail: "owner cgroup unclassifiable" as std.types.NonEmptyStr },
+     path: EndpointPathAbsent,
+   )
+   (ensure_yields_unit(admission: a) == false) && (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false)
+@@ -176,7 +176,7 @@ test fn witness_unknown_placement_refuses_before_reading_the_path() -> Bool {
+ test fn witness_a_path_conflict_is_never_admitted() -> Bool {
+   let a = ensure_for(
+     placement: ServerPlacementAbsent,
+-    path: EndpointPathConflict { detail: "path exists and is a regular file" as NonEmptyStr },
++    path: EndpointPathConflict { detail: "path exists and is a regular file" as std.types.NonEmptyStr },
+   )
+   ensure_yields_unit(admission: a) == false
+ }
+@@ -185,8 +185,8 @@ test fn witness_a_stale_read_cannot_license_the_ensure() -> Bool {
+   let a = admit_ensure_build_cache_instance(
+     desired: ci(),
+     placement: ServerPlacementAbsent,
+-    observed_path: EndpointStaleSocket { detail: "stale" as NonEmptyStr },
+-    currency: ObservationCurrencyUnknown { detail: "boot id unreadable" as NonEmptyStr },
++    observed_path: EndpointStaleSocket { detail: "stale" as std.types.NonEmptyStr },
++    currency: ObservationCurrencyUnknown { detail: "boot id unreadable" as std.types.NonEmptyStr },
+   )
+   ensure_yields_unit(admission: a) == false
+ }
+diff --git a/dag/test/claim/build_cache_placement_observation.dag b/dag/test/claim/build_cache_placement_observation.dag
+index b2c97c6744c..86066e0aaf8 100644
+--- a/dag/test/claim/build_cache_placement_observation.dag
++++ b/dag/test/claim/build_cache_placement_observation.dag
+@@ -8,9 +8,9 @@ fn srv1_ci_instance_fixture() -> BuildCacheInstance {
+ 
+ fn owner_fixture() -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
+   gunbc.build_cache.build_cache_instance.ProcessIdentity {
+-    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr,
++    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr,
+     pid: 3975946,
+-    start_time: "79870020" as NonEmptyStr,
++    start_time: "79870020" as std.types.NonEmptyStr,
+   }
+ }
+ 
+@@ -18,8 +18,8 @@ fn observed_with_context(ctx: EndpointOwnerContext) -> BuildCacheEndpointObserva
+   EndpointOwnerObserved {
+     instance: srv1_ci_instance_fixture(),
+     owner: owner_fixture(),
+-    executable: "/usr/local/bin/sccache" as NonEmptyStr,
+-    principal: "ghrunner" as NonEmptyStr,
++    executable: "/usr/local/bin/sccache" as std.types.NonEmptyStr,
++    principal: "ghrunner" as std.types.NonEmptyStr,
+     owner_context: ctx,
+     memory_limits: none,
+     memory_events: none,
+@@ -31,7 +31,7 @@ fn observed_in_slot(slot: RunnerSlotIdentity, lifecycle: RunnerSlotLifecycle) ->
+     ctx: OwnerInRunnerSlot {
+       slot: slot,
+       lifecycle: lifecycle,
+-      observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-10.service" as NonEmptyStr,
++      observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-10.service" as std.types.NonEmptyStr,
+     },
+   )
+ }
+@@ -40,7 +40,7 @@ fn observed_owned_by_unit(unit: std.types.NonEmptyStr) -> BuildCacheEndpointObse
+   observed_with_context(
+     ctx: OwnerInSystemdUnit {
+       unit: unit,
+-      observed_cgroup: "/system.slice/some.service" as NonEmptyStr,
++      observed_cgroup: "/system.slice/some.service" as std.types.NonEmptyStr,
+     },
+   )
+ }
+@@ -94,7 +94,7 @@ test fn witness_managed_unit_owner_converges_only_on_the_intended_unit() -> Bool
+     ServerPlacementAbsent => false
+     ServerPlacementUnknown { detail: _ } => false
+   }
+-  let wrong = match placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: "some-other.service" as NonEmptyStr)) {
++  let wrong = match placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: "some-other.service" as std.types.NonEmptyStr)) {
+     ServerUnsupervised { cgroup: _ } => true
+     ServerManagedUnitOwned { unit: _ } => false
+     ServerRunnerOwned { slot: _, lifecycle: _ } => false
+@@ -131,7 +131,7 @@ test fn witness_unreachable_host_is_unknown_never_absent() -> Bool {
+   let p = placement_of_endpoint_observation(
+     observed: EndpointObservationUnavailable {
+       instance: srv1_ci_instance_fixture(),
+-      reason: ReachRefused { detail: "ssh 192.168.1.196: Permission denied (publickey)" as NonEmptyStr },
++      reason: ReachRefused { detail: "ssh 192.168.1.196: Permission denied (publickey)" as std.types.NonEmptyStr },
+     },
+   )
+   match p {
+@@ -144,12 +144,12 @@ test fn witness_unreachable_host_is_unknown_never_absent() -> Bool {
+ }
+ 
+ test fn witness_undecided_owner_context_refuses_and_keeps_the_located_reason() -> Bool {
+-  let detail = "cgroup names actions-runner@srv1-XX.service; slot index did not parse" as NonEmptyStr
++  let detail = "cgroup names actions-runner@srv1-XX.service; slot index did not parse" as std.types.NonEmptyStr
+   let p = placement_of_endpoint_observation(
+     observed: observed_with_context(
+       ctx: OwnerContextUndecided {
+         detail: detail,
+-        observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-XX.service" as NonEmptyStr,
++        observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-XX.service" as std.types.NonEmptyStr,
+       },
+     ),
+   )
+diff --git a/dag/test/claim/ci/ci_deploy_target_host_witness.dag b/dag/test/claim/ci/ci_deploy_target_host_witness.dag
+index 75bf3d514bc..a4aace75490 100644
+--- a/dag/test/claim/ci/ci_deploy_target_host_witness.dag
++++ b/dag/test/claim/ci/ci_deploy_target_host_witness.dag
+@@ -187,7 +187,7 @@ test fn an_ssh_destination_naming_the_named_machine_proves_the_target() -> Bool
+   gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+     proof: gunbc.ci.ci_deploy_target_host.deploy_target_proof(
+       host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+-      transport: gunbc.host.host_effect.SshShell { ssh_host: "butch" as NonEmptyStr }
++      transport: gunbc.host.host_effect.SshShell { ssh_host: "butch" as std.types.NonEmptyStr }
+     )
+   )
+ }
+@@ -196,7 +196,7 @@ test fn an_ssh_destination_naming_another_machine_is_refused() -> Bool {
+   !gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+     proof: gunbc.ci.ci_deploy_target_host.deploy_target_proof(
+       host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+-      transport: gunbc.host.host_effect.SshShell { ssh_host: "srv1" as NonEmptyStr }
++      transport: gunbc.host.host_effect.SshShell { ssh_host: "srv1" as std.types.NonEmptyStr }
+     )
+   )
+ }
+@@ -205,7 +205,7 @@ test fn an_ssh_destination_that_is_nobody_s_is_refused() -> Bool {
+   !gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+     proof: gunbc.ci.ci_deploy_target_host.deploy_target_proof(
+       host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+-      transport: gunbc.host.host_effect.SshShell { ssh_host: "srv-nobody" as NonEmptyStr }
++      transport: gunbc.host.host_effect.SshShell { ssh_host: "srv-nobody" as std.types.NonEmptyStr }
+     )
+   )
+ }
+diff --git a/dag/test/claim/effect_plan_bash_materialize_real_execution_witness.dag b/dag/test/claim/effect_plan_bash_materialize_real_execution_witness.dag
+index 2799f9aa4b6..3a085187f4e 100644
+--- a/dag/test/claim/effect_plan_bash_materialize_real_execution_witness.dag
++++ b/dag/test/claim/effect_plan_bash_materialize_real_execution_witness.dag
+@@ -47,7 +47,7 @@ fn wet_plan(
+ fn wet_exec_succeeds_with_output(plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>) -> Bool {
+   match gunbc.bash_materialized_transport.bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan)) {
+     Present { value: script } => {
+-      let result = shell.Exec.Run(script: script)
++      let result = extdeps.shell.exec.shell.Exec.Run(script: script)
+       result.success && string_length(s: std.algebra.trim(s: result.stdout)) > 0
+     }
+     Absent => false
+@@ -57,7 +57,7 @@ fn wet_exec_succeeds_with_output(plan: v2.std.effect_plan.EffectPlan<v2.workflow
+ fn wet_exec_fails_without_output(plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>) -> Bool {
+   match gunbc.bash_materialized_transport.bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan)) {
+     Present { value: script } => {
+-      let result = shell.Exec.Run(script: script, expect: gunbc.output_policy.ExpectFailure)
++      let result = extdeps.shell.exec.shell.Exec.Run(script: script, expect: gunbc.output_policy.ExpectFailure)
+       !result.success && std.algebra.trim(s: result.stdout) == ""
+     }
+     Absent => false
+@@ -109,7 +109,7 @@ fn wet_printf(text: String) -> v2.std.effect_plan.EffectPlanStep<v2.workflow.eff
+ fn wet_exec_stdout_is(plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>, expected: String) -> Bool {
+   match gunbc.bash_materialized_transport.bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan)) {
+     Present { value: script } => {
+-      let result = shell.Exec.Run(script: script)
++      let result = extdeps.shell.exec.shell.Exec.Run(script: script)
+       result.success && result.stdout == expected
+     }
+     Absent => false
+diff --git a/dag/test/claim/env_freshness_witness.dag b/dag/test/claim/env_freshness_witness.dag
+index ae9b140d9a7..fae94fe1ddc 100644
+--- a/dag/test/claim/env_freshness_witness.dag
++++ b/dag/test/claim/env_freshness_witness.dag
+@@ -4,7 +4,7 @@ module test.claim.env_freshness_witness
+ data path_env_name: std.types.NonEmptyStr = "PATH"
+ 
+ fn witness_env_get_path() -> Bool {
+-  let r = shell.Env.Get(name: path_env_name)
++  let r = extdeps.shell.shell.Env.Get(name: path_env_name)
+   return match r.value {
+     Present { value: v } => v != ""
+     Absent => false
+diff --git a/dag/test/claim/github_app_registry.dag b/dag/test/claim/github_app_registry.dag
+index fdaed87815a..5d48a96e6bf 100644
+--- a/dag/test/claim/github_app_registry.dag
++++ b/dag/test/claim/github_app_registry.dag
+@@ -1028,7 +1028,7 @@ test fn witness_jit_mint_refuses_when_attempt_binding_is_deferred() -> Bool {
+     organization: gunbai_org_ref,
+     runner_group: restricted_group_1(),
+     attempt_binding: (gunbc.runner.runner_jit_admission.AxisDeferred {
+-      trigger: "fixture: deferred standing must refuse a mint that would not carry the attempt identity" as NonEmptyStr,
++      trigger: "fixture: deferred standing must refuse a mint that would not carry the attempt identity" as std.types.NonEmptyStr,
+     }),
+   ) {
+     gunbc.runner.runner_jit_mint.JitMintRefusedAttemptUnbound { cause: _ } => true
+@@ -1098,7 +1098,7 @@ test fn witness_jit_dispatch_refuses_when_the_attempt_binding_is_deferred() -> B
+     organization: gunbai_org_ref,
+     runner_group: restricted_group_1(),
+     attempt_binding: (gunbc.runner.runner_jit_admission.AxisDeferred {
+-      trigger: "fixture: deferred standing must refuse a dispatch that would not carry the attempt identity" as NonEmptyStr,
++      trigger: "fixture: deferred standing must refuse a dispatch that would not carry the attempt identity" as std.types.NonEmptyStr,
+     }),
+   ) {
+     gunbc.runner.runner_jit_perform.JitMintDispatchRefused { refusal: gunbc.runner.runner_jit_perform.DispatchRefusedAttemptUnbound { cause: _ } } => true
+diff --git a/dag/test/claim/host/host_hygiene_reaper.dag b/dag/test/claim/host/host_hygiene_reaper.dag
+index 3b2aa385c31..3277486e775 100644
+--- a/dag/test/claim/host/host_hygiene_reaper.dag
++++ b/dag/test/claim/host/host_hygiene_reaper.dag
+@@ -148,14 +148,14 @@ test fn exempt_causes_are_counted_not_silently_dropped() -> Bool {
+ }
+ 
+ test fn typed_reap_effect_refuses_build_cache_occupant() -> Bool {
+-  match gunbc.host.host_hygiene_reaper_remediate.residual_reap_effect_for(obs: reaper_test_stranded_build_cache_slot, occupant_pids: ["4242" as NonEmptyStr]) {
++  match gunbc.host.host_hygiene_reaper_remediate.residual_reap_effect_for(obs: reaper_test_stranded_build_cache_slot, occupant_pids: ["4242" as std.types.NonEmptyStr]) {
+     gunbc.host.host_hygiene_reaper_remediate.ReapEffectRefused { unit: _, cause: RefusalBuildCacheServerOccupant { unit: _ } } => true
+     _ => false
+   }
+ }
+ 
+ test fn typed_reap_effect_skips_active_units() -> Bool {
+-  match gunbc.host.host_hygiene_reaper_remediate.residual_reap_effect_for(obs: reaper_test_active_slot, occupant_pids: ["1111" as NonEmptyStr]) {
++  match gunbc.host.host_hygiene_reaper_remediate.residual_reap_effect_for(obs: reaper_test_active_slot, occupant_pids: ["1111" as std.types.NonEmptyStr]) {
+     gunbc.host.host_hygiene_reaper_remediate.ReapEffectRefused { unit: _, cause: RefusalUnitActive } => true
+     _ => false
+   }
+@@ -171,7 +171,7 @@ test fn typed_reap_effect_removes_only_disabled_overrides_not_the_occupant() ->
+ }
+ 
+ test fn typed_reap_effect_terminates_occupant_and_removes_override_for_ordinary_residue() -> Bool {
+-  let pids = ["5150" as NonEmptyStr]
++  let pids = ["5150" as std.types.NonEmptyStr]
+   match gunbc.host.host_hygiene_reaper_remediate.residual_reap_effect_for(obs: reaper_test_dead_slot_ordinary_residue, occupant_pids: pids) {
+     gunbc.host.host_hygiene_reaper_remediate.TerminateOccupantsAndRemoveOverrideEffect { unit: u, pids: p, dir: d } =>
+       u == reaper_test_dead_slot_ordinary_residue.unit
+diff --git a/dag/test/claim/machine_intake/machine_intake_bmc_recovery_route_witness.dag b/dag/test/claim/machine_intake/machine_intake_bmc_recovery_route_witness.dag
+index 8706dfcb804..acbf67f8604 100644
+--- a/dag/test/claim/machine_intake/machine_intake_bmc_recovery_route_witness.dag
++++ b/dag/test/claim/machine_intake/machine_intake_bmc_recovery_route_witness.dag
+@@ -340,7 +340,7 @@ test fn each_recovery_refusal_carries_its_own_next_action() -> Bool {
+     firmware: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
+     observed: gunbc.machine_intake.bmc_recovery_route.recovery_measured_identity(),
+   })
+-  let readback = gunbc.machine_intake.bmc_recovery_route.recovery_route_next_action(unavailable: gunbc.machine_intake.bmc_recovery_route.RecoveryReadbackInconclusive { gap: ReadbackBodyCouldNotBeRead { why: "no body was saved" as NonEmptyStr } })
++  let readback = gunbc.machine_intake.bmc_recovery_route.recovery_route_next_action(unavailable: gunbc.machine_intake.bmc_recovery_route.RecoveryReadbackInconclusive { gap: ReadbackBodyCouldNotBeRead { why: "no body was saved" as std.types.NonEmptyStr } })
+   (
+     string_length(s: host) > 0
+       && string_length(s: measure) > 0
+diff --git a/dag/test/claim/nbd_proxy_serve_transport.dag b/dag/test/claim/nbd_proxy_serve_transport.dag
+index 7371377f1ca..07ea61ec7a5 100644
+--- a/dag/test/claim/nbd_proxy_serve_transport.dag
++++ b/dag/test/claim/nbd_proxy_serve_transport.dag
+@@ -86,8 +86,8 @@ test fn bmcweb_session_login_command_uses_curl_authority() -> Bool {
+ }
+ 
+ fn witness_bmcweb_session_login_command_fields_hold() -> Bool {
+-  let body = "/tmp/bmcweb-login.json" as NonEmptyStr
+-  let response = "/tmp/bmcweb-login-response.json" as NonEmptyStr
++  let body = "/tmp/bmcweb-login.json" as std.types.NonEmptyStr
++  let response = "/tmp/bmcweb-login-response.json" as std.types.NonEmptyStr
+   let login = curl_bmcweb_session_login_command(
+     bmc_host: asrock_srv3_live_bmc_host,
+     request_body_file: body,
+@@ -110,18 +110,18 @@ test fn nbd_proxy_serve_host_role_is_nbd_server() -> Bool {
+ fn nbd_proxy_observe_port_test_scope() -> ProcessPortScope {
+   ProcessPortScope {
+     listen_port: 10809,
+-    expected_owner_label: "gunbc-nbd-proxy" as NonEmptyStr,
+-    expected_process_fingerprint: "gunbc-nbd-proxy" as NonEmptyStr,
++    expected_owner_label: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
++    expected_process_fingerprint: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
+   }
+ }
+ 
+ test fn nbd_proxy_observe_port_active_capture_yields_port_observed() -> Bool {
+   let scope = nbd_proxy_observe_port_test_scope()
+-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
++  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
+   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
+     scope: scope,
+     websocat_unit: unit,
+-    capture: UnitIsActiveCaptured { state: "active" as NonEmptyStr, active: true },
++    capture: UnitIsActiveCaptured { state: "active" as std.types.NonEmptyStr, active: true },
+   ) {
+     PortObserved { observed_port: port, pid: p, cmdline: c, process_fingerprint: fp } =>
+       port == scope.listen_port
+@@ -134,11 +134,11 @@ test fn nbd_proxy_observe_port_active_capture_yields_port_observed() -> Bool {
+ 
+ test fn nbd_proxy_observe_port_inactive_capture_yields_port_absent() -> Bool {
+   let scope = nbd_proxy_observe_port_test_scope()
+-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
++  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
+   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
+     scope: scope,
+     websocat_unit: unit,
+-    capture: UnitIsActiveCaptured { state: "inactive" as NonEmptyStr, active: false },
++    capture: UnitIsActiveCaptured { state: "inactive" as std.types.NonEmptyStr, active: false },
+   ) {
+     PortAbsent => true
+     _ => false
+@@ -147,7 +147,7 @@ test fn nbd_proxy_observe_port_inactive_capture_yields_port_absent() -> Bool {
+ 
+ test fn nbd_proxy_observe_port_capture_refusal_yields_port_observation_refused_not_answer() -> Bool {
+   let scope = nbd_proxy_observe_port_test_scope()
+-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
++  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
+   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
+     scope: scope,
+     websocat_unit: unit,
+@@ -169,7 +169,7 @@ test fn nbd_proxy_observe_port_capture_refusal_yields_port_observation_refused_n
+ 
+ test fn nbd_proxy_observe_port_local_shell_is_active_active_wires_through() -> Bool {
+   let scope = nbd_proxy_observe_port_test_scope()
+-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
++  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
+   match host_effect_nbd_proxy_serve_observe_port(scope: scope, transport: LocalShell, websocat_unit: unit) {
+     PortObserved { observed_port: port, pid: _, cmdline: _, process_fingerprint: fp } =>
+       port == scope.listen_port && fp == scope.expected_process_fingerprint
+@@ -179,7 +179,7 @@ test fn nbd_proxy_observe_port_local_shell_is_active_active_wires_through() -> B
+ 
+ test fn witness_systemd_run_transient_operation_argv_matches_authority() -> Bool {
+   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
+-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
++    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
+     properties: [],
+     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
+   ) {
+@@ -190,8 +190,8 @@ test fn witness_systemd_run_transient_operation_argv_matches_authority() -> Bool
+ 
+ test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bool {
+   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
+-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
+-    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as NonEmptyStr })],
++    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
++    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
+     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
+   ) {
+     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+@@ -201,8 +201,8 @@ test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bo
+ 
+ test fn witness_systemd_run_property_value_with_space_keeps_token_identity() -> Bool {
+   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
+-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
+-    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/srv/path with space" as NonEmptyStr })],
++    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
++    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/srv/path with space" as std.types.NonEmptyStr })],
+     command_argv: ["nbdkit", "-p", "10809"],
+   ) {
+     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+@@ -219,7 +219,7 @@ test fn witness_argv_exact_token_equal_separates_split_words() -> Bool {
+ test fn witness_systemd_run_property_argv_renders_the_wire_name() -> Bool {
+   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
+     unit: "nbd-proxy-witness.service",
+-    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as NonEmptyStr })],
++    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
+     command_argv: ["/bin/true"],
+   ) {
+     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+@@ -230,11 +230,11 @@ test fn witness_systemd_run_property_argv_renders_the_wire_name() -> Bool {
+ }
+ 
+ test fn witness_systemctl_stop_operation_argv_matches_authority() -> Bool {
+-  systemctl_stop_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr)
++  systemctl_stop_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr)
+ }
+ 
+ test fn witness_systemctl_is_active_operation_argv_matches_authority() -> Bool {
+-  systemctl_is_active_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr)
++  systemctl_is_active_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr)
+ }
+ 
+ fn token_observation(
+diff --git a/dag/test/claim/network_grounding.dag b/dag/test/claim/network_grounding.dag
+index 2af9b7041da..c4a8b8c2e16 100644
+--- a/dag/test/claim/network_grounding.dag
++++ b/dag/test/claim/network_grounding.dag
+@@ -66,7 +66,7 @@ test fn ipv4_valid_and_invalid_discriminate() -> Bool {
+ 
+ fn srv2_hostname() -> HostName {
+   HostName {
+-    name: DomainName { labels: ["srv2" as DnsLabel] },
++    name: DomainName { labels: ["srv2" as extdeps.dns.domain_name.DnsLabel] },
+     qualification: PartiallyQualified,
+   }
+ }
+diff --git a/dag/test/claim/roadmap/allocation_client_execution_wet_witness.dag b/dag/test/claim/roadmap/allocation_client_execution_wet_witness.dag
+index a04c7ee51de..8f793231a23 100644
+--- a/dag/test/claim/roadmap/allocation_client_execution_wet_witness.dag
++++ b/dag/test/claim/roadmap/allocation_client_execution_wet_witness.dag
+@@ -137,7 +137,7 @@ fn allocation_client_scenario_output(scenario: String) -> String {
+       let words = extdeps.exec.command.argv_words(command: gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_node_command(location: loc, directory: dir, script: allocation_client_harness, operands: [client_path, scenario]))
+       let output = match first(words) {
+         Absent => ""
+-        Present { value: program } => if wrote.success { shell.Exec.RunArgv(program: program as std.types.NonEmptyStr, arguments: words |> skip(n: 1)).stdout } else { "" }
++        Present { value: program } => if wrote.success { extdeps.shell.exec.shell.Exec.RunArgv(program: program as std.types.NonEmptyStr, arguments: words |> skip(n: 1)).stdout } else { "" }
+       }
+       let _gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+       output
+diff --git a/dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag b/dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag
+index 6f61e06bd0e..2320424f918 100644
+--- a/dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag
++++ b/dag/test/claim/roadmap/dispatch_worker_writable_sandbox_wet_witness.dag
+@@ -448,11 +448,11 @@ fn wet_served_image_answers_under_locus(instance: gunbc.roadmap.roadmap_dashboar
+ }
+ 
+ fn wet_served_image_answers_the_route(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> Bool {
+-  let ok_run = shell.Exec.RunArgvOutcome(
++  let ok_run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
+     program: wet_served_probe_env_program,
+     arguments: wet_served_probe_argv(instance: instance, locus_key: locus_key, function: wet_served_probe_success_fn),
+   )
+-  let refuse_run = shell.Exec.RunArgvOutcome(
++  let refuse_run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
+     program: wet_served_probe_env_program,
+     arguments: wet_served_probe_argv(instance: instance, locus_key: locus_key, function: wet_served_probe_refusal_fn),
+   )
+@@ -538,7 +538,7 @@ fn wet_clean_claim_root(root: String) -> Bool {
+ }
+ 
+ fn wet_settle() -> Bool {
+-  shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"]).exit_code == 0
++  extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"]).exit_code == 0
+ }
+ 
+ fn wet_attempt_unit_spool_dirs(instance_root: String) -> std.types.List<String> {
+@@ -599,7 +599,7 @@ fn prepare_probe_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.Host
+     node_id: wet_probe_node,
+     attempt_key: unit.attempt_key,
+   )
+-  fold(preps, init: true, f: (ok, p) => ok && shell.Exec.RunArgv(program: p.program, arguments: p.args).exit_code == 0)
++  fold(preps, init: true, f: (ok, p) => ok && extdeps.shell.exec.shell.Exec.RunArgv(program: p.program, arguments: p.args).exit_code == 0)
+     && test.claim.roadmap.witness_supplied_instance.wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: unit.worktree))
+     && wet_prepare_attempt_unit_spool(instance: instance)
+ }
+@@ -615,7 +615,7 @@ fn wet_stage_of<T>(stage: String, ok: Bool, value: T) -> T {
+ 
+ fn wet_root_launcher_is_available() -> Bool {
+   let probe = extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/true"])
+-  let read = shell.Exec.RunArgvOutcome(program: probe.program.invocation as String, arguments: probe.arguments)
++  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: probe.program.invocation as String, arguments: probe.arguments)
+   match read.outcome {
+     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+     extdeps.transports.shell.ShellExited => read.exit_code == 0
+@@ -687,13 +687,13 @@ fn wet_stage_under(base: String, stage: String, ok: Bool) -> Bool {
+     false
+   } else {
+     let append = extdeps.tools.gnu_coreutils.tee_append_command(path: trail)
+-    let written = shell.Exec.RunArgvStdin(
++    let written = extdeps.shell.exec.shell.Exec.RunArgvStdin(
+       program: append.program.invocation as String,
+       arguments: append.arguments,
+       stdin_payload: join([note, "\n"], ""),
+     )
+     if written.exit_code != 0 {
+-      let retry = shell.Exec.RunArgvStdin(
++      let retry = extdeps.shell.exec.shell.Exec.RunArgvStdin(
+         program: append.program.invocation as String,
+         arguments: append.arguments,
+         stdin_payload: join([note, "\n"], ""),
+@@ -923,9 +923,9 @@ fn wet_retire_unit(root: std.types.NonEmptyStr, label: String) -> Bool {
+     std.optional.Absent => wet_stage(stage: join(["unit-name-underivable:", label], ""), ok: false)
+     std.optional.Present { value: unit } => {
+       let stop = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_stop_argv(unit: unit))
+-      let _ = shell.Exec.RunArgv(program: stop.program.invocation as String, arguments: stop.arguments)
++      let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: stop.program.invocation as String, arguments: stop.arguments)
+       let reset = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_reset_failed_argv(unit: unit))
+-      let _ = shell.Exec.RunArgv(program: reset.program.invocation as String, arguments: reset.arguments)
++      let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: reset.program.invocation as String, arguments: reset.arguments)
+       wet_stage(
+         stage: join(["unit-retired:", unit as String], ""),
+         ok: wet_unit_is_gone(unit: unit),
+@@ -936,7 +936,7 @@ fn wet_retire_unit(root: std.types.NonEmptyStr, label: String) -> Bool {
+ 
+ fn wet_unit_is_gone(unit: std.types.NonEmptyStr) -> Bool {
+   let list = extdeps.systemd.systemctl.systemctl_list_all_service_units_command()
+-  let read = shell.Exec.RunArgvOutcome(program: list.program.invocation as String, arguments: list.arguments)
++  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: list.program.invocation as String, arguments: list.arguments)
+   match read.outcome {
+     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+     extdeps.transports.shell.ShellExited => wet_absence_from_listing(exit_code: read.exit_code, listing: read.stdout, unit: unit as String)
+@@ -962,7 +962,7 @@ fn wet_control_unit_name(root: std.types.NonEmptyStr, label: String) -> std.type
+ }
+ 
+ fn wet_user_unit_is_gone(unit: std.types.NonEmptyStr) -> Bool {
+-  let read = shell.Exec.RunArgvOutcome(
++  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
+     program: extdeps.systemd.systemctl.systemctl_path_resolved_program().invocation as String,
+     arguments: extdeps.systemd.systemctl.systemctl_list_all_user_service_units_argv(),
+   )
+@@ -989,7 +989,7 @@ fn wet_retire_user_unit(root: std.types.NonEmptyStr, label: String) -> Bool {
+ 
+ fn wet_rm_elevated(root: std.types.NonEmptyStr) -> Bool {
+   let rm = extdeps.sudo.elevation.sudo_elevate_command(command: ["/bin/rm", "-rf", root as String])
+-  let read = shell.Exec.RunArgvOutcome(program: rm.program.invocation as String, arguments: rm.arguments)
++  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: rm.program.invocation as String, arguments: rm.arguments)
+   match read.outcome {
+     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+     extdeps.transports.shell.ShellExited => read.exit_code == 0
+@@ -1113,7 +1113,7 @@ fn wet_worker_unit_start(instance: gunbc.roadmap.roadmap_dashboard_instance.Host
+               }
+               extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => {
+                 let elevated = extdeps.sudo.elevation.sudo_elevate_command(command: concat([command.program.invocation as String], command.arguments))
+-                let code = shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code
++                let code = extdeps.shell.exec.shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code
+                 let retired = wet_retire_unit(root: root, label: unit_key)
+                 if !wet_unit_exited_with_its_record(
+                   instance_root: instance.instance_root as String,
+@@ -1191,7 +1191,7 @@ fn wet_root_drain_elevated(
+           function: "wet_root_side_cli" as std.types.NonEmptyStr,
+         )
+         let elevated = extdeps.sudo.elevation.sudo_elevate_command(command: concat(map(command, w => w as String), words))
+-        let ran = shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code == 0
++        let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: elevated.program.invocation as String, arguments: elevated.arguments).exit_code == 0
+         let back = extdeps.sudo.elevation.sudo_elevate_command(
+           command: [
+             "/usr/bin/chown", "-R",
+@@ -1199,7 +1199,7 @@ fn wet_root_drain_elevated(
+             root as String,
+           ],
+         )
+-        let returned = shell.Exec.RunArgv(program: back.program.invocation as String, arguments: back.arguments).exit_code == 0
++        let returned = extdeps.shell.exec.shell.Exec.RunArgv(program: back.program.invocation as String, arguments: back.arguments).exit_code == 0
+         wet_stage(stage: join(["elevated-drain-ran:", unit_key], ""), ok: ran) && wet_stage(stage: join(["root-owned-files-returned:", unit_key], ""), ok: returned)
+     } else {
+       wet_stage(stage: join(["root-side-arguments-refused:", unit_key], ""), ok: false)
+@@ -1222,7 +1222,7 @@ fn sandbox_touch_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDas
+   let touch = sandbox_touch(instance: instance, unit: unit, path: path, root: root, claim: claim)
+   test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(
+     touch: touch,
+-    path_present: shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0,
++    path_present: extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0,
+   )
+ }
+ 
+@@ -1253,7 +1253,7 @@ fn unsandboxed_sibling_write_ok(root: std.types.NonEmptyStr, label: String, path
+ }
+ 
+ fn wet_systemd_run_control_ran(words: std.types.List<String>, label: String, claim: String) -> Bool {
+-  let read = shell.Exec.RunArgvOutcome(program: "systemd-run", arguments: words)
++  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: "systemd-run", arguments: words)
+   match read.outcome {
+     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => wet_control_unit_refusal_record(
+       label: join(["spawn:", label], ""),
+@@ -1571,7 +1571,7 @@ test fn a_sibling_named_the_base_plus_one_space_never_shares_its_admissions() ->
+   let marker_payload = join([marker, "\n"], "")
+   let marker_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: sibling)
+   let staged = !test.claim.roadmap.witness_supplied_instance.capture_was_refused(capture: run_dir_obs)
+-    && shell.Exec.RunArgvStdin(
++    && extdeps.shell.exec.shell.Exec.RunArgvStdin(
+       program: marker_probe.program.invocation as String,
+       arguments: marker_probe.arguments,
+       stdin_payload: marker_payload,
+@@ -1603,7 +1603,7 @@ test fn a_capture_the_host_could_not_decode_is_refused_not_fabricated() -> Bool
+   let child = join([root, "/name-\u{FFFD}-with-replacement"], "")
+   let child_payload = "fffd-probe"
+   let child_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: child)
+-  let planted = shell.Exec.RunArgvStdin(
++  let planted = extdeps.shell.exec.shell.Exec.RunArgvStdin(
+     program: child_probe.program.invocation as String,
+     arguments: child_probe.arguments,
+     stdin_payload: child_payload,
+@@ -1618,7 +1618,7 @@ test fn a_capture_the_host_could_not_decode_is_refused_not_fabricated() -> Bool
+   let outside = "/tmp/gunbc-fffd-outside-tree"
+   let outside_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: join([outside, "/marker"], ""))
+   let outside_ready = test.claim.roadmap.witness_supplied_instance.wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: outside))
+-    && shell.Exec.RunArgvStdin(
++    && extdeps.shell.exec.shell.Exec.RunArgvStdin(
+       program: outside_probe.program.invocation as String,
+       arguments: outside_probe.arguments,
+       stdin_payload: "outside",
+@@ -1879,7 +1879,7 @@ test fn the_subtree_scan_admits_only_what_it_positively_saw() -> Bool {
+   let nl_dir_not_empty = !test.claim.roadmap.witness_supplied_instance.witness_directory_listing_is_provably_empty(path: nl_dir)
+   let file_parent = join([root, "/loci/file-parent"], "")
+   let file_probe = extdeps.tools.gnu_coreutils.tee_append_command(path: file_parent)
+-  let file_planted = shell.Exec.RunArgvStdin(
++  let file_planted = extdeps.shell.exec.shell.Exec.RunArgvStdin(
+     program: file_probe.program.invocation as String,
+     arguments: file_probe.arguments,
+     stdin_payload: "planted\n",
+@@ -2200,7 +2200,7 @@ fn worker_shape_runs_an_allowed_touch(instance: gunbc.roadmap.roadmap_dashboard_
+     instance: instance,
+     unit: "gunbc-writable-probe-control" as std.types.NonEmptyStr,
+     path: control,
+-    root: root, claim: claim) && shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", control]).exit_code == 0
++    root: root, claim: claim) && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", control]).exit_code == 0
+ }
+ 
+ test fn writes_to_the_deployed_binary_and_tree_fail_inside_the_worker_sandbox() -> Bool {
+@@ -2270,7 +2270,7 @@ test fn the_worker_worktree_is_writable_inside_the_same_sandbox() -> Bool {
+       root: root,
+       unit: "gunbc-writable-probe-log" as std.types.NonEmptyStr,
+       path: log_probe, claim: "the_worker_worktree_is_writable_inside_the_same_sandbox")
+-    && shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe]).exit_code == 0
++    && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe]).exit_code == 0
+   wet_claim_verdict_with_root_readback(verdict: verdict, root: root)
+ }
+ 
+@@ -2361,7 +2361,7 @@ fn launcher_touch_inner_argv(instance: gunbc.roadmap.roadmap_dashboard_instance.
+ }
+ 
+ fn sudo_n_true_cli() -> std.process.ProcessExit {
+-  let r = shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "true"])
++  let r = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "true"])
+   match r.outcome {
+     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => std.process.exit_failure(reason: "needs a root launcher: sudo could not be spawned in this unit")
+     extdeps.transports.shell.ShellExited => if r.exit_code == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: "sudo -n true refused") }
+@@ -2369,7 +2369,7 @@ fn sudo_n_true_cli() -> std.process.ProcessExit {
+ }
+ 
+ fn sudo_n_touch_cli(path: String) -> std.process.ProcessExit {
+-  let r = shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "/usr/bin/touch", "--", path])
++  let r = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: "/usr/bin/sudo", arguments: ["-n", "/usr/bin/touch", "--", path])
+   match r.outcome {
+     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => std.process.exit_failure(reason: "needs a root launcher: sudo could not be spawned in this unit")
+     extdeps.transports.shell.ShellExited => if r.exit_code == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: "sudo -n touch refused") }
+@@ -2613,7 +2613,7 @@ test fn writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_a
+     && launcher_wrote(instance: inst, unit: wt_unit, path: probe, root: root, claim: "writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_are_allowed")
+     && launcher_wrote(instance: inst, unit: log_unit, path: log_probe, root: root, claim: "writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_are_allowed")
+     && launcher_wrote(instance: inst, unit: objects_unit, path: objects, root: root, claim: "writes_through_the_launcher_to_the_worktree_worker_dir_and_git_objects_are_allowed")
+-    && shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe, objects]).exit_code == 0
++    && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-f", "--", probe, log_probe, objects]).exit_code == 0
+   wet_claim_verdict_with_root_readback(verdict: verdict, root: root)
+ }
+ 
+@@ -2685,7 +2685,7 @@ test fn a_launched_unit_exit_record_names_the_expanded_invocation_and_result() -
+ data launcher_root_hook_marker: String = "/tmp/gunbc-launcher-root-hook-probe"
+ 
+ fn launcher_marker_absent() -> Bool {
+-  shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", launcher_root_hook_marker]).exit_code == 0
++  extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", launcher_root_hook_marker]).exit_code == 0
+ }
+ 
+ test fn a_wide_request_naming_a_root_exit_hook_is_refused_by_the_launcher() -> Bool {
+@@ -2780,7 +2780,7 @@ fn wet_answer_wait_poll(
+           beats: waited,
+         )
+       } else {
+-        let _ = shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
++        let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
+         wet_answer_wait_poll(
+           instance_root: instance_root,
+           entry: entry,
+@@ -2973,7 +2973,7 @@ fn wet_inner_exit_status_poll(instance_root: String, attempt_key: String, seen:
+             }
+             test.claim.roadmap.sandbox_touch_reading.SandboxTouchUnrunnable
+           } else {
+-            let _ = shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
++            let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/sleep", arguments: ["1"])
+             wet_inner_exit_status_poll(instance_root: instance_root, attempt_key: attempt_key, seen: seen, remaining: remaining - 1, wait_beats: wait_beats, claim: claim)
+           }
+         std.optional.Present { value: name } =>
+@@ -2997,7 +2997,7 @@ fn wet_inner_exit_status_poll(instance_root: String, attempt_key: String, seen:
+ data wet_prior_run_attempt_key: String = "prior-run"
+ 
+ fn wet_plant_record(root: String, stage_dir: String, status: Int, attempt_key: String) -> Bool {
+-  shell.Exec.RunArgv(
++  extdeps.shell.exec.shell.Exec.RunArgv(
+     program: "mkdir",
+     arguments: ["-p", "--", join([stage_dir, "/", gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_vendor_pane_entry_name(node_id: wet_probe_node as String, attempt_key: attempt_key, status: status)], "")],
+   ).exit_code == 0
+@@ -3759,7 +3759,7 @@ fn wet_path_is_executable(path: String) -> Bool {
+ }
+ 
+ fn wet_path_exists(path: String) -> Bool {
+-  shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0
++  extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-e", path]).exit_code == 0
+ }
+ 
+ fn wet_write_refused(touch: test.claim.roadmap.sandbox_touch_reading.SandboxTouch, existed_before: Bool, path: String) -> Bool {
+@@ -3888,7 +3888,7 @@ test fn a_symlinked_request_entry_is_refused_by_the_claim() -> Bool {
+     let entry = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1", ordinal: 0)
+     let dest = unit_request_path(instance_root: root, entry: entry)
+     attempt_system_unit_spool_prepare(instance_root: root)
+-      && shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
++      && extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
+       && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_claim_entry(instance_root: root, entry: entry) {
+         gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitClaimSymlink { entry: got } => got == entry
+         gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitClaimed { entry: _, path: _ } => false
+@@ -3927,14 +3927,14 @@ fn claimed_body_refused_after_plant(plant: fn(String) -> Bool, needle: String) -
+ 
+ test fn a_fifo_request_body_is_refused_without_reading() -> Bool {
+   claimed_body_refused_after_plant(
+-    plant: body => shell.Exec.RunArgv(program: "mkfifo", arguments: ["--", body]).exit_code == 0,
++    plant: body => extdeps.shell.exec.shell.Exec.RunArgv(program: "mkfifo", arguments: ["--", body]).exit_code == 0,
+     needle: "fifo",
+   )
+ }
+ 
+ test fn a_symlinked_request_body_is_refused_without_following() -> Bool {
+   claimed_body_refused_after_plant(
+-    plant: body => shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/dev/zero", body]).exit_code == 0,
++    plant: body => extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/dev/zero", body]).exit_code == 0,
+     needle: "symlink",
+   )
+ }
+@@ -3959,7 +3959,7 @@ fn sandbox_worktree_commit_cli(worktree: String, git_dir: String) -> std.process
+ fn prepare_launcher_linked_worktree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: WetLaunchedUnit) -> Bool {
+   let wt = unit.worktree
+   prepare_probe_attempt(instance: instance, unit: unit)
+-    && shell.Exec.RunArgv(program: "rm", arguments: ["-rf", "--", wt]).exit_code == 0
++    && extdeps.shell.exec.shell.Exec.RunArgv(program: "rm", arguments: ["-rf", "--", wt]).exit_code == 0
+     && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+       argv: extdeps.git.shape_git_worktree_add_detached_in_repo_args(
+         repo: instance.repo_root as String,
+@@ -4114,7 +4114,7 @@ test fn a_retired_request_and_an_empty_spool_do_not_stall_the_drain() -> Bool {
+       gunbc.roadmap.attempt_system_unit_launch.AttemptUnitNotStalled => true
+       gunbc.roadmap.attempt_system_unit_launch.AttemptUnitStalled { unmovable: _ } => false
+     }
+-    let planted = shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
++    let planted = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
+     let pass = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_drain_pass(instance_root: root)
+     let retired_not_stalled = pass.retired == 1 && pass.refused == 1 && match gunbc.roadmap.attempt_system_unit_launch.attempt_unit_stall_verdict(pass: pass) {
+       gunbc.roadmap.attempt_system_unit_launch.AttemptUnitNotStalled => true
+@@ -4133,7 +4133,7 @@ fn planted_symlink_request_root(tag: String, answer_exists: Bool) -> String? {
+     let root = tmp.path as String
+     let entry = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: tag, ordinal: 0)
+     let prepared = attempt_system_unit_spool_prepare(instance_root: root)
+-    let planted = shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", unit_request_path(instance_root: root, entry: entry)]).exit_code == 0
++    let planted = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", unit_request_path(instance_root: root, entry: entry)]).exit_code == 0
+     let answered = if answer_exists { gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_write_answer(instance_root: root, entry: entry, body: "", answer: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStarted) } else { true }
+     if prepared && planted && answered { std.optional.Present { value: root } } else { none }
+   }
+diff --git a/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag b/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag
+index 7d4a76b9a1a..c9483e9b6d6 100644
+--- a/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag
++++ b/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag
+@@ -166,7 +166,7 @@ fn rlm_timer_active() -> gunbc.live_deploy.unit_standing.BeltTimerStanding {
+ 
+ fn rlm_release_binding(revision_hex: String) -> gunbc.live_deploy.release_binding.DeployedReleaseBinding {
+   match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: revision_hex) {
+-    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex } }
++    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex } }
+     std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
+   }
+ }
+@@ -609,8 +609,8 @@ test fn witness_routed_surface_mixed_is_incomplete_at_release_binding() -> Bool
+     std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
+     std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseSurfaceMixed {
+       revision: oid,
+-      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex },
+-      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as Fnv1a64StructuralDigestHex },
++      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex },
++      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as std.content_hash.Fnv1a64StructuralDigestHex },
+     }
+   }
+   incomplete_at(facts: with_release_binding(f: rlm_complete_facts(), b: b), member: "release_binding")
+diff --git a/dag/test/claim/roadmap/roadmap_tracker_bundle_witness.dag b/dag/test/claim/roadmap/roadmap_tracker_bundle_witness.dag
+index 56c55f1e59c..267ef184c69 100644
+--- a/dag/test/claim/roadmap/roadmap_tracker_bundle_witness.dag
++++ b/dag/test/claim/roadmap/roadmap_tracker_bundle_witness.dag
+@@ -5,13 +5,13 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
+ 
+ fn tracker_session_fixture() -> gunbc.auth.session.AuthenticatedSession {
+   gunbc.auth.session.AuthenticatedSession {
+-    session_id: "tracker-fixture" as NonEmptyStr,
++    session_id: "tracker-fixture" as std.types.NonEmptyStr,
+     principal: gunbc.principal_projection.PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "viewer" },
+     authenticated_at: "2026-09-27T00:00:00Z",
+     expires_at: "2026-09-28T00:00:00Z",
+     auth_method: gunbc.auth.session.AuthMethodGoogleOidc,
+     client: gunbc.auth.session.SessionClientTrackerWeb,
+-    csrf: gunbc.auth.session.CsrfToken { token: "tracker-fixture-csrf" as NonEmptyStr },
++    csrf: gunbc.auth.session.CsrfToken { token: "tracker-fixture-csrf" as std.types.NonEmptyStr },
+     profile: gunbc.auth.session.SessionProfile { picture: none, name: none, email: none },
+   }
+ }
+diff --git a/dag/test/claim/runner/install_fold_depth_shape_wet_witness.dag b/dag/test/claim/runner/install_fold_depth_shape_wet_witness.dag
+index 84821a18496..9055e3bdadc 100644
+--- a/dag/test/claim/runner/install_fold_depth_shape_wet_witness.dag
++++ b/dag/test/claim/runner/install_fold_depth_shape_wet_witness.dag
+@@ -150,7 +150,7 @@ test fn install_fold_converges_at_small_size() -> Bool {
+ }
+ 
+ test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
+-  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-receipt.XXXXXX")
++  let made_parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-receipt.XXXXXX")
+   if !made_parent.success || (made_parent.path as String) == "" {
+     false
+   } else {
+@@ -180,13 +180,13 @@ test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
+         gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _reason } => false
+       }
+     }
+-    let removed = shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
++    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
+     planted && read.success && parses && removed.success
+   }
+ }
+ 
+ test fn install_fold_refusal_writes_no_receipt() -> Bool {
+-  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-refusal.XXXXXX")
++  let made_parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-refusal.XXXXXX")
+   if !made_parent.success || (made_parent.path as String) == "" {
+     false
+   } else {
+@@ -216,7 +216,7 @@ test fn install_fold_refusal_writes_no_receipt() -> Bool {
+       extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _p, kind: _k, error: _e } => false
+       extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _p, observed: _o, error: _e } => false
+     }
+-    let removed = shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
++    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
+     planted && mint_refused && absent && removed.success
+   }
+ }
+diff --git a/dag/test/claim/runner/runner_connectivity_recovery_witness.dag b/dag/test/claim/runner/runner_connectivity_recovery_witness.dag
+index db0f1821859..2057c7402c7 100644
+--- a/dag/test/claim/runner/runner_connectivity_recovery_witness.dag
++++ b/dag/test/claim/runner/runner_connectivity_recovery_witness.dag
+@@ -18,9 +18,9 @@ fn fixture_incarnation(slot: gunbc.build_cache.build_cache_instance.RunnerSlotId
+   gunbc.runner.runner_connectivity_recovery.RunnerLocalIncarnation {
+     slot: slot,
+     process: gunbc.build_cache.build_cache_instance.ProcessIdentity {
+-      boot_id: "boot-a" as NonEmptyStr,
++      boot_id: "boot-a" as std.types.NonEmptyStr,
+       pid: pid,
+-      start_time: start as NonEmptyStr,
++      start_time: start as std.types.NonEmptyStr,
+     },
+     unit: fixture_unit_name(slot: slot),
+   }
+@@ -39,13 +39,13 @@ fn remote_offline_evidence() -> gunbc.runner.runner_broker_progress_watchdog.Rem
+ }
+ 
+ fn fixture_unit_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+-  gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) as NonEmptyStr)
++  gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) as std.types.NonEmptyStr)
+ }
+ 
+ fn remote_online_evidence(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, labels: std.types.List<String>) -> gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationEvidence {
+   gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationObserved {
+     registration: gunbc.runner.runner_broker_progress_watchdog.RunnerRemoteOnline {
+-      runner_name: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) as NonEmptyStr,
++      runner_name: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) as std.types.NonEmptyStr,
+       labels: labels,
+     },
+     registration_id: "reg-1",
+@@ -55,7 +55,7 @@ fn remote_online_evidence(slot: gunbc.build_cache.build_cache_instance.RunnerSlo
+ 
+ fn remote_busy_evidence() -> gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationEvidence {
+   gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationObserved {
+-    registration: gunbc.runner.runner_broker_progress_watchdog.RunnerRemoteBusy { detail: "job assigned" as NonEmptyStr },
++    registration: gunbc.runner.runner_broker_progress_watchdog.RunnerRemoteBusy { detail: "job assigned" as std.types.NonEmptyStr },
+     registration_id: "",
+     grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence,
+   }
+diff --git a/dag/test/claim/runner/runner_replacement_readback_witness.dag b/dag/test/claim/runner/runner_replacement_readback_witness.dag
+index c8ead38b0d1..96c7900e4ef 100644
+--- a/dag/test/claim/runner/runner_replacement_readback_witness.dag
++++ b/dag/test/claim/runner/runner_replacement_readback_witness.dag
+@@ -52,7 +52,7 @@ fn workflow_run() -> extdeps.github.workflow_runs.WorkflowRun {
+     name: none,
+     display_title: none,
+     path: std.optional.Present { value: ".github/workflows/qualification.yml" },
+-    head_sha: "2b1c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" as CommitSha,
++    head_sha: "2b1c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" as std.types.CommitSha,
+     head_branch: std.optional.Present { value: "main" },
+     event: "workflow_dispatch",
+     status: extdeps.github.workflow_runs.Completed,
+diff --git a/dag/test/claim/spark/pair_serving_authority_log_real_execution.dag b/dag/test/claim/spark/pair_serving_authority_log_real_execution.dag
+index 14e8e8a5b0c..80082dddfcc 100644
+--- a/dag/test/claim/spark/pair_serving_authority_log_real_execution.dag
++++ b/dag/test/claim/spark/pair_serving_authority_log_real_execution.dag
+@@ -145,7 +145,7 @@ fn alr_local_leg(argv: std.types.List<String>) -> gunbc.spark.host_effect_quiesc
+   match get(xs: argv, index: 0) {
+     std.optional.Absent => gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 2, stdout: "", stderr: "empty argv" }
+     std.optional.Present { value: program } => {
+-      let run = shell.Exec.RunArgv(program: program, arguments: skip(argv, n: 1))
++      let run = extdeps.shell.exec.shell.Exec.RunArgv(program: program, arguments: skip(argv, n: 1))
+       gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
+     }
+   }
+@@ -268,7 +268,7 @@ test fn a_release_needs_the_host_observed_quiet_by_real_execution() -> Bool {
+                 let handle = gunbc.spark.host_commitment.HostEffectHandle { host: srv, residue: spec, claim: c }
+                 let held_while_effect_stands = (match gunbc.spark.host_commitment.settle_host_effect_over(handle: handle, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as std.types.NonEmptyStr }), run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1002) { gunbc.spark.host_commitment.HostEffectStillHeld { cause: why } => why.contains("still carries the effect")  gunbc.spark.host_commitment.HostEffectSettled => false })
+                 let reclaim_refused_on_host_effects = (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1003) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
+-                let residue_killed = shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid]).exit_code == 0
++                let residue_killed = extdeps.shell.exec.shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid]).exit_code == 0
+                 let settles_once_residue_is_gone = (match gunbc.spark.host_commitment.settle_host_effect_over(handle: handle, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as std.types.NonEmptyStr }), run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1004) { gunbc.spark.host_commitment.HostEffectSettled => true  gunbc.spark.host_commitment.HostEffectStillHeld { cause: _ } => false })
+                 let reclaim_appends_after_settlement = (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1005) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
+                 held_while_effect_stands && reclaim_refused_on_host_effects && residue_killed && settles_once_residue_is_gone && reclaim_appends_after_settlement
+@@ -279,7 +279,7 @@ test fn a_release_needs_the_host_observed_quiet_by_real_execution() -> Bool {
+         && remote_ready
+         && released_from_resting
+         && effect_lifecycle_holds
+-      let cleaned = shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid])
++      let cleaned = extdeps.shell.exec.shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid])
+       observed
+     })
+   })
+diff --git a/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag b/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
+index 935134ebfa8..1998d28f232 100644
+--- a/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
++++ b/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
+@@ -366,11 +366,11 @@ fn account_binds_entry_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormF
+ }
+ 
+ test fn w_account_screen_binds_three_named_fields_with_measured_secrecy() -> Bool {
+-  account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as PlaceholderText, secret: false)
+-    && account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as PlaceholderText, secret: true)
+-    && account_binds_entry_field(field: "confirmPassword" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Confirm Password" as PlaceholderText, secret: true)
+-    && !account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as PlaceholderText, secret: true)
+-    && !account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as PlaceholderText, secret: false)
++  account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: false)
++    && account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: true)
++    && account_binds_entry_field(field: "confirmPassword" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Confirm Password" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: true)
++    && !account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: true)
++    && !account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: false)
+ }
+ 
+ test fn w_account_screen_carries_no_entry_field_beyond_the_three_named() -> Bool {
+@@ -414,9 +414,9 @@ fn username_recorded_as_admitted(name: std.types.NonEmptyStr) -> Bool {
+ }
+ 
+ test fn w_the_client_was_measured_to_admit_the_username_root() -> Bool {
+-  username_recorded_as_admitted(name: "root" as NonEmptyStr)
+-    && username_recorded_as_admitted(name: "fleetadmin" as NonEmptyStr)
+-    && !username_recorded_as_admitted(name: "neveradmin" as NonEmptyStr)
++  username_recorded_as_admitted(name: "root" as std.types.NonEmptyStr)
++    && username_recorded_as_admitted(name: "fleetadmin" as std.types.NonEmptyStr)
++    && !username_recorded_as_admitted(name: "neveradmin" as std.types.NonEmptyStr)
+ }
+ 
+ test fn w_account_route_rendered_without_its_predecessors_completing() -> Bool {
+diff --git a/dag/test/claim/srv3/srv3_host_effect_apply_witness.dag b/dag/test/claim/srv3/srv3_host_effect_apply_witness.dag
+index 639e18323f4..2827717c27b 100644
+--- a/dag/test/claim/srv3/srv3_host_effect_apply_witness.dag
++++ b/dag/test/claim/srv3/srv3_host_effect_apply_witness.dag
+@@ -37,7 +37,7 @@ test fn witness_bmcweb_token_extract_ssh_transport_refuses_typed() -> Bool {
+     target: srv3_actuator_target(),
+     effect: Srv3BmcwebTokenExtract,
+     evidence: host_effect_identity_evidence,
+-    transport: SshShell { ssh_host: "203.0.113.1" as NonEmptyStr },
++    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr },
+   ) {
+     NotConverged { reason: why, applied: _ } =>
+       string_contains(s: why, pattern: "SshShell transport is a fail-closed Unimplemented stub")
+@@ -51,7 +51,7 @@ test fn witness_bmcweb_session_login_command_uses_curl_authority() -> Bool {
+   let login = curl_bmcweb_session_login_command(
+     bmc_host: asrock_srv3_live_bmc_host,
+     request_body_file: witness_private_login_body_path,
+-    response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as NonEmptyStr,
++    response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as std.types.NonEmptyStr,
+   )
+   login.program.invocation == curl_cli_tool.program.invocation
+     && fold(login.arguments, init: false, f: (acc, w) => acc || w == "-X")
+@@ -67,7 +67,7 @@ test fn witness_srv3_apply_unsupported_transport_refuses_typed() -> Bool {
+     target: srv3_actuator_target(),
+     effect: Srv3BmcwebTokenExtract,
+     evidence: host_effect_identity_evidence,
+-    transport: SshShell { ssh_host: "203.0.113.1" as NonEmptyStr }
++    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
+   ))
+ }
+ 
+@@ -96,7 +96,7 @@ test fn witness_srv3_apply_failure_no_fabricated_stdout() -> Bool {
+     target: srv3_actuator_target(),
+     effect: Srv3BmcwebTokenExtract,
+     evidence: host_effect_identity_evidence,
+-    transport: SshShell { ssh_host: "203.0.113.1" as NonEmptyStr }
++    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
+   )
+   !reconciliation_converged(r: r) && gunbc.srv3.srv3_host_effect_apply.srv3_shell_stdout_from_reconciliation(r: r) == none
+ }
+@@ -119,7 +119,7 @@ test fn witness_srv3_typed_reconcile_ssh_transport_refuses_typed() -> Bool {
+     target: srv3_actuator_target(),
+     effect: Srv3InstallMediaFetch,
+     evidence: host_effect_identity_evidence,
+-    transport: SshShell { ssh_host: "203.0.113.1" as NonEmptyStr }
++    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
+   ) {
+     NotConverged { reason: why, applied: _ } =>
+       string_contains(s: why, pattern: "SshShell transport is a fail-closed Unimplemented stub")
+@@ -136,8 +136,8 @@ test fn witness_srv3_nbd_proxy_apply_foreign_port_refuses_at_apply_time() -> Boo
+         obs: (gunbc.session_lease.PortObserved {
+           observed_port: i.local_nbd_port,
+           pid: 424242,
+-          cmdline: "foreign-nbdkit" as NonEmptyStr,
+-          process_fingerprint: "foreign-nbdkit" as NonEmptyStr,
++          cmdline: "foreign-nbdkit" as std.types.NonEmptyStr,
++          process_fingerprint: "foreign-nbdkit" as std.types.NonEmptyStr,
+         }),
+         transport: LocalShell,
+       ) {
+@@ -156,15 +156,15 @@ test fn witness_srv3_nbd_proxy_apply_stale_matching_drains_not_foreign_kill() ->
+       let stale = gunbc.session_lease.PortObservedStaleExpected {
+         observed_port: i.local_nbd_port,
+         pid: 99999,
+-        cmdline: "gunbc-nbd-proxy" as NonEmptyStr,
+-        process_fingerprint: "gunbc-nbd-proxy" as NonEmptyStr,
+-        stale_reason: "prior-generation lease holder" as NonEmptyStr,
++        cmdline: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
++        process_fingerprint: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
++        stale_reason: "prior-generation lease holder" as std.types.NonEmptyStr,
+       }
+       let foreign = gunbc.session_lease.PortObserved {
+         observed_port: i.local_nbd_port,
+         pid: 424242,
+-        cmdline: "foreign-nbdkit" as NonEmptyStr,
+-        process_fingerprint: "foreign-nbdkit" as NonEmptyStr,
++        cmdline: "foreign-nbdkit" as std.types.NonEmptyStr,
++        process_fingerprint: "foreign-nbdkit" as std.types.NonEmptyStr,
+       }
+       gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_apply_drains_stale_matching(binding: binding, obs: stale)
+         && !gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_apply_drains_stale_matching(binding: binding, obs: foreign)
+@@ -180,7 +180,7 @@ test fn witness_srv3_nbd_proxy_websocat_argv_materializes_token_not_shell_env_re
+     Srv3NbdProxyServe { intent: i, lease_key: _ } =>
+       host_effect_nbd_proxy_serve_websocat_command_materialized_omits_shell_env_ref(
+         intent: i,
+-        token: "materialized-bmcweb-token" as NonEmptyStr,
++        token: "materialized-bmcweb-token" as std.types.NonEmptyStr,
+       )
+     _ => false
+   }
+@@ -209,7 +209,7 @@ test fn witness_srv3_nbd_proxy_serve_session_binding_carries_lease() -> Bool {
+         binding =>
+           binding.lease_key == gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_lease_key
+             && binding.scope.listen_port == i.local_nbd_port
+-            && binding.scope.expected_owner_label == "gunbc-nbd-proxy" as NonEmptyStr
++            && binding.scope.expected_owner_label == "gunbc-nbd-proxy" as std.types.NonEmptyStr
+             && gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_session_policy_is_held_lease(lease_key: k)
+       }
+     _ => false
+diff --git a/dag/test/claim/systemd/service_exec_stop_operand_wet_witness.dag b/dag/test/claim/systemd/service_exec_stop_operand_wet_witness.dag
+index 2b51c9047b6..2a6ff020608 100644
+--- a/dag/test/claim/systemd/service_exec_stop_operand_wet_witness.dag
++++ b/dag/test/claim/systemd/service_exec_stop_operand_wet_witness.dag
+@@ -8,7 +8,7 @@ fn run_text(words: std.types.List<String>) -> String {
+       match std.algebra.list_tail(xs: words) {
+         std.optional.Absent => ""
+         std.optional.Present { value: arguments } => {
+-          let ran = shell.Exec.RunArgv(program: program, arguments: arguments)
++          let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: program, arguments: arguments)
+           if ran.exit_code == 0 { std.algebra.trim(s: ran.stdout) } else { "" }
+         }
+       }
+@@ -48,7 +48,7 @@ test fn the_stop_operand_is_composed_from_the_hook_environment_by_the_real_shell
+     ) {
+       extdeps.systemd.service_exec.ExecStopOperandCommandRefused { reason: _ } => false
+       extdeps.systemd.service_exec.ExecStopOperandCommandReady { command } => {
+-        let ran = shell.Exec.RunArgv(program: extdeps.tools.env.env_absolute_program().invocation as String, arguments: extdeps.tools.env.env_prefixed_args(bindings: stop_environment, command_argv: extdeps.exec.command.argv_words(command: command)))
++        let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: extdeps.tools.env.env_absolute_program().invocation as String, arguments: extdeps.tools.env.env_prefixed_args(bindings: stop_environment, command_argv: extdeps.exec.command.argv_words(command: command)))
+         ran.exit_code == 0
+           && (match gunbc.spool_queue.spool_directory_listing(directory: dir) {
+             gunbc.spool_queue.SpoolListed { names } => names == ["r+0123456789abcdef0123456789abcdef+exit-code+exited+3"]
+diff --git a/dag/test/claim/tool_readiness_witness.dag b/dag/test/claim/tool_readiness_witness.dag
+index 54b23e49f8b..a57ee524c27 100644
+--- a/dag/test/claim/tool_readiness_witness.dag
++++ b/dag/test/claim/tool_readiness_witness.dag
+@@ -13,10 +13,10 @@ data witness_unpinned_frontier_row: gunbc.tool_readiness.UnpinnedToolFrontierRow
+   }
+ }
+ 
+-data expected_rustfmt_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "rustfmt-hermetic-expected" as NonEmptyStr)
+-data other_rustfmt_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "rustfmt-host-other" as NonEmptyStr)
+-data unrelated_cargo_identity_a: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "cargo-a" as NonEmptyStr)
+-data unrelated_cargo_identity_b: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "cargo-b" as NonEmptyStr)
++data expected_rustfmt_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "rustfmt-hermetic-expected" as std.types.NonEmptyStr)
++data other_rustfmt_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "rustfmt-host-other" as std.types.NonEmptyStr)
++data unrelated_cargo_identity_a: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "cargo-a" as std.types.NonEmptyStr)
++data unrelated_cargo_identity_b: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "cargo-b" as std.types.NonEmptyStr)
+ 
+ data rustfmt_pin: extdeps.pin.Pin<extdeps.tools.CliTool> = extdeps.pin.Pin {
+   subject: extdeps.tools.rustfmt.rustfmt_cli_tool,
+@@ -45,8 +45,8 @@ fn observed(tool_name: String, identity: std.content_hash.ContentHash) -> extdep
+ fn context(rows: List<extdeps.realization.emit_on_demand_host.ObservedToolIdentity>) -> extdeps.realization.emit_on_demand_host.ResolvedBuildContext {
+   extdeps.realization.emit_on_demand_host.ResolvedBuildContext {
+     observed_tool_identities: rows,
+-    environment_identity: std.content_hash.content_hash_of_value(value: "environment" as NonEmptyStr),
+-    cargo_configuration_identity: std.content_hash.content_hash_of_value(value: "cargo-config" as NonEmptyStr),
++    environment_identity: std.content_hash.content_hash_of_value(value: "environment" as std.types.NonEmptyStr),
++    cargo_configuration_identity: std.content_hash.content_hash_of_value(value: "cargo-config" as std.types.NonEmptyStr),
+   }
+ }
+ 
+diff --git a/dag/test/claim/transport_script_stdin_byte_fidelity_witness.dag b/dag/test/claim/transport_script_stdin_byte_fidelity_witness.dag
+index 21f32154114..0f7f8e1b8b9 100644
+--- a/dag/test/claim/transport_script_stdin_byte_fidelity_witness.dag
++++ b/dag/test/claim/transport_script_stdin_byte_fidelity_witness.dag
+@@ -8,7 +8,7 @@ fn stdin_exact_bytes(payload: String) -> String {
+     steps: [(v2.std.effect_plan.Call { callee: "printf", args: ["%s", payload] })],
+     on_failure: v2.std.orchestration.FailFast,
+   }))) {
+-    Present { value: script } => shell.Exec.Run(script: script).stdout
++    Present { value: script } => extdeps.shell.exec.shell.Exec.Run(script: script).stdout
+     Absent => "REFUSED-TO-MATERIALIZE"
+   }
+ }
+diff --git a/src/v2/test/claim/workflow/frontier_probe_closure_readthrough.dag b/src/v2/test/claim/workflow/frontier_probe_closure_readthrough.dag
+index 3df79012801..8e1b487ff27 100644
+--- a/src/v2/test/claim/workflow/frontier_probe_closure_readthrough.dag
++++ b/src/v2/test/claim/workflow/frontier_probe_closure_readthrough.dag
+@@ -19,7 +19,7 @@ fn fp_readthrough_missing_path_ref() -> v2.compiler.source_authority.SourceRef {
+   v2.compiler.source_authority.SourceRef {
+     path: "dag/nonexistent_fp_matrix_probe_path.dag",
+     source_root: v2.std.cross_tree.import_model.DagTree,
+-    content_hash: std.content_hash.content_hash_of_value(value: "missing-path" as NonEmptyStr)
++    content_hash: std.content_hash.content_hash_of_value(value: "missing-path" as std.types.NonEmptyStr)
+   }
+ }
+ 
+@@ -38,7 +38,7 @@ fn fp_readthrough_wrong_hash_ref() -> v2.compiler.source_authority.SourceRef {
+   v2.compiler.source_authority.SourceRef {
+     path: "dag/std/algebra.dag",
+     source_root: v2.std.cross_tree.import_model.DagTree,
+-    content_hash: std.content_hash.content_hash_of_value(value: "wrong-hash-bytes" as NonEmptyStr)
++    content_hash: std.content_hash.content_hash_of_value(value: "wrong-hash-bytes" as std.types.NonEmptyStr)
+   }
+ }
+ 

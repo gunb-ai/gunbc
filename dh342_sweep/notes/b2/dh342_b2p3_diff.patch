@@ -1,0 +1,1159 @@
+diff --git a/dag/extdeps/tax/new_jersey_sales_and_use.dag b/dag/extdeps/tax/new_jersey_sales_and_use.dag
+index 5aadfad45a1..19fc854495a 100644
+--- a/dag/extdeps/tax/new_jersey_sales_and_use.dag
++++ b/dag/extdeps/tax/new_jersey_sales_and_use.dag
+@@ -16,7 +16,7 @@ data nj_uez_rate_authority: extdeps.external_authority.ExternalAuthority = extde
+ }
+ 
+ data new_jersey: extdeps.tax.statutory_rate.TaxJurisdiction = extdeps.tax.statutory_rate.TaxJurisdiction {
+-  display_name: "New Jersey" as NonEmptyStr,
++  display_name: "New Jersey" as std.types.NonEmptyStr,
+   authority: extdeps_external_authority_anchor,
+ }
+ 
+@@ -37,7 +37,7 @@ data nj_statewide_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdeps.
+   rate: std.measure.parts_per_million(count: 66250),
+   effective: extdeps.tax.statutory_rate.EffectiveFrom {
+     date: extdeps.publication.SpecificationDocumentDate { year: 2018, month: 1, day: 1 },
+-    instrument: "N.J.S.A. 54:32B-3, as published on the Division of Taxation Rates and Boundaries page" as NonEmptyStr,
++    instrument: "N.J.S.A. 54:32B-3, as published on the Division of Taxation Rates and Boundaries page" as std.types.NonEmptyStr,
+   },
+ }
+ 
+@@ -46,6 +46,6 @@ data nj_uez_reduced_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdep
+   jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
+   rate: std.measure.parts_per_million(count: 33125),
+   effective: extdeps.tax.statutory_rate.EffectiveDateUnread {
+-    obligation: "Read the date from which the 3.3125 percent Urban Enterprise Zone rate applies. N.J.S.A. 52:27H-80 fixes it as half the statewide rate, so it presumptively tracks the statewide 2018-01-01 change, but presumptively is not read - the Division's UEZ publication states it." as NonEmptyStr,
++    obligation: "Read the date from which the 3.3125 percent Urban Enterprise Zone rate applies. N.J.S.A. 52:27H-80 fixes it as half the statewide rate, so it presumptively tracks the statewide 2018-01-01 change, but presumptively is not read - the Division's UEZ publication states it." as std.types.NonEmptyStr,
+   },
+ }
+diff --git a/dag/extdeps/tax/new_york_city_sales_and_use.dag b/dag/extdeps/tax/new_york_city_sales_and_use.dag
+index d0ccca306d7..93cad0a5143 100644
+--- a/dag/extdeps/tax/new_york_city_sales_and_use.dag
++++ b/dag/extdeps/tax/new_york_city_sales_and_use.dag
+@@ -16,7 +16,7 @@ data nyc_pub718_authority: extdeps.external_authority.ExternalAuthority = extdep
+ }
+ 
+ data new_york_city: extdeps.tax.statutory_rate.TaxJurisdiction = extdeps.tax.statutory_rate.TaxJurisdiction {
+-  display_name: "New York City" as NonEmptyStr,
++  display_name: "New York City" as std.types.NonEmptyStr,
+   authority: nyc_pub718_authority,
+ }
+ 
+@@ -36,6 +36,6 @@ data nyc_combined_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdeps.
+   jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_york_city_sales_and_use", decl_name: "new_york_city"),
+   rate: std.measure.parts_per_million(count: 88750),
+   effective: extdeps.tax.statutory_rate.EffectiveDateUnread {
+-    obligation: "Read the date from which the 8.875 percent combined rate applies, from Publication 718 or the Department's rate-change notices. Capture the component effective dates too if they differ - the state, city and MCTD pieces can move independently." as NonEmptyStr,
++    obligation: "Read the date from which the 8.875 percent combined rate applies, from Publication 718 or the Department's rate-change notices. Capture the component effective dates too if they differ - the state, city and MCTD pieces can move independently." as std.types.NonEmptyStr,
+   },
+ }
+diff --git a/dag/gunbc/fleet/fleet_reach_admission.dag b/dag/gunbc/fleet/fleet_reach_admission.dag
+index bd53ef51f65..23329440965 100644
+--- a/dag/gunbc/fleet/fleet_reach_admission.dag
++++ b/dag/gunbc/fleet/fleet_reach_admission.dag
+@@ -13,7 +13,7 @@ fn reach_admission_for_enrollment(intent: gunbc.fleet.fleet_enrollment.HostEnrol
+           } else {
+             gunbc.runner.runner_broker_progress_watchdog.HostReachRefused {
+               host: intent.host,
+-              reason: "admitted before receipts, but this row is not one of the six that ruling covers (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13); a new admission carries its administrator-access read receipt" as NonEmptyStr,
++              reason: "admitted before receipts, but this row is not one of the six that ruling covers (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13); a new admission carries its administrator-access read receipt" as std.types.NonEmptyStr,
+             }
+           }
+       }
+diff --git a/dag/gunbc/host/host_standup_assimilation_deduction.dag b/dag/gunbc/host/host_standup_assimilation_deduction.dag
+index bdddc3cc2fc..5367a146ade 100644
+--- a/dag/gunbc/host/host_standup_assimilation_deduction.dag
++++ b/dag/gunbc/host/host_standup_assimilation_deduction.dag
+@@ -51,7 +51,7 @@ data srv3_post_install_lease_observation: DhcpLeaseTableObservation = LeaseTable
+ }
+ 
+ data srv3_unreadable_lease_observation: DhcpLeaseTableObservation = LeaseTableUnreadable {
+-  reason: "router dhcp lease table unreachable" as NonEmptyStr,
++  reason: "router dhcp lease table unreachable" as std.types.NonEmptyStr,
+ }
+ 
+ data srv3_os_install_to_host_identity_transition: std.types.NonEmptyStr = "os-install-actuated-to-host-identity-converge" as std.types.NonEmptyStr
+@@ -89,7 +89,7 @@ fn stall_failure_reason(stall: std.temporal_effect.StallBudgetVerdict) -> std.ty
+             concat(" elapsed_ms=", to_string(std.measure.millisecond_count(m: e)))
+           ),
+           concat(" limit_ms=", to_string(std.measure.millisecond_count(m: l)))
+-        ) as NonEmptyStr,
++        ) as std.types.NonEmptyStr,
+       }
+   }
+ }
+@@ -136,7 +136,7 @@ fn decision_for_os_install_actuation_verdict(
+         Present { value: r } => std.upsert_decision.Refuse { reason: r }
+         Absent =>
+           std.upsert_decision.Refuse {
+-            reason: "os-install actuation drifted without located refusal reason" as NonEmptyStr,
++            reason: "os-install actuation drifted without located refusal reason" as std.types.NonEmptyStr,
+           }
+       }
+     std.upsert_decision.UnknownRefused =>
+@@ -144,13 +144,13 @@ fn decision_for_os_install_actuation_verdict(
+         LeaseTableUnreadable { reason: r } => std.upsert_decision.Refuse { reason: r }
+         LeaseTableObserved { table: _ } =>
+           std.upsert_decision.Refuse {
+-            reason: "dhcp lease table observation refused" as NonEmptyStr,
++            reason: "dhcp lease table observation refused" as std.types.NonEmptyStr,
+           }
+       }
+     std.upsert_decision.Conflict =>
+-      std.upsert_decision.Refuse { reason: "os-install actuation observation conflict" as NonEmptyStr }
++      std.upsert_decision.Refuse { reason: "os-install actuation observation conflict" as std.types.NonEmptyStr }
+     std.upsert_decision.Inaccessible =>
+-      std.upsert_decision.Refuse { reason: "os-install actuation observation inaccessible" as NonEmptyStr }
++      std.upsert_decision.Refuse { reason: "os-install actuation observation inaccessible" as std.types.NonEmptyStr }
+   }
+ }
+ 
+diff --git a/dag/gunbc/instruments/emit_host_transport.dag b/dag/gunbc/instruments/emit_host_transport.dag
+index 11de951f567..e565f8a5ba4 100644
+--- a/dag/gunbc/instruments/emit_host_transport.dag
++++ b/dag/gunbc/instruments/emit_host_transport.dag
+@@ -107,7 +107,7 @@ fn node_http_await_ready(url: std.types.NonEmptyStr, attempts_left: Int, attempt
+   if attempts_left <= 0 { ServeNotReady { attempts_used: attempts_used, last_status: last_status, last_exit_code: last_exit_code } } else {
+     let probe = extdeps.http.client.http.Client.Probe(url: url, connect_time: std.measure.second(count: 1), max_time: std.measure.second(count: 2))
+     if probe.answered && probe.status == "200" { ServeReady } else {
+-      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as NonEmptyStr)
++      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as std.types.NonEmptyStr)
+       node_http_await_ready(url: url, attempts_left: attempts_left - 1, attempts_used: attempts_used + 1, last_status: probe.status, last_exit_code: probe.exit_code)
+     }
+   }
+@@ -118,7 +118,7 @@ fn node_http_await_reaped(pid: Int, attempts_left: Int) -> extdeps.posix.process
+     let reaped = extdeps.posix.process.posix.Process.Reap(pid: pid)
+     match reaped.reaped {
+       extdeps.posix.process.StillRunning => {
+-        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.1" as NonEmptyStr)
++        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.1" as std.types.NonEmptyStr)
+         node_http_await_reaped(pid: pid, attempts_left: attempts_left - 1)
+       }
+       extdeps.posix.process.Exited { code: code } => Present { value: extdeps.posix.process.Exited { code: code } }
+@@ -136,7 +136,7 @@ fn run_node_http_serve_smoke() -> Bool {
+       let server_js = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir.path, "/server.js"), content: gunbc.node_http_server_emit.gunbhub_node_http_server_source())
+       let inner_cmd = extdeps.tools.node.node_run_file_command(
+         node_binary: extdeps.tools.node.node_program().invocation,
+-        script_path: concat(dir.path, "/server.js") as NonEmptyStr,
++        script_path: concat(dir.path, "/server.js") as std.types.NonEmptyStr,
+         operands: []
+       )
+       let prefixed_cmd = extdeps.exec.command.env_prefixed_command_in(
+@@ -150,13 +150,13 @@ fn run_node_http_serve_smoke() -> Bool {
+       let spawn = extdeps.posix.process.posix.Process.StartDetached(
+         program: prefixed_cmd.program.invocation,
+         arguments: prefixed_cmd.arguments,
+-        stdout_file: concat(dir.path, "/server.stdout.log") as NonEmptyStr,
+-        stderr_file: concat(dir.path, "/server.stderr.log") as NonEmptyStr
++        stdout_file: concat(dir.path, "/server.stdout.log") as std.types.NonEmptyStr,
++        stderr_file: concat(dir.path, "/server.stderr.log") as std.types.NonEmptyStr
+       )
+       match spawn.spawn {
+         extdeps.posix.process.Spawned { pid: pid } => {
+           let readiness = node_http_await_ready(
+-            url: concat("http://127.0.0.1:", to_string(port), "/") as NonEmptyStr,
++            url: concat("http://127.0.0.1:", to_string(port), "/") as std.types.NonEmptyStr,
+             attempts_left: 40,
+             attempts_used: 0,
+             last_status: "",
+diff --git a/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag b/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag
+index 4438aeea0f2..bbfcd7c4fa0 100644
+--- a/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag
++++ b/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag
+@@ -22,7 +22,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+   question: "Which descent arm carries a node from outside the handed tree into the walk, and who owns the facts for it: does the arm switch to that node's own module's `InferredTree`, or does the crossing refuse where it happens? The crossing is the ordinary callee-admission arm of `eval_transform_node` (its `denotation` is `Present` for a declaration in another module and its body is then evaluated under the caller's table); the seed route's own reading of this question is open, since the seed presence read consulted the callee module's own table rather than the caller's -- HYPOTHESIS, not measured: that its evaluator and its facts table share one instance.",
+   sightings: std.algebra.FreeSemigroup {
+     head: gunbc.integration_concern.ConcernSighting {
+-      revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as CommitSha,
++      revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as std.types.CommitSha,
+       evidence: std.algebra.FreeSemigroup {
+         head: gunbc.integration_concern.CitesArtifact {
+           label: "driver rows of `gunbc test //v2/test/claim/parse/expression_bodied_fn_decl_parse:all` at the merged Link B head a5000630785c245024ddf9f19eb38e6ca743d4c8 (a fresh git-archive tree of THAT commit, compared file-for-file with it -- 12,712 files, no content difference; GITHUB_SHA pinned to the archive commit, GUNBC_REGEN_PARALLELISM=1, private CARGO_TARGET_DIR): 9 lines / 636,379 B, all 8 lane members NativeTestRefused at NativeTestStageEval with head reason infer_facts_lookup_miss, 143 sites per member. An earlier revision of this row attributed this read to a34f38108316e89a38b30eb08ab6bc0c6d1fd0d3, a Link B branch commit; that was WRONG -- the tree read carries a5000630785's `src/v2/compiler/infer.dag` (sha256 prefix dba630faf56c2741), not a34f3810831's (prefix 7213aa76c12fddcc).",
+@@ -37,7 +37,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+     },
+     tail: [
+       gunbc.integration_concern.ConcernSighting {
+-        revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as CommitSha,
++        revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as std.types.CommitSha,
+         evidence: std.algebra.FreeSemigroup {
+           head: gunbc.integration_concern.CitesArtifact {
+             label: "per-node presence read on the NATIVE route at a5000630785c245024ddf9f19eb38e6ca743d4c8, taken with a SCRATCH probe whose replayed rows are BYTE-IDENTICAL to the lane's own driver rows for the same label (9 lines, sha256 14ffe06b5e142041b41d6e8210e6abe8d739333de551fd7963c078a69c3a966e). Read at each of the four missing keys, the consulted tree: 1989 nodes, 346 OccurrenceMinted with ids spanning [548, 4019], 1557 OccurrenceSynthetic, 86 OccurrenceProjected, 0 OccurrencePending, root a TypeNode Conj at OccurrenceMinted #3930 carrying exactly ONE Authored edge, named grammar_production_identity_node_projection -- CORRECTED by the later sighting at 5389ed22be8, which reads that same root's Authored edges as the claim's own namespace segments and declarations; the counts and the presence readings below are unaffected by that correction; key present by id = false and by pointer = false at ALL FOUR keys; no call to `prepare_grammar` anywhere in that tree. The four keys are #1894869, #1894873, #1894878, #1894895, and the lane's own per-file allocator rows place ALL FOUR inside v2:compiler/program_assembly.dag's window (seed 1887702, next 1899924), while the consulted tree's minted range [548, 4019] lies inside the claim file's window -- v2:test/claim/parse/expression_bodied_fn_decl_parse.dag, seed 214, next 4020 -- of the one allocator threaded across the run's 168 ingested files",
+@@ -52,7 +52,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+         account: "MEASURED, native route, at the merged Link B head. THE TABLE AND THE NODE BELONG TO DIFFERENT READINGS OF THE CORPUS. Every lookup that misses is asked against the tree eval was handed -- the production the claim adjudicates, whose 1989 nodes carry occurrences from the claim file's ingest window and whose root is the grammar's production wrapper (a TypeNode Conj with the single `^grammar_production_identity_node_projection` identity edge `v2.extdeps.languages.dag` puts on every parsed production). Every missing key is an authored occurrence of `v2.compiler.program_assembly.dag` (all four inside that file's ingest window [1887702, 1899924)), so the walk has left the tree it was handed and is demanding facts for another module's authored nodes from the handed tree's table. The four contiguous keys are the call and its spine: the call itself, the inner `dag_grammar()` call, and the two spine nodes carrying the callee path and the argument. THE MINTING IS NOT IMPLICATED: `v2.compiler.eval` constructs only OccurrenceSynthetic nodes and never allocates ids, so these are not nodes eval materialized; and the documented no-fact region at v2.compiler.eval:3646-3672 (spine nodes with no facts, anchored on a spine-head `Symbol` atom) is a DIFFERENT region -- the anchor here is a ComputationNode call in another module's body. THE CANDIDATE FOR THE CROSSING, from source and NOT yet confirmed as the arm that carried the node in: `eval_transform_node`'s callee-dispatch arm calls `eval_callee_dispatch_node(tree, callee)`, whose `eval_callee_declaration_optional` looks the callee reference up in the SAME handed table (`tree.facts.lookup(callee)`) and, finding it Absent, returns the callee UNCHANGED -- its comment says that leaves the existing refusal arms in charge of saying so -- after which `find_arrow_body_child` yields that node's body and the walk continues under the handed tree with no table switch and no refusal at the boundary. CONTROL, same build, tree the only variable (the head before #17726, whose `infer.dag` is Link A's): the interest filter fires ZERO times -- no such lookup is ever asked -- and all 8 members refuse earlier, at `eval_rejected_grounding_not_derived` on an OccurrenceSynthetic ComputationNode whose callee is `v2.compiler.program_assembly.dag_prepared_grammar`. So this cut did not lose a fact; it cleared the earlier stop and exposed a demand the route had never reached. INSTRUMENT, named as a scratch probe and disclosed: a bin added to a COPY of the lane's own emitted crate (the deterministic emission at this head: `gunbc compile --entry src/v2/compiler/source_root_eval.dag --target rust`, 325 files, closure identity 0dbd6092943b92880f36da2b0965ebd1102f421f25637b68cec99010129fb143, matching the lane log's emission line at the same head and per-file sha256-equal to the lane's snapshot), replaying that bin's own `adjudicate` call sequence over the real tree and printing facts presence per node. It reads generated code; its faithfulness claim is 'same functions, same sequence'; nothing from it lands in the repository.",
+       },
+       gunbc.integration_concern.ConcernSighting {
+-        revision: "5389ed22be8bf2cdeebe1302ff5bca2c2e4581a5" as CommitSha,
++        revision: "5389ed22be8bf2cdeebe1302ff5bca2c2e4581a5" as std.types.CommitSha,
+         evidence: std.algebra.FreeSemigroup {
+           head: gunbc.integration_concern.CitesArtifact {
+             label: "per-node readout of the same native run, 100 lines / 436,355 B: the distinct-key table statistic (count=1989 nodes, minted=346 spanning [548,4019], synthetic=1557, projected=86, pending=0, key_id_in_tree=false, key_ptr_in_tree=false) and the handed tree's root identity (root_kind=TypeNode { connective: Conj }, root_occ=OccurrenceMinted #3930) with its Authored edge names, which enumerate the claim module's namespace segments (v2, test, claim, parse, expression_bodied_fn_decl_parse) and its own declarations (g_tokenize_parse, g_tree_has_arrow_body, expression_bodied_fn_source, the *_holds tests). The driver rows of the same run carry sha256 14ffe06b5e142041b41d6e8210e6abe8d739333de551fd7963c078a69c3a966e.",
+@@ -67,7 +67,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+         account: "MEASURED, native route, scratch probe (same instrument, same replayed `adjudicate` sequence, fidelity-gated on BOTH states: the replayed rows are byte-identical to the lane's own driver rows at the after head a5000630785c245024ddf9f19eb38e6ca743d4c8 (9 lines, sha256 14ffe06b5e142041b41d6e8210e6abe8d739333de551fd7963c078a69c3a966e) AND at the BEFORE state, which is not a commit but a CONSTRUCTED tree -- the tree of a5000630785c245024ddf9f19eb38e6ca743d4c8 with src/v2/compiler/infer.dag taken from cd70c5eb4ff (Link A's merge), so only Link B's infer.dag is reverted (9 lines, sha256 25ed28808c602eddeffa3725cef890b8d7b511fc6a046d14f7c7fb073c535ac2)). TWO CORRECTIONS TO THIS ROW AND ONE RESOLUTION. (1) THE TABLE IS THE CALLER'S OWN. The consulted `InferredTree` is the claim module's prepared tree -- its root's Authored edges name the claim's namespace and its own declarations -- not a parsed-production wrapper; an earlier revision of this row described it as the production the claim adjudicates, which the readout disproves. (2) THE CROSSING IS THE ORDINARY CALLEE-ADMISSION ARM OF `eval_transform_node`. The caller's table answers `Present` for the callee reference, `eval_callee_declaration_optional` returns the FOREIGN declaration as the denotation, `find_arrow_body_child` yields its body, and that body is bound and evaluated under the caller's tree; the host-seam arms answer from the callee reference's identity without walking a body, and the remaining arms refuse or dispatch to `transform.call_primitive`, so no other arm can place the walk inside another module's body. (3) 'B DROPPED IT' IS RESOLVED AS 'B EXPOSED IT': at all three heads read (main, main+data, Link A) the consulted table held none of the four keys by id or pointer, while all four sit in program_assembly's allocator window [1887702, 1899924) and none in the claim file's [214, 4020) -- a table that never held them cannot have lost them. The seed/native divergence claimed by an earlier revision is WITHDRAWN as a comparison of two different tables: the seed presence read consulted program_assembly's own prepared tree, the native read consulted the caller's.",
+       },
+       gunbc.integration_concern.ConcernSighting {
+-        revision: "b6b0ecc7cc3c9180d9b15d0cff0549a3468f1172" as CommitSha,
++        revision: "b6b0ecc7cc3c9180d9b15d0cff0549a3468f1172" as std.types.CommitSha,
+         evidence: std.algebra.FreeSemigroup {
+           head: gunbc.integration_concern.CitesArtifact {
+             label: "the committed controls that pin the crossing, `src/v2/test/claim/callexec/foreign_callee_body_refusal_controls.dag` at this revision (625 lines): 11 `test fn` rows over 11 plain `..._claim` bodies and 12 `ProcessExit` entries. Three RED rows assert the refusal carries `^eval_rejected_foreign_callee_body_without_its_facts`, that its NodeLocus is the CALLEE REFERENCE by occurrence rather than a node inside the foreign body, and that the correction's `DeclarerRefused.declarer` names the callee module. Three ACCEPTED controls: a same-module ordinary callee still dispatches and its body ANSWERS 7; a cross-module HOST-SEAM callee is still decided by the seam arm (head refusal `^eval_rejected_host_seam_without_eval_implementation`, which lives inside that arm, downstream of the rostered identity check); and the hand-built ungrafted tree -- identical to the RED except the module-identity graft is absent -- leaves the same foreign call ACCEPTED and answering 7, so the row's inertness is the absence of a refusal and not a quieter refusal. Their seed-route standing is MEASURED (twelve entries, exit 0 each); their native standing is INFERRED, as the label's native leg is refused at prepare on an unrelated wall: the shared test-lens fixture's own bare `List` in `claim_callable_arrow` (src/v2/test/lens_common/infer_fixture.dag:183, unimported in that file at this revision), with zero hits of the new reason in that log.",
+diff --git a/dag/gunbc/merge_lifecycle.dag b/dag/gunbc/merge_lifecycle.dag
+index 6f927e12fb7..bb1272b9d71 100644
+--- a/dag/gunbc/merge_lifecycle.dag
++++ b/dag/gunbc/merge_lifecycle.dag
+@@ -26,7 +26,7 @@ type LifecycleState {
+ }
+ 
+ fn squash_result_tree(pr: PrIdentity, base: extdeps.git.object_store.GitObjectId) -> extdeps.git.object_store.GitObjectId {
+-  gunbc.merge_admission.merge_admission_fixture_git_tree_from_tagged(tag: pr.squash_tag as NonEmptyStr, base: base)
++  gunbc.merge_admission.merge_admission_fixture_git_tree_from_tagged(tag: pr.squash_tag as std.types.NonEmptyStr, base: base)
+ }
+ 
+ fn initial_lifecycle_state() -> LifecycleState {
+diff --git a/dag/gunbc/scm/object_table_json.dag b/dag/gunbc/scm/object_table_json.dag
+index 518c6a65fac..099aeb8fd7b 100644
+--- a/dag/gunbc/scm/object_table_json.dag
++++ b/dag/gunbc/scm/object_table_json.dag
+@@ -971,7 +971,7 @@ fn decode_manifest_entry(
+                     decode_manifest_source(
+                       positions: positions,
+                       acc: acc,
+-                      path: path as NonEmptyStr,
++                      path: path as std.types.NonEmptyStr,
+                       source_value: source_value,
+                     )
+                   gunbc.scm.json_member.MemberString { value: _ } =>
+diff --git a/dag/gunbc/tools/cron_tag.dag b/dag/gunbc/tools/cron_tag.dag
+index fdf194f7330..65e231d605f 100644
+--- a/dag/gunbc/tools/cron_tag.dag
++++ b/dag/gunbc/tools/cron_tag.dag
+@@ -150,7 +150,7 @@ fn upsert_tagged_cron_tab(
+   ) {
+     CronEntryRefused { field, detail } => return CronTabCronRefused { field: field, detail: detail }
+     CronEntryMinted { schedule: schedule, command_statement: command_statement, marker: marker } => {
+-      let listed = cron.Tab.List()
++      let listed = extdeps.cron.cron.Tab.List()
+       let entry_line = extdeps.cron.schedule_model.render_cron_entry_line(
+         schedule: schedule,
+         command_statement: command_statement,
+@@ -161,7 +161,7 @@ fn upsert_tagged_cron_tab(
+         tag: tag,
+         entry_line: entry_line
+       )
+-      let installed = cron.Tab.Replace(entries: updated)
++      let installed = extdeps.cron.cron.Tab.Replace(entries: updated)
+       if installed.success {
+         return CronTabInstalled {}
+       } else {
+diff --git a/dag/gunbc/workspace_commissioning_runtime.dag b/dag/gunbc/workspace_commissioning_runtime.dag
+index b777b1da425..579dcfcc28e 100644
+--- a/dag/gunbc/workspace_commissioning_runtime.dag
++++ b/dag/gunbc/workspace_commissioning_runtime.dag
+@@ -72,9 +72,9 @@ fn workspace_commissioning_unit_bytes_match(release_dir: std.types.NonEmptyStr)
+ }
+ 
+ fn workspace_commissioning_prior_broker_withdrawn() -> Bool {
+-  let loaded = systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "LoadState")
+-  let active = systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "ActiveState")
+-  let pid = systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "MainPID")
++  let loaded = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "LoadState")
++  let active = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "ActiveState")
++  let pid = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "MainPID")
+   loaded.success && active.success && pid.success
+     && std.algebra.trim(s: loaded.value) == "not-found" && std.algebra.trim(s: active.value) == "inactive" && std.algebra.trim(s: pid.value) == "0"
+ }
+diff --git a/dag/test/claim/build_latency_actions_collect_witness.dag b/dag/test/claim/build_latency_actions_collect_witness.dag
+index e0946ef66ee..03b76748697 100644
+--- a/dag/test/claim/build_latency_actions_collect_witness.dag
++++ b/dag/test/claim/build_latency_actions_collect_witness.dag
+@@ -7,35 +7,35 @@ data fixture_window: std.types.NonEmptyStr = "controlled fixture: two hosts, one
+ fn fixture_jobs() -> List<ActionsBuildJobObservation> {
+   [
+     ActionsBuildJobObservation {
+-      run_id: "run-a" as NonEmptyStr,
+-      job_id: "job-a" as NonEmptyStr,
+-      runner_name: "srv1-01" as NonEmptyStr,
+-      job_name: "build" as NonEmptyStr,
+-      conclusion: "success" as NonEmptyStr,
++      run_id: "run-a" as std.types.NonEmptyStr,
++      job_id: "job-a" as std.types.NonEmptyStr,
++      runner_name: "srv1-01" as std.types.NonEmptyStr,
++      job_name: "build" as std.types.NonEmptyStr,
++      conclusion: "success" as std.types.NonEmptyStr,
+       duration: millisecond(count: 600000),
+     },
+     ActionsBuildJobObservation {
+-      run_id: "run-b" as NonEmptyStr,
+-      job_id: "job-b" as NonEmptyStr,
+-      runner_name: "srv2-03" as NonEmptyStr,
+-      job_name: "build" as NonEmptyStr,
+-      conclusion: "success" as NonEmptyStr,
++      run_id: "run-b" as std.types.NonEmptyStr,
++      job_id: "job-b" as std.types.NonEmptyStr,
++      runner_name: "srv2-03" as std.types.NonEmptyStr,
++      job_name: "build" as std.types.NonEmptyStr,
++      conclusion: "success" as std.types.NonEmptyStr,
+       duration: millisecond(count: 240000),
+     },
+     ActionsBuildJobObservation {
+-      run_id: "run-c" as NonEmptyStr,
+-      job_id: "job-c" as NonEmptyStr,
+-      runner_name: "srv1-02" as NonEmptyStr,
+-      job_name: "lint" as NonEmptyStr,
+-      conclusion: "success" as NonEmptyStr,
++      run_id: "run-c" as std.types.NonEmptyStr,
++      job_id: "job-c" as std.types.NonEmptyStr,
++      runner_name: "srv1-02" as std.types.NonEmptyStr,
++      job_name: "lint" as std.types.NonEmptyStr,
++      conclusion: "success" as std.types.NonEmptyStr,
+       duration: millisecond(count: 1000),
+     },
+     ActionsBuildJobObservation {
+-      run_id: "run-d" as NonEmptyStr,
+-      job_id: "job-d" as NonEmptyStr,
+-      runner_name: "srv1-04" as NonEmptyStr,
+-      job_name: "build" as NonEmptyStr,
+-      conclusion: "failure" as NonEmptyStr,
++      run_id: "run-d" as std.types.NonEmptyStr,
++      job_id: "job-d" as std.types.NonEmptyStr,
++      runner_name: "srv1-04" as std.types.NonEmptyStr,
++      job_name: "build" as std.types.NonEmptyStr,
++      conclusion: "failure" as std.types.NonEmptyStr,
+       duration: millisecond(count: 900000),
+     },
+   ]
+@@ -69,14 +69,14 @@ test fn witness_population_fold_groups_by_host_and_filters_job_name() -> Bool {
+ }
+ 
+ test fn witness_runner_name_maps_to_host_prefix() -> Bool {
+-  match host_from_runner_name(runner: "srv3-07" as NonEmptyStr) {
++  match host_from_runner_name(runner: "srv3-07" as std.types.NonEmptyStr) {
+     Present { value: h } => (h as String) == "srv3"
+     Absent => false
+   }
+ }
+ 
+ test fn witness_unknown_runner_name_yields_no_host() -> Bool {
+-  match host_from_runner_name(runner: "github-hosted" as NonEmptyStr) {
++  match host_from_runner_name(runner: "github-hosted" as std.types.NonEmptyStr) {
+     Present { value: _ } => false
+     Absent => true
+   }
+diff --git a/dag/test/claim/diagnostic_redfish_witness.dag b/dag/test/claim/diagnostic_redfish_witness.dag
+index ccbbfdb0365..7f5b07384fb 100644
+--- a/dag/test/claim/diagnostic_redfish_witness.dag
++++ b/dag/test/claim/diagnostic_redfish_witness.dag
+@@ -6,7 +6,7 @@ data closed_loopback_chassis_id: std.types.NonEmptyStr = "Self"
+ data closed_loopback_netrc_file: std.types.NonEmptyStr = "/dev/null"
+ 
+ fn witness_redfish_get_chassis_sensors_closed_host() -> Bool {
+-  let r = redfish.Http.GetChassisSensors(
++  let r = extdeps.bmc.http.redfish.Http.GetChassisSensors(
+     bmc_host: closed_loopback_bmc_host,
+     chassis_id: closed_loopback_chassis_id,
+     netrc_file: closed_loopback_netrc_file
+diff --git a/dag/test/claim/dispatch_attempts_witness.dag b/dag/test/claim/dispatch_attempts_witness.dag
+index b5748346c97..be30de10004 100644
+--- a/dag/test/claim/dispatch_attempts_witness.dag
++++ b/dag/test/claim/dispatch_attempts_witness.dag
+@@ -61,11 +61,11 @@ data outcome_proof_attempt_key: String = "feedfacefeedface"
+ data outcome_attempt: gunbc.roadmap.roadmap_belt_actuate.BeltAttempts = gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved {
+   attempts: [
+     gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
+-      node_id: "outcome-proof" as NonEmptyStr,
++      node_id: "outcome-proof" as std.types.NonEmptyStr,
+       branch: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(
+-        node_id: "outcome-proof" as NonEmptyStr as gunbc.planning.piece.MintedIdentity,
++        node_id: "outcome-proof" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+         attempt_key: "feedfacefeedface",
+-      ) as NonEmptyStr,
++      ) as std.types.NonEmptyStr,
+       attempt_key: "feedfacefeedface",
+     },
+   ],
+diff --git a/dag/test/claim/durable_compare_and_set.dag b/dag/test/claim/durable_compare_and_set.dag
+index 84859b2e893..384c2ce3e87 100644
+--- a/dag/test/claim/durable_compare_and_set.dag
++++ b/dag/test/claim/durable_compare_and_set.dag
+@@ -7,16 +7,16 @@ data witness_key: std.types.NonEmptyStr = "gunbc-owned-ci-fabric" as std.types.N
+ data occupied_at_seven: CasSlotObservation<std.types.NonEmptyStr> = CasObservedReadable {
+   readable: CasReadablePresent { version: CasSlotVersion {
+     generation: 7,
+-    content: content_hash_of_value(value: "state-at-seven" as NonEmptyStr),
+-    value: "state-at-seven" as NonEmptyStr,
++    content: content_hash_of_value(value: "state-at-seven" as std.types.NonEmptyStr),
++    value: "state-at-seven" as std.types.NonEmptyStr,
+   } },
+ }
+ 
+ data occupied_at_nine: CasSlotObservation<std.types.NonEmptyStr> = CasObservedReadable {
+   readable: CasReadablePresent { version: CasSlotVersion {
+     generation: 9,
+-    content: content_hash_of_value(value: "state-at-nine" as NonEmptyStr),
+-    value: "state-at-nine" as NonEmptyStr,
++    content: content_hash_of_value(value: "state-at-nine" as std.types.NonEmptyStr),
++    value: "state-at-nine" as std.types.NonEmptyStr,
+   } },
+ }
+ 
+@@ -24,8 +24,8 @@ fn proposal(expected: CasExpectation) -> CasAttempt<std.types.NonEmptyStr> {
+   cas_attempt(
+     key: witness_key,
+     expected: expected,
+-    proposed: "proposed-state" as NonEmptyStr,
+-    proposed_content: content_hash_of_value(value: "proposed-state" as NonEmptyStr),
++    proposed: "proposed-state" as std.types.NonEmptyStr,
++    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+   )
+ }
+ 
+@@ -104,8 +104,8 @@ fn occupied_at_seven_after_winner() -> CasSlotObservation<std.types.NonEmptyStr>
+   CasObservedReadable {
+     readable: CasReadablePresent { version: CasSlotVersion {
+       generation: 8,
+-      content: content_hash_of_value(value: "proposed-state" as NonEmptyStr),
+-      value: "proposed-state" as NonEmptyStr,
++      content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
++      value: "proposed-state" as std.types.NonEmptyStr,
+     } },
+   }
+ }
+@@ -113,15 +113,15 @@ fn occupied_at_seven_after_winner() -> CasSlotObservation<std.types.NonEmptyStr>
+ test fn an_unreadable_slot_is_a_store_refusal_not_a_lost_race() -> Bool {
+   let malformed = cas_decide(
+     attempt: proposal(expected: ExpectSlotAbsent),
+-    observed: CasObservedUnreadable { cause: CasUnreadableMalformed { detail: "head is not parseable" as NonEmptyStr } },
++    observed: CasObservedUnreadable { cause: CasUnreadableMalformed { detail: "head is not parseable" as std.types.NonEmptyStr } },
+   )
+   let missing = cas_decide(
+     attempt: proposal(expected: ExpectSlotAbsent),
+-    observed: CasObservedUnreadable { cause: CasUnreadableContentMissing { referenced: content_hash_of_value(value: "absent-object" as NonEmptyStr) } },
++    observed: CasObservedUnreadable { cause: CasUnreadableContentMissing { referenced: content_hash_of_value(value: "absent-object" as std.types.NonEmptyStr) } },
+   )
+   let refused = cas_decide(
+     attempt: proposal(expected: ExpectSlotAbsent),
+-    observed: CasObservedUnreadable { cause: CasUnreadableReadRefused { detail: "store unreachable" as NonEmptyStr } },
++    observed: CasObservedUnreadable { cause: CasUnreadableReadRefused { detail: "store unreachable" as std.types.NonEmptyStr } },
+   )
+   let beyond = cas_decide(
+     attempt: proposal(expected: ExpectSlotAbsent),
+@@ -153,18 +153,18 @@ fn attempt_for(key: std.types.NonEmptyStr) -> CasAttempt<std.types.NonEmptyStr>
+   cas_attempt(
+     key: key,
+     expected: ExpectSlotGeneration { generation: 7 },
+-    proposed: "proposed-state" as NonEmptyStr,
+-    proposed_content: content_hash_of_value(value: "proposed-state" as NonEmptyStr),
++    proposed: "proposed-state" as std.types.NonEmptyStr,
++    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+   )
+ }
+ 
+ test fn known_gap_attempt_key_unconsumed_red_here_means_the_gap_was_closed() -> Bool {
+   let for_slot_a = cas_decide(
+-    attempt: attempt_for(key: "slot-a" as NonEmptyStr),
++    attempt: attempt_for(key: "slot-a" as std.types.NonEmptyStr),
+     observed: occupied_at_seven,
+   )
+   let for_slot_b = cas_decide(
+-    attempt: attempt_for(key: "slot-b" as NonEmptyStr),
++    attempt: attempt_for(key: "slot-b" as std.types.NonEmptyStr),
+     observed: occupied_at_seven,
+   )
+   committed_generation_of(outcome: for_slot_a) == 8
+@@ -173,7 +173,7 @@ test fn known_gap_attempt_key_unconsumed_red_here_means_the_gap_was_closed() ->
+ 
+ fn occupied_at(g: CasGeneration) -> CasSlotObservation<std.types.NonEmptyStr> {
+   CasObservedReadable { readable: CasReadablePresent { version: CasSlotVersion {
+-    generation: g, content: content_hash_of_value(value: "state" as NonEmptyStr), value: "state" as NonEmptyStr,
++    generation: g, content: content_hash_of_value(value: "state" as std.types.NonEmptyStr), value: "state" as std.types.NonEmptyStr,
+   } } }
+ }
+ 
+diff --git a/dag/test/claim/fabric/fabric_writer_identity_observe_witness.dag b/dag/test/claim/fabric/fabric_writer_identity_observe_witness.dag
+index ed0b8edef18..9b614be1cb4 100644
+--- a/dag/test/claim/fabric/fabric_writer_identity_observe_witness.dag
++++ b/dag/test/claim/fabric/fabric_writer_identity_observe_witness.dag
+@@ -11,7 +11,7 @@ test fn the_subject_is_admitted_only_when_the_dispatch_names_the_running_host()
+ }
+ 
+ test fn the_receipt_renders_each_reading_and_only_a_served_reading_grounds_the_roster() -> Bool {
+- test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: shell.Mktemp.Dir().path as String), body: fn(ops) {
++ test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.Dir().path as String), body: fn(ops) {
+ 
+   let served = gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: "https://srv1.example.ts.net:10000/fabric-storage" as std.types.NonEmptyStr }
+   let present = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: extdeps.tailscale.identity.TailnetUser { login: "srv2@example.ts.net" as std.types.NonEmptyStr } }, observed_at: "2026-09-21T06:00:00Z" as std.types.NonEmptyStr }
+diff --git a/dag/test/claim/fleet/site_pxe_edge_chainloader_real_execution_witness.dag b/dag/test/claim/fleet/site_pxe_edge_chainloader_real_execution_witness.dag
+index f151407778c..32c89144b25 100644
+--- a/dag/test/claim/fleet/site_pxe_edge_chainloader_real_execution_witness.dag
++++ b/dag/test/claim/fleet/site_pxe_edge_chainloader_real_execution_witness.dag
+@@ -7,12 +7,12 @@ data committed_image_path: String = gunbc.fleet.site_pxe_edge_converge.site_pxe_
+ 
+ 
+ fn digest_observation(path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
+-  let r = shell.Exec.RunArgv(program: "sha256sum", arguments: [path])
++  let r = extdeps.shell.exec.shell.Exec.RunArgv(program: "sha256sum", arguments: [path])
+   gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_digest_observation(path: path as std.types.NonEmptyStr, success: r.exit_code == 0, line: r.stdout)
+ }
+ 
+ fn embedded_revision(path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeEmbeddedRevision {
+-  let r = shell.Exec.RunArgv(program: "grep", arguments: ["-a", "-o", "-E", "[(]g[0-9a-f]{5}[)]", path])
++  let r = extdeps.shell.exec.shell.Exec.RunArgv(program: "grep", arguments: ["-a", "-o", "-E", "[(]g[0-9a-f]{5}[)]", path])
+   gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_embedded_revision(success: r.exit_code == 0, output: r.stdout)
+ }
+ 
+@@ -50,7 +50,7 @@ test fn a_corrupted_copy_with_a_flipped_byte_in_each_marker_is_refused_by_real_e
+   } else {
+     let copy = join([dir.path as String, "/snponly-arm64.efi"], "")
+     let copied = extdeps.shell.shell.Copy.File(source: committed_image_path as std.types.FilePath, destination: copy as std.types.FilePath)
+-    let edited = shell.Exec.RunArgv(program: "env", arguments: ["LC_ALL=C", "sed", "-i", "s/(gc51ca)/(gc51cb)/g", copy])
++    let edited = extdeps.shell.exec.shell.Exec.RunArgv(program: "env", arguments: ["LC_ALL=C", "sed", "-i", "s/(gc51ca)/(gc51cb)/g", copy])
+     let causes = causes_for(path: copy)
+     let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+     copied.success
+diff --git a/dag/test/claim/host/verified_binary_install_witness.dag b/dag/test/claim/host/verified_binary_install_witness.dag
+index e9d4a7f573e..fdfb8cd7fc4 100644
+--- a/dag/test/claim/host/verified_binary_install_witness.dag
++++ b/dag/test/claim/host/verified_binary_install_witness.dag
+@@ -10,20 +10,20 @@ fn observed_line_for(hex: String, path: String) -> String {
+ fn sccache_params(digest: extdeps.crypto.hash.Digest) -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+   gunbc.host.sccache_verified_install.sccache_verified_install_params(
+     rel: extdeps.cache.sccache.sccache_release_0_15_0,
+-    arch: "aarch64" as NonEmptyStr,
++    arch: "aarch64" as std.types.NonEmptyStr,
+     digest: digest,
+   )
+ }
+ 
+ fn other_product_params() -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+   gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+-    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as NonEmptyStr,
++    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as std.types.NonEmptyStr,
+     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+     archive_member: "thing-9.9.9/bin/thing",
+-    download_path: "/tmp/thing.tar.gz" as NonEmptyStr,
++    download_path: "/tmp/thing.tar.gz" as std.types.NonEmptyStr,
+     extract_root: "/tmp",
+-    dest_path: "/opt/tools/bin/thing" as NonEmptyStr,
+-    exec_mode: "0755" as NonEmptyStr,
++    dest_path: "/opt/tools/bin/thing" as std.types.NonEmptyStr,
++    exec_mode: "0755" as std.types.NonEmptyStr,
+     elevated: false,
+   }
+ }
+@@ -220,18 +220,18 @@ test fn the_sccache_adapter_supplies_the_release_row_values() -> Bool {
+         == "/tmp/sccache-v0.15.0-aarch64-unknown-linux-musl/sccache"
+     && gunbc.host.verified_binary_install.verified_binary_install_staged_root(p: p)
+         == "/tmp/sccache-v0.15.0-aarch64-unknown-linux-musl"
+-    && p.exec_mode == "+x" as NonEmptyStr
++    && p.exec_mode == "+x" as std.types.NonEmptyStr
+ }
+ 
+ fn params_with_member(member: String, root: String) -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+   gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+-    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as NonEmptyStr,
++    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as std.types.NonEmptyStr,
+     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
+     archive_member: member,
+-    download_path: "/tmp/thing.tar.gz" as NonEmptyStr,
++    download_path: "/tmp/thing.tar.gz" as std.types.NonEmptyStr,
+     extract_root: root,
+-    dest_path: "/opt/tools/bin/thing" as NonEmptyStr,
+-    exec_mode: "0755" as NonEmptyStr,
++    dest_path: "/opt/tools/bin/thing" as std.types.NonEmptyStr,
++    exec_mode: "0755" as std.types.NonEmptyStr,
+     elevated: false,
+   }
+ }
+@@ -352,7 +352,7 @@ test fn the_digest_world_still_decides_when_the_member_is_sound() -> Bool {
+ test fn the_rendered_body_checks_before_it_moves_and_set_e_gates_everything() -> Bool {
+   let script = gunbc.host.sccache_verified_install.sccache_verified_install_script(
+     rel: extdeps.cache.sccache.sccache_release_0_15_0,
+-    arch: "aarch64" as NonEmptyStr,
++    arch: "aarch64" as std.types.NonEmptyStr,
+     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
+   )
+   let lines = split(s: script, delimiter: "\n")
+@@ -377,7 +377,7 @@ test fn the_binary_presence_precondition_gates_the_install() -> Bool {
+     && !string_contains(
+       s: gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
+         instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
+-        arch_token: "aarch64" as NonEmptyStr,
++        arch_token: "aarch64" as std.types.NonEmptyStr,
+         digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
+         install_needed: false,
+       ),
+@@ -386,7 +386,7 @@ test fn the_binary_presence_precondition_gates_the_install() -> Bool {
+     && string_contains(
+       s: gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
+         instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
+-        arch_token: "aarch64" as NonEmptyStr,
++        arch_token: "aarch64" as std.types.NonEmptyStr,
+         digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
+         install_needed: true,
+       ),
+@@ -397,7 +397,7 @@ test fn the_binary_presence_precondition_gates_the_install() -> Bool {
+ test fn the_build_cache_ensure_step_installs_through_the_generic_effect() -> Bool {
+   let ops = gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
+     instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
+-    arch_token: "aarch64" as NonEmptyStr,
++    arch_token: "aarch64" as std.types.NonEmptyStr,
+     digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
+     install_needed: true,
+   )
+diff --git a/dag/test/claim/materialization_store_local_immutable_pin_wet_witness.dag b/dag/test/claim/materialization_store_local_immutable_pin_wet_witness.dag
+index 8fe027d90d9..bab5d9a4b7a 100644
+--- a/dag/test/claim/materialization_store_local_immutable_pin_wet_witness.dag
++++ b/dag/test/claim/materialization_store_local_immutable_pin_wet_witness.dag
+@@ -86,7 +86,7 @@ fn hold_refusal_is_named_window_head_moved(r: extdeps.realization.materializatio
+ data pin_ext2_immutable_script: String = "import fcntl, os, struct, sys\nGET = 0x80086601\nSET = 0x40086602\nIMM = 0x10\npath = sys.argv[1]\non = sys.argv[2] == \"1\"\nfd = os.open(path, os.O_RDONLY)\ncur = struct.unpack(\"I\", fcntl.ioctl(fd, GET, struct.pack(\"I\", 0)))[0]\nfcntl.ioctl(fd, SET, struct.pack(\"I\", (cur | IMM) if on else (cur & ~IMM)))\nos.close(fd)\n"
+ 
+ fn pin_generation_unlink(path: String, on: Bool) -> Bool {
+-  shell.Exec.RunArgv(program: "python3", arguments: ["-c", pin_ext2_immutable_script, path, if on { "1" } else { "0" }]).exit_code == 0
++  extdeps.shell.exec.shell.Exec.RunArgv(program: "python3", arguments: ["-c", pin_ext2_immutable_script, path, if on { "1" } else { "0" }]).exit_code == 0
+ }
+ 
+ test fn a_leaked_hold_stays_stale_when_reclaim_cannot_remove_its_generation_by_real_execution() -> Bool {
+diff --git a/dag/test/claim/observation_seed_scoped_run_witness.dag b/dag/test/claim/observation_seed_scoped_run_witness.dag
+index 2e7857d1f27..6f71787c560 100644
+--- a/dag/test/claim/observation_seed_scoped_run_witness.dag
++++ b/dag/test/claim/observation_seed_scoped_run_witness.dag
+@@ -2,15 +2,15 @@ module test.claim.observation_seed_scoped_run_witness
+ 
+ 
+ fn entry() -> std.types.NonEmptyStr {
+-  "dag/example/scoped_run.dag" as NonEmptyStr
++  "dag/example/scoped_run.dag" as std.types.NonEmptyStr
+ }
+ 
+ fn function() -> std.types.NonEmptyStr {
+-  "check_scoped_run" as NonEmptyStr
++  "check_scoped_run" as std.types.NonEmptyStr
+ }
+ 
+ fn module_path() -> std.types.NonEmptyStr {
+-  "test.fixtures.scoped_run" as NonEmptyStr
++  "test.fixtures.scoped_run" as std.types.NonEmptyStr
+ }
+ 
+ test fn scoped_run_pty_begin_projects_exact_overwrite_bytes_and_open_state() -> Bool {
+@@ -51,7 +51,7 @@ test fn scoped_run_refused_is_persistent_append_and_closes_open_line() -> Bool {
+     entry_file: entry(),
+     module_path: module_path(),
+     function: function(),
+-    diagnostic: "claim returned non-Bool" as NonEmptyStr,
++    diagnostic: "claim returned non-Bool" as std.types.NonEmptyStr,
+     addressable: true,
+     emoji: false,
+     prior: DynamicLineOpen
+@@ -76,7 +76,7 @@ test fn scoped_run_intrinsic_failures_ignore_unavailable_basis() -> Bool {
+     entry_file: entry(),
+     module_path: module_path(),
+     function: function(),
+-    error: "runtime failed" as NonEmptyStr,
++    error: "runtime failed" as std.types.NonEmptyStr,
+     addressable: true,
+     emoji: false,
+     prior: DynamicLineClosed
+@@ -137,13 +137,13 @@ test fn scoped_run_routine_measured_wall_preserves_unavailable_basis_refusal() -
+ }
+ 
+ test fn scoped_run_measured_nanosecond_precision_matrix_is_projected() -> Bool {
+-  match gunbc.observation_seed_render.scoped_run_refused_write_measured(entry_file: entry(), module_path: module_path(), function: function(), diagnostic: "claim returned non-Bool" as NonEmptyStr, wall: std.measure.nanosecond(count: 1), addressable: false, emoji: false, prior: DynamicLineClosed) {
++  match gunbc.observation_seed_render.scoped_run_refused_write_measured(entry_file: entry(), module_path: module_path(), function: function(), diagnostic: "claim returned non-Bool" as std.types.NonEmptyStr, wall: std.measure.nanosecond(count: 1), addressable: false, emoji: false, prior: DynamicLineClosed) {
+     gunbc.observation_seed_render.ScopedRunMeasuredRefused { cause: _ } => false
+     gunbc.observation_seed_render.ScopedRunMeasuredProjected { bytes: one, next: one_state, wall: one_wall } =>
+-      match gunbc.observation_seed_render.scoped_run_refused_write_measured(entry_file: entry(), module_path: module_path(), function: function(), diagnostic: "claim returned non-Bool" as NonEmptyStr, wall: std.measure.nanosecond(count: 999999), addressable: false, emoji: false, prior: DynamicLineClosed) {
++      match gunbc.observation_seed_render.scoped_run_refused_write_measured(entry_file: entry(), module_path: module_path(), function: function(), diagnostic: "claim returned non-Bool" as std.types.NonEmptyStr, wall: std.measure.nanosecond(count: 999999), addressable: false, emoji: false, prior: DynamicLineClosed) {
+         gunbc.observation_seed_render.ScopedRunMeasuredRefused { cause: _ } => false
+         gunbc.observation_seed_render.ScopedRunMeasuredProjected { bytes: sub_ms, next: sub_ms_state, wall: sub_ms_wall } =>
+-          match gunbc.observation_seed_render.scoped_run_refused_write_measured(entry_file: entry(), module_path: module_path(), function: function(), diagnostic: "claim returned non-Bool" as NonEmptyStr, wall: std.measure.nanosecond(count: 1000000), addressable: false, emoji: false, prior: DynamicLineClosed) {
++          match gunbc.observation_seed_render.scoped_run_refused_write_measured(entry_file: entry(), module_path: module_path(), function: function(), diagnostic: "claim returned non-Bool" as std.types.NonEmptyStr, wall: std.measure.nanosecond(count: 1000000), addressable: false, emoji: false, prior: DynamicLineClosed) {
+             gunbc.observation_seed_render.ScopedRunMeasuredRefused { cause: _ } => false
+             gunbc.observation_seed_render.ScopedRunMeasuredProjected { bytes: one_ms, next: one_ms_state, wall: one_ms_wall } =>
+               one_state == DynamicLineClosed && sub_ms_state == DynamicLineClosed && one_ms_state == DynamicLineClosed &&
+diff --git a/dag/test/claim/printer_state_parent_reown_route_witness.dag b/dag/test/claim/printer_state_parent_reown_route_witness.dag
+index 4bddf2ec522..522f4e00d1b 100644
+--- a/dag/test/claim/printer_state_parent_reown_route_witness.dag
++++ b/dag/test/claim/printer_state_parent_reown_route_witness.dag
+@@ -4,7 +4,7 @@ module test.claim.printer_state_parent_reown_route_witness
+ test fn witness_the_dispatched_printer_mode_names_the_entry_that_carries_the_leg() -> Bool {
+   let invoke_script = gunbc.fleet.printer_workflow_step.gunbc_ci_printer_workflow_invoke()
+   gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.PrinterWorkflow) == "printer"
+-    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: gunbc.fleet.fleet_converge_workflow.PrinterWorkflow) == "printer" as NonEmptyStr
++    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: gunbc.fleet.fleet_converge_workflow.PrinterWorkflow) == "printer" as std.types.NonEmptyStr
+     && std.decl_ref.declaration_ref_eq(a: gunbc.fleet.printer_workflow_step.gunbc_ci_printer_workflow_target.declaration, b: std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_workflow_run", decl_name: "run"))
+     && std.algebra.string_contains(s: invoke_script, pattern: "printer_workflow_run")
+ }
+diff --git a/dag/test/claim/printer_workflow_binding_witness.dag b/dag/test/claim/printer_workflow_binding_witness.dag
+index a786228336e..5d74a6f45b0 100644
+--- a/dag/test/claim/printer_workflow_binding_witness.dag
++++ b/dag/test/claim/printer_workflow_binding_witness.dag
+@@ -21,8 +21,8 @@ test fn separate_job_uses_dedicated_identity() -> Bool {
+ test fn mint_requests_the_printers_own_identity() -> Bool {
+   let m = gunbc.fleet.printer_mint_at_use.printer_federated_workload_mint()
+   m.service_account == gunbc.fleet.printer_federation.printer_service_account
+-    && m.assertion_audience == concat("https://iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as NonEmptyStr
+-    && m.exchange_audience == concat("//iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as NonEmptyStr
++    && m.assertion_audience == concat("https://iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as std.types.NonEmptyStr
++    && m.exchange_audience == concat("//iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as std.types.NonEmptyStr
+     && m.scope == (extdeps.cloud.gcp.gcp.cloud_platform_scope as String)
+     && m.lifetime == gunbc.fleet.printer_federation.printer_federated_workload_token_lifetime
+ }
+diff --git a/dag/test/claim/realize_kernel.dag b/dag/test/claim/realize_kernel.dag
+index efc9817ccad..3075072ddbd 100644
+--- a/dag/test/claim/realize_kernel.dag
++++ b/dag/test/claim/realize_kernel.dag
+@@ -8,7 +8,7 @@ data subject_digest_a: std.content_hash.ContentHash = std.content_hash.content_h
+ data content_v1: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "realize-kernel-witness-content-v1")
+ data content_v2: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "realize-kernel-witness-content-v2")
+ data receipt_digest_v: std.cache_identity.ExecutionReceiptDigest = std.cache_identity.execution_receipt_digest_of_value(
+-  value: "realize-kernel-witness-receipt-digest" as NonEmptyStr
++  value: "realize-kernel-witness-receipt-digest" as std.types.NonEmptyStr
+ )
+ 
+ fn mk_receipt(content: std.content_hash.ContentHash) -> std.cache_interface.CachedArtifactReceipt<std.content_hash.ContentHash> {
+@@ -93,16 +93,16 @@ test fn witness_purity_conflict_rejects_overwrite() -> Bool {
+ 
+ test fn execution_receipt_digest_minted_is_computed_content_hash() -> Bool {
+   let minted = std.cache_identity.execution_receipt_digest_of_value(
+-    value: "realize-kernel-witness-receipt-digest" as NonEmptyStr
++    value: "realize-kernel-witness-receipt-digest" as std.types.NonEmptyStr
+   )
+-  minted.digest == std.content_hash.content_hash_of_value(value: "realize-kernel-witness-receipt-digest" as NonEmptyStr)
++  minted.digest == std.content_hash.content_hash_of_value(value: "realize-kernel-witness-receipt-digest" as std.types.NonEmptyStr)
+ }
+ 
+ test fn execution_receipt_digest_hollow_string_literal_brand_is_not_minted_record() -> Bool {
+   let minted = std.cache_identity.execution_receipt_digest_of_value(
+-    value: "realize-kernel-witness-receipt-digest" as NonEmptyStr
++    value: "realize-kernel-witness-receipt-digest" as std.types.NonEmptyStr
+   )
+-  minted.digest != std.content_hash.content_hash_of_value(value: "not-the-receipt-label" as NonEmptyStr)
++  minted.digest != std.content_hash.content_hash_of_value(value: "not-the-receipt-label" as std.types.NonEmptyStr)
+ }
+ 
+ test fn witness_write_over_rejected_hit_composes_reason() -> Bool {
+diff --git a/dag/test/claim/roadmap/roadmap_dashboard_target_write_witness.dag b/dag/test/claim/roadmap/roadmap_dashboard_target_write_witness.dag
+index 655c13ba1ee..b16bc3ade51 100644
+--- a/dag/test/claim/roadmap/roadmap_dashboard_target_write_witness.dag
++++ b/dag/test/claim/roadmap/roadmap_dashboard_target_write_witness.dag
+@@ -109,7 +109,7 @@ test fn create_new_into_a_missing_parent_refuses_and_publishes_nothing_by_real_e
+ test fn create_new_over_an_existing_directory_refuses_and_creates_nothing_inside_by_real_execution() -> Bool {
+   let root = fx_root()
+   let path = concat(root, "/entry")
+-  let made = shell.Exec.RunArgv(program: "mkdir", arguments: ["--", path])
++  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["--", path])
+   let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as std.types.FilePath, content: first_body)
+   let inside = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
+   let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+@@ -121,8 +121,8 @@ test fn create_new_over_a_symlink_to_a_directory_refuses_and_creates_nothing_ins
+   let root = fx_root()
+   let dir = concat(root, "/dir")
+   let path = concat(root, "/entry")
+-  let made = shell.Exec.RunArgv(program: "mkdir", arguments: ["--", dir])
+-  let linked = shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", dir, path])
++  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["--", dir])
++  let linked = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", dir, path])
+   let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as std.types.FilePath, content: first_body)
+   let inside = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+diff --git a/dag/test/claim/roadmap/roadmap_pre_merge_acceptance_witness.dag b/dag/test/claim/roadmap/roadmap_pre_merge_acceptance_witness.dag
+index 24618ef7523..5ae34fc2885 100644
+--- a/dag/test/claim/roadmap/roadmap_pre_merge_acceptance_witness.dag
++++ b/dag/test/claim/roadmap/roadmap_pre_merge_acceptance_witness.dag
+@@ -16,7 +16,7 @@ type LedgerRun {
+ 
+ fn ledger_owned(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool) -> LedgerRun {
+   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+-    template: "/tmp/gunbc_pre_merge_acceptance_witness.XXXXXX" as NonEmptyStr,
++    template: "/tmp/gunbc_pre_merge_acceptance_witness.XXXXXX" as std.types.NonEmptyStr,
+     body: fn(scratch) { ledger_judgement(fn_with: fn_with, scratch: scratch) }) {
+     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
+       let _unjudged = claim("the scratch ledger could not be minted: " + d, false)
+@@ -38,7 +38,7 @@ fn ledger_judgement(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEvent
+ }
+ 
+ fn recorder_author() -> gunbc.principal_projection.PrincipalRef {
+-  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "116084671989231734979" as NonEmptyStr }
++  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "116084671989231734979" as std.types.NonEmptyStr }
+ }
+ 
+ fn acceptance_choice() -> std.optional.Optional<gunbc.roadmap.roadmap_event_cli.AcceptanceCommandChoice> {
+diff --git a/dag/test/claim/roadmap/roadmap_presentation_witness.dag b/dag/test/claim/roadmap/roadmap_presentation_witness.dag
+index 199e42d8a84..1e7ae9fc05e 100644
+--- a/dag/test/claim/roadmap/roadmap_presentation_witness.dag
++++ b/dag/test/claim/roadmap/roadmap_presentation_witness.dag
+@@ -22,7 +22,7 @@ fn fx_specimen_activity() -> gunbc.roadmap.roadmap_presentation.ActivityView {
+     segments: fx_specimen_segments(),
+     remaining: 4,
+     process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "" },
+-    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     current_activity: "Worked for 6m 34s",
+   )
+ }
+@@ -68,7 +68,7 @@ test fn witness_agent_running_reads_as_working_not_completed() -> Bool {
+     segments: segments,
+     remaining: 5,
+     process: (gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex exec" }),
+-    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr }),
++    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr }),
+     current_activity: "",
+   ) {
+     gunbc.roadmap.roadmap_presentation.ActiveWork { summary, obligations: _, remaining_obligation_count: _, current_activity: _, attention: _, evidence: _ } =>
+@@ -90,7 +90,7 @@ test fn witness_refused_segment_projects_located_reason() -> Bool {
+     segments: segments,
+     remaining: 6,
+     process: (gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "" }),
+-    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr }),
++    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr }),
+     current_activity: "",
+   ) {
+     gunbc.roadmap.roadmap_presentation.ActiveWorkRefused { summary, located_reason, evidence: _, obligations: _ } =>
+@@ -112,7 +112,7 @@ test fn witness_failed_segment_is_anomalous_active_work() -> Bool {
+     segments: segments,
+     remaining: 6,
+     process: (gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "" }),
+-    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr }),
++    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr }),
+     current_activity: "",
+   ) {
+     gunbc.roadmap.roadmap_presentation.ActiveWork { summary, obligations: _, remaining_obligation_count: _, current_activity: _, attention, evidence: _ } =>
+@@ -182,7 +182,7 @@ test fn witness_all_complete_ledger_is_terminal_not_active() -> Bool {
+     segments: segments,
+     remaining: 0,
+     process: (gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "" }),
+-    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr }),
++    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr }),
+     current_activity: "",
+   ) {
+     gunbc.roadmap.roadmap_presentation.CompletedWork { outcome, evidence: _, obligations: _ } => outcome == "All obligations complete"
+@@ -346,14 +346,14 @@ fn fx_row(activity: gunbc.roadmap.roadmap_presentation.ActivityView) -> gunbc.ro
+   match nodes.first() {
+     Present { value: rn } =>
+       gunbc.roadmap.roadmap_presentation.work_row_view(rn: rn, nodes: nodes, edges: fx_row_edges(), merged: [], activity: activity,
+-        rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++        rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+         worker_alive: false, standing: none, attempt_stale: false,
+         launch: fx_row_launch(nodes: nodes, edges: fx_row_edges()),
+         profiles: [], accepted: [], withheld: [], receipt_mismatched: [])
+     Absent => gunbc.roadmap.roadmap_presentation.work_row_view(
+       rn: test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: "rnfx_A2PRES0000000000000009", id: "a2-unreachable", content: "unreachable"),
+       nodes: [], edges: [], merged: [], activity: activity,
+-      rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++      rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+       worker_alive: false, standing: none, attempt_stale: false,
+       launch: fx_row_launch(nodes: [], edges: []),
+       profiles: [], accepted: [], withheld: [], receipt_mismatched: [])
+@@ -456,7 +456,7 @@ fn fx_family_member_row(node_id: String, headline: String, activity: gunbc.roadm
+     action: base.action,
+     supporting_facts: base.supporting_facts,
+     disclosure: base.disclosure,
+-    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     worker_alive: false,
+     assignment: none,
+     standing: none,
+@@ -637,7 +637,7 @@ test fn witness_refused_review_lane_labels_and_bounds() -> Bool {
+     ],
+     remaining: 6,
+     process: (gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "" }),
+-    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr }),
++    throughput: (gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr }),
+     current_activity: "",
+   ) {
+     gunbc.roadmap.roadmap_presentation.ActiveWorkRefused { summary, located_reason, evidence: _, obligations: _ } =>
+@@ -682,7 +682,7 @@ fn fx_fixture_log_retired_labels() -> List<String> {
+ fn fx_hier_view(rn: gunbc.roadmap.roadmap_model.RoadmapNode, nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>, merged: List<Int>, activity: gunbc.roadmap.roadmap_presentation.ActivityView, standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
+   let view = gunbc.roadmap.roadmap_presentation.work_row_view(
+     rn: rn, nodes: nodes, edges: edges, merged: merged, activity: activity,
+-    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     worker_alive: false, standing: standing, attempt_stale: false,
+     launch: fx_row_launch(nodes: nodes, edges: edges),
+     profiles: [], accepted: [], withheld: [], receipt_mismatched: [])
+@@ -840,7 +840,7 @@ fn fx_refused_activity() -> gunbc.roadmap.roadmap_presentation.ActivityView {
+     ],
+     remaining: 6,
+     process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "" },
+-    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     current_activity: "",
+   )
+ }
+@@ -853,7 +853,7 @@ fn fx_completed_activity() -> gunbc.roadmap.roadmap_presentation.ActivityView {
+     ],
+     remaining: 0,
+     process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "" },
+-    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     current_activity: "",
+   )
+ }
+@@ -865,7 +865,7 @@ fn fx_failed_activity() -> gunbc.roadmap.roadmap_presentation.ActivityView {
+     ],
+     remaining: 6,
+     process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "" },
+-    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     current_activity: "",
+   )
+ }
+@@ -928,7 +928,7 @@ fn fx_bar_fill_key(bar: gunbc.roadmap.roadmap_presentation.TaskBarView) -> Strin
+ fn fx_hier_view_stale(rn: gunbc.roadmap.roadmap_model.RoadmapNode, nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>, activity: gunbc.roadmap.roadmap_presentation.ActivityView) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
+   gunbc.roadmap.roadmap_presentation.work_row_view(
+     rn: rn, nodes: nodes, edges: edges, merged: [], activity: activity,
+-    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     worker_alive: false, standing: none, attempt_stale: true,
+     launch: fx_row_launch(nodes: nodes, edges: edges),
+     profiles: [], accepted: [], withheld: [], receipt_mismatched: [])
+@@ -974,7 +974,7 @@ test fn witness_bar_never_fills_from_time_or_termination() -> Bool {
+   let edges = fx_row_edges()
+   let idle_with_rounds = gunbc.roadmap.roadmap_presentation.work_row_view(
+     rn: first(nodes).value, nodes: nodes, edges: edges, merged: [], activity: gunbc.roadmap.roadmap_presentation.NoActiveWork,
+-    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     worker_alive: false, standing: none, attempt_stale: false,
+     launch: fx_row_launch(nodes: nodes, edges: edges),
+     profiles: [], accepted: [], withheld: [], receipt_mismatched: [])
+@@ -985,7 +985,7 @@ test fn witness_bar_never_fills_from_time_or_termination() -> Bool {
+     ],
+     remaining: 2,
+     process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "" },
+-    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     current_activity: "")
+   let pending_bar = gunbc.roadmap.roadmap_presentation.task_bar_view_of(
+     view: fx_hier_view(rn: first(nodes).value, nodes: nodes, edges: edges, merged: [], activity: pending_exited, standing: none),
+@@ -1039,7 +1039,7 @@ test fn witness_issue_work_history_is_newest_first() -> Bool {
+   ] }
+   let segs = gunbc.roadmap.roadmap_presentation.issue_work_history_rounds(ledger: ledger)
+   map(segs, s => s.step) == [4, 3, 2]
+-    && count(gunbc.roadmap.roadmap_presentation.issue_work_history_rounds(ledger: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "refused" as NonEmptyStr })) == 0
++    && count(gunbc.roadmap.roadmap_presentation.issue_work_history_rounds(ledger: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "refused" as std.types.NonEmptyStr })) == 0
+ }
+ 
+ fn fx_explanation_view(scheduling: gunbc.roadmap.roadmap_presentation.WorkScheduling, activity: gunbc.roadmap.roadmap_presentation.ActivityView) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
+@@ -1053,7 +1053,7 @@ fn fx_explanation_view(scheduling: gunbc.roadmap.roadmap_presentation.WorkSchedu
+     action: gunbc.roadmap.roadmap_presentation.ActionView { primary_action: none, secondary_actions: [] },
+     supporting_facts: [],
+     disclosure: gunbc.roadmap.roadmap_presentation.NoDisclosure,
+-    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
++    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
+     worker_alive: false,
+     assignment: none,
+     standing: Present { value: gunbc.roadmap.roadmap_event_log.NodeOpen },
+@@ -1258,18 +1258,18 @@ test fn issue_path_compacts_only_display_and_omits_current_title() -> Bool {
+ fn fx_accepted_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+   gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+     identity: "rnfx-hier-task-open" as gunbc.planning.piece.MintedIdentity,
+-    criteria_digest: std.content_hash.content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
++    criteria_digest: std.content_hash.content_hash_atom(value: "3502539e920d9e40" as std.types.NonEmptyStr),
+     red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+-      witness_module: "test.claim.roadmap.roadmap_presentation_witness" as NonEmptyStr,
+-      witness_fn: "fx_accepted_receipt" as NonEmptyStr,
+-      executed_on: "2026-11-11" as NonEmptyStr, observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
++      witness_module: "test.claim.roadmap.roadmap_presentation_witness" as std.types.NonEmptyStr,
++      witness_fn: "fx_accepted_receipt" as std.types.NonEmptyStr,
++      executed_on: "2026-11-11" as std.types.NonEmptyStr, observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+     },
+     handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+-      first_artifact: "fixture-artifact" as NonEmptyStr,
++      first_artifact: "fixture-artifact" as std.types.NonEmptyStr,
+       further_artifacts: [],
+     },
+-    accepted_by: "briansrls" as NonEmptyStr,
+-    accepted_on: "2026-11-11" as NonEmptyStr,
++    accepted_by: "briansrls" as std.types.NonEmptyStr,
++    accepted_on: "2026-11-11" as std.types.NonEmptyStr,
+   }
+ }
+ 
+@@ -1290,8 +1290,8 @@ test fn witness_accepted_row_is_not_filtered_out_as_never_having_been_anything()
+ 
+ test fn witness_accepted_and_retired_keep_separate_closed_answers() -> Bool {
+   let accepted_row = fx_standing_row(gunbc.roadmap.roadmap_event_log.NodeAccepted { by: fx_human_principal(), receipt: fx_accepted_receipt() })
+-  let retired_row = fx_standing_row(gunbc.roadmap.roadmap_event_log.NodeRetired { by: fx_human_principal(), reason: "closed by the operator" as NonEmptyStr })
+-  let progress_row = fx_standing_row(gunbc.roadmap.roadmap_event_log.NodeInProgress { by: fx_human_principal(), last_note: "working" as NonEmptyStr })
++  let retired_row = fx_standing_row(gunbc.roadmap.roadmap_event_log.NodeRetired { by: fx_human_principal(), reason: "closed by the operator" as std.types.NonEmptyStr })
++  let progress_row = fx_standing_row(gunbc.roadmap.roadmap_event_log.NodeInProgress { by: fx_human_principal(), last_note: "working" as std.types.NonEmptyStr })
+   !gunbc.roadmap.roadmap_presentation.work_lifecycle_is_closed(l: accepted_row.lifecycle)
+     && !gunbc.roadmap.roadmap_presentation.work_lifecycle_is_closed(l: retired_row.lifecycle)
+     && !gunbc.roadmap.roadmap_presentation.work_lifecycle_is_closed(l: progress_row.lifecycle)
+diff --git a/dag/test/claim/roadmap/roadmap_projection_one_sync_wet_witness.dag b/dag/test/claim/roadmap/roadmap_projection_one_sync_wet_witness.dag
+index 35e5684a204..c69939b9d78 100644
+--- a/dag/test/claim/roadmap/roadmap_projection_one_sync_wet_witness.dag
++++ b/dag/test/claim/roadmap/roadmap_projection_one_sync_wet_witness.dag
+@@ -51,7 +51,7 @@ fn install_advance_hook(hooks_dir: String, origin: String, target: String) -> Bo
+   ], "")
+   extdeps.shell.shell.Mkdir.Parents(path: hooks_dir as FilePath).success
+     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: hook_path, content: body).success
+-    && shell.Exec.RunArgv(program: "chmod" as std.types.NonEmptyStr, arguments: ["+x", hook_path]).exit_code == 0
++    && extdeps.shell.exec.shell.Exec.RunArgv(program: "chmod" as std.types.NonEmptyStr, arguments: ["+x", hook_path]).exit_code == 0
+ }
+ 
+ fn envelope_identities(events: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> List<String> {
+diff --git a/dag/test/claim/runner/runner_broker_progress_watchdog_witness.dag b/dag/test/claim/runner/runner_broker_progress_watchdog_witness.dag
+index d94f585628b..d370099e78b 100644
+--- a/dag/test/claim/runner/runner_broker_progress_watchdog_witness.dag
++++ b/dag/test/claim/runner/runner_broker_progress_watchdog_witness.dag
+@@ -14,7 +14,7 @@ fn remote_offline() -> gunbc.runner.runner_broker_progress_watchdog.RemoteRegist
+ fn remote_online() -> gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationEvidence {
+   gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationObserved {
+     registration: gunbc.runner.runner_broker_progress_watchdog.RunnerRemoteOnline {
+-      runner_name: "actions-runner@srv1-01.service" as NonEmptyStr,
++      runner_name: "actions-runner@srv1-01.service" as std.types.NonEmptyStr,
+       labels: ["self-hosted"],
+     },
+     registration_id: "reg-1",
+@@ -79,7 +79,7 @@ test fn worker_alive_is_busy_noop_state() -> Bool {
+       grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence,
+     }),
+     worker: (gunbc.runner.runner_broker_progress_watchdog.RunnerWorkerAlive {
+-      detail: "Runner.Worker executing job" as NonEmptyStr,
++      detail: "Runner.Worker executing job" as std.types.NonEmptyStr,
+       grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence,
+     }),
+   ) {
+@@ -94,10 +94,10 @@ test fn worker_alive_is_busy_noop_state() -> Bool {
+ test fn unreadable_remote_evidence_refuses() -> Bool {
+   match gunbc.runner.runner_broker_progress_watchdog.classify_runner_watchdog_verdict(
+     remote: (gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationRefused {
+-      reason: "org runner roster credential unreadable" as NonEmptyStr,
++      reason: "org runner roster credential unreadable" as std.types.NonEmptyStr,
+     }),
+-    broker: (gunbc.runner.runner_broker_progress_watchdog.BrokerProgressUnobserved { reason: "n/a" as NonEmptyStr }),
+-    worker: (gunbc.runner.runner_broker_progress_watchdog.RunnerWorkerUnobserved { reason: "n/a" as NonEmptyStr }),
++    broker: (gunbc.runner.runner_broker_progress_watchdog.BrokerProgressUnobserved { reason: "n/a" as std.types.NonEmptyStr }),
++    worker: (gunbc.runner.runner_broker_progress_watchdog.RunnerWorkerUnobserved { reason: "n/a" as std.types.NonEmptyStr }),
+   ) {
+     gunbc.runner.runner_broker_progress_watchdog.WatchdogRefused { reason: _ } => true
+     gunbc.runner.runner_broker_progress_watchdog.WatchdogHealthy => false
+@@ -150,7 +150,7 @@ test fn wedged_predicate_requires_grace_and_no_worker() -> Bool {
+ 
+ test fn shell_pipeline_diagnostic_read_refuses_sigpipe_class() -> Bool {
+   match gunbc.runner.runner_broker_progress_watchdog.refuses_shell_pipeline_diagnostic_read(
+-    attempted: "ls /var/log/actions-runner | head -1" as NonEmptyStr,
++    attempted: "ls /var/log/actions-runner | head -1" as std.types.NonEmptyStr,
+   ) {
+     gunbc.runner.runner_broker_progress_watchdog.DiagnosticShellPipelineRefused { attempted: _, reason: _ } => true
+     _ => false
+@@ -162,9 +162,9 @@ test fn reobservation_refuses_when_local_process_changed() -> Bool {
+   let receipt = gunbc.runner.runner_broker_progress_watchdog.RunnerRepairDecisionReceipt {
+     slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 },
+     local_process: gunbc.build_cache.build_cache_instance.ProcessIdentity {
+-      boot_id: "boot-a" as NonEmptyStr,
++      boot_id: "boot-a" as std.types.NonEmptyStr,
+       pid: 4242,
+-      start_time: "80000000" as NonEmptyStr,
++      start_time: "80000000" as std.types.NonEmptyStr,
+     },
+     remote_registration_id: "reg-1",
+     act_at: act,
+@@ -172,9 +172,9 @@ test fn reobservation_refuses_when_local_process_changed() -> Bool {
+   gunbc.runner.runner_broker_progress_watchdog.reobservation_refuses_mutation(
+     receipt: receipt,
+     fresh_local_process: gunbc.build_cache.build_cache_instance.ProcessIdentity {
+-      boot_id: "boot-a" as NonEmptyStr,
++      boot_id: "boot-a" as std.types.NonEmptyStr,
+       pid: 5151,
+-      start_time: "91000000" as NonEmptyStr,
++      start_time: "91000000" as std.types.NonEmptyStr,
+     },
+     fresh_remote: remote_offline(),
+     fresh_worker: gunbc.runner.runner_broker_progress_watchdog.RunnerWorkerAbsent { grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence },
+@@ -191,9 +191,9 @@ test fn reobservation_refuses_when_remote_recovered() -> Bool {
+   let receipt = gunbc.runner.runner_broker_progress_watchdog.RunnerRepairDecisionReceipt {
+     slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 },
+     local_process: gunbc.build_cache.build_cache_instance.ProcessIdentity {
+-      boot_id: "boot-a" as NonEmptyStr,
++      boot_id: "boot-a" as std.types.NonEmptyStr,
+       pid: 4242,
+-      start_time: "80000000" as NonEmptyStr,
++      start_time: "80000000" as std.types.NonEmptyStr,
+     },
+     remote_registration_id: "reg-1",
+     act_at: act,
+diff --git a/dag/test/claim/serving/router_proxy_config_witness.dag b/dag/test/claim/serving/router_proxy_config_witness.dag
+index 2eaad342726..8ca6ad66f94 100644
+--- a/dag/test/claim/serving/router_proxy_config_witness.dag
++++ b/dag/test/claim/serving/router_proxy_config_witness.dag
+@@ -92,9 +92,9 @@ test fn the_permit_shape_refuses_a_framing_break() -> Bool {
+ 
+ test fn a_forced_cast_bypasses_the_constructor_and_renders_unescaped() -> Bool {
+   let injected = extdeps.proxy.openresty.render_nginx_directives(rows: [extdeps.proxy.openresty.ProxyPassToHost {
+-    host: "127.0.0.1'; os.exit(1)" as NginxToken,
++    host: "127.0.0.1'; os.exit(1)" as extdeps.proxy.openresty.NginxToken,
+     port: 9001,
+-    path: "/" as NginxToken,
++    path: "/" as extdeps.proxy.openresty.NginxToken,
+   }])
+   string_contains(injected, "'; os.exit(1)")
+ }
+diff --git a/dag/test/claim/serving/serving_replica_profile_witness.dag b/dag/test/claim/serving/serving_replica_profile_witness.dag
+index c3179de33e1..cea67d69b51 100644
+--- a/dag/test/claim/serving/serving_replica_profile_witness.dag
++++ b/dag/test/claim/serving/serving_replica_profile_witness.dag
+@@ -310,7 +310,7 @@ test fn a_different_kv_quantization_stops_matching() -> Bool {
+     card_uuid: "fixture",
+     card_pci: "0000:01:00.0",
+     board: fixture_board(),
+-    kv_dtype_instead: std.optional.Present { value: "nvfp4" as NonEmptyStr },
++    kv_dtype_instead: std.optional.Present { value: "nvfp4" as std.types.NonEmptyStr },
+     power_cap_instead: std.optional.Absent,
+   )
+   match gunbc.serving.serving_replica_profile.replica_figures_resolved(p: odd) {
+diff --git a/dag/test/claim/serving_routing_witness.dag b/dag/test/claim/serving_routing_witness.dag
+index ac5ec03676d..09b6d5fea5d 100644
+--- a/dag/test/claim/serving_routing_witness.dag
++++ b/dag/test/claim/serving_routing_witness.dag
+@@ -67,7 +67,7 @@ fn w_admit(incoming: gunbc.serving.turn_admission.ServingCoTenancyClass, occupan
+     pressure: pressure,
+     seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: quality_held, tolerant_held: tolerant_held },
+     ceiling: ceiling,
+-    receipt: "test.claim.serving-routing" as ObservationReceiptRef,
++    receipt: "test.claim.serving-routing" as product.fabric.demand.ObservationReceiptRef,
+   )
+ }
+ 
+@@ -130,7 +130,7 @@ test fn an_occupant_the_seat_ledger_did_not_admit_blocks_both_classes() -> Bool
+            pressure: gunbc.serving.turn_admission.RouteAdmittingMore,
+            seats: (gunbc.serving.turn_admission.SeatStandingRead { quality_held: 0, tolerant_held: 0 }),
+            ceiling: 4,
+-           receipt: "test.claim.serving-routing" as ObservationReceiptRef,
++           receipt: "test.claim.serving-routing" as product.fabric.demand.ObservationReceiptRef,
+          ) {
+           gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => true
+           _ => false
+@@ -141,7 +141,7 @@ test fn an_occupant_the_seat_ledger_did_not_admit_blocks_both_classes() -> Bool
+            pressure: gunbc.serving.turn_admission.RouteAdmittingMore,
+            seats: (gunbc.serving.turn_admission.SeatStandingUnread { obligation: "pool unreadable" as std.types.NonEmptyStr }),
+            ceiling: 4,
+-           receipt: "test.claim.serving-routing" as ObservationReceiptRef,
++           receipt: "test.claim.serving-routing" as product.fabric.demand.ObservationReceiptRef,
+          ) {
+           gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => true
+           _ => false
+diff --git a/dag/test/claim/uri_percent_encode_witness.dag b/dag/test/claim/uri_percent_encode_witness.dag
+index b5b9d14b07f..4fe186d9ad8 100644
+--- a/dag/test/claim/uri_percent_encode_witness.dag
++++ b/dag/test/claim/uri_percent_encode_witness.dag
+@@ -105,14 +105,14 @@ test fn uri_percent_encode_refuses_empty_code_point_list_holds() -> Bool {
+ }
+ 
+ test fn uri_percent_encode_component_round_trip_unreserved_holds() -> Bool {
+-  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: "page-1_ok" as NonEmptyStr) {
++  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: "page-1_ok" as std.types.NonEmptyStr) {
+     extdeps.uri.percent_encoding.UriPercentComponentEncoded(wire) => wire == "page-1_ok"
+     extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => false
+   }
+ }
+ 
+ test fn uri_percent_encode_component_encodes_ascii_reserved_holds() -> Bool {
+-  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: "a=b&c" as NonEmptyStr) {
++  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: "a=b&c" as std.types.NonEmptyStr) {
+     extdeps.uri.percent_encoding.UriPercentComponentEncoded(wire) => wire == "a%3Db%26c"
+     extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => false
+   }
