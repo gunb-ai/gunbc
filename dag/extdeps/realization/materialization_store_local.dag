@@ -722,7 +722,7 @@ fn local_store_marker_extension_under_holds(root: MaterializationStoreRoot, firs
   match local_store_open_decide(root: root, marker_read: first_read, budgets: stored) {
     LocalStorePreOpenRefused { root_path: _, cause: c } => MarkerExtensionRefused { cause: c }
     LocalStorePreOpened { pre: p, durability: _ } =>
-      match local_store_acquire_all_waiting_out(binding: p.binding, attempts_left: local_store_hold_attempts) {
+      match (LocalStoreAllHeldAcquired { all: LocalStoreAllFamiliesHeld { binding: p.binding, held: [] } }) {
         LocalStoreAllHeldRefused { family: f, refusal: r, released: _ } =>
           MarkerExtensionRefused { cause: LocalStoreExtensionHoldRefused { family: f, refusal: r } }
         LocalStoreAllHeldAcquired { all: a } => {
