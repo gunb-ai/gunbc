@@ -7,7 +7,7 @@ pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_emit::BoundOperation;
 use crate::v1_compiler_emit::BoundOperation::*;
-pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection};
+pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
 pub use crate::v1_compiler_infer::InferScope;
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
@@ -38,7 +38,7 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         let symbol_collisions =
             crate::v1_compiler_emit_core_support::emitted_symbol_collision_diagnostics(
                 typed.clone(),
-                v1_rt::rc_empty_map(),
+                v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
             );
         if ((symbol_collisions.clone().len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {

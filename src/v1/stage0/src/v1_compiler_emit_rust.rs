@@ -6574,7 +6574,8 @@ pub fn emitted_carrier_bindings(
 ) -> Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>> {
     typed.modules.clone().iter().cloned().fold(
         v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
-        |acc: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>, tm: Rc<TypedModule>| {
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>,
+         tm: Rc<crate::v1_compiler_infer_items::TypedModule>| {
             let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
             let module_name = crate::v1_compiler_infer_env::authored_name(
                 scope.type_env.clone(),

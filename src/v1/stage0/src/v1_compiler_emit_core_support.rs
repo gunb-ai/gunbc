@@ -906,10 +906,11 @@ let result = tm.items.clone().iter().cloned().fold(Rc::new(EmittedSymbolOwners {
     diagnostics: inner.diagnostics.clone(),
 }),
 }));
-let with_carriers = match v1_rt::map_get(&carriers.clone(), module_name.clone()) {
-    Some(found) => found,
+let module_carriers = match v1_rt::map_get(&carriers, module_name.clone()) {
+    Some(found) => found.clone(),
     std::option::Option::None => Rc::new(vec![]),
-}.iter().cloned().fold(result.clone(), |acc: Rc<EmittedSymbolOwners>, carrier: Rc<EmittedCarrierBinding>| match v1_rt::map_get(&acc.owners.clone(), carrier.symbol.clone()) {
+};
+let with_carriers = module_carriers.iter().cloned().fold(result.clone(), |acc: Rc<EmittedSymbolOwners>, carrier: Rc<EmittedCarrierBinding>| match v1_rt::map_get(&acc.owners.clone(), carrier.symbol.clone()) {
     Some(owner) => if (owner.clone() == carrier.identity.clone()) {
             acc.clone()
         } else {
