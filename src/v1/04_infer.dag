@@ -15233,7 +15233,10 @@ fn unify_occurs(target: String, value: Node, subst: Map<String, Node>, seen: Lis
 }
 
 fn unify_unwrap_type_node(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
-  resolved_type(n: n)
+  match n.inferred {
+    Present { value: Resolved { node: rt } } => rt
+    _ => n
+  }
 }
 
 fn unify_is_type_variable(n: Node) -> Bool {
@@ -20661,10 +20664,8 @@ fn ctor_owner_fresh_fallback(owner: Node?, texpr: Node, fallback: Node, source_i
       } else {
         match instantiate_identity_key(node: texpr) {
           Present { value: ikey } =>
-            let subst = instantiate_subst(generic_names: owner_param_names, identity_key: ikey)
-            let param_ref_nodes = owner_param_names |> map(g => Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: g, span: o.span, ident_span: o.ident_span, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData })
-            let applied_head = Node { ident: o.ident, occurrence_identity: OccurrenceSynthetic, name: o.name, span: o.span, ident_span: o.ident_span, children: param_ref_nodes, connective: NoConnective, params: [], inferred: none, return_cardinality: o.return_cardinality, uses: o.uses, body: none, transport: o.transport, properties: o.properties, type_annotation: o.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: o.module_item_kind, declaration_marker: o.declaration_marker, declaration: o.declaration, expr_data: NoExprData }
-            substitute_generics(n: applied_head, subst: subst, source_indices: source_indices)
+            let fresh_args = owner_param_names |> map(g => type_variable_node(id: instantiate_var_id(name: g, identity_key: ikey)))
+            Node { ident: o.ident, occurrence_identity: OccurrenceSynthetic, name: o.name, span: o.span, ident_span: o.ident_span, children: fresh_args, connective: NoConnective, params: [], inferred: none, return_cardinality: o.return_cardinality, uses: o.uses, body: none, transport: o.transport, properties: o.properties, type_annotation: o.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: o.module_item_kind, declaration_marker: o.declaration_marker, declaration: o.declaration, expr_data: NoExprData }
           Absent => fallback
         }
       }
