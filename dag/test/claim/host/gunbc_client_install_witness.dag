@@ -96,13 +96,9 @@ test fn the_install_replaces_the_store_readable_by_every_account_and_reads_it_ba
   let installed = "/opt/gunbc/client/bin/resolved-programs"
   let argvs = gunbc.host.gunbc_client_install_run.gunbc_client_store_install_argvs(staging: w_staging)
   count(argvs) == 4
-    && argvs |> any(a => a == ["diff", "-r", "-q", "--", store, installed])
+    && std.algebra.skip(xs: argvs, n: 3) |> any(a => a == ["diff", "-r", "-q", "--", store, installed])
     && argvs |> any(a => any(a, w => w == "u=rwX,go=rX") && any(a, w => w == installed))
     && argvs |> any(a => any(a, w => w == "-r") && any(a, w => w == store) && any(a, w => w == installed) && any(a, w => w == "cp"))
-    && match argvs |> last {
-      std.optional.Present { value: a } => a == ["diff", "-r", "-q", "--", store, installed]
-      std.optional.Absent => false
-    }
 }
 
 fn w_prepare_ran(exit_code: Int, stderr: String) -> extdeps.shell.exec.ProcessRunOutcome {
