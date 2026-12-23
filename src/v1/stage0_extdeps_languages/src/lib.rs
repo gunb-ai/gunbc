@@ -56,6 +56,9 @@ pub mod extdeps_languages_rust_capabilities;
 #[path = "../../stage0/src/extdeps_languages_rust_emit.rs"]
 pub mod extdeps_languages_rust_emit;
 #[rustfmt::skip]
+#[path = "../../stage0/src/extdeps_languages_rust_string_literal.rs"]
+pub mod extdeps_languages_rust_string_literal;
+#[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_languages_rust_representation.rs"]
 pub mod extdeps_languages_rust_representation;
 #[rustfmt::skip]
@@ -64,3 +67,6 @@ pub mod extdeps_languages_rust_syntax;
 #[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_languages_rust_types.rs"]
 pub mod extdeps_languages_rust_types;
+#[rustfmt::skip]
+#[path = "../../stage0/src/extdeps_languages_string_literal.rs"]
+pub mod extdeps_languages_string_literal;

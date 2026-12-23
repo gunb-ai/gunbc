@@ -6,6 +6,7 @@ use sha2::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use v1_compiler::gunbc_rust_emitted_edge::rust_module_emit_filename;
 use v1_compiler::gunbc_stage0_stage0_emitted_population_manifest::{
     emitted_population_manifest_basename, emitted_population_paths_from_manifest,
 };
@@ -73,15 +74,14 @@ impl From<std::io::Error> for AssemblyError {
 
 pub fn dag_entry_rust_module(dag_path: &Path) -> Result<String, AssemblyError> {
     let content = fs::read_to_string(dag_path)?;
-    let line = content
-        .lines()
-        .find(|l| l.starts_with("module "))
-        .ok_or_else(|| AssemblyError::RefusedDeclaredMember {
-            declared_path: dag_path.display().to_string(),
-            reason: "no module line".to_string(),
+    let qualified =
+        v1_compiler::cli_run::extract_module_path_public(&content).ok_or_else(|| {
+            AssemblyError::RefusedDeclaredMember {
+                declared_path: dag_path.display().to_string(),
+                reason: "no module line".to_string(),
+            }
         })?;
-    let qualified = line.trim_start_matches("module ").trim();
-    Ok(v1_compiler::gunbc_rust_emitted_edge::rust_module_emit_filename(qualified.to_string()))
+    Ok(rust_module_emit_filename(qualified))
 }
 
 fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {

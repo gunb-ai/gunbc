@@ -1579,7 +1579,7 @@ fn infer_established_value_type_optional(ret: v2.std.node.Node) -> std.optional.
 }
 
 fn infer_arrow_declared_return_type(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1) {
+  match v2.std.node_query.node_arrow_declared_type_node_optional(arrow: arrow) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: ret } =>
       match infer_atom_binding_sym(node: ret) {
@@ -1602,7 +1602,7 @@ fn infer_application_result_type(
   match infer_arrow_declared_return_type(arrow: arrow) {
     std.optional.Present { value: kernel } => std.optional.Present { value: kernel }
     std.optional.Absent =>
-      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1) {
+      match v2.std.node_query.node_arrow_declared_type_node_optional(arrow: arrow) {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: ret } =>
           match ret.kind {
@@ -3896,7 +3896,7 @@ fn infer_algebra_field_codomain_result(field_type: v2.std.node.Node, carrier: v2
       match infer_operator_arrow(operator: op) {
         std.optional.Absent => AlgebraFieldRowMalformed { cause: ^algebra_field_type_not_an_arrow }
         std.optional.Present { value: arrow } =>
-          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1) {
+          match v2.std.node_query.node_arrow_declared_type_node_optional(arrow: arrow) {
             std.optional.Absent => AlgebraFieldRowMalformed { cause: ^algebra_field_type_not_an_arrow }
             std.optional.Present { value: codomain } =>
               match infer_algebra_field_declared_arity(arrow: arrow) {
@@ -5616,7 +5616,7 @@ fn infer_expected_return_seed(site: InferJudgedSite, entries: std.types.Map<v2.s
           match infer_application_callee_arrow_with_facts(node: application, entries: entries) {
             std.optional.Absent => infer_no_type_variable_instances()
             std.optional.Present { value: arrow } =>
-              match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1) {
+              match v2.std.node_query.node_arrow_declared_type_node_optional(arrow: arrow) {
                 std.optional.Absent => infer_no_type_variable_instances()
                 std.optional.Present { value: returned } =>
                   if v2.std.inhabitance.inhabitance_node_mentions_type_variable(n: returned, type_variables: type_params) {

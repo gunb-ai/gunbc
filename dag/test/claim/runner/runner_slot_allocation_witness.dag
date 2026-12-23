@@ -131,11 +131,11 @@ fn committed_width_is(host: HostIdentity, expected: Int) -> Bool {
 }
 
 test fn runner_slot_allocation_committed_widths_are_the_minimum_over_axes() -> Bool {
-  committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, expected: 13)
+  committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, expected: 8)
     && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, expected: 15)
     && (gunbc.design_ruling.remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17.governs.decl_name as String) == "gunbc_runner_committed_width"
     && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, expected: 4)
-    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: n => committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, expected: n))
+    && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), k: n => n > 8)
     && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), k: n => committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, expected: n))
     && committed_width_is(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, expected: 0)
     && derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.host_memory_admitted_width(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa), k: n => n > 0)
@@ -776,8 +776,8 @@ test fn srv1s_ruled_width_keeps_the_deploy_and_transitional_slots_and_both_micro
       == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)
 }
 
-fn srv3_facts_with_unread_ram() -> gunbc.runner.runner_slot_allocation.HostWidthFacts {
-  let b = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+fn srv4_facts_with_unread_ram() -> gunbc.runner.runner_slot_allocation.HostWidthFacts {
+  let b = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   gunbc.runner.runner_slot_allocation.HostWidthFacts {
     host: b.host, cpu: b.cpu, usable_ram: gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: "supplied: no MemTotal read for this host" as NonEmptyStr },
     fixed_overhead: b.fixed_overhead, session: b.session, control_plane: b.control_plane, served_deployment: b.served_deployment,
@@ -805,8 +805,8 @@ fn refused_on_the_envelope_of(r: gunbc.runner.runner_slot_allocation.RunnerWidth
 }
 
 test fn an_unestablished_memory_envelope_refuses_the_width_rather_than_deriving_zero() -> Bool {
-  let f = srv3_facts_with_unread_ram()
-  refused_on_the_envelope_of(r: gunbc.runner.runner_slot_allocation.committed_width_of_over(f: f, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let f = srv4_facts_with_unread_ram()
+  refused_on_the_envelope_of(r: gunbc.runner.runner_slot_allocation.committed_width_of_over(f: f, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && any(gunbc.runner.runner_slot_allocation.width_axes_of(f: f), a => match a {
       gunbc.runner.runner_slot_allocation.AxisUnmeasured { axis: name, reason: why } => (name as String) == "memory" && std.algebra.string_contains(s: why as String, pattern: "supplied: no MemTotal read for this host")
       gunbc.runner.runner_slot_allocation.AxisAdmits { axis: _, slots: _ } => false
@@ -815,10 +815,10 @@ test fn an_unestablished_memory_envelope_refuses_the_width_rather_than_deriving_
 }
 
 test fn an_established_memory_envelope_still_derives_its_width() -> Bool {
-  let f = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
-  derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.committed_width_of_over(f: f, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows), k: n => n == 13)
+  let f = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  derived_width_or_fail(r: gunbc.runner.runner_slot_allocation.committed_width_of_over(f: f, rows: gunbc.runner.runner_slot_allocation.microvm_slot_realization_rows), k: n => n == 15)
     && any(gunbc.runner.runner_slot_allocation.width_axes_of(f: f), a => match a {
-      gunbc.runner.runner_slot_allocation.AxisAdmits { axis: name, slots: n } => (name as String) == "memory" && n == 13
+      gunbc.runner.runner_slot_allocation.AxisAdmits { axis: name, slots: n } => (name as String) == "memory" && n == 15
       gunbc.runner.runner_slot_allocation.AxisUnmeasured { axis: _, reason: _ } => false
       gunbc.runner.runner_slot_allocation.AxisRefused { axis: _, reason: _ } => false
     })

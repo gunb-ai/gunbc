@@ -10607,7 +10607,7 @@ pub fn rust_identifier_tokens(s: String) -> Rc<Vec<String>> {
                     "\t".to_string(),
                     " ".to_string(),
                 ),
-                "\x0d".to_string(),
+                "\r".to_string(),
                 " ".to_string(),
             ),
             "*".to_string(),

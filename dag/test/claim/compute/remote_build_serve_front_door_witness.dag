@@ -75,7 +75,7 @@ fn w_request_turn(attempt: gunbc.compute.remote_build_serve_front_door.RemoteBui
 }
 
 fn w_client_probe_reading(ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding) -> gunbc.compute.remote_build.RemoteBuildProbe {
-  match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: "witness") {
+  match gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: "witness") {
     gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: _ } =>
       gunbc.compute.remote_build.remote_build_probe_from_exit(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
     gunbc.cli_wire.CliWireUnprintable { cause: _ } => gunbc.compute.remote_build.ProbeUnreachable { detail: "the answer could not be printed" }
@@ -340,8 +340,8 @@ test fn the_door_holds_the_payload_to_its_ceiling() -> Bool {
 }
 
 test fn cleanup_failure_preserves_the_receipt_and_the_childs_exit() -> Bool {
-  let served = gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeServed, text: "receipt")
-  let refused = gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeRequestRefused, text: "damaged bundle")
+  let served = gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeServed, text: "receipt")
+  let refused = gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeRequestRefused, text: "damaged bundle")
   gunbc.compute.remote_build_serve_front_door.remote_build_front_door_settle_stage(answer: served, root: "/private/stage", removed: false) == served
     && match gunbc.compute.remote_build_serve_front_door.remote_build_front_door_settle_stage(answer: refused, root: "/private/stage", removed: false) {
       gunbc.cli_wire.CliWirePrintable { bytes, exit } =>
@@ -416,7 +416,7 @@ fn detail_names_a_principal(d: String) -> Bool {
 }
 
 fn w_answer_bytes(ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding) -> String {
-  w_wire_bytes(r: gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: "witness"))
+  w_wire_bytes(r: gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: "witness"))
 }
 
 fn w_import_lines(path: String) -> std.types.List<String> {
@@ -646,7 +646,7 @@ test fn a_child_stopped_at_its_leg_deadline_answers_leg_deadline_reached_and_fre
   let freed = gunbc.compute.remote_build_serve_front_door.remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: gunbc.compute.restricted_request_attempt.SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: gunbc.compute.restricted_request_attempt.SeatFreedAtOnce }, reset: _ => gunbc.compute.remote_build_serve_front_door.ScopeResetDone, free_seat: _ => gunbc.compute.host_capacity.ComputeNothingToRelease { detail: "the witness freed nothing" })
   let asked = w_wire_bytes(r: gunbc.compute.remote_build_serve_front_door.remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: gunbc.compute.restricted_request_attempt.SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: gunbc.compute.restricted_request_attempt.SeatFreedAtOnce }, reset: _ => gunbc.compute.remote_build_serve_front_door.ScopeResetDone, free_seat: _ => gunbc.compute.host_capacity.ComputeReleaseRefused { detail: w_release_asked }))
   let kept = w_wire_bytes(r: gunbc.compute.remote_build_serve_front_door.remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: gunbc.compute.restricted_request_attempt.SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: gunbc.compute.restricted_request_attempt.SeatKeptAfterStop { reason: "the transfer unit is still listed" } }, reset: _ => gunbc.compute.remote_build_serve_front_door.ScopeResetDone, free_seat: _ => gunbc.compute.host_capacity.ComputeReleaseRefused { detail: w_release_asked }))
-  let served = gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeServed, text: "{\"ending\":\"served\"}")
+  let served = gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeServed, text: "{\"ending\":\"served\"}")
   let receipt_kept = gunbc.compute.remote_build_serve_front_door.remote_build_front_door_answer_of_settlement(answer: served, settlement: gunbc.compute.restricted_request_attempt.SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: gunbc.compute.restricted_request_attempt.SeatFreedAtOnce }, reset: _ => gunbc.compute.remote_build_serve_front_door.ScopeResetDone, free_seat: _ => gunbc.compute.host_capacity.ComputeNothingToRelease { detail: "the witness freed nothing" })
   let text = w_wire_bytes(r: freed)
   (match gunbc.compute.remote_build_wire.remote_build_ending_of_answer(stdout: text) { std.optional.Present { value: gunbc.compute.remote_build_wire.ServeLegDeadlineReached } => true  _ => false })
