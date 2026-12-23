@@ -1893,7 +1893,18 @@ type SettledType {
   args: List<Node>
 }
 
+type AliasSettlement
+  = SettlementPresent { settled: SettledType, exhausted: Bool }
+  | SettlementAbsent { exhausted: Bool }
+
 fn settled_type(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> SettledType? {
+  match settled_type_settlement(n: n, source_indices: source_indices, env: env, fuel: fuel) {
+    SettlementPresent { settled: settled, exhausted: _ } => Present { value: settled }
+    SettlementAbsent { exhausted: _ } => none
+  }
+}
+
+fn settled_type_settlement(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> AliasSettlement {
   let read = match n.declaration {
     Present { value: dn } => TypeReferenceNamesDeclaration { declaration: dn }
     Absent => type_reference_declaration_reading(n: n, source_indices: source_indices, env: env)
@@ -1915,16 +1926,16 @@ fn settled_type(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv
       match alias_rhs_of_declaration(item_ref: d, env: env) {
         Absent =>
           match parameterized_alias_of_declaration(item_ref: d, source_indices: source_indices, env: env) {
-            Absent => Present { value: SettledType { head: d, args: n.children |> map(ch => generic_actual_position_type(slot: ch)) } }
+            Absent => SettlementPresent { settled: SettledType { head: d, args: n.children |> map(ch => generic_actual_position_type(slot: ch)) }, exhausted: false }
             Present { value: pa } =>
-              match settled_parameterized_alias(alias: pa, use_args: n.children, source_indices: source_indices, env: env, fuel: fuel) {
-                Present { value: through } => Present { value: through }
-                Absent => Present { value: SettledType { head: d, args: n.children |> map(ch => generic_actual_position_type(slot: ch)) } }
+              match settled_parameterized_alias_settlement(alias: pa, use_args: n.children, source_indices: source_indices, env: env, fuel: fuel) {
+                SettlementPresent { settled: through, exhausted: e } => SettlementPresent { settled: through, exhausted: e }
+                SettlementAbsent { exhausted: e } => SettlementPresent { settled: SettledType { head: d, args: n.children |> map(ch => generic_actual_position_type(slot: ch)) }, exhausted: e }
               }
           }
-        Present { value: rhs } => settled_alias_rhs(rhs: rhs, source_indices: source_indices, env: env, fuel: fuel)
+        Present { value: rhs } => settled_alias_rhs_settlement(rhs: rhs, source_indices: source_indices, env: env, fuel: fuel)
       }
-    _ => none
+    _ => SettlementAbsent { exhausted: false }
   }
 }
 
@@ -1983,8 +1994,9 @@ fn generic_actual_position_type(slot: Node) -> Node {
   } else { slot }
 }
 
-fn settled_parameterized_alias(alias: ParameterizedAlias, use_args: List<Node>, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> SettledType? {
-  if (alias.params |> count) != (use_args |> count) || fuel <= 0 { none }
+fn settled_parameterized_alias_settlement(alias: ParameterizedAlias, use_args: List<Node>, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> AliasSettlement {
+  if (alias.params |> count) != (use_args |> count) { SettlementAbsent { exhausted: false } }
+  else if fuel <= 0 { SettlementAbsent { exhausted: true } }
   else {
     let slot_seed: Map<String, Node> = empty_map()
     let slot_bindings = alias.params |> enumerate |> fold(init: slot_seed, f: (acc, pair) =>
@@ -1994,8 +2006,8 @@ fn settled_parameterized_alias(alias: ParameterizedAlias, use_args: List<Node>, 
       })
     let substituted = substitute_type_slots_mode(n: alias.rhs, slot_bindings: slot_bindings, decl_name: "", source_indices: source_indices, bind_type_variables: false, resolved_slots: true)
     match substituted.declaration {
-      Present { value: head } => settled_rhs(rhs: substituted, head: head, source_indices: source_indices, env: env, fuel: fuel - 1)
-      Absent => none
+      Present { value: head } => settled_rhs_settlement(rhs: substituted, head: head, source_indices: source_indices, env: env, fuel: fuel - 1)
+      Absent => SettlementAbsent { exhausted: false }
     }
   }
 }
@@ -2063,12 +2075,12 @@ fn substitute_type_slots_mode(n: Node, slot_bindings: Map<String, Node>, decl_na
 
 
 
-fn settled_alias_rhs(rhs: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> SettledType? {
-  if fuel <= 0 { none }
+fn settled_alias_rhs_settlement(rhs: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> AliasSettlement {
+  if fuel <= 0 { SettlementAbsent { exhausted: true } }
   else {
     match rhs.declaration {
-      Present { value: rhs_head } => settled_rhs(rhs: rhs, head: rhs_head, source_indices: source_indices, env: env, fuel: fuel - 1)
-      Absent => none
+      Present { value: rhs_head } => settled_rhs_settlement(rhs: rhs, head: rhs_head, source_indices: source_indices, env: env, fuel: fuel - 1)
+      Absent => SettlementAbsent { exhausted: false }
     }
   }
 }
@@ -2076,30 +2088,34 @@ fn settled_alias_rhs(rhs: Node, source_indices: Map<String, NewlineIndex>, env: 
 fn settled_type_of_declaration(d: DeclarationRef, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> SettledType? {
   match alias_rhs_of_declaration(item_ref: d, env: env) {
     Absent => Present { value: SettledType { head: d, args: [] } }
-    Present { value: rhs } => settled_alias_rhs(rhs: rhs, source_indices: source_indices, env: env, fuel: fuel)
+    Present { value: rhs } =>
+      match settled_alias_rhs_settlement(rhs: rhs, source_indices: source_indices, env: env, fuel: fuel) {
+        SettlementPresent { settled: settled, exhausted: _ } => Present { value: settled }
+        SettlementAbsent { exhausted: _ } => none
+      }
   }
 }
 
-fn settled_rhs(rhs: Node, head: DeclarationRef, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> SettledType? {
+fn settled_rhs_settlement(rhs: Node, head: DeclarationRef, source_indices: Map<String, NewlineIndex>, env: TypeEnv, fuel: Int) -> AliasSettlement {
   match alias_rhs_of_declaration(item_ref: head, env: env) {
     Absent =>
       match parameterized_alias_of_declaration(item_ref: head, source_indices: source_indices, env: env) {
-        Absent => Present { value: SettledType { head: head, args: rhs.children |> map(ch => generic_actual_position_type(slot: ch)) } }
+        Absent => SettlementPresent { settled: SettledType { head: head, args: rhs.children |> map(ch => generic_actual_position_type(slot: ch)) }, exhausted: false }
         Present { value: pa } =>
-          if fuel <= 0 { none }
+          if fuel <= 0 { SettlementAbsent { exhausted: true } }
           else {
-            match settled_parameterized_alias(alias: pa, use_args: rhs.children, source_indices: source_indices, env: env, fuel: fuel - 1) {
-              Present { value: through } => Present { value: through }
-              Absent => Present { value: SettledType { head: head, args: rhs.children |> map(ch => generic_actual_position_type(slot: ch)) } }
+            match settled_parameterized_alias_settlement(alias: pa, use_args: rhs.children, source_indices: source_indices, env: env, fuel: fuel - 1) {
+              SettlementPresent { settled: through, exhausted: e } => SettlementPresent { settled: through, exhausted: e }
+              SettlementAbsent { exhausted: e } => SettlementPresent { settled: SettledType { head: head, args: rhs.children |> map(ch => generic_actual_position_type(slot: ch)) }, exhausted: e }
             }
           }
       }
     Present { value: next } =>
       match next.declaration {
         Present { value: next_head } =>
-          if fuel <= 0 { none }
-          else { settled_rhs(rhs: next, head: next_head, source_indices: source_indices, env: env, fuel: fuel - 1) }
-        Absent => none
+          if fuel <= 0 { SettlementAbsent { exhausted: true } }
+          else { settled_rhs_settlement(rhs: next, head: next_head, source_indices: source_indices, env: env, fuel: fuel - 1) }
+        Absent => SettlementAbsent { exhausted: false }
       }
   }
 }
