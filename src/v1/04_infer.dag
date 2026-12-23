@@ -20118,25 +20118,25 @@ fn effect_analysis_with_key_realization(modules: List<v1.compiler.infer_items.Ty
 }
 
 fn is_map_key_operation_spelling(name: String) -> Bool {
-  name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
+  name == "map_insert"
+    || name == "map_insert_primitive_delegate"
+    || name == "map_lookup"
+    || name == "map_lookup_primitive_delegate"
+    || name == "map_contains_key"
+    || name == "map_has"
+    || name == "map_merge"
+    || name == "insert"
+    || name == "lookup"
+    || name == "map_get"
+    || name == "contains"
 }
 
 fn is_map_key_write_operation_spelling(name: String) -> Bool {
-  name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
+  name == "map_insert"
+    || name == "map_insert_primitive_delegate"
+    || name == "map_merge"
+    || name == "insert"
+    || name == "map_entry_insert"
 }
 
 fn key_authority_seeds_for_demanded_items(
@@ -20155,11 +20155,11 @@ fn key_authority_seeds_for_demanded_items(
 }
 
 data key_realization_admissions: List<KeyRealizationAdmission> = [
-  KeyRealizationAdmission { owner_module: , declared_name: , hash_function: std.decl_ref.decl_ref(module_path: , decl_name: ) }
+  KeyRealizationAdmission { owner_module: "v2.std.node", declared_name: "NodeOccurrence", hash_function: std.decl_ref.decl_ref(module_path: "v2.std.node", decl_name: "node_occurrence_hash") }
 ]
 
 fn key_realization_judgment(owner_module: String, declared_name: String) -> KeyRealizationJudgment {
-  let carrier = concat(owner_module, , declared_name)
+  let carrier = concat(owner_module, "::", declared_name)
   let adm_rows = key_realization_admissions |> filter(a => a.owner_module == owner_module && a.declared_name == declared_name)
   let route_rows = equality_route_declarations |> filter(d => d.carrier_module == owner_module && d.declared_name == declared_name)
   let adm_count = adm_rows |> count
@@ -20172,20 +20172,20 @@ fn key_realization_judgment(owner_module: String, declared_name: String) -> KeyR
     match adm_rows |> first {
       Absent => KeyRealizationNotAdmitted
       Present { value: a } =>
-        if a.hash_function.module_path ==  || a.hash_function.decl_name ==  {
-          KeyRealizationInconsistent { carrier: carrier, reason:  }
+        if a.hash_function.module_path == "" || a.hash_function.decl_name == "" {
+          KeyRealizationInconsistent { carrier: carrier, reason: "the admission names no hash realization" }
         } else if route_count == 0 {
-          KeyRealizationInconsistent { carrier: carrier, reason:  }
+          KeyRealizationInconsistent { carrier: carrier, reason: "admitted for a key realization but no equality route names its comparison; the source must state the relation it intends" }
         } else if route_count > 1 {
           KeyRealizationAmbiguous { carrier: carrier }
         } else {
           match route_rows |> first {
-            Absent => KeyRealizationInconsistent { carrier: carrier, reason:  }
+            Absent => KeyRealizationInconsistent { carrier: carrier, reason: "admitted but no equality route names its comparison" }
             Present { value: r } =>
               if !r.admitted_at_root {
-                KeyRealizationInconsistent { carrier: carrier, reason:  }
-              } else if r.function.module_path ==  || r.function.decl_name ==  {
-                KeyRealizationInconsistent { carrier: carrier, reason:  }
+                KeyRealizationInconsistent { carrier: carrier, reason: "the carrier's declared equality is not admitted at the root; the key demand must state the relation it intends" }
+              } else if r.function.module_path == "" || r.function.decl_name == "" {
+                KeyRealizationInconsistent { carrier: carrier, reason: "the equality route names no comparison function" }
               } else {
                 KeyRealizationAdmitted { comparison: r.function, hash: a.hash_function }
               }
@@ -20287,7 +20287,7 @@ fn map_key_evidence_from_key_type(key_child: v1.std.core.Node) -> MapKeyRealizat
             }
           KeyRealizationNotAdmitted => MapKeyEvidenceStructural { basis: MapKeyStructuralDeclaredNotAdmitted }
           KeyRealizationAmbiguous { carrier: carrier } =>
-            MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason:  }
+            MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
           KeyRealizationInconsistent { carrier: carrier, reason: why } =>
             MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: why }
         }
@@ -20377,7 +20377,7 @@ fn map_key_retention_binder_syntactic(
   if (map_type_node.children |> count) != 2 { return Absent }
   if !std.types.container_spelling_is_algebra(
     name: v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: map_type_node)),
-    algebra: 
+    algebra: "FinitelySupportedFunction"
   ) { return Absent }
   match map_type_node.children |> first {
     Absent => Absent
@@ -20390,13 +20390,13 @@ fn map_key_retention_binder_syntactic(
 }
 
 fn map_key_retention_binding_method_spelling(name: String) -> Bool {
-  name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
-    || name == 
+  name == "fold"
+    || name == "any"
+    || name == "all"
+    || name == "map"
+    || name == "filter"
+    || name == "filter_map"
+    || name == "flat_map"
 }
 
 fn map_key_retention_call_spelling(node: v1.std.core.Node) -> String {
@@ -20408,7 +20408,7 @@ fn map_key_retention_call_spelling(node: v1.std.core.Node) -> String {
         _ => node.name
       }
     v1.std.core.ExprMethodCall { method_semantics: _ } => node.name
-    _ => 
+    _ => ""
   }
 }
 
@@ -20446,8 +20446,8 @@ fn map_key_retention_entry_record_node(n: v1.std.core.Node, source_indices: Map<
     && match v1.compiler.infer_types.declaration_carried_through_resolution(n: n, hops: 8) {
       Absent => false
       Present { value: r } =>
-        (r.module_path as String) == 
-          && (r.decl_name as String) == 
+        (r.module_path as String) == "std.algebra"
+          && (r.decl_name as String) == "MapIntroductionEntry"
     }
 }
 
@@ -20465,7 +20465,7 @@ fn map_key_retention_formal_key_binder(
 }
 
 fn map_key_retention_key_carrying_formal_identity(identity: String) -> Bool {
-  let key_carrying = concat(concat(concat(concat(concat([], []), []), []), []), [])
+  let key_carrying = concat(concat(concat(concat(concat(["key"], ["m"]), ["map"]), ["acc"]), ["base"]), ["overlay"])
   key_carrying |> any(nm => identity == nm)
 }
 
@@ -20506,7 +20506,7 @@ fn map_key_retention_keyed_chain_binder(
         Absent => Absent
         Present { value: key_child } =>
           let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: key_child)
-          if authored !=  && (generics |> any(nm => nm == authored)) {
+          if authored != "" && (generics |> any(nm => nm == authored)) {
             Present { value: authored }
           } else if (key_child.children |> count) >= 1 {
             map_key_retention_keyed_chain_binder(
@@ -20531,7 +20531,7 @@ fn map_key_retention_lambda_param_names(lambda: v1.std.core.Node, source_indices
       LambdaParamWalk { seen: 1, names: acc.names }
     } else {
       let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: child)
-      LambdaParamWalk { seen: acc.seen + 1, names: if nm ==  { acc.names } else { v1_union_string_names(base: acc.names, extra: [nm]) } }
+      LambdaParamWalk { seen: acc.seen + 1, names: if nm == "" { acc.names } else { v1_union_string_names(base: acc.names, extra: [nm]) } }
     })
   walk.names
 }
@@ -20555,8 +20555,8 @@ fn map_key_retention_source_names(
   acc: List<String>
 ) -> List<String> {
   let own = v1.std.core.authored_name_at(source_indices: source_indices, node: node)
-  let with_authored = if own ==  { acc } else { v1_union_string_names(base: acc, extra: [own]) }
-  let with_name = if node.name ==  { with_authored } else { v1_union_string_names(base: with_authored, extra: [node.name]) }
+  let with_authored = if own == "" { acc } else { v1_union_string_names(base: acc, extra: [own]) }
+  let with_name = if node.name == "" { with_authored } else { v1_union_string_names(base: with_authored, extra: [node.name]) }
   node.children |> fold(init: with_name, f: (a, child) => map_key_retention_source_names(node: child, source_indices: source_indices, acc: a))
 }
 
@@ -20617,7 +20617,7 @@ fn map_key_type_node_mentions_binder(n: v1.std.core.Node, binder: String) -> Boo
 }
 
 fn realization_authority_name(authority: std.decl_ref.DeclarationRef) -> List<String> {
-  [concat(authority.module_path, , authority.decl_name)]
+  [concat(authority.module_path, ".", authority.decl_name)]
 }
 
 fn realization_key_authority_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
@@ -20626,7 +20626,7 @@ fn realization_key_authority_edges(item: v1.std.core.Node, source_indices: Map<S
       match map_key_realization_evidence(map_type_node: map_node, source_indices: source_indices) {
         MapKeyEvidenceAdmitted { comparison: c, hash: h, carrier_identity: _ } =>
           concat(realization_authority_name(authority: c), realization_authority_name(authority: h))
-            |> map(nm => RealizationEdge { reader: , name: nm, span: map_node.span })
+            |> map(nm => RealizationEdge { reader: "key_realization", name: nm, span: map_node.span })
         MapKeyEvidenceNoOpinion => []
         MapKeyEvidenceStructural { basis: _ } => []
         MapKeyEvidenceGenericBinder => []
@@ -20710,14 +20710,14 @@ fn v1_key_retention_demand_for_fn(
   } else if (depth < 3) {
     match body.expr_data {
       v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-        match map_get(fn_decls, concat(module_name, , spelling)) {
+        match map_get(fn_decls, concat(module_name, "::", spelling)) {
           Absent => []
           Present { value: callee } =>
             match callee.body {
               Absent => []
               Present { value: callee_body } =>
                 let callee_generics = callee.params |> map(p => v1.std.core.generic_param_name_at(n: p, source_indices: source_indices))
-                  |> filter(nm => nm != )
+                  |> filter(nm => nm != "")
                 let callee_demand = v1_key_retention_demand_for_fn(
                   body: callee_body,
                   generic_param_names: callee_generics,
