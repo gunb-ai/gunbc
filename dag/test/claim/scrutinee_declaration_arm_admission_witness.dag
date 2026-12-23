@@ -44,11 +44,61 @@ fn sdaw_resolves(entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve
 type SdawReading {
   admitted: Bool
   stage: String
-  reasons: std.types.List<v2.std.node.Symbol>
+  reasons: std.types.List<String>
 }
 
-fn sdaw_reasons(r: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
-  std.algebra.Cons { head: r.head.reason, tail: std.algebra.list_map(xs: r.tail, f: fn(d) { d.reason }) }
+fn sdaw_connective_label(c: v2.std.node.Connective) -> String {
+  match c {
+    v2.std.node.Atom { identity: id } => "atom:" + v2.std.node.symbol_lexeme(sym: id)
+    v2.std.node.Conj => "conj"
+    v2.std.node.Disj => "disj"
+    v2.std.node.Arrow => "arrow"
+    v2.std.node.Instantiation => "instantiation"
+  }
+}
+
+fn sdaw_behavior_label(b: v2.std.node.Behavior) -> String {
+  match b {
+    v2.std.node.Value => "value"
+    v2.std.node.Transform => "transform"
+    v2.std.node.Branch => "branch"
+    v2.std.node.Loop => "loop"
+    v2.std.node.Bind => "bind"
+    v2.std.node.Match => "match"
+  }
+}
+
+fn sdaw_node_label(n: v2.std.node.Node) -> String {
+  match n.kind {
+    v2.std.node.TypeNode { connective: c } => "type/" + sdaw_connective_label(c: c)
+    v2.std.node.ComputationNode { behavior: b } => "comp/" + sdaw_behavior_label(b: b)
+  }
+}
+
+fn sdaw_decl_label(decl: std.types.List<v2.std.node.Symbol>) -> String {
+  std.text.string_join(
+    fields: std.algebra.list_map(xs: decl, f: fn(s: v2.std.node.Symbol) -> String { v2.std.node.symbol_lexeme(sym: s) }),
+    separator: ^"."
+  )
+}
+
+fn sdaw_locus_label(locus: v2.std.diagnostic.Locus) -> String {
+  match locus {
+    v2.std.diagnostic.NodeLocus { anchor: v2.std.diagnostic.LocusAnchor { at: v2.std.node.NodeOccurrence { node: n } } } => sdaw_node_label(n: n)
+    v2.std.diagnostic.Textual { file: f } => "textual:" + v2.std.node.symbol_lexeme(sym: f)
+    v2.std.diagnostic.DeclarationLocus { declaration: decl } => "decl:" + sdaw_decl_label(decl: decl)
+  }
+}
+
+fn sdaw_reason_entry(d: v2.std.diagnostic.Diagnostic) -> String {
+  v2.std.node.symbol_lexeme(sym: d.reason) + "@" + sdaw_locus_label(locus: d.at)
+}
+
+fn sdaw_reasons(r: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<String> {
+  std.types.list_cons(
+    value: sdaw_reason_entry(d: r.head),
+    tail: std.algebra.list_map(xs: r.tail, f: fn(d: v2.std.diagnostic.Diagnostic) -> String { sdaw_reason_entry(d: d) })
+  )
 }
 
 fn sdaw_reading(entry: String) -> SdawReading {
@@ -65,11 +115,8 @@ fn sdaw_reading(entry: String) -> SdawReading {
   }
 }
 
-fn sdaw_reason_text(reasons: std.types.List<v2.std.node.Symbol>) -> String {
-  v2.std.text.string_join(
-    fields: std.algebra.list_map(xs: reasons, f: fn(s) { v2.std.node.symbol_lexeme(sym: s) }),
-    separator: ", "
-  )
+fn sdaw_reason_text(reasons: std.types.List<String>) -> String {
+  v2.std.text.string_join(fields: reasons, separator: ", ")
 }
 
 fn sdaw_exit(reading: SdawReading) -> std.process.ProcessExit {
