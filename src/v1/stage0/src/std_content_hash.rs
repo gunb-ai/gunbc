@@ -4,14 +4,8 @@
 use self::ContentHash::*;
 use self::ContentHashComparison::*;
 use self::HashFamily::*;
+pub use crate::std_algebra::Ordering;
 use crate::std_algebra::Ordering::*;
-pub use crate::std_algebra::{
-    collection_concat_shape, collection_join_shape, list_at_optional, string_compare_canonical,
-    Ordering, TotalOrder,
-};
-pub use crate::std_host_text::{chars, string_split_on};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -51,8 +45,8 @@ pub fn fnv1a64_digest_hex_compare(a: String, b: String) -> Ordering {
     crate::std_algebra::string_compare_canonical(a, b)
 }
 
-pub fn fnv1a64_digest_hex_total_order() -> Rc<TotalOrder<String>> {
-    Rc::new(TotalOrder {
+pub fn fnv1a64_digest_hex_total_order() -> Rc<crate::std_algebra::TotalOrder<String>> {
+    Rc::new(crate::std_algebra::TotalOrder {
         compare: Rc::new(fnv1a64_digest_hex_compare),
         _phantom: std::marker::PhantomData,
     })
