@@ -1,0 +1,14 @@
+module probe_pkg.ctl1_occurs_u_of_v
+type U<T> = Nil | More { head: T, tail: U<T> }
+fn my_fold<T, A>(xs: U<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    Nil => empty
+    More { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn probe(xs: U<Int>) -> Int {
+  match my_fold(xs: xs, empty: Nil, cons: fn(acc, _) { More { head: acc, tail: acc } }) {
+    Nil => 0
+    More { head: _, tail: _ } => 1
+  }
+}

@@ -1,0 +1,11 @@
+module probe_pkg.ctl6b_std_empty_row
+import std.types { Int }
+import std.algebra { Cons, Empty, FreeMonoid, fold_list }
+type Row { v: Int }
+fn probe(xs: FreeMonoid<Int>) -> FreeMonoid<Row> {
+  let r = fold_list(xs: xs, empty: Empty, cons: fn(acc, x) { Cons { head: Row { v: x }, tail: acc } })
+  match r {
+    Cons { head: e, tail: _ } => e.v
+    Empty => 0
+  }
+}

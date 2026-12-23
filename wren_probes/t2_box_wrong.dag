@@ -1,0 +1,12 @@
+module probe_pkg.t2_box_wrong
+type Box<E> = Bare | Full { value: E, next: Box<E> }
+type Other { o: Int }
+fn box_fold<T, A>(xs: Box<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    Bare => empty
+    Full { value: v, next: n } => box_fold(xs: n, empty: cons(empty, v), cons: cons)
+  }
+}
+fn probe(xs: Box<Other>) -> Box<Int> {
+  box_fold(xs: xs, empty: Bare, cons: fn(acc, x) { Full { value: x, next: acc } })
+}

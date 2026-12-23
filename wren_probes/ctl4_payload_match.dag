@@ -1,0 +1,15 @@
+module probe_pkg.ctl4_payload_match
+type U<T> = Nil | More { head: T, tail: U<T> }
+fn my_fold<T, A>(xs: U<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    Nil => empty
+    More { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn probe(xs: U<Int>) -> Int {
+  let r = my_fold(xs: xs, empty: Nil, cons: fn(acc, x) { More { head: x, tail: acc } })
+  match r {
+    Nil => 0
+    More { head: h, tail: _ } => h
+  }
+}

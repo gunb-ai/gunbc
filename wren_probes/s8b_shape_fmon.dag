@@ -1,0 +1,11 @@
+module probe_pkg.s8b_shape_fmon
+type FMon<T> = FEmpty | FCons { head: T, tail: FMon<T> }
+fn fold_any<T, A>(xs: FMon<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    FEmpty => empty
+    FCons { head: h, tail: t } => fold_any(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn split_text(xs: FMon<String>) -> FMon<String> {
+  fold_any(xs: xs, empty: FEmpty, cons: fn(acc, field) { FCons { head: field, tail: acc } })
+}

@@ -1,0 +1,11 @@
+module probe_pkg.t3_str_wrong
+type MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }
+fn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    MEmpty => empty
+    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn probe(xs: MyList<String>) -> MyList<Int> {
+  my_fold(xs: xs, empty: MEmpty, cons: fn(acc, s) { MCons { head: s, tail: acc } })
+}

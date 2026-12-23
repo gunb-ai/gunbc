@@ -1,0 +1,13 @@
+module probe_pkg.w1_seed_concrete
+type MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }
+type Other { o: Int }
+fn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    MEmpty => empty
+    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn seed() -> MyList<Int> { MEmpty }
+fn probe(xs: MyList<Other>) -> MyList<Int> {
+  my_fold(xs: xs, empty: seed(), cons: fn(acc, x) { MCons { head: x, tail: acc } })
+}

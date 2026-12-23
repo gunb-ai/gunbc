@@ -1,0 +1,13 @@
+module probe_pkg.ctl2b_two_params_swapped
+type MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }
+type PairKV { k: Int, v: String }
+type P2<K, V> = PEmpty | PFull { key: K, val: V, next: P2<K, V> }
+fn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    MEmpty => empty
+    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn probe(xs: MyList<PairKV>) -> P2<String, Int> {
+  my_fold(xs: xs, empty: PEmpty, cons: fn(acc, p) { PFull { key: p.k, val: p.v, next: acc } })
+}
