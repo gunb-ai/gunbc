@@ -2940,7 +2940,7 @@ fn run_interpreted_serve_parity_witness(
         let (pass1, pass2) = if split == lines.len() {
             (lines.as_slice(), [].as_slice())
         } else {
-            lines.split_at(split + 1)
+            (lines[..split].as_slice(), lines[split + 1..].as_slice())
         };
         let ask_pass = |pass: &[String],
                         second: bool|
