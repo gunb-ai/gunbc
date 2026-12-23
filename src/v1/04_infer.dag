@@ -2668,10 +2668,11 @@ type EqualityWalk {
   refusal: EqualityAdmissionRefusal?
   step: std.operator_realization.EqualityStep
   plans: List<std.operator_realization.DeclarationEqualityPlan>
+  unjudged_parameter: String
 }
 
 fn equality_walk_refused(r: EqualityAdmissionRefusal?) -> EqualityWalk {
-  EqualityWalk { refusal: r, step: std.operator_realization.EqualityByTarget, plans: [] }
+  EqualityWalk { refusal: r, step: std.operator_realization.EqualityByTarget, plans: [], unjudged_parameter: "" }
 }
 
 fn equality_walk_by_target() -> EqualityWalk {
@@ -2689,7 +2690,7 @@ fn equality_route_walk(route: EqualityRouteDeclaration, name: String, at_root: B
   if at_root && !route.admitted_at_root {
     equality_walk_refused(r: equality_refused(carrier: name, member: equality_inadmissible_member, member_judged: true))
   } else {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityRouted { function: route.function }, plans: [] }
+    EqualityWalk { refusal: none, step: std.operator_realization.EqualityRouted { function: route.function }, plans: [], unjudged_parameter: "" }
   }
 }
 
@@ -2697,6 +2698,7 @@ type EqualityArmWalk {
   refusal: EqualityAdmissionRefusal?
   fields: List<std.operator_realization.EqualityPlanField>
   plans: List<std.operator_realization.DeclarationEqualityPlan>
+  unjudged_parameter: String
 }
 
 fn equality_field_walk(owner_name: String, ch: v1.std.core.Node, scope: InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityWalk {
@@ -2709,7 +2711,7 @@ fn equality_field_walk(owner_name: String, ch: v1.std.core.Node, scope: InferSco
 }
 
 fn equality_member_fields_walk(owner_name: String, fields: List<v1.std.core.Node>, scope: InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityArmWalk {
-  fold(fields, init: EqualityArmWalk { refusal: none, fields: [], plans: [] }, f: (acc, ch) =>
+  fold(fields, init: EqualityArmWalk { refusal: none, fields: [], plans: [], unjudged_parameter: "" }, f: (acc, ch) =>
     match acc.refusal {
       Present { value: _ } => acc
       Absent =>
@@ -2718,6 +2720,7 @@ fn equality_member_fields_walk(owner_name: String, fields: List<v1.std.core.Node
           refusal: w.refusal,
           fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: ch), step: w.step }),
           plans: concat(acc.plans, w.plans)
+          unjudged_parameter: if acc.unjudged_parameter != "" { acc.unjudged_parameter } else { w.unjudged_parameter }
         }
     })
 }
@@ -2747,11 +2750,11 @@ fn equality_reading_is_read(reading: std.operator_realization.EqualityDeclaratio
   }
 }
 
-fn equality_structure_walk(identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, structure: std.operator_realization.EqualityStructure, refusal: EqualityAdmissionRefusal?, plans: List<std.operator_realization.DeclarationEqualityPlan>) -> EqualityWalk {
+fn equality_structure_walk(identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, structure: std.operator_realization.EqualityStructure, refusal: EqualityAdmissionRefusal?, plans: List<std.operator_realization.DeclarationEqualityPlan>, unjudged_parameter: String) -> EqualityWalk {
   if refusal != none {
     equality_walk_refused(r: refusal)
   } else if equality_structure_is_by_target(structure: structure) {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: plans }
+    EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: plans, unjudged_parameter: unjudged_parameter }
   } else if identity == "::" {
     equality_walk_refused(r: equality_refused(carrier: name, member: "a routed member below a structure with no declaration identity", member_judged: false))
   } else {
@@ -2759,6 +2762,7 @@ fn equality_structure_walk(identity: String, reference: std.decl_ref.Declaration
       refusal: none,
       step: std.operator_realization.EqualityThroughPlan { declaration: identity },
       plans: std.algebra.list_snoc_item(xs: plans, item: std.operator_realization.DeclarationEqualityPlan { declaration: identity, reading: equality_declaration_reading(identity: identity, reference: reference), generic: generic, structure: structure })
+      unjudged_parameter: unjudged_parameter
     }
   }
 }
@@ -2779,12 +2783,12 @@ fn equality_structure_reference(rt: v1.std.core.Node, peeled: v1.std.core.Node, 
 
 fn equality_product_walk(identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, fields: List<v1.std.core.Node>, scope: InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityWalk {
   let a = equality_member_fields_walk(owner_name: name, fields: fields, scope: scope, visited: visited, depth: depth + 1)
-  equality_structure_walk(identity: identity, reference: reference, generic: generic, name: name, structure: std.operator_realization.ProductPlan { fields: a.fields }, refusal: a.refusal, plans: a.plans)
+  equality_structure_walk(identity: identity, reference: reference, generic: generic, name: name, structure: std.operator_realization.ProductPlan { fields: a.fields }, refusal: a.refusal, plans: a.plans, unjudged_parameter: a.unjudged_parameter)
 }
 
 fn equality_coproduct_walk(identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, variants: List<v1.std.core.Node>, scope: InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityWalk {
   let source_indices = scope.type_env.source_indices
-  let arms_walk = fold(variants, init: EqualityCoproductWalk { refusal: none, arms: [], plans: [] }, f: (acc, v) =>
+  let arms_walk = fold(variants, init: EqualityCoproductWalk { refusal: none, arms: [], plans: [], unjudged_parameter: "" }, f: (acc, v) =>
     match acc.refusal {
       Present { value: _ } => acc
       Absent =>
@@ -2794,10 +2798,11 @@ fn equality_coproduct_walk(identity: String, reference: std.decl_ref.Declaration
           refusal: a.refusal,
           arms: std.algebra.list_snoc_item(xs: acc.arms, item: std.operator_realization.EqualityVariantArm { arm: arm_name, fields: a.fields }),
           plans: concat(acc.plans, a.plans)
+          unjudged_parameter: if acc.unjudged_parameter != "" { acc.unjudged_parameter } else { a.unjudged_parameter }
         }
     })
   match arms_walk.arms |> first {
-    Absent => EqualityWalk { refusal: arms_walk.refusal, step: std.operator_realization.EqualityByTarget, plans: arms_walk.plans }
+    Absent => EqualityWalk { refusal: arms_walk.refusal, step: std.operator_realization.EqualityByTarget, plans: arms_walk.plans, unjudged_parameter: arms_walk.unjudged_parameter }
     Present { value: head } =>
       equality_structure_walk(identity: identity, reference: reference, generic: generic, name: name, structure: std.operator_realization.CoproductPlan { first: head, rest: arms_walk.arms |> skip(1) }, refusal: arms_walk.refusal, plans: arms_walk.plans)
   }
@@ -2807,34 +2812,40 @@ type EqualityCoproductWalk {
   refusal: EqualityAdmissionRefusal?
   arms: List<std.operator_realization.EqualityVariantArm>
   plans: List<std.operator_realization.DeclarationEqualityPlan>
+  unjudged_parameter: String
 }
 
 fn equality_container_walk(name: String, arguments: List<v1.std.core.Node>, scope: InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityWalk {
-  let a = fold(arguments, init: EqualityArmWalk { refusal: none, fields: [], plans: [] }, f: (acc, ch) =>
+  let a = fold(arguments, init: EqualityArmWalk { refusal: none, fields: [], plans: [], unjudged_parameter: "" }, f: (acc, ch) =>
     match acc.refusal {
       Present { value: _ } => acc
       Absent =>
-        let w = equality_operand_walk(n: v1.compiler.infer_types.child_type_node(ch: ch), scope: scope, visited: visited, depth: depth + 1, at_root: false)
-        EqualityArmWalk { refusal: w.refusal, fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: "", step: w.step }), plans: concat(acc.plans, w.plans) }
+        let member = v1.compiler.infer_types.child_type_node(ch: ch)
+        if equality_operand_is_type_variable(n: member, scope: scope) {
+          EqualityArmWalk { refusal: none, fields: acc.fields, plans: acc.plans, unjudged_parameter: if acc.unjudged_parameter != "" { acc.unjudged_parameter } else { v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: member) } }
+        } else {
+          let w = equality_operand_walk(n: member, scope: scope, visited: visited, depth: depth + 1, at_root: false)
+          EqualityArmWalk { refusal: w.refusal, fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: "", step: w.step }), plans: concat(acc.plans, w.plans), unjudged_parameter: if acc.unjudged_parameter != "" { acc.unjudged_parameter } else { w.unjudged_parameter } }
+        }
     })
   let steps = a.fields |> map(f => f.step)
   if a.refusal != none {
     equality_walk_refused(r: a.refusal)
   } else if steps |> all(s => equality_step_is_by_target(s: s)) {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans }
+    EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans, unjudged_parameter: a.unjudged_parameter }
   } else {
     match equality_container_profile(leaf: v1.std.core.qualified_last_segment(name: name)) {
       Present { value: std.algebra.FreeMonoidCollectionProfile } =>
         match steps |> first {
-          Present { value: e } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityElements { element: e }, plans: a.plans }
-          Absent => equality_walk_by_target()
+          Present { value: e } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityElements { element: e }, plans: a.plans, unjudged_parameter: a.unjudged_parameter }
+          Absent => EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: [], unjudged_parameter: a.unjudged_parameter }
         }
       Present { value: std.algebra.FinitelySupportedFunctionProfile } =>
         match steps |> last {
-          Present { value: v } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityMapValues { value: v }, plans: a.plans }
-          Absent => equality_walk_by_target()
+          Present { value: v } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityMapValues { value: v }, plans: a.plans, unjudged_parameter: a.unjudged_parameter }
+          Absent => EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: [], unjudged_parameter: a.unjudged_parameter }
         }
-      Present { value: std.algebra.FinitePowerSetProfile } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans }
+      Present { value: std.algebra.FinitePowerSetProfile } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans, unjudged_parameter: a.unjudged_parameter }
       _ => equality_walk_refused(r: equality_refused(carrier: name, member: "a routed member inside a container whose shape the equality plan does not model", member_judged: false))
     }
   }
@@ -2859,7 +2870,7 @@ fn equality_presence_walk(inner: EqualityWalk) -> EqualityWalk {
   if inner.refusal != none || equality_step_is_by_target(s: inner.step) {
     inner
   } else {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityPresence { inner: inner.step }, plans: inner.plans }
+    EqualityWalk { refusal: none, step: std.operator_realization.EqualityPresence { inner: inner.step }, plans: inner.plans, unjudged_parameter: inner.unjudged_parameter }
   }
 }
 
@@ -2922,7 +2933,7 @@ fn equality_operand_walk(n: v1.std.core.Node, scope: InferScope, visited: Map<St
       let leaf = v1.std.core.qualified_last_segment(name: name)
       let identity = type_reference_identity(n: peeled, source_indices: source_indices)
       if identity != "::" && map_contains_key(visited, identity) {
-        EqualityWalk { refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: identity }, plans: [] }
+        EqualityWalk { refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: identity }, plans: [], unjudged_parameter: "" }
       } else {
         let visited2 = if identity == "::" { visited } else { map_insert(visited, identity, true) }
         match equality_route_at_reference(n: peeled, identity: identity, scope: scope) {
@@ -3016,7 +3027,7 @@ fn equality_resolved_declaration_walk(rt: v1.std.core.Node, peeled: v1.std.core.
     Present { value: route } => equality_route_walk(route: route, name: name, at_root: at_root)
     Absent =>
       if rt_identity != "::" && map_contains_key(visited, rt_identity) {
-        EqualityWalk { refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: rt_identity }, plans: [] }
+        EqualityWalk { refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: rt_identity }, plans: [], unjudged_parameter: "" }
       } else {
         equality_declaration_walk(rt: rt, peeled: peeled, name: name, identity: rt_identity, scope: scope, visited: visited, depth: depth, at_root: at_root)
       }
@@ -3429,6 +3440,22 @@ fn equality_admission_refused(diags: List<v1.std.core.ErrorNode>) -> EqualityAdm
   EqualityAdmission { diags: diags, derived: none }
 }
 
+fn equality_instantiation_blind_advisory(
+  lt: v1.std.core.Node,
+  rt: v1.std.core.Node,
+  lw: EqualityWalk,
+  rw: EqualityWalk,
+  scope: InferScope,
+  span: std.types.SourceSpan
+) -> EqualityAdmission {
+  let carried = if lw.unjudged_parameter != "" { lw.unjudged_parameter } else { rw.unjudged_parameter }
+  let operand = if carried != "" {
+    carried
+  } else {
+    v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: v1.compiler.infer_types.normalize_access_type_node(n: if equality_operand_is_type_variable(n: lt, scope: scope) { lt } else { rt }))
+  }
+  EqualityAdmission { diags: [v1.std.core.make_error_node(diagnostic: v1.std.core.EqualityInstantiationBlindGenericSite { operand_type: operand, declaration: equality_census_declaration(scope: scope), span: span }, module_name: scope.module_name)], derived: none }
+}
 fn equality_admission(op: std.syntax.BinOp, left_typed: v1.std.core.Node, right_typed: v1.std.core.Node, scope: InferScope, span: std.types.SourceSpan) -> EqualityAdmission {
   let judged_op = match op {
     std.syntax.Eq => true
@@ -3484,8 +3511,8 @@ fn equality_admission(op: std.syntax.BinOp, left_typed: v1.std.core.Node, right_
                 Present { value: p } => Present { value: p }
                 Absent => equality_plan_of_walk(w: rw)
               }
-              if plan == none && (equality_operand_is_type_variable(n: lt, scope: scope) || equality_operand_is_type_variable(n: rt, scope: scope)) {
-                EqualityAdmission { diags: [v1.std.core.make_error_node(diagnostic: v1.std.core.EqualityInstantiationBlindGenericSite { operand_type: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.compiler.infer_types.normalize_access_type_node(n: if equality_operand_is_type_variable(n: lt, scope: scope) { lt } else { rt })), declaration: equality_census_declaration(scope: scope), span: span }, module_name: scope.module_name)], derived: none }
+              if plan == none && (equality_operand_is_type_variable(n: lt, scope: scope) || equality_operand_is_type_variable(n: rt, scope: scope) || lw.unjudged_parameter != "" || rw.unjudged_parameter != "") {
+                equality_instantiation_blind_advisory(lt: lt, rt: rt, lw: lw, rw: rw, scope: scope, span: span)
               } else if plan != none && (equality_operand_root_is_refused_route(n: lt, scope: scope) || equality_operand_root_is_refused_route(n: rt, scope: scope)) {
                 let refused = if equality_operand_root_is_refused_route(n: lt, scope: scope) { lt } else { rt }
                 equality_admission_refused(diags: [v1.std.core.make_error_node(diagnostic: v1.std.core.EqualityOnInadmissibleType { type_name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.compiler.infer_types.normalize_access_type_node(n: refused)), span: span }, module_name: scope.module_name)])
