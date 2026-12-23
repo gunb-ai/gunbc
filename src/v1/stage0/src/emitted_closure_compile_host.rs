@@ -4321,7 +4321,7 @@ mod tests {
     fn an_escaped_quoted_paths_key_changes_the_fold_between_distinct_homes() {
         // The parser DECODES the escape to `paths`; the retired scanner trimmed quotes but never
         // decoded, so it saw the literal back-u text and stayed silent.
-        let (a, b) = two_homes_same_bytes("r14-escape", "\"pat\\u{0068}s\" = [\"x\"]\n");
+        let (a, b) = two_homes_same_bytes("r14-escape", "\"pat\\u0068s\" = [\"x\"]\n");
         assert_ne!(
             a, b,
             "a decoded key segment equal to a semantic key must bind the definition root"
