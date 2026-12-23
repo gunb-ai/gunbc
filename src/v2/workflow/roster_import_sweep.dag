@@ -5005,33 +5005,10 @@ fn roster_derived_type_member(b: v2.compiler.lexical_scope.ModuleRootBinding) ->
 }
 
 fn roster_derived_binding_hits(b: v2.compiler.lexical_scope.ModuleRootBinding, home: String, head: String) -> std.types.List<DerivedHit> {
-  let view = v2.std.type_binder.type_decl_view(target: b.declaration)
-  if v2.std.node.symbol_lexeme(sym: b.name) == head {
-    if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
-      [DerivedHit { home: home, declaration: b.declaration, kind: HitFn }]
-    } else {
-      match view {
-        v2.std.type_binder.OpaqueTypeDecl { binders: _ } => [DerivedHit { home: home, declaration: b.declaration, kind: HitType }]
-        _ => match roster_derived_type_member(b: b) {
-          std.optional.Present { value: _ } => [DerivedHit { home: home, declaration: b.declaration, kind: HitType }]
-          std.optional.Absent => []
-        }
-      }
-    }
+  if v2.std.node.symbol_lexeme(sym: b.name) == head && v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
+    [DerivedHit { home: home, declaration: b.declaration, kind: HitFn }]
   } else {
-    match view {
-      v2.std.type_binder.PlainTypeDecl { member: member } =>
-        std.algebra.fold_list(xs: v2.std.type_binder.declared_variant_names(member: member), empty: [], cons: fn(acc, id) {
-          if v2.std.node.symbol_lexeme(sym: id) == head { std.algebra.list_snoc_item(xs: acc, item: DerivedHit { home: home, declaration: b.declaration, kind: HitConstructor }) } else { acc }
-        })
-      v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
-        std.algebra.fold_list(xs: v2.std.type_binder.declared_variant_names(member: member), empty: [], cons: fn(acc, id) {
-          if v2.std.node.symbol_lexeme(sym: id) == head { std.algebra.list_snoc_item(xs: acc, item: DerivedHit { home: home, declaration: b.declaration, kind: HitConstructor }) } else { acc }
-        })
-      v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => []
-      v2.std.type_binder.OpaqueTypeDecl { binders: _ } => []
-      v2.std.type_binder.NotATypeDecl => []
-    }
+    []
   }
 }
 
