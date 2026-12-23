@@ -80,7 +80,7 @@ fn node_http_hex_digit_at(cps: List<Int>, index: Int) -> Int? {
   }
 }
 
-fn node_http_serve_port_seed(workdir: NonEmptyStr) -> Int? {
+fn node_http_serve_port_seed(workdir: std.types.NonEmptyStr) -> Int? {
   let cps = std.content_hash.content_hash_atom(value: workdir).digest as String |> chars
   let n = length(xs: cps)
   if n < 3 { none } else {
@@ -103,7 +103,7 @@ type NodeServeReadiness
   = ServeReady
   | ServeNotReady { attempts_used: Int, last_status: String, last_exit_code: Int }
 
-fn node_http_await_ready(url: NonEmptyStr, attempts_left: Int, attempts_used: Int, last_status: String, last_exit_code: Int) -> NodeServeReadiness {
+fn node_http_await_ready(url: std.types.NonEmptyStr, attempts_left: Int, attempts_used: Int, last_status: String, last_exit_code: Int) -> NodeServeReadiness {
   if attempts_left <= 0 { ServeNotReady { attempts_used: attempts_used, last_status: last_status, last_exit_code: last_exit_code } } else {
     let probe = extdeps.http.client.http.Client.Probe(url: url, connect_time: std.measure.second(count: 1), max_time: std.measure.second(count: 2))
     if probe.answered && probe.status == "200" { ServeReady } else {
