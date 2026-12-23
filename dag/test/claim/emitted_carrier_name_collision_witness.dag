@@ -1,77 +1,57 @@
 module test.claim.emitted_carrier_name_collision_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  manifest_fixture,
-  inline_fixture_module_at,
-  row_with_emitted_text,
-  row_completed_emission,
-  row_count,
-  selector_classes,
-  selector_all_blocking,
-  selector_all_rows,
-  severity_either,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  rows_all,
-  measure_occurrences
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data self_named_coproduct_source: std.types.String = "module esc.probe\n\ntype Running\n  = Running\n  | Finished\n\nfn is_running(state: Running) -> Bool {\n  match state {\n    Running {} => true\n    Finished {} => false\n  }\n}\n"
+
+data arm_names_service_source: std.types.String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\nservice Ready {\n  operation Go {\n    input { path: String }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
+
+fn self_named_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", self_named_coproduct_source)], "esc/probe.dag")
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data self_named_coproduct_source: String = "module esc.probe\n\ntype Running\n  = Running\n  | Finished\n\nfn is_running(state: Running) -> Bool {\n  match state {\n    Running {} => true\n    Finished {} => false\n  }\n}\n"
-
-data arm_names_service_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\nservice Ready {\n  operation Go {\n    input { path: String }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
-
-fn self_named_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("esc/probe.dag", self_named_coproduct_source)], "esc/probe.dag")
+fn arm_names_service_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", arm_names_service_source)], "esc/probe.dag")
 }
 
-fn arm_names_service_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("esc/probe.dag", arm_names_service_source)], "esc/probe.dag")
-}
-
-test fn a_self_named_coproduct_emits_one_item_for_the_arm_that_bears_its_name() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(self_named_manifest()),
-    row_with_emitted_text(self_named_manifest(), "src/esc_probe.rs", ["pub enum Running {", "crate::esc_probe::Running::Running => true"], ["pub struct Running;"]),
+test fn a_self_named_coproduct_emits_one_item_for_the_arm_that_bears_its_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(self_named_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(self_named_manifest(), "src/esc_probe.rs", ["pub enum Running {", "crate::esc_probe::Running::Running => true"], ["pub struct Running;"]),
   ])
 }
 
-test fn an_arm_naming_a_service_of_the_same_module_is_refused_by_the_emitted_symbol_fold() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_count(fixture: arm_names_service_manifest(), selector: selector_classes(["EmittedSymbolCollision"], severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences()),
-    row_count(arm_names_service_manifest(), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences()),
+test fn an_arm_naming_a_service_of_the_same_module_is_refused_by_the_emitted_symbol_fold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: arm_names_service_manifest(), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["EmittedSymbolCollision"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(arm_names_service_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-data carrier_alone_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n"
+data carrier_alone_source: std.types.String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n"
 
-fn carrier_alone_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("esc/probe.dag", carrier_alone_source)], "esc/probe.dag")
+fn carrier_alone_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", carrier_alone_source)], "esc/probe.dag")
 }
 
-test fn the_carrier_a_foreign_named_arm_owes_is_claimed_by_the_fold() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(carrier_alone_manifest()),
-    row_with_emitted_text(carrier_alone_manifest(), "src/esc_probe.rs", ["pub struct Ready;"], ["pub struct Ready {"]),
-    row_count(carrier_alone_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
+test fn the_carrier_a_foreign_named_arm_owes_is_claimed_by_the_fold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_alone_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(carrier_alone_manifest(), "src/esc_probe.rs", ["pub struct Ready;"], ["pub struct Ready {"]),
+    gunbc.instruments.multi_module_compile_fixture.row_count(carrier_alone_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-data twin_arm_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\ntype Gate\n  = Ready\n  | Locked\n"
+data twin_arm_source: std.types.String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\ntype Gate\n  = Ready\n  | Locked\n"
 
-fn twin_arm_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("esc/probe.dag", twin_arm_source)], "esc/probe.dag")
+fn twin_arm_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", twin_arm_source)], "esc/probe.dag")
 }
 
-test fn an_arm_name_shared_by_two_coproducts_is_refused_before_the_fold() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_count(twin_arm_manifest(), selector_classes(["VariantCollision"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences()),
-    row_count(twin_arm_manifest(), selector_classes(["EmittedSymbolCollision"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
+test fn an_arm_name_shared_by_two_coproducts_is_refused_before_the_fold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(twin_arm_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_classes(["VariantCollision"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(twin_arm_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EmittedSymbolCollision"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
