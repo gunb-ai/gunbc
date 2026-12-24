@@ -2775,10 +2775,10 @@ fn native_census_chain_cascade(
         }
     }
   } else {
-    if v2.std.diagnostic.diagnostics_fatal_reason(d: chain) == ^resolve_reason_declarer_refused {
-      NativeCensusCascadeUnattributed { reason: ^native_census_declarer_missing }
-    } else {
-      NativeCensusCascadeNone
+    match chain.head.correction {
+      v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: _ } } =>
+        NativeCensusCascadeUnattributed { reason: ^native_census_declarer_missing }
+      _ => NativeCensusCascadeNone
     }
   }
 }
