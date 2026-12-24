@@ -1,0 +1,105 @@
+module test.claim.machine_intake.recorded_start_gap_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type DesignedStep = Mains | Standby | MemorySupply | CoreSupply | ResetReleased | FirstCode
+
+fn same_step(a: DesignedStep, b: DesignedStep) -> Bool { a == b }
+
+fn step(step: DesignedStep, needs: std.types.List<DesignedStep>) -> gunbc.machine_intake.recorded_start_gap.StartStep<DesignedStep> {
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: step, needs: needs }
+}
+
+fn designed_steps() -> std.types.List<gunbc.machine_intake.recorded_start_gap.StartStep<DesignedStep>> {
+  [
+    step(step: Mains, needs: []),
+    step(step: Standby, needs: [Mains]),
+    step(step: MemorySupply, needs: [Standby]),
+    step(step: CoreSupply, needs: [Standby]),
+    step(step: ResetReleased, needs: [MemorySupply, CoreSupply]),
+    step(step: FirstCode, needs: [ResetReleased]),
+  ]
+}
+
+fn read(steps: std.types.List<DesignedStep>, signal: gunbc.machine_intake.recorded_start_gap.StepSignal) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<DesignedStep>> {
+  map(steps, s => gunbc.machine_intake.recorded_start_gap.StepReading { step: s, signal: signal })
+}
+
+fn gap_over(steps: std.types.List<gunbc.machine_intake.recorded_start_gap.StartStep<DesignedStep>>, seen: std.types.List<DesignedStep>, absent: std.types.List<DesignedStep>) -> gunbc.machine_intake.recorded_start_gap.StartGap<DesignedStep> {
+  gunbc.machine_intake.recorded_start_gap.recorded_start_gap(start: gunbc.machine_intake.recorded_start_gap.RecordedStart {
+    steps: steps,
+    readings: concat(
+      read(steps: seen, signal: gunbc.machine_intake.recorded_start_gap.SignalSeen),
+      read(steps: absent, signal: gunbc.machine_intake.recorded_start_gap.SignalWatchedAndAbsent),
+    ),
+    same: same_step,
+  })
+}
+
+fn stopped(seen: std.types.List<DesignedStep>, absent: std.types.List<DesignedStep>, last: std.types.List<DesignedStep>, between: std.types.List<DesignedStep>, missed: std.types.List<DesignedStep>) -> Bool {
+  match gap_over(steps: designed_steps(), seen: seen, absent: absent) {
+    gunbc.machine_intake.recorded_start_gap.StartStoppedBetween { last_proven: l, unread_between: u, first_missed: m } => (l == last) && (u == between) && (m == missed)
+    _ => false
+  }
+}
+
+test fn w_the_step_after_the_last_proven_one_is_named() -> Bool {
+  stopped(seen: [MemorySupply], absent: [CoreSupply], last: [MemorySupply], between: [], missed: [CoreSupply])
+}
+
+test fn w_steps_nobody_read_stay_in_the_gap() -> Bool {
+  stopped(seen: [Standby], absent: [FirstCode], last: [Standby], between: [MemorySupply, CoreSupply, ResetReleased], missed: [FirstCode])
+    && stopped(seen: [MemorySupply], absent: [FirstCode], last: [MemorySupply], between: [CoreSupply, ResetReleased], missed: [FirstCode])
+}
+
+test fn w_only_the_first_missed_step_is_blamed() -> Bool {
+  stopped(seen: [MemorySupply], absent: [FirstCode, ResetReleased, CoreSupply], last: [MemorySupply], between: [], missed: [CoreSupply])
+}
+
+test fn w_two_supplies_missing_together_are_both_named() -> Bool {
+  stopped(seen: [Standby], absent: [CoreSupply, MemorySupply], last: [Standby], between: [], missed: [MemorySupply, CoreSupply])
+}
+
+test fn w_a_start_with_nothing_seen_has_no_proven_step() -> Bool {
+  stopped(seen: [], absent: [Standby], last: [], between: [Mains], missed: [Standby])
+}
+
+test fn w_a_later_step_proves_the_ones_it_needs() -> Bool {
+  match gap_over(steps: designed_steps(), seen: [FirstCode], absent: []) {
+    gunbc.machine_intake.recorded_start_gap.StartReachedEveryStep => true
+    _ => false
+  }
+}
+
+test fn w_an_unread_step_is_not_a_missed_step() -> Bool {
+  match gap_over(steps: designed_steps(), seen: [MemorySupply], absent: []) {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: u } => (l == [MemorySupply]) && (u == [CoreSupply, ResetReleased, FirstCode])
+    _ => false
+  }
+}
+
+test fn w_an_absent_step_that_a_seen_step_needs_is_a_contradiction() -> Bool {
+  match gap_over(steps: designed_steps(), seen: [ResetReleased], absent: [CoreSupply]) {
+    gunbc.machine_intake.recorded_start_gap.StartReadingsContradict { absent_but_needed: c } => c == [CoreSupply]
+    _ => false
+  }
+}
+
+fn malformed(gap: gunbc.machine_intake.recorded_start_gap.StartGap<DesignedStep>, steps: std.types.List<DesignedStep>) -> Bool {
+  match gap {
+    gunbc.machine_intake.recorded_start_gap.StartRecordMalformed { steps: s } => s == steps
+    _ => false
+  }
+}
+
+test fn w_a_start_that_cannot_be_ordered_is_refused() -> Bool {
+  malformed(gap: gap_over(steps: [step(step: Standby, needs: [Mains]), step(step: Mains, needs: [])], seen: [], absent: []), steps: [Standby])
+    && malformed(gap: gap_over(steps: [step(step: Mains, needs: []), step(step: Mains, needs: [])], seen: [], absent: []), steps: [Mains])
+    && malformed(gap: gap_over(steps: [], seen: [], absent: []), steps: [])
+}
+
+test fn w_two_readings_of_one_step_or_a_reading_of_no_step_are_refused() -> Bool {
+  malformed(gap: gap_over(steps: designed_steps(), seen: [Mains], absent: [Mains]), steps: [Mains, Mains])
+    && malformed(gap: gap_over(steps: [step(step: Mains, needs: [])], seen: [Standby], absent: []), steps: [Standby])
+}

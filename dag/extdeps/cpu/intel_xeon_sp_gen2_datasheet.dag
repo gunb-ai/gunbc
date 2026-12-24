@@ -30,3 +30,25 @@ data intel_xeon_sp_gen2_datasheet_held: extdeps.boards.types.HeldManualRevision 
 }
 
 type XeonSpSupply = Vccin | Vccio | Vccsa | Vccd | Vcc33
+
+fn xeon_sp_supply_is_set_by_svid(supply: XeonSpSupply) -> Bool {
+  match supply {
+    Vccin => true
+    Vccsa => true
+    Vccd => true
+    Vccio => false
+    Vcc33 => false
+  }
+}
+
+type XeonSpRegulatorDuty
+  = RegulatorMustStayOff { clause: std.types.NonEmptyStr }
+  | StayingOffNotRequired
+
+fn xeon_sp_regulator_duty(supply: XeonSpSupply, processor_in_socket: Bool) -> XeonSpRegulatorDuty {
+  if !processor_in_socket && xeon_sp_supply_is_set_by_svid(supply: supply) {
+    RegulatorMustStayOff { clause: "section 2.2.9.3, p.17" }
+  } else {
+    StayingOffNotRequired
+  }
+}
