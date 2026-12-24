@@ -5120,12 +5120,12 @@ pub fn is_coproduct_wire_contract_row(
     if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
         false
     } else {
-        if module_defines_local_coproduct_wire_contract_type(module_items, source_indices.clone()) {
+        if !data_item_type_is_coproduct_wire_contract(item.clone(), imports, source_indices.clone())
+        {
             false
         } else {
-            if !data_item_type_is_coproduct_wire_contract(
-                item.clone(),
-                imports,
+            if module_defines_local_coproduct_wire_contract_type(
+                module_items,
                 source_indices.clone(),
             ) {
                 false
@@ -5188,9 +5188,29 @@ pub fn emit_coproduct_wire_contract_target_validation(
     }
 }
 
-pub fn emit_coproduct_wire_contract_validations(
-    module_items: Rc<Vec<Rc<Node>>>,
+pub fn typed_coproduct_wire_rows(
+    items: Rc<Vec<Rc<Node>>>,
     imports: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<Node>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for item in items.clone().iter().cloned() {
+            if is_coproduct_wire_contract_row(
+                item.clone(),
+                items.clone(),
+                imports.clone(),
+                source_indices.clone(),
+            ) {
+                __result.push(item);
+            }
+        }
+        __result
+    })
+}
+
+pub fn emit_coproduct_wire_contract_validations(
+    typed_rows: Rc<Vec<Rc<Node>>>,
     local_coproduct_names: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
@@ -5201,23 +5221,7 @@ pub fn emit_coproduct_wire_contract_validations(
             let mut __result = Vec::new();
             for text in Rc::new({
                 let mut __result = Vec::new();
-                for item in Rc::new({
-                    let mut __result = Vec::new();
-                    for item in module_items.clone().iter().cloned() {
-                        if is_coproduct_wire_contract_row(
-                            item.clone(),
-                            module_items.clone(),
-                            imports.clone(),
-                            source_indices.clone(),
-                        ) {
-                            __result.push(item);
-                        }
-                    }
-                    __result
-                })
-                .iter()
-                .cloned()
-                {
+                for item in typed_rows.iter().cloned() {
                     __result.push(emit_coproduct_wire_contract_target_validation(
                         item.clone(),
                         local_coproduct_names.clone(),
@@ -5242,24 +5246,18 @@ pub fn emit_coproduct_wire_contract_validations(
 pub fn resolve_local_coproduct_wire_policy(
     coproduct_name: String,
     all_unit_variants: bool,
-    module_items: Rc<Vec<Rc<Node>>>,
-    imports: Rc<Vec<Rc<Node>>>,
+    typed_rows: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<RustEnumWireSerde>> {
     {
         let contracts = Rc::new({
             let mut __result = Vec::new();
-            for item in module_items.clone().iter().cloned() {
-                if (is_coproduct_wire_contract_row(
-                    item.clone(),
-                    module_items.clone(),
-                    imports.clone(),
-                    source_indices.clone(),
-                ) && coproduct_wire_contract_targets(
+            for item in typed_rows.iter().cloned() {
+                if coproduct_wire_contract_targets(
                     item.clone(),
                     coproduct_name.clone(),
                     source_indices.clone(),
-                )) {
+                ) {
                     __result.push(item);
                 }
             }
@@ -5308,8 +5306,7 @@ pub fn resolve_local_coproduct_wire_policy(
 pub fn resolve_emission_coproduct_wire_policy(
     coproduct_name: String,
     item: Rc<Node>,
-    wire_items: Rc<Vec<Rc<Node>>>,
-    wire_imports: Rc<Vec<Rc<Node>>>,
+    typed_rows: Rc<Vec<Rc<Node>>>,
     wire_contract_item: Option<Rc<Node>>,
     scoped_data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -5328,8 +5325,7 @@ pub fn resolve_emission_coproduct_wire_policy(
         match resolve_local_coproduct_wire_policy(
             coproduct_name,
             all_unit_variants.clone(),
-            wire_items,
-            wire_imports,
+            typed_rows,
             source_indices.clone(),
         ) {
             Some(local_policy) => local_policy.clone(),
@@ -5481,6 +5477,7 @@ pub fn insert_data_variant_spelling(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CoproductWireContext {
     pub items: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub typed_rows: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub imports: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub contract: Option<Rc<crate::v1_std_core::Node>>,
     pub scoped_data: Rc<HashMap<String, Rc<Vec<Rc<crate::v1_std_core::Node>>>>>,
@@ -5501,18 +5498,20 @@ pub fn coproduct_wire_context(
             si.clone(),
             module_index.clone(),
         );
-        let wire_items = v1_rt::concat(
-            tm.items.clone(),
-            contracts_items_for_module(
-                module_name.clone(),
-                modules.clone(),
-                si.clone(),
-                module_index.clone(),
-            ),
+        let contracts_items = contracts_items_for_module(
+            module_name.clone(),
+            modules.clone(),
+            si.clone(),
+            module_index.clone(),
         );
-        let wire_imports = v1_rt::concat(
-            crate::v1_std_core::module_imports(tm.module.clone()),
-            contracts_imports.clone(),
+        let local_imports = crate::v1_std_core::module_imports(tm.module.clone());
+        let typed_rows = v1_rt::concat(
+            typed_coproduct_wire_rows(tm.items.clone(), local_imports.clone(), si.clone()),
+            typed_coproduct_wire_rows(
+                contracts_items.clone(),
+                contracts_imports.clone(),
+                si.clone(),
+            ),
         );
         let scoped_data = augment_scoped_data_item_index_with_imports(
             build_scoped_data_item_index(tm.clone(), data_items.clone()),
@@ -5520,6 +5519,7 @@ pub fn coproduct_wire_context(
             si.clone(),
             data_items.clone(),
         );
+        let wire_items = v1_rt::concat(tm.items.clone(), contracts_items.clone());
         let wire_contract_item = Rc::new({
             let mut __result = Vec::new();
             for i in wire_items.iter().cloned() {
@@ -5536,7 +5536,8 @@ pub fn coproduct_wire_context(
         .cloned();
         Rc::new(CoproductWireContext {
             items: wire_items.clone(),
-            imports: wire_imports.clone(),
+            typed_rows: typed_rows.clone(),
+            imports: v1_rt::concat(local_imports.clone(), contracts_imports.clone()),
             contract: wire_contract_item.clone(),
             scoped_data: scoped_data.clone(),
         })
@@ -5581,8 +5582,7 @@ pub fn build_data_variant_wire_spellings(
                     let policy = resolve_emission_coproduct_wire_policy(
                         coproduct_name.clone(),
                         item.clone(),
-                        wire.items.clone(),
-                        wire.imports.clone(),
+                        wire.typed_rows.clone(),
                         wire.contract.clone(),
                         wire.scoped_data.clone(),
                         si.clone(),
@@ -12322,10 +12322,7 @@ pub fn emit_module_full(
                     scope.clone(),
                     shared_types.clone(),
                     emit_info.clone(),
-                    wire.contract.clone(),
-                    wire.scoped_data.clone(),
-                    wire.items.clone(),
-                    wire.imports.clone(),
+                    wire.clone(),
                     export_sets.clone(),
                     typed_modules.clone(),
                     module_index.clone(),
@@ -12576,8 +12573,7 @@ pub fn emit_module_full(
             __result
         });
         let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(
-            wire.items.clone(),
-            wire.imports.clone(),
+            wire.typed_rows.clone(),
             local_coproduct_names,
             scope.type_env.source_indices.clone(),
         );
@@ -17647,10 +17643,7 @@ pub fn emit_typed_item(
     scope: Rc<InferScope>,
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
-    wire_contract_item: Option<Rc<Node>>,
-    data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    module_items: Rc<Vec<Rc<Node>>>,
-    imports: Rc<Vec<Rc<Node>>>,
+    wire: Rc<CoproductWireContext>,
     export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
     typed_modules: Rc<Vec<Rc<TypedModule>>>,
     module_index: Rc<ModuleIndex>,
@@ -17712,10 +17705,9 @@ pub fn emit_typed_item(
                                 shared_types.clone(),
                                 env.clone(),
                                 emit_info.clone(),
-                                wire_contract_item,
-                                data_items,
-                                module_items.clone(),
-                                imports.clone(),
+                                wire.contract.clone(),
+                                wire.scoped_data.clone(),
+                                wire.typed_rows.clone(),
                             ),
                         }
                     } else {
@@ -17808,7 +17800,7 @@ pub fn emit_typed_item(
                                                     shared_types.clone(),
                                                     env.source_indices.clone(),
                                                     scope.clone(),
-                                                    imports.clone(),
+                                                    wire.imports.clone(),
                                                     registry.clone(),
                                                     module_name.clone(),
                                                     export_sets.clone(),
@@ -17858,7 +17850,7 @@ pub fn emit_typed_item(
                                                 item_text.clone(),
                                                 env.source_indices.clone(),
                                                 module_name.clone(),
-                                                imports.clone(),
+                                                wire.imports.clone(),
                                                 scope.clone(),
                                                 registry.clone(),
                                                 export_sets.clone(),
@@ -17898,7 +17890,7 @@ pub fn emit_typed_item(
                                                             shared_types.clone(),
                                                             env.source_indices.clone(),
                                                             scope.clone(),
-                                                            imports.clone(),
+                                                            wire.imports.clone(),
                                                             registry.clone(),
                                                             module_name.clone(),
                                                             export_sets.clone(),
@@ -18131,7 +18123,7 @@ pub fn emit_typed_item(
                         shared_types.clone(),
                         env.clone(),
                         emit_info.clone(),
-                        crate::v1_compiler_infer_service::service_data_values(module_items.clone()),
+                        crate::v1_compiler_infer_service::service_data_values(wire.items.clone()),
                         service_imported_data_values(
                             module_name.clone(),
                             module_index.clone(),
@@ -18494,8 +18486,7 @@ pub fn emit_type_def_from_connective(
     emit_info: Rc<EmitGraphInfo>,
     wire_contract_item: Option<Rc<Node>>,
     data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    module_items: Rc<Vec<Rc<Node>>>,
-    imports: Rc<Vec<Rc<Node>>>,
+    typed_rows: Rc<Vec<Rc<Node>>>,
 ) -> String {
     {
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
@@ -18695,8 +18686,7 @@ pub fn emit_type_def_from_connective(
                             let serde_policy = resolve_emission_coproduct_wire_policy(
                                 item_text.clone(),
                                 item.clone(),
-                                module_items,
-                                imports,
+                                typed_rows,
                                 wire_contract_item,
                                 data_items,
                                 env.source_indices.clone(),
@@ -50254,9 +50244,6 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
             Some(_) => emit_candidate_host_boundary_delegation(sub.clone(), method.clone()),
             std::option::Option::None => match method.clone().as_str() {
                 "retained_host_kernel" => emit_candidate_compile_host_method(params.clone()),
-                "invoke_bound_target_producer" => {
-                    emit_candidate_invoke_bound_host_method(sub.clone(), method.clone())
-                }
                 _ => emit_candidate_refusal_host_method(
                     method.clone(),
                     params.clone(),
@@ -50433,7 +50420,11 @@ pub fn cli_dispatch_host_boundary_template(method: String) -> Option<String> {
                 if (method.clone() == "build_slice_identity_verb".to_string()) {
                     Some("identity_verb".to_string())
                 } else {
-                    std::option::Option::None
+                    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+                        Some("test_producer".to_string())
+                    } else {
+                        std::option::Option::None
+                    }
                 }
             }
         }
@@ -50454,11 +50445,15 @@ pub fn emit_host_boundary_function(
             if (template.clone() == "identity_verb".to_string()) {
                 emit_identity_verb_host_boundary_function(sub.clone(), method.clone())
             } else {
-                v1_rt::concat(
-                    "compile_error!(\"REFUSED: host boundary template has no renderer: "
-                        .to_string(),
-                    v1_rt::concat(template.clone(), "\");\n".to_string()),
-                )
+                if (template.clone() == "test_producer".to_string()) {
+                    emit_test_producer_host_boundary_function(sub.clone(), method.clone())
+                } else {
+                    v1_rt::concat(
+                        "compile_error!(\"REFUSED: host boundary template has no renderer: "
+                            .to_string(),
+                        v1_rt::concat(template.clone(), "\");\n".to_string()),
+                    )
+                }
             }
         }
     }
@@ -50474,26 +50469,68 @@ pub fn run_verb_host_body_argument_slots() -> Rc<Vec<String>> {
     ])
 }
 
-pub fn run_verb_host_body_argument_text(ty: String, field: String) -> String {
-    if (ty.clone() == "Vec<String>".to_string()) {
+pub fn host_body_argument_text(ty: String, field: String, passing: String) -> String {
+    if ((passing.clone() == "by_reference".to_string())
+        && (ty.clone() == "Vec<String>".to_string()))
+    {
         v1_rt::concat(
             "        &".to_string(),
             v1_rt::concat(field.clone(), ",\n".to_string()),
         )
     } else {
-        if (ty.clone() == "Option<String>".to_string()) {
+        if ((passing.clone() == "by_reference".to_string())
+            && (ty.clone() == "Option<String>".to_string()))
+        {
             v1_rt::concat(
                 "        ".to_string(),
                 v1_rt::concat(field.clone(), ".as_deref(),\n".to_string()),
             )
         } else {
-            if (ty.clone() == "String".to_string()) {
+            if ((passing.clone() == "by_reference".to_string())
+                && (ty.clone() == "String".to_string()))
+            {
                 v1_rt::concat(
                     "        ".to_string(),
                     v1_rt::concat(field.clone(), ",\n".to_string()),
                 )
             } else {
-                v1_rt::concat("        compile_error!(\"REFUSED: run_verb host body has no argument form for field type ".to_string(), v1_rt::concat(ty.clone(), "\"),\n".to_string()))
+                if ((passing.clone() == "by_value".to_string())
+                    && (ty.clone() == "Vec<String>".to_string()))
+                {
+                    v1_rt::concat(
+                        "        ".to_string(),
+                        v1_rt::concat(field.clone(), ",\n".to_string()),
+                    )
+                } else {
+                    if ((passing.clone() == "by_value".to_string())
+                        && (ty.clone() == "Option<String>".to_string()))
+                    {
+                        v1_rt::concat(
+                            "        ".to_string(),
+                            v1_rt::concat(field.clone(), ",\n".to_string()),
+                        )
+                    } else {
+                        if ((passing.clone() == "by_value".to_string())
+                            && (ty.clone() == "String".to_string()))
+                        {
+                            v1_rt::concat(
+                                "        ".to_string(),
+                                v1_rt::concat(field.clone(), ",\n".to_string()),
+                            )
+                        } else {
+                            if ((passing.clone() == "by_value".to_string())
+                                && (ty.clone() == "bool".to_string()))
+                            {
+                                v1_rt::concat(
+                                    "        ".to_string(),
+                                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                                )
+                            } else {
+                                v1_rt::concat("        compile_error!(\"REFUSED: host body has no argument form for a field of type ".to_string(), v1_rt::concat(ty.clone(), v1_rt::concat(" passed ".to_string(), v1_rt::concat(passing.clone(), "\"),\n".to_string()))))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -50521,7 +50558,7 @@ pub fn run_verb_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String)
             .len() as i64)
                 > 0);
             if bound.clone() {
-                run_verb_host_body_argument_text(ty, slot.clone())
+                host_body_argument_text(ty, slot.clone(), "by_reference".to_string())
             } else {
                 v1_rt::concat("        compile_error!(\"REFUSED: run_verb host body slot names a field the run row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
             }
@@ -50717,6 +50754,225 @@ pub fn emit_identity_verb_host_boundary_function(
     }
 }
 
+pub fn test_producer_kernel_path(method: String) -> Option<String> {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        Some("v1_compiler::cli_run::target_invocation_host::test_verb_checked".to_string())
+    } else {
+        std::option::Option::None
+    }
+}
+
+pub fn test_producer_kernel_options_path(method: String) -> String {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        "v1_compiler::cli_run::target_invocation_host::TestInvocationOptions".to_string()
+    } else {
+        "".to_string()
+    }
+}
+
+pub fn test_producer_route_call(method: String) -> String {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        "super::test_route".to_string()
+    } else {
+        "".to_string()
+    }
+}
+
+pub fn test_producer_remote_dispatch_call(method: String) -> String {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        "super::run_remotely".to_string()
+    } else {
+        "".to_string()
+    }
+}
+
+pub fn test_producer_remote_verb(method: String) -> String {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        "super::RemoteVerb::TEST".to_string()
+    } else {
+        "".to_string()
+    }
+}
+
+pub fn test_producer_refusal_prefix(method: String) -> String {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        "gunbc test: REFUSED: ".to_string()
+    } else {
+        "".to_string()
+    }
+}
+
+pub fn test_producer_route_argument_slots(method: String) -> Rc<Vec<String>> {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        Rc::new(vec![
+            "operands".to_string(),
+            "local".to_string(),
+            "wet".to_string(),
+            "record".to_string(),
+            "@host.dry_run".to_string(),
+            "fixture_store".to_string(),
+            "source_roots".to_string(),
+            "host".to_string(),
+            "@env_reader".to_string(),
+        ])
+    } else {
+        Rc::new(vec![])
+    }
+}
+
+pub fn test_producer_route_slot_argument(sub: Rc<CliSubcommandRow>, slot: String) -> String {
+    if (slot.clone() == "@host.dry_run".to_string()) {
+        "        cli_host.dry_run,\n".to_string()
+    } else {
+        if (slot.clone() == "@env_reader".to_string()) {
+            "        &|name| std::env::var(name).ok(),\n".to_string()
+        } else {
+            {
+                let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
+                let bound = ((Rc::new({
+                    let mut __result = Vec::new();
+                    for name in crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(
+                        sub.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        if (name.clone() == slot.clone()) {
+                            __result.push(name);
+                        }
+                    }
+                    __result
+                })
+                .len() as i64)
+                    > 0);
+                if bound.clone() {
+                    route_slot_argument_text(ty, slot.clone())
+                } else {
+                    v1_rt::concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
+                }
+            }
+        }
+    }
+}
+
+pub fn route_slot_argument_text(ty: String, field: String) -> String {
+    if ((ty.clone() == "Vec<String>".to_string()) || (ty.clone() == "Option<String>".to_string())) {
+        v1_rt::concat(
+            "        &".to_string(),
+            v1_rt::concat(field.clone(), ",\n".to_string()),
+        )
+    } else {
+        v1_rt::concat(
+            "        ".to_string(),
+            v1_rt::concat(field.clone(), ",\n".to_string()),
+        )
+    }
+}
+
+pub fn test_producer_kernel_option_slots(method: String) -> Rc<Vec<String>> {
+    if (method.clone() == "invoke_bound_target_producer".to_string()) {
+        Rc::new(vec![
+            "operands".to_string(),
+            "hermetic".to_string(),
+            "wet".to_string(),
+            "record".to_string(),
+            "fixture_store".to_string(),
+            "source_roots".to_string(),
+            "eval_step_standing".to_string(),
+            "@host.dry_run".to_string(),
+        ])
+    } else {
+        Rc::new(vec![])
+    }
+}
+
+pub fn test_producer_kernel_option_text(sub: Rc<CliSubcommandRow>, slot: String) -> String {
+    if (slot.clone() == "@host.dry_run".to_string()) {
+        "            dry_run: cli_host.dry_run,\n".to_string()
+    } else {
+        {
+            let bound = ((Rc::new({
+                let mut __result = Vec::new();
+                for name in crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub)
+                    .iter()
+                    .cloned()
+                {
+                    if (name.clone() == slot.clone()) {
+                        __result.push(name);
+                    }
+                }
+                __result
+            })
+            .len() as i64)
+                > 0);
+            if bound.clone() {
+                v1_rt::concat(
+                    "            ".to_string(),
+                    v1_rt::concat(slot.clone(), ",\n".to_string()),
+                )
+            } else {
+                v1_rt::concat("            compile_error!(\"REFUSED: test producer kernel option names a field the test row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
+            }
+        }
+    }
+}
+
+pub fn emit_test_producer_host_boundary_function(
+    sub: Rc<CliSubcommandRow>,
+    method: String,
+) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let param_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "    ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let route_args = Rc::new({
+            let mut __result = Vec::new();
+            for slot in test_producer_route_argument_slots(method.clone())
+                .iter()
+                .cloned()
+            {
+                __result.push(test_producer_route_slot_argument(sub.clone(), slot.clone()));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let kernel_options = Rc::new({
+            let mut __result = Vec::new();
+            for slot in test_producer_kernel_option_slots(method.clone())
+                .iter()
+                .cloned()
+            {
+                __result.push(test_producer_kernel_option_text(sub.clone(), slot.clone()));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        match test_producer_kernel_path(method.clone()) {
+    Some(kernel) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pub fn ".to_string(), method.clone()), "_host_body(\n".to_string()), "    cli_host: &RetainedCliHost,\n".to_string()), param_fields.clone()), ") -> ! {\n".to_string()), "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n".to_string()), "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n".to_string()), "    // host-side is what the body REACHES: the routing it decides (`test_route`, and the\n".to_string()), "    // remote dispatch that route chooses), the producer kernel it hands the request to,\n".to_string()), "    // and the test verdict that decides the exit through the host's own apply, which is\n".to_string()), "    // the one place the exit code becomes a process exit.\n".to_string()), "    match ".to_string()), test_producer_route_call(method.clone())), "(\n".to_string()), route_args.clone()), "    ) {\n".to_string()), "        super::TestRoute::Local => {}\n".to_string()), "        super::TestRoute::Remote => ".to_string()), test_producer_remote_dispatch_call(method.clone())), "(\n".to_string()), "            ".to_string()), test_producer_remote_verb(method.clone())), ",\n".to_string()), "            &operands,\n".to_string()), "            host.as_deref().unwrap_or(\"\"),\n".to_string()), "        )\n".to_string()), "        .apply(),\n".to_string()), "        super::TestRoute::Refused(why) => super::Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\"".to_string()), test_producer_refusal_prefix(method.clone())), "{why}\")),\n".to_string()), "        }\n".to_string()), "        .apply(),\n".to_string()), "    }\n".to_string()), "    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "    // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "    // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "    let outcome = ".to_string()), kernel.clone()), "(\n".to_string()), "        &".to_string()), test_producer_kernel_options_path(method.clone())), " {\n".to_string()), kernel_options.clone()), "        },\n".to_string()), "    );\n".to_string()), "    super::Verdict {\n".to_string()), "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n".to_string()), "            outcome.termination,\n".to_string()), "        ) as i32,\n".to_string()), "        message: Some(outcome.message),\n".to_string()), "    }\n".to_string()), "    .apply()\n".to_string()), "}\n".to_string()),
+    std::option::Option::None => v1_rt::concat(v1_rt::concat("compile_error!(\"REFUSED: test producer host body has no kernel for method ".to_string(), v1_rt::concat(method.clone(), "\");\n".to_string())), "\n".to_string()),
+}
+    }
+}
+
 pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
     Rc::new({
         let mut __result = Vec::new();
@@ -50765,48 +51021,6 @@ pub fn emit_gunbc_cli_dispatch_host_generated() -> Rc<TextFile> {
             emit_gunbc_cli_dispatch_host_boundary_methods(),
         ),
     })
-}
-
-pub fn emit_candidate_invoke_bound_host_method(
-    sub: Rc<CliSubcommandRow>,
-    method: String,
-) -> String {
-    {
-        let fields =
-            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
-        let sig_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "        ".to_string(),
-                    v1_rt::concat(
-                        field.clone(),
-                        v1_rt::concat(
-                            ": ".to_string(),
-                            v1_rt::concat(
-                                cli_dispatch_field_type(sub.clone(), field.clone()),
-                                ",\n".to_string(),
-                            ),
-                        ),
-                    ),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let request_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "                ".to_string(),
-                    v1_rt::concat(field.clone(), ",\n".to_string()),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "                dry_run: self.dry_run,\n".to_string()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n".to_string()), "                outcome.termination,\n".to_string()), "            ) as i32,\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
-    }
 }
 
 pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {

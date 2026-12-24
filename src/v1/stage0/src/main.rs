@@ -605,58 +605,18 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         local: bool,
         host: Option<String>,
     ) -> ! {
-        // Where the run happens is decided first, from what was asked and the process
-        // environment alone (`test_route`): a hermetic //test/claim request runs on a
-        // remote-build serving host through the same operation `gunbc remote test` invokes,
-        // and a remote refusal is the answer -- nothing falls back to this host.
-        // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
-        // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
-        // a service call, so a mocked request never leaves this host: `test_route` refuses it before
-        // `run_remotely` is reached, which is the point where no ssh, bundle or host walk has
-        // started.
-        match test_route(
-            &operands,
-            local,
+        gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(
+            self,
+            operands,
+            hermetic,
             wet,
             record,
-            self.dry_run,
-            &fixture_store,
-            &source_roots,
-            &host,
-            &|name| std::env::var(name).ok(),
-        ) {
-            TestRoute::Local => {}
-            TestRoute::Remote => {
-                run_remotely(RemoteVerb::TEST, &operands, host.as_deref().unwrap_or("")).apply()
-            }
-            TestRoute::Refused(why) => Verdict {
-                status: 2,
-                message: Some(format!("gunbc test: REFUSED: {why}")),
-            }
-            .apply(),
-        }
-        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
-        // added to a request that named none (the route applies the default pair), and no mode
-        // word is spelled for a request that named none (the route's default is hermetic).
-        let outcome = cli_run::target_invocation_host::test_verb_checked(
-            &cli_run::target_invocation_host::TestInvocationOptions {
-                operands,
-                hermetic,
-                wet,
-                record,
-                fixture_store,
-                source_roots,
-                eval_step_standing,
-                dry_run: self.dry_run,
-            },
-        );
-        Verdict {
-            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
-                outcome.termination,
-            ) as i32,
-            message: Some(outcome.message),
-        }
-        .apply()
+            fixture_store,
+            source_roots,
+            eval_step_standing,
+            local,
+            host,
+        )
     }
 }
 

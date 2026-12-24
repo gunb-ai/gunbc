@@ -2237,6 +2237,7 @@ fn insert_data_variant_spelling(index: Map<String, v1.compiler.infer_emit_info.D
 }
 
 type CoproductWireContext {
+  items: List<v1.std.core.Node>
   typed_rows: List<v1.std.core.Node>
   imports: List<v1.std.core.Node>
   contract: v1.std.core.Node?
@@ -2258,10 +2259,11 @@ fn coproduct_wire_context(tm: v1.compiler.infer_items.TypedModule, modules: List
     source_indices: si,
     data_items: data_items
   )
-  let wire_contract_item = concat(tm.items, contracts_items)
+  let wire_items = concat(tm.items, contracts_items)
+  let wire_contract_item = wire_items
     |> filter(i => i.module_item_kind == v1.std.core.ModuleItemDataValue && v1.std.core.authored_name_at(source_indices: si, node: i) == "wire_contract")
     |> first
-  CoproductWireContext { typed_rows: typed_rows, imports: concat(local_imports, contracts_imports), contract: wire_contract_item, scoped_data: scoped_data }
+  CoproductWireContext { items: wire_items, typed_rows: typed_rows, imports: concat(local_imports, contracts_imports), contract: wire_contract_item, scoped_data: scoped_data }
 }
 
 fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.TypedModule>, data_items: Map<String, v1.std.core.Node>, module_index: ModuleIndex) -> Map<String, v1.compiler.infer_emit_info.DataVariantWireSpelling> {
@@ -4607,7 +4609,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
     |> filter(occurrence => occurrence.applied_argument)
     |> map(occurrence => occurrence.name))
   let item_fragments = typed_module.items
-    |> map(item => emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire.contract, data_items: wire.scoped_data, typed_rows: wire.typed_rows, imports: wire.imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
+    |> map(item => emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire: wire, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
   let items_str = item_fragments |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let rendered_imports = emit_imports(imports: v1.std.core.module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
@@ -6366,7 +6368,7 @@ fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Str
   }
 }
 
-fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, wire_contract_item: v1.std.core.Node?, data_items: Map<String, List<v1.std.core.Node>>, typed_rows: List<v1.std.core.Node>, imports: List<v1.std.core.Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
+fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, wire: CoproductWireContext, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
   let env = scope.type_env
   let item_text = v1.compiler.infer_env.authored_name(env: env, node: item)
   match item.module_item_kind {
@@ -6380,7 +6382,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
         match rust_kernel_grounded_type_decl(module_name: module_name, item_text: item_text) {
           Present { value: grounded_decl } => grounded_decl
           Absent =>
-            emit_type_def_from_connective(item: item, recursive_types: emit_info.recursive_type_set, shared_types: shared_types, env: env, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: data_items, typed_rows: typed_rows)
+            emit_type_def_from_connective(item: item, recursive_types: emit_info.recursive_type_set, shared_types: shared_types, env: env, emit_info: emit_info, wire_contract_item: wire.contract, data_items: wire.scoped_data, typed_rows: wire.typed_rows)
         }
       } else if v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: env.source_indices) {
 
@@ -6399,7 +6401,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
                 shared_types: shared_types,
                 source_indices: env.source_indices,
                 scope: scope,
-                imports: imports,
+                imports: wire.imports,
                 registry: registry,
                 module_name: module_name,
                 export_sets: export_sets,
@@ -6430,7 +6432,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
                 ">;"
               )
             Absent =>
-              if is_emittable_parametric_type_alias_item(item: item, item_text: item_text, source_indices: env.source_indices, module_name: module_name, imports: imports, scope: scope, registry: registry, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index) {
+              if is_emittable_parametric_type_alias_item(item: item, item_text: item_text, source_indices: env.source_indices, module_name: module_name, imports: wire.imports, scope: scope, registry: registry, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index) {
                 let type_params = emit_type_params(params: item.params, source_indices: env.source_indices)
                 let generic_names = v1.std.core.item_generic_param_names(item: item, source_indices: env.source_indices)
                 let alias_rhs = v1.compiler.infer_types.resolved_type(n: item)
@@ -6444,7 +6446,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
                     shared_types: shared_types,
                     source_indices: env.source_indices,
                     scope: scope,
-                    imports: imports,
+                    imports: wire.imports,
                     registry: registry,
                     module_name: module_name,
                     export_sets: export_sets,
@@ -6574,7 +6576,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
       if item.children |> count == 0 {
         emit_rust_item_refusal(item_text: item_text, reason: "service declares no operations")
       } else {
-        emit_service_def(item: item, registry: registry, shared_types: shared_types, env: env, emit_info: emit_info, data_values: v1.compiler.infer_service.service_data_values(items: module_items), imported_data_values: service_imported_data_values(module_name: module_name, module_index: module_index, source_indices: env.source_indices))
+        emit_service_def(item: item, registry: registry, shared_types: shared_types, env: env, emit_info: emit_info, data_values: v1.compiler.infer_service.service_data_values(items: wire.items), imported_data_values: service_imported_data_values(module_name: module_name, module_index: module_index, source_indices: env.source_indices))
       }
     v1.std.core.ModuleItemResource =>
       emit_resource_def(item: item, shared_types: shared_types, env: env)
@@ -17651,7 +17653,6 @@ fn emit_candidate_cli_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandR
     Present { value: _ } => emit_candidate_host_boundary_delegation(sub: sub, method: method)
     Absent => match method {
       "retained_host_kernel" => emit_candidate_compile_host_method(params: params)
-      "invoke_bound_target_producer" => emit_candidate_invoke_bound_host_method(sub: sub, method: method)
       _ => emit_candidate_refusal_host_method(method: method, params: params, verb: sub.verb)
     }
   }
@@ -17699,6 +17700,8 @@ fn cli_dispatch_host_boundary_template(method: String) -> String? {
     Present { value: "identity_verb" }
   } else if method == "build_slice_identity_verb" {
     Present { value: "identity_verb" }
+  } else if method == "invoke_bound_target_producer" {
+    Present { value: "test_producer" }
   } else {
     none
   }
@@ -17711,6 +17714,8 @@ fn emit_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow,
     emit_run_verb_host_boundary_function(sub: sub, method: method)
   } else if template == "identity_verb" {
     emit_identity_verb_host_boundary_function(sub: sub, method: method)
+  } else if template == "test_producer" {
+    emit_test_producer_host_boundary_function(sub: sub, method: method)
   } else {
     concat("compile_error!(\"REFUSED: host boundary template has no renderer: ", concat(template, "\");\n"))
   }
@@ -17720,15 +17725,23 @@ fn run_verb_host_body_argument_slots() -> List<String> {
   ["source_roots", "functions", "entry", "@host.dry_run", "args"]
 }
 
-fn run_verb_host_body_argument_text(ty: String, field: String) -> String {
-  if ty == "Vec<String>" {
+fn host_body_argument_text(ty: String, field: String, passing: String) -> String {
+  if passing == "by_reference" && ty == "Vec<String>" {
     concat("        &", concat(field, ",\n"))
-  } else if ty == "Option<String>" {
+  } else if passing == "by_reference" && ty == "Option<String>" {
     concat("        ", concat(field, ".as_deref(),\n"))
-  } else if ty == "String" {
+  } else if passing == "by_reference" && ty == "String" {
+    concat("        ", concat(field, ",\n"))
+  } else if passing == "by_value" && ty == "Vec<String>" {
+    concat("        ", concat(field, ",\n"))
+  } else if passing == "by_value" && ty == "Option<String>" {
+    concat("        ", concat(field, ",\n"))
+  } else if passing == "by_value" && ty == "String" {
+    concat("        ", concat(field, ",\n"))
+  } else if passing == "by_value" && ty == "bool" {
     concat("        ", concat(field, ",\n"))
   } else {
-    concat("        compile_error!(\"REFUSED: run_verb host body has no argument form for field type ", concat(ty, "\"),\n"))
+    concat("        compile_error!(\"REFUSED: host body has no argument form for a field of type ", concat(ty, concat(" passed ", concat(passing, "\"),\n"))))
   }
 }
 
@@ -17739,7 +17752,7 @@ fn run_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomman
     let ty = cli_dispatch_field_type(sub: sub, field: slot)
     let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
     if bound {
-      run_verb_host_body_argument_text(ty: ty, field: slot)
+      host_body_argument_text(ty: ty, field: slot, passing: "by_reference")
     } else {
       concat("        compile_error!(\"REFUSED: run_verb host body slot names a field the run row does not bind: ", concat(slot, "\"),\n"))
     }
@@ -17856,6 +17869,160 @@ fn emit_identity_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
   }
 }
 
+fn test_producer_kernel_path(method: String) -> String? {
+  if method == "invoke_bound_target_producer" {
+    Present { value: "v1_compiler::cli_run::target_invocation_host::test_verb_checked" }
+  } else {
+    none
+  }
+}
+
+fn test_producer_kernel_options_path(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "v1_compiler::cli_run::target_invocation_host::TestInvocationOptions"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_route_call(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "super::test_route"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_remote_dispatch_call(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "super::run_remotely"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_remote_verb(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "super::RemoteVerb::TEST"
+  } else {
+    ""
+  }
+}
+
+fn test_producer_refusal_prefix(method: String) -> String {
+  if method == "invoke_bound_target_producer" {
+    "gunbc test: REFUSED: "
+  } else {
+    ""
+  }
+}
+
+fn test_producer_route_argument_slots(method: String) -> List<String> {
+  if method == "invoke_bound_target_producer" {
+    ["operands", "local", "wet", "record", "@host.dry_run", "fixture_store", "source_roots", "host", "@env_reader"]
+  } else {
+    []
+  }
+}
+
+fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
+  if slot == "@host.dry_run" {
+    "        cli_host.dry_run,\n"
+  } else if slot == "@env_reader" {
+    "        &|name| std::env::var(name).ok(),\n"
+  } else {
+    let ty = cli_dispatch_field_type(sub: sub, field: slot)
+    let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
+    if bound {
+      route_slot_argument_text(ty: ty, field: slot)
+    } else {
+      concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ", concat(slot, "\"),\n"))
+    }
+  }
+}
+
+fn route_slot_argument_text(ty: String, field: String) -> String {
+  if ty == "Vec<String>" || ty == "Option<String>" {
+    concat("        &", concat(field, ",\n"))
+  } else {
+    concat("        ", concat(field, ",\n"))
+  }
+}
+
+fn test_producer_kernel_option_slots(method: String) -> List<String> {
+  if method == "invoke_bound_target_producer" {
+    ["operands", "hermetic", "wet", "record", "fixture_store", "source_roots", "eval_step_standing", "@host.dry_run"]
+  } else {
+    []
+  }
+}
+
+fn test_producer_kernel_option_text(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
+  if slot == "@host.dry_run" {
+    "            dry_run: cli_host.dry_run,\n"
+  } else {
+    let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
+    if bound {
+      concat("            ", concat(slot, ",\n"))
+    } else {
+      concat("            compile_error!(\"REFUSED: test producer kernel option names a field the test row does not bind: ", concat(slot, "\"),\n"))
+    }
+  }
+}
+
+fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
+  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let route_args = test_producer_route_argument_slots(method: method) |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
+  let kernel_options = test_producer_kernel_option_slots(method: method) |> map(slot => test_producer_kernel_option_text(sub: sub, slot: slot)) |> join(separator: "")
+  match test_producer_kernel_path(method: method) {
+    Present { value: kernel } => concat(
+      "pub fn ", method, "_host_body(\n",
+      "    cli_host: &RetainedCliHost,\n",
+      param_fields,
+      ") -> ! {\n",
+      "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",
+      "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n",
+      "    // host-side is what the body REACHES: the routing it decides (`test_route`, and the\n",
+      "    // remote dispatch that route chooses), the producer kernel it hands the request to,\n",
+      "    // and the test verdict that decides the exit through the host's own apply, which is\n",
+      "    // the one place the exit code becomes a process exit.\n",
+      "    match ", test_producer_route_call(method: method), "(\n",
+      route_args,
+      "    ) {\n",
+      "        super::TestRoute::Local => {}\n",
+      "        super::TestRoute::Remote => ", test_producer_remote_dispatch_call(method: method), "(\n",
+      "            ", test_producer_remote_verb(method: method), ",\n",
+      "            &operands,\n",
+      "            host.as_deref().unwrap_or(\"\"),\n",
+      "        )\n",
+      "        .apply(),\n",
+      "        super::TestRoute::Refused(why) => super::Verdict {\n",
+      "            status: 2,\n",
+      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{why\}\")),\n",
+      "        }\n",
+      "        .apply(),\n",
+      "    }\n",
+      "    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n",
+      "    // added to a request that named none (the route applies the default pair), and no mode\n",
+      "    // word is spelled for a request that named none (the route's default is hermetic).\n",
+      "    let outcome = ", kernel, "(\n",
+      "        &", test_producer_kernel_options_path(method: method), " {\n",
+      kernel_options,
+      "        },\n",
+      "    );\n",
+      "    super::Verdict {\n",
+      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
+      "            outcome.termination,\n",
+      "        ) as i32,\n",
+      "        message: Some(outcome.message),\n",
+      "    }\n",
+      "    .apply()\n",
+      "}\n")
+    Absent => concat("compile_error!(\"REFUSED: test producer host body has no kernel for method ", concat(method, "\");\n"), "\n")
+  }
+}
+
 fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
   gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => match cli_dispatch_host_boundary_template(method: method) {
@@ -17878,33 +18045,6 @@ fn emit_gunbc_cli_dispatch_host_generated() -> v1.std.core.TextFile {
   }
 }
 
-fn emit_candidate_invoke_bound_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
-  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
-  let request_fields = fields |> map(field => concat("                ", concat(field, ",\n"))) |> join(separator: "")
-  concat(
-    "    fn ", method, "(\n",
-    "        &self,\n",
-    sig_fields,
-    "    ) -> ! {\n",
-    "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n",
-    "        // added to a request that named none (the route applies the default pair), and no mode\n",
-    "        // word is spelled for a request that named none (the route's default is hermetic).\n",
-    "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n",
-    "            &cli_run::target_invocation_host::TestInvocationOptions {\n",
-    request_fields,
-    "                dry_run: self.dry_run,\n",
-    "            },\n",
-    "        );\n",
-    "        Verdict {\n",
-    "            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
-    "                outcome.termination,\n",
-    "            ) as i32,\n",
-    "            message: Some(outcome.message),\n",
-    "        }\n",
-    "        .apply()\n",
-    "    }\n")
-}
 
 
 fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
