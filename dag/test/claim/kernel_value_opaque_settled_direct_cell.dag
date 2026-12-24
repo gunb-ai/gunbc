@@ -75,11 +75,16 @@ fn opaque_settles_to_own_head(name: String) -> Bool {
   }
 }
 
+type OpaqueCell {
+  name: String
+  held: Bool
+}
+
 fn opaque_direct_cell_report() -> std.compiler_entry.NativeClaimReport {
-  let cases = [("plain", opaque_settles_to_own_head(name: "Token")), ("named_string", opaque_settles_to_own_head(name: "String"))]
-  let failed = filter(cases, c => !(c.1))
+  let cases = [OpaqueCell { name: "token", held: opaque_settles_to_own_head(name: "Token") }, OpaqueCell { name: "named_string", held: opaque_settles_to_own_head(name: "String") }]
+  let failed = filter(cases, c => !c.held)
   std.compiler_entry.NativeClaimReport {
-    stdout: join(map(cases, c => concat("case ", c.0, if c.1 { " held\n" } else { " not_held\n" })), ""),
+    stdout: join(map(cases, c => concat("case ", c.name, if c.held { " held\n" } else { " not_held\n" })), ""),
     terminal: if count(failed) == 0 { std.compiler_entry.NativeClaimHeld } else { std.compiler_entry.NativeClaimNotHeld { reason: "an opaque declaration does not settle to its own head" } }
   }
 }
