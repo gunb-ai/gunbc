@@ -24,9 +24,7 @@ type TestRoute
   | TestRouteRefused { cause: TestRouteRefusal }
 
 fn test_route_operand_is_claim_pattern(operand: TestRouteOperand) -> Bool {
-  operand.text == "//test/claim"
-    || operand.text.starts_with("//test/claim/")
-    || operand.text.starts_with("//test/claim:")
+  operand.text.starts_with("//test/claim")
 }
 
 fn test_route_operand_runs_remotely(operand: TestRouteOperand) -> Bool {
@@ -63,7 +61,7 @@ fn test_route(
     }
     std.optional.Absent => if local || wet || record {
       TestRouteLocal
-    } else if env_spells_local || env_places_here {
+    } else if env_spells_local {
       TestRouteLocal
     } else if count(others) == count(operands) {
       TestRouteLocal
@@ -71,8 +69,6 @@ fn test_route(
       TestRouteRefused { cause: MixedTargets { others: others } }
     } else if count(unserved) > 0 {
       TestRouteRefused { cause: UnservedSourceRoots { roots: unserved } }
-    } else if dry_run {
-      TestRouteRefused { cause: DryRunDispatch }
     } else {
       TestRouteRemote
     }
