@@ -2639,7 +2639,7 @@ fn discovered_cargo_config_digest_at(
     // above the named ancestor. A `var_os` read here would STOP this walk where cargo walks
     // on, folding two different parent configurations into ONE key - a collision, not a miss,
     // and the same incompleteness this file exists to remove.
-    let stop_at = std::env::var("__CARGO_TEST_ROOT").ok().map(PathBuf::from);
+    let stop_at = std::env::var_os("__CARGO_TEST_ROOT").map(PathBuf::from);
     let mut ancestor_cargo_dirs: Vec<PathBuf> = Vec::new();
     let mut depth = 0usize;
     let mut cursor = build_root;
