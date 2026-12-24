@@ -1217,8 +1217,10 @@ fn roster_census_text_rows(sides: std.types.List<v2.workflow.roster_home_kind.Ro
                       candidates: candidates,
                       closures: closures,
                       gates: gates,
+                      prepared: prepared,
+                      lex: lex,
                     ) {
-                      RosterClean => roster_label_outcome(sites: sites, sides: sides, text: text, gates: gates, parse_root: artifact.tree, spans: parsed_spans, normalized_root: scoped.tree.root, imported: scoped.tree.import_bindings, candidates: candidates)
+                      RosterClean => roster_label_outcome(sites: sites, sides: sides, text: text, gates: gates, parse_root: artifact.tree, spans: parsed_spans, normalized_root: scoped.tree.root, imported: scoped.tree.import_bindings, candidates: candidates, prepared: prepared, lex: lex)
                       other => other
                     }
                   }
@@ -1548,7 +1550,9 @@ fn roster_rows_label_plan(sites: std.algebra.FreeMonoid<v2.compiler.reference_si
   spans: v2.std.provenance.SpanIndex,
   normalized_root: v2.std.node.Node,
   imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>,
-  rows: std.types.List<RosterHeadRow>
+  rows: std.types.List<RosterHeadRow>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> RosterLabelPlan {
   let pipe_index = roster_pipe_index(parse_root: parse_root, spans: spans)
   let planned = std.algebra.fold_list(xs: rows, empty: LabelsSelected { edits: [] }, cons: fn(acc, row) {
@@ -1565,7 +1569,7 @@ fn roster_rows_label_plan(sites: std.algebra.FreeMonoid<v2.compiler.reference_si
                 LabelsSelected { edits: es3 } =>
                   match roster_rename_plan(sites: sites, sides: sides, text: text, gates: gates, parse_root: parse_root, pipe_index: pipe_index, spans: spans, normalized_root: normalized_root, imported: imported, row: row, to: roster_qualified_spelling(row: row), positional: positional) {
                     LabelsSelected { edits: more } =>
-                      match roster_qualify_binding_refusal(edits: more, row: row, parse_root: parse_root, spans: spans) {
+                      match roster_qualify_binding_refusal(edits: more, row: row, text: text, prepared: prepared, lex: lex) {
                         std.optional.Present { value: reason } => LabelsRenameRefused { reason: reason }
                         std.optional.Absent => LabelsSelected { edits: std.algebra.list_append(left: es3, right: more) }
                       }
@@ -2090,12 +2094,14 @@ fn roster_label_outcome(sites: std.algebra.FreeMonoid<v2.compiler.reference_site
   spans: v2.std.provenance.SpanIndex,
   normalized_root: v2.std.node.Node,
   imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>,
-  candidates: std.types.List<RosterHeadRow>
+  candidates: std.types.List<RosterHeadRow>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> RosterOutcome {
   let rows = std.algebra.fold_list(xs: candidates, empty: [], cons: fn(acc, row) {
     if roster_symbol_imported(imported: imported, row: row) || roster_head_is_qualify(row: row) { std.algebra.list_snoc_item(xs: acc, item: row) } else { acc }
   })
-  match roster_rows_label_plan(sites: sites, sides: sides, text: (std.optional.Present { value: text }), gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, rows: rows) {
+  match roster_rows_label_plan(sites: sites, sides: sides, text: (std.optional.Present { value: text }), gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, rows: rows, prepared: prepared, lex: lex) {
     LabelsAmbiguous => RosterRefused { reason: RefusalLabelSitesAmbiguous }
     LabelsRenameRefused { reason: rr } => RosterRefused { reason: rr }
     LabelsSelected { edits: es } => if std.algebra.is_empty(xs: es) { RosterClean } else { RosterLabelEdits { edits: es } }
@@ -2108,9 +2114,11 @@ fn roster_with_pending_labels(sites: std.algebra.FreeMonoid<v2.compiler.referenc
   normalized_root: v2.std.node.Node,
   imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>,
   rows: std.types.List<RosterHeadRow>,
-  edit: RosterOutcome
+  edit: RosterOutcome,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> RosterOutcome {
-  match roster_rows_label_plan(sites: sites, sides: sides, text: text, gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, rows: rows) {
+  match roster_rows_label_plan(sites: sites, sides: sides, text: text, gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, rows: rows, prepared: prepared, lex: lex) {
     LabelsAmbiguous => RosterRefused { reason: RefusalLabelSitesAmbiguous }
     LabelsRenameRefused { reason: rr } => RosterRefused { reason: rr }
     LabelsSelected { edits: labels } =>
@@ -2197,7 +2205,9 @@ fn roster_sweep_rows(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_co
   normalized_root: v2.std.node.Node,
   imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>,
   candidates: std.types.List<RosterHeadRow>,
-  closures: std.types.List<RosterHomeClosure>
+  closures: std.types.List<RosterHomeClosure>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> RosterOutcome {
   let needed = roster_needed_rows(sides: sides, sites: sites, imported: imported, candidates: candidates, gates: gates, spans: spans)
   match roster_any_unclassified_head(sides: sides, sites: sites, imported: imported, candidates: candidates) {
@@ -2207,7 +2217,7 @@ fn roster_sweep_rows(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_co
     } else if roster_any_needed_bound_elsewhere(needed: needed, imported: imported) {
     RosterRefused { reason: RefusalShapeNameBoundElsewhere }
   } else {
-    roster_import_row(sites: sites, sides: sides, text: text, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, needed: needed, closures: closures, gates: gates)
+    roster_import_row(sites: sites, sides: sides, text: text, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, needed: needed, closures: closures, gates: gates, prepared: prepared, lex: lex)
   }
   }
 }
@@ -2229,7 +2239,7 @@ type ImportDeclFact {
   end: Int
 }
 
-fn roster_import_row(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, text: std.optional.Optional<String>, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, normalized_root: v2.std.node.Node, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, needed: std.types.List<RosterHeadRow>, closures: std.types.List<RosterHomeClosure>, gates: std.types.List<RosterSiteGate>) -> RosterOutcome {
+fn roster_import_row(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, text: std.optional.Optional<String>, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, normalized_root: v2.std.node.Node, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, needed: std.types.List<RosterHeadRow>, closures: std.types.List<RosterHomeClosure>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterOutcome {
   match needed {
     std.algebra.Empty => RosterClean
     std.algebra.Cons { head: first, tail: _ } =>
@@ -2243,7 +2253,9 @@ fn roster_import_row(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_co
             normalized_root: normalized_root,
             imported: imported,
             rows: home_rows,
-            edit: roster_import_row_home(parse_root: parse_root, spans: spans, home: first.home, needed: home_rows)
+            edit: roster_import_row_home(parse_root: parse_root, spans: spans, home: first.home, needed: home_rows),
+            prepared: prepared,
+            lex: lex
           )
       }
   }
@@ -5229,76 +5241,6 @@ fn roster_n7_qualify_rows() -> std.types.List<RosterHeadRow> {
   [roster_n7_length_qualify_row(), roster_n7_starts_with_qualify_row(), roster_n7_sort_by_qualify_row()]
 }
 
-type RosterQualifyBinder {
-  name: String
-  start: Int
-  end: Int
-}
-
-fn roster_qualify_param_atoms(node: v2.std.node.Node, acc: std.types.List<String>) -> std.types.List<String> {
-  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: node), empty: acc, cons: fn(a, m) {
-    match v2.std.grammar.node_atom_identity_optional(node: m) {
-      std.optional.Present { value: sym } => if roster_contains(xs: a, name: v2.std.node.symbol_lexeme(sym: sym)) { a } else { std.algebra.list_snoc_item(xs: a, item: v2.std.node.symbol_lexeme(sym: sym)) }
-      std.optional.Absent => a
-    }
-  })
-}
-
-fn roster_qualify_fn_binder_names(fn_node: v2.std.node.Node) -> std.types.List<String> {
-  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: fn_node), empty: [], cons: fn(a, m) {
-    match v2.std.grammar.parse_production_emitted_identity_optional(node: m) {
-      std.optional.Present { value: id } =>
-        if id == ^dag_surface_param_list || id == ^dag_surface_generic_params { roster_qualify_param_atoms(node: m, acc: a) } else { a }
-      std.optional.Absent => a
-    }
-  })
-}
-
-fn roster_qualify_fn_binders(parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex) -> std.types.List<RosterQualifyBinder> {
-  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
-    match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
-      std.optional.Present { value: id } =>
-        if id == ^dag_surface_fn_decl || id == ^dag_surface_fn_literal {
-          match roster_node_byte_range(node: n, spans: spans) {
-            std.optional.Absent => acc
-            std.optional.Present { value: r } =>
-              std.algebra.fold_list(xs: roster_qualify_fn_binder_names(fn_node: n), empty: acc, cons: fn(a2, name) {
-                std.algebra.list_snoc_item(xs: a2, item: RosterQualifyBinder { name: name, start: r.start, end: r.end })
-              })
-          }
-        } else {
-          acc
-        }
-      std.optional.Absent => acc
-    }
-  })
-}
-
-fn roster_qualify_binding_refusal(edits: std.types.List<RosterLabelEdit>, row: RosterHeadRow, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex) -> std.optional.Optional<RosterRefusalReason> {
-  let qualified = roster_qualified_spelling(row: row)
-  let segments = split(s: qualified, delimiter: ".")
-  let binders = roster_qualify_fn_binders(parse_root: parse_root, spans: spans)
-  std.algebra.fold_list(xs: edits, empty: std.optional.Absent, cons: fn(acc, e) {
-    match acc {
-      std.optional.Present { value: _ } => acc
-      std.optional.Absent =>
-        if e.from == row.call && e.to == qualified {
-          std.algebra.fold_list(xs: binders, empty: std.optional.Absent, cons: fn(a2, b) {
-            match a2 {
-              std.optional.Present { value: _ } => a2
-              std.optional.Absent => if !(b.end <= e.start) && !(e.end <= b.start) && roster_contains(xs: segments, name: b.name) {
-                std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: b.name } }
-              } else {
-                a2
-              }
-            }
-          })
-        } else {
-          acc
-        }
-    }
-  })
-}
 
 fn roster_qualify_unclassified_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RosterHeadRow) -> std.optional.Optional<RosterRefusalReason> {
   let side = v2.workflow.roster_home_kind.roster_home_side_of(sides: sides, home: roster_qn_text(qn: row.home), import_name: row.import_name)
@@ -5547,6 +5489,80 @@ fn roster_stage_positive_only() -> String {
       match roster_rename_outcome(sides: sides, companions: [], text: "module c.rename\n\nfn f() -> Int {\n  1\n}\n", prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
         RosterRefused { reason: r } => "stage-positive FAIL refused " + roster_refusal_text(reason: r)
         _ => "stage-positive HELD"
+      }
+  }
+}
+
+fn roster_qualify_introduced_paths(row: RosterHeadRow) -> std.types.List<String> {
+  let qualified = roster_qualified_spelling(row: row)
+  let appended = match row.head {
+    QualifyHead { to: _, positional: _, appended: a } => a
+    KeepHead => []
+    RenameHead { to: _, positional: _, appended: a } => a
+  }
+  std.algebra.fold_list(xs: appended, empty: [qualified], cons: fn(acc, arg) {
+    match std.algebra.list_head(xs: split(s: arg.text, delimiter: "(")) {
+      std.optional.Present { value: p } => if std.algebra.fold_list(xs: acc, empty: false, cons: fn(seen, x) { seen || x == p }) { acc } else { std.algebra.list_snoc_item(xs: acc, item: p) }
+      std.optional.Absent => acc
+    }
+  })
+}
+
+fn roster_qualify_binding_refusal(edits: std.types.List<RosterLabelEdit>, row: RosterHeadRow, text: std.optional.Optional<String>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.optional.Optional<RosterRefusalReason> {
+  match text {
+    std.optional.Absent => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "no-home-text" } }
+    std.optional.Present { value: base } =>
+      if std.algebra.is_empty(xs: edits) {
+        std.optional.Absent
+      } else {
+        match roster_label_splices(before: base, edits: edits) {
+          RosterApplyRefused { reason: reason } => std.optional.Present { value: reason }
+          RosterApplyWritten { content: applied } =>
+            match v2.compiler.tokenize.tokenize_prepared(text: applied, file: v2.std.node.symbol_intern_lexeme(lexeme: "control/qualify.dag"), prepared: lex) {
+              v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalTokenizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
+              v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+                match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared) {
+                  v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalParseRefused { diagnostic: roster_stage_diagnostic(d: d) } }
+                  v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+                    match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+                      v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
+                      v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
+                        let collected = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: scoped.tree.root, imported: std.algebra.list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding }))
+                        if !std.algebra.is_empty(xs: collected.unreadable_roots) {
+                          std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "unreadable-roots" } }
+                        } else {
+                          let sites = collected.sites
+                          let qualified = roster_qualified_spelling(row: row)
+                          let paths = roster_qualify_introduced_paths(row: row)
+                          let qualified_sites = std.algebra.fold_list(xs: sites, empty: 0, cons: fn(n, st) { if v2.std.qualified_name.qualified_name_to_dotted_string(qn: st.site.spelling) == qualified { n + 1 } else { n } })
+                          if qualified_sites == 0 {
+                            std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "no-qualified-site" } }
+                          } else {
+                            std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
+                              match acc {
+                                std.optional.Present { value: _ } => acc
+                                std.optional.Absent =>
+                                  let spelling = v2.std.qualified_name.qualified_name_to_dotted_string(qn: st.site.spelling)
+                                  let introduced = std.algebra.fold_list(xs: paths, empty: false, cons: fn(seen, p) { seen || spelling == p })
+                                  if !introduced {
+                                    std.optional.Absent
+                                  } else {
+                                    match st.head {
+                                      v2.compiler.reference_site_collector.HeadLexicallyUnbound => std.optional.Absent
+                                      v2.compiler.reference_site_collector.HeadBoundInFrame => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "frame" } }
+                                      v2.compiler.reference_site_collector.HeadBoundAtRootValue => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "root-value" } }
+                                      v2.compiler.reference_site_collector.HeadBoundAtRootConstructor => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "root-constructor" } }
+                                      v2.compiler.reference_site_collector.HeadBindingUndecided => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "undecided" } }
+                                    }
+                                  }
+                              }
+                            })
+                          }
+                        }
+                    }
+                }
+            }
+        }
       }
   }
 }
