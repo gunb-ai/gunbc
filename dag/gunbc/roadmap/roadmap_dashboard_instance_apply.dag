@@ -757,10 +757,6 @@ fn dashboard_keep_previous_serve_binary(
       KeepRefused { detail: concat("the installed binary could not be observed — this run refuses to move what it cannot read (fail-closed); ", reason) }
     gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => if previous_binary == "" {
     KeepRefused { detail: "the declared serve binary has no parent for the previous slot" }
-  } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: previous_binary as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
-    KeepRefused { detail: "the previous-binary path is a link, or could not be observed — this run refuses to write its backup through a link (fail-closed)" }
-  } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: previous_binary as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
-    KeepRefused { detail: "the previous-binary path is a directory — refusing to bury the backup inside it (fail-closed)" }
   } else {
       let kept = dashboard_target_exec(
         instance: instance,
