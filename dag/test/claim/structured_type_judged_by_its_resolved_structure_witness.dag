@@ -1,0 +1,56 @@
+module test.claim.structured_type_judged_by_its_resolved_structure_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data alias_head_at_int_formal_source: String = "module probe_stjr_alias_head\ntype Seq<x> = std.algebra.FreeMonoid<x>\nfn takes_int(n: Int) -> Int { n }\nfn head_into_int(s: Seq<Seq<String>>) -> Int {\n  match s {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: h, tail: _ } => takes_int(n: h)\n  }\n}\n"
+
+data alias_int_head_in_cons_source: String = "module probe_stjr_alias_cons\ntype Seq<x> = std.algebra.FreeMonoid<x>\nfn push_int_head(s: Seq<Seq<String>>, n: Int) -> Seq<Seq<String>> { std.algebra.Cons { head: n, tail: s } }\n"
+
+data foreign_coproduct_field_source: String = "module probe_stjr_foreign_field\ntype BoxF {\n  s: std.algebra.FreeMonoid<String>\n}\nfn box_int(n: Int) -> BoxF { BoxF { s: n } }\n"
+
+data alias_nested_cons_source: String = "module probe_stjr_alias_ok\ntype Seq<x> = std.algebra.FreeMonoid<x>\nfn push_ok(s: Seq<Seq<String>>, d: Seq<String>) -> Seq<Seq<String>> { std.algebra.Cons { head: d, tail: s } }\nfn head_ok(s: Seq<Seq<String>>) -> Seq<String> {\n  match s {\n    std.algebra.Empty => std.algebra.Empty\n    std.algebra.Cons { head: h, tail: _ } => h\n  }\n}\nfn box_ok(d: Seq<String>) -> Seq<Seq<String>> { std.algebra.Cons { head: d, tail: std.algebra.Empty } }\n"
+
+fn stjr_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
+}
+
+fn stjr_refused_once_as(source: String, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+      fixture: stjr_fixture(source: source),
+      classes: [diagnostic_class],
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      k: 1
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: stjr_fixture(source: source),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    ),
+  ])
+}
+
+test fn an_alias_application_head_at_an_int_formal_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  stjr_refused_once_as(source: alias_head_at_int_formal_source, diagnostic_class: "DeclaredTypeNotInhabited")
+}
+
+test fn an_int_head_in_a_cons_through_an_alias_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  stjr_refused_once_as(source: alias_int_head_in_cons_source, diagnostic_class: "TypeMismatch")
+}
+
+test fn an_int_at_a_field_declared_as_a_foreign_coproduct_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  stjr_refused_once_as(source: foreign_coproduct_field_source, diagnostic_class: "TypeMismatch")
+}
+
+test fn a_well_typed_nested_cons_through_an_alias_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: stjr_fixture(source: alias_nested_cons_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
