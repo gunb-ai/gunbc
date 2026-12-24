@@ -355,6 +355,10 @@ pub fn rust_trait_derive_attr_from_traits(
     )
 }
 
+pub fn rust_serde_tag_field() -> String {
+    "_variant".to_string()
+}
+
 pub fn rust_serde_tag() -> String {
     thread_local! {
         static CACHED: String = {
@@ -385,7 +389,7 @@ pub fn rust_serde_rename_all_screaming_snake_case() -> String {
 pub fn rust_serde_rename_template() -> String {
     thread_local! {
         static CACHED: String = {
-            "#[serde(rename = \"{0}\")]".to_string()
+            "#[serde(rename = {0})]".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())

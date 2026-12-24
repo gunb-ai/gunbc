@@ -20149,8 +20149,7 @@ fn serialize_variant_to_wire_json(
     ctx: &v1_interpreter::InterpContext,
 ) -> WireSerializeResult<serde_json::Value> {
     use crate::v1_compiler_emit_rust::{
-        data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
-        policy_serde_tag_field, rust_tagged_object_policy,
+        data_path_wire_variant_tag, policy_is_string_variant, rust_tagged_object_policy,
     };
     let policy = resolve_coproduct_wire_policy(
         type_name,
@@ -20166,7 +20165,7 @@ fn serialize_variant_to_wire_json(
             .unwrap_or_else(|| format!("wire policy error for coproduct {type_name}")));
     }
 
-    if policy_is_untagged(policy.clone()) {
+    if policy.untagged {
         return serialize_untagged_variant(fields, ctx);
     }
 
@@ -20176,7 +20175,7 @@ fn serialize_variant_to_wire_json(
         return Ok(serde_json::Value::String(tag));
     }
 
-    if let Some(tag_field) = policy_serde_tag_field(policy.clone()) {
+    if let Some(tag_field) = policy.tag.clone() {
         let wire_tag = data_path_wire_variant_tag(variant_name.to_string(), policy.clone())
             .ok_or_else(|| {
                 format!("no wire tag for internally-tagged variant {type_name}::{variant_name}")
@@ -20195,7 +20194,10 @@ fn serialize_variant_to_wire_json(
         return Ok(serde_json::Value::Object(obj));
     }
 
-    let tag_key = policy_serde_tag_field(policy.clone()).unwrap_or_else(|| "_variant".to_string());
+    let tag_key = policy
+        .tag
+        .clone()
+        .unwrap_or_else(|| crate::extdeps_languages_rust_emit::rust_serde_tag_field());
     let default_tag = data_path_wire_variant_tag(variant_name.to_string(), policy.clone())
         .ok_or_else(|| format!("no wire tag for variant {type_name}::{variant_name}"))?;
     let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;

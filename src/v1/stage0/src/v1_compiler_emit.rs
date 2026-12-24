@@ -9,6 +9,7 @@ use self::ExprCategory::*;
 use self::FileEmissionRefusal::*;
 use self::FileResultChannel::*;
 use self::FileVerb::*;
+use self::FormatPart::*;
 use self::FuncBodyShape::*;
 use self::JsonFragmentsAccum::*;
 use self::NativeEffectContract::*;
@@ -129,9 +130,9 @@ pub fn collect_type_names_from_node(
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct InterpPart {
-    pub format_segment: String,
-    pub arg_expr: String,
+pub enum FormatPart {
+    FormatText { text: String },
+    FormatArg { arg_expr: String },
 }
 
 pub fn emit_simple_expr(
@@ -304,117 +305,26 @@ pub fn emit_simple_string_interp(
     target: RenderTarget,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    {
-        let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
-        let interp = spec.string_interp.clone();
-        let has_interpolations = {
-            let mut __found = false;
-            for p in parts.iter().cloned() {
-                if match (*p.clone()).clone() {
-                    crate::v1_std_core::StringPart::Interpolation { expr: _, .. } => true,
-                    _ => false,
-                } {
-                    __found = true;
-                    break;
+    emit_format_expression(target, {
+        let mut __result = Vec::new();
+        for p in parts.iter().cloned() {
+            __result.push(Rc::new(match (*p.clone()).clone() {
+                crate::v1_std_core::StringPart::Text { value: v, .. } => {
+                    FormatPart::FormatText { text: v.clone() }
                 }
-            }
-            __found
-        };
-        match (*interp.style.clone()).clone() {
-            crate::v1_compiler_languages::InterpStyle::FormatArgs {
-                placeholder: ph, ..
-            } => {
-                let fmt_parts = Rc::new({
-                    let mut __result = Vec::new();
-                    for p in parts.iter().cloned() {
-                        __result.push(match (*p.clone()).clone() {
-    crate::v1_std_core::StringPart::Text { value: v, .. } => {
-                let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
-let escaped = if has_interpolations.clone() {
-                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
-                } else {
-                    base.clone()
-                };
-Rc::new(InterpPart {
-    format_segment: escaped.clone(),
-    arg_expr: "".to_string(),
-})
-},
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => Rc::new(InterpPart {
-    format_segment: ph.clone(),
-    arg_expr: emit_simple_expr(e.clone(), target.clone(), source_indices.clone()),
-}),
-});
-                    }
-                    __result
-                });
-                let fmt_str = Rc::new({
-                    let mut __result = Vec::new();
-                    for p in fmt_parts.iter().cloned() {
-                        __result.push(p.format_segment.clone());
-                    }
-                    __result
-                })
-                .join(&"".to_string());
-                let args = Rc::new({
-                    let mut __result = Vec::new();
-                    for a in Rc::new({
-                        let mut __result = Vec::new();
-                        for p in fmt_parts.iter().cloned() {
-                            __result.push(p.arg_expr.clone());
-                        }
-                        __result
-                    })
-                    .iter()
-                    .cloned()
-                    {
-                        if (a.clone() != "".to_string()) {
-                            __result.push(a);
-                        }
-                    }
-                    __result
-                });
-                if ((args.clone().len() as i64) == 0) {
-                    crate::v1_compiler_emit_core_support::apply_type_template1(
-                        interp.plain_template.clone(),
-                        fmt_str.clone(),
-                    )
-                } else {
-                    {
-                        let args_str = args.clone().join(&", ".to_string());
-                        crate::v1_compiler_emit_core_support::apply_type_template2(
-                            interp.format_template.clone(),
-                            fmt_str.clone(),
-                            args_str,
-                        )
+                crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
+                    FormatPart::FormatArg {
+                        arg_expr: emit_simple_expr(
+                            e.clone(),
+                            target.clone(),
+                            source_indices.clone(),
+                        ),
                     }
                 }
-            }
-            crate::v1_compiler_languages::InterpStyle::InlineExpr => {
-                let segments = Rc::new({
-                    let mut __result = Vec::new();
-                    for p in parts.iter().cloned() {
-                        __result.push(match (*p.clone()).clone() {
-    crate::v1_std_core::StringPart::Text { value: v, .. } => {
-                let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
-if has_interpolations.clone() {
-                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
-                } else {
-                    base.clone()
-                }
-},
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => v1_rt::concat(v1_rt::concat("{".to_string(), emit_simple_expr(e.clone(), target.clone(), source_indices.clone())), "}".to_string()),
-});
-                    }
-                    __result
-                });
-                crate::v1_compiler_emit_core_support::apply_type_template1(
-                    interp.format_template.clone(),
-                    segments.clone().join(&"".to_string()),
-                )
-            }
+            }));
         }
-    }
+        Rc::new(__result)
+    })
 }
 
 pub fn empty_emit_scope() -> Rc<InferScope> {
@@ -1291,6 +1201,113 @@ pub fn emit_string_literal(s: String, suffix: String) -> String {
         ),
         suffix.clone(),
     )
+}
+
+pub fn emit_format_expression(target: RenderTarget, parts: Rc<Vec<Rc<FormatPart>>>) -> String {
+    let interp = crate::v1_compiler_emit_core_support::language_spec(target.clone())
+        .string_interp
+        .clone();
+    let has_interp_parts = {
+        let mut __found = false;
+        for p in parts.iter().cloned() {
+            if match (*p.clone()).clone() {
+                FormatPart::FormatArg { arg_expr: _, .. } => true,
+                _ => false,
+            } {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    };
+    match (*interp.style.clone()).clone() {
+        crate::v1_compiler_languages::InterpStyle::FormatArgs {
+            placeholder: ph, ..
+        } => {
+            let fmt_str = {
+                let mut __result = Vec::new();
+                for p in parts.iter().cloned() {
+                    __result.push(match (*p.clone()).clone() {
+                        FormatPart::FormatText { text: v, .. } => {
+                            let base =
+                                crate::v1_compiler_emit_core_support::escape_string_literal_body(
+                                    v.clone(),
+                                );
+                            if has_interp_parts.clone() {
+                                crate::extdeps_languages_string_literal::apply_string_escape_pairs(
+                                    base.clone(),
+                                    interp.escape_pairs.clone(),
+                                )
+                            } else {
+                                base.clone()
+                            }
+                        }
+                        FormatPart::FormatArg { arg_expr: _, .. } => ph.clone(),
+                    });
+                }
+                __result
+            }
+            .join(&"".to_string());
+            let args = {
+                let mut __result = Vec::new();
+                for p in parts.iter().cloned() {
+                    match (*p.clone()).clone() {
+                        FormatPart::FormatArg { arg_expr: a, .. } => __result.push(a.clone()),
+                        FormatPart::FormatText { text: _, .. } => {}
+                    }
+                }
+                __result
+            };
+            if (!has_interp_parts.clone()) {
+                crate::v1_compiler_emit_core_support::apply_type_template1(
+                    interp.plain_template.clone(),
+                    fmt_str.clone(),
+                )
+            } else {
+                {
+                    let args_str = args.clone().join(&", ".to_string());
+                    crate::v1_compiler_emit_core_support::apply_type_template2(
+                        interp.format_template.clone(),
+                        fmt_str.clone(),
+                        args_str,
+                    )
+                }
+            }
+        }
+        crate::v1_compiler_languages::InterpStyle::InlineExpr => {
+            let segments = {
+                let mut __result = Vec::new();
+                for p in parts.iter().cloned() {
+                    __result.push(match (*p.clone()).clone() {
+                        FormatPart::FormatText { text: v, .. } => {
+                            let base =
+                                crate::v1_compiler_emit_core_support::escape_string_literal_body(
+                                    v.clone(),
+                                );
+                            if has_interp_parts.clone() {
+                                crate::extdeps_languages_string_literal::apply_string_escape_pairs(
+                                    base.clone(),
+                                    interp.escape_pairs.clone(),
+                                )
+                            } else {
+                                base.clone()
+                            }
+                        }
+                        FormatPart::FormatArg { arg_expr: a, .. } => v1_rt::concat(
+                            v1_rt::concat("{".to_string(), a.clone()),
+                            "}".to_string(),
+                        ),
+                    });
+                }
+                __result
+            }
+            .join(&"".to_string());
+            crate::v1_compiler_emit_core_support::apply_type_template1(
+                interp.format_template.clone(),
+                segments.clone(),
+            )
+        }
+    }
 }
 
 pub fn is_null_coalesce(op: BinOp) -> bool {
@@ -8033,117 +8050,22 @@ pub fn emit_typed_string_interp_unified(
     target: RenderTarget,
     recurse: impl Fn(Rc<Node>) -> String + Clone,
 ) -> String {
-    {
-        let spec = crate::v1_compiler_emit_core_support::language_spec(target);
-        let interp = spec.string_interp.clone();
-        let has_interpolations = {
-            let mut __found = false;
-            for p in parts.iter().cloned() {
-                if match (*p.clone()).clone() {
-                    crate::v1_std_core::StringPart::Interpolation { expr: _, .. } => true,
-                    _ => false,
-                } {
-                    __found = true;
-                    break;
+    emit_format_expression(target, {
+        let mut __result = Vec::new();
+        for p in parts.iter().cloned() {
+            __result.push(Rc::new(match (*p.clone()).clone() {
+                crate::v1_std_core::StringPart::Text { value: v, .. } => {
+                    FormatPart::FormatText { text: v.clone() }
                 }
-            }
-            __found
-        };
-        match (*interp.style.clone()).clone() {
-            crate::v1_compiler_languages::InterpStyle::FormatArgs {
-                placeholder: ph, ..
-            } => {
-                let fmt_parts = Rc::new({
-                    let mut __result = Vec::new();
-                    for p in parts.iter().cloned() {
-                        __result.push(match (*p.clone()).clone() {
-    crate::v1_std_core::StringPart::Text { value: v, .. } => {
-                let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
-let escaped = if has_interpolations.clone() {
-                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
-                } else {
-                    base.clone()
-                };
-Rc::new(InterpPart {
-    format_segment: escaped.clone(),
-    arg_expr: "".to_string(),
-})
-},
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => Rc::new(InterpPart {
-    format_segment: ph.clone(),
-    arg_expr: recurse(e.clone()),
-}),
-});
-                    }
-                    __result
-                });
-                let fmt_str = Rc::new({
-                    let mut __result = Vec::new();
-                    for p in fmt_parts.iter().cloned() {
-                        __result.push(p.format_segment.clone());
-                    }
-                    __result
-                })
-                .join(&"".to_string());
-                let args = Rc::new({
-                    let mut __result = Vec::new();
-                    for a in Rc::new({
-                        let mut __result = Vec::new();
-                        for p in fmt_parts.iter().cloned() {
-                            __result.push(p.arg_expr.clone());
-                        }
-                        __result
-                    })
-                    .iter()
-                    .cloned()
-                    {
-                        if (a.clone() != "".to_string()) {
-                            __result.push(a);
-                        }
-                    }
-                    __result
-                });
-                if ((args.clone().len() as i64) == 0) {
-                    crate::v1_compiler_emit_core_support::apply_type_template1(
-                        interp.plain_template.clone(),
-                        fmt_str.clone(),
-                    )
-                } else {
-                    {
-                        let args_str = args.clone().join(&", ".to_string());
-                        crate::v1_compiler_emit_core_support::apply_type_template2(
-                            interp.format_template.clone(),
-                            fmt_str.clone(),
-                            args_str,
-                        )
+                crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
+                    FormatPart::FormatArg {
+                        arg_expr: recurse(e.clone()),
                     }
                 }
-            }
-            crate::v1_compiler_languages::InterpStyle::InlineExpr => {
-                let segments = Rc::new({
-                    let mut __result = Vec::new();
-                    for p in parts.iter().cloned() {
-                        __result.push(match (*p.clone()).clone() {
-    crate::v1_std_core::StringPart::Text { value: v, .. } => {
-                let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
-if has_interpolations.clone() {
-                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
-                } else {
-                    base.clone()
-                }
-},
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => v1_rt::concat(v1_rt::concat("{".to_string(), recurse(e.clone())), "}".to_string()),
-});
-                    }
-                    __result
-                });
-                crate::v1_compiler_emit_core_support::apply_type_template1(
-                    interp.format_template.clone(),
-                    segments.clone().join(&"".to_string()),
-                )
-            }
+            }));
         }
-    }
+        Rc::new(__result)
+    })
 }
 
 pub fn emit_typed_record_lit_unified(
