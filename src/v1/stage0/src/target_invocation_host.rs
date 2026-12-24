@@ -1858,7 +1858,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
     // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
     // answer) is the instrument's judgment and not the host's.
-    const CASE_ROW: &str = "interpreted_serve_probe_case_row";
+    const CASE_ROW: &str = "interpreted_serve_probe_case_row_absent";
     const READY_ROUTE: &str = "interpreted_serve_probe_ready_route_for_entry";
     // THE HERMETIC STAGING ROUTE (node://demand-serve-program-image, operator ruling 2026-12-21): the
     // model owns what a probe arm may read -- the host asks these two folds and hands the answer to the
