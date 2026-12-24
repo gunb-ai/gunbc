@@ -90,8 +90,14 @@ fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_
   if node_bears_a_shape(n: scrut_node) { SettledArmPlain } else {
     match v1.compiler.infer_env.settled_type(n: scrut_node, source_indices: env.source_indices, env: env, fuel: 16) {
       Present { value: settled } =>
+        if std.decl_ref.declaration_ref_is_type_parameter(ref: settled.head) {
+          SettledArmPlain
+        } else {
         match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: env) {
           Present { value: head_decl } =>
+            if v1.compiler.infer_env.type_declaration_has_implicit_self_leaf(decl: head_decl) {
+              SettledArmPlain
+            } else {
             let params = head_decl.params |> count
             if head_decl.connective != v1.std.core.NoConnective {
               if params == 0 {
@@ -113,7 +119,9 @@ fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_
                 _ => SettledArmPlain
               }
             }
+            }
           Absent => SettledArmUndecided { type_name: type_name }
+        }
         }
       Absent =>
         if arm_subject_names_a_declaration(scrut_node: scrut_node, env: env) {
@@ -244,7 +252,7 @@ fn expand_scrut_type_for_variant_lookup(scrut_node: v1.std.core.Node, env: v1.co
   let is_disj = scrut_node.connective == v1.std.core.Disj
   let is_witness = is_witness_type_name(name: name)
   let is_optional = scrut_node.return_cardinality == v1.std.core.CardOptional
-  if is_optional || is_disj || is_witness {
+  if is_optional || is_disj || is_witness || scrut_node.connective == v1.std.core.Conj {
     scrut_node
     } else {
     match scrut_node.inferred {
@@ -483,9 +491,8 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
             } else if field_binding_count == 0 {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
-              let expanded_subject = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
-              if expanded_subject.connective == v1.std.core.Conj {
-                node_lookup_resolved(node: expanded_subject)
+              if scrut_node.connective == v1.std.core.Conj {
+                node_lookup_resolved(node: scrut_node)
               } else {
                 match settled_arm_application(scrut_node: scrut_node, env: env, fuel: 16) {
                   SettledArmInstantiated { node: instantiated } =>
