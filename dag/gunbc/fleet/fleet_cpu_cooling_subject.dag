@@ -1,0 +1,66 @@
+module gunbc.fleet.fleet_cpu_cooling_subject
+
+type CoolerLawSource
+  = FromPublishedCurve { curve: extdeps.cooling.types.CoolerPublishedResistanceCurve, fan_count: Int }
+  | FromRatedPowerOnly { cooler: extdeps.cooling.types.CpuCoolerCatalogRow, fan: extdeps.fans.types.FanCatalogRow, fan_count: Int }
+  | CoolerRatingUnpublished { cooler_model: std.types.NonEmptyStr, fan: extdeps.fans.types.FanCatalogRow, fan_count: Int, read_obligation: std.types.NonEmptyStr }
+
+type HostCoolerCandidates
+  = CoolerInstalled { source: CoolerLawSource }
+  | CoolerOneOf { candidates: std.types.List<CoolerLawSource>, unresolved_because: std.types.NonEmptyStr, evidence: std.types.List<std.types.NonEmptyStr> }
+
+type HostProcessorBinding
+  = ProcessorKnown { cpu: extdeps.cpu.types.CpuModelCatalogRow }
+  | ProcessorUnread { read_obligation: std.types.NonEmptyStr }
+
+type HostCpuCoolingSubject {
+  host: product.host_identity.HostIdentity
+  processor: HostProcessorBinding
+  cooler: HostCoolerCandidates
+  bound_on: std.types.NonEmptyStr
+}
+
+data w1_law_source: CoolerLawSource = FromRatedPowerOnly { cooler: extdeps.cooling.dynatron.dynatron_w1_catalog, fan: extdeps.fans.dynatron.dynatron_df126025bu_pwmh_catalog, fan_count: 1 }
+
+data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerRatingUnpublished {
+  cooler_model: "Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr,
+  fan: extdeps.fans.noctua.noctua_nf_a9_hs_pwm_catalog,
+  fan_count: 2,
+  read_obligation: "Noctua rates coolers by its NSPR index, not in watts, and prints no thermal-resistance curve; a host reading on srv1 or srv2 grounds a law for this cooler. No ALTRAD8UD board reads inlet (sdr on all five BMCs, 2026-12-08), so the reading is two points at one read-back duty on both NF-A9 HS-PWM fans, minutes apart, where inlet cancels: the change in TEMP_SOC over the change in package power (PWR_Core_VRD + PWR_SOC_VRD), both from gunbc.bmc.altrad8ud_rail_power -- the run gunbc.plans.host_thermal_operating_point section 7a designs" as std.types.NonEmptyStr,
+}
+
+data epyc_two_u_cooler_candidates: HostCoolerCandidates = CoolerOneOf {
+  candidates: [
+    FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a26_resistance_curve, fan_count: 1 },
+    FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a38_resistance_curve, fan_count: 1 },
+  ],
+  unresolved_because: "operator 2026-12-06: every EPYC host is assumed to carry a 2U Dynatron SP3 cooler, A26 or A38, without saying which host has which" as std.types.NonEmptyStr,
+  evidence: [
+    "ken's CPU fan read about 11,100 rpm in the 2026-12-06 fan census; only the A38's DF126025BU-PWMH (11000 rpm +/- 10 %) reaches that, the A26's DF126025BH-PWM tops out at 8000 rpm +/- 10 % -- so ken probably carries the A38" as std.types.NonEmptyStr,
+  ],
+}
+
+data fleet_cpu_cooling_subjects: std.types.List<HostCpuCoolingSubject> = [
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog }, cooler: CoolerInstalled { source: nh_d9_amp_4926_law_source }, bound_on: "dmidecode -t processor on srv1 2026-12-06 (M128-30, 128 cores); cooler operator 2026-12-06 (the Noctua 4U)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog }, cooler: CoolerInstalled { source: nh_d9_amp_4926_law_source }, bound_on: "dmidecode -t processor on srv2 2026-12-06 (M128-30, 128 cores); cooler operator 2026-12-06 (the Noctua 4U)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "gunbc.fleet.fleet_physical_inventory (M128-30, W1 cooler_01)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "gunbc.fleet.fleet_physical_inventory (M128-30, W1 cooler_02)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_q8030_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "butch: lscpu 2026-11-10 (gunbc.fleet.fleet_intent srv14_cpu, Q80-30); cooler operator 2026-12-06 (every LGA4926 host but srv1/srv2 carries the W1)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_021171, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_q8030_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "bobo: lscpu in the one approved read-only probe 2026-12-16 (80 Neoverse-N1 cores, one socket, 1 thread per core, CPU max MHz 3000.0000), and dmidecode -t processor on srv15 2026-12-16T15:20Z (Q80-30, 80 cores, max speed 3000 MHz); cooler operator 2026-12-06 (every LGA4926 host but srv1/srv2 carries the W1)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog }, cooler: CoolerOneOf { candidates: [w1_law_source, nh_d9_amp_4926_law_source], unresolved_because: "sam's cooler has not been read and arrived after the operator's 2026-12-06 statement that every LGA4926 host but srv1/srv2 carries the W1, so that statement is not extended to it" as std.types.NonEmptyStr, evidence: [] }, bound_on: "sam: lscpu in the one approved read-only probe 2026-12-16 (128 Neoverse-N1 cores, one socket, 1 thread per core, CPU max MHz 3000.0000); among Altra Max parts only the M128-30 is 128 cores at 3.0 GHz, so the part is inferred from that read and not from a dmidecode -t processor model string" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, processor: ProcessorKnown { cpu: extdeps.cpu.ampere.altra_max_m12830_catalog }, cooler: CoolerOneOf { candidates: [w1_law_source, nh_d9_amp_4926_law_source], unresolved_because: "john-tok's cooler has not been read and arrived after the operator's 2026-12-06 statement that every LGA4926 host but srv1/srv2 carries the W1, so that statement is not extended to it" as std.types.NonEmptyStr, evidence: [] }, bound_on: "john-tok: lscpu in the one read-only probe 2026-12-17T10:58:57Z (128 Neoverse-N1 cores, one socket, 1 thread per core, CPU max MHz 3000.0000); the part M128-30 is the install session's 2026-12-17 read, relayed by the coordinating session, and among Altra Max parts only the M128-30 is 128 cores at 3.0 GHz, which agrees" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: epyc_two_u_cooler_candidates, bound_on: "dan: EPYC 7702P (operator 2026-10-17 attestation, gunbc.machine_intake.supermicro_h11ssl_first_contact); cooler operator 2026-12-06" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: epyc_two_u_cooler_candidates, bound_on: "ken: EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit_observation); cooler operator 2026-12-06" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: epyc_two_u_cooler_candidates, bound_on: "john: EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt); cooler operator 2026-12-06" as std.types.NonEmptyStr },
+]
+
+fn candidate_sources(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSource> {
+  match cooler {
+    CoolerInstalled { source: s } => [s]
+    CoolerOneOf { candidates: c, unresolved_because: _, evidence: _ } => c
+  }
+}
+
+fn cooling_subject_for(host: product.host_identity.HostIdentity) -> HostCpuCoolingSubject? {
+  filter(fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: host)).first()
+}

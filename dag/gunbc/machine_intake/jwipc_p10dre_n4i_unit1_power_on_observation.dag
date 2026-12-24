@@ -1,0 +1,504 @@
+module gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation
+
+
+type HeldEvidence {
+  label: std.types.NonEmptyStr
+  sha256: std.content_hash.Sha256DigestHex
+}
+
+data p10dre_unit1_event_log: HeldEvidence = HeldEvidence {
+  label: "BMC system event log, 594 records, read 2026-12-23",
+  sha256: "a29823825fc30cd764c6dc7faf7e2f1aa12fd371b47e5921d0d719bba7aa54f6" as std.content_hash.Sha256DigestHex,
+}
+
+data p10dre_unit1_start_video: HeldEvidence = HeldEvidence {
+  label: "operator video of two starts, 32.86 s at 30 fps",
+  sha256: "7a8cbe5a56c60a9d8334f014813afa5d1494e5d971c3cab83d7f7d7e86f7592d" as std.content_hash.Sha256DigestHex,
+}
+
+type InstalledCpldImage {
+  version: std.types.NonEmptyStr
+  built: std.types.NonEmptyStr
+}
+
+data p10dre_unit1_installed_cpld: InstalledCpldImage = InstalledCpldImage { version: "P10DRE08", built: "2021-01-27 19:51:00" }
+
+fn installed_image_is(installed: InstalledCpldImage, image: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldImage) -> Bool {
+  installed.version == image.image
+}
+
+fn image_changes_not_installed(installed: InstalledCpldImage, image: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldImage) -> std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldChange> {
+  if installed_image_is(installed: installed, image: image) { [] } else { image.changes }
+}
+
+data p10dre_unit1_installed_bmc: extdeps.firmware.types.FirmwareSemanticVersion = extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 18, patch: 1)
+
+fn p10dre_unit1_bmc_login_reset_route() -> extdeps.boards.jwipc_p10dre_n4i.P10dreBmcLoginResetRoute {
+  extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_bmc_login_reset_route(running: p10dre_unit1_installed_bmc)
+}
+
+data p10dre_unit1_bmc_web_certificate: gunbc.machine_intake.bmc_firmware_family_discriminator.WebCertificateObservation = gunbc.machine_intake.bmc_firmware_family_discriminator.WebCertificateObservation {
+  organization: "American Megatrends International LLC (AMI)",
+  common_name: "megarac.com",
+  certificate_sha256: "cbd92ffc55252d61f145ad8afaab5865c8704dbbc567eec8608510c0380af520" as std.content_hash.Sha256DigestHex,
+}
+
+fn p10dre_unit1_bmc_family_standing() -> gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding {
+  gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(
+    discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family_by_certificate(observation: p10dre_unit1_bmc_web_certificate),
+  )
+}
+
+type LogClock = ClockUnset | ClockUtc { at: extdeps.time.rfc3339.Rfc3339Timestamp }
+
+type StartAlarm = RegulatorWatchdogAlarm | ProcessorMissingAlarm
+
+type LoggedStart {
+  clock: LogClock
+  first_record: std.nat.Nat
+  last_record: std.nat.Nat
+  alarms: std.types.List<StartAlarm>
+  sockets_listed: std.types.List<extdeps.boards.jwipc_p10dre_n4i.P10dreProcessorSocket>
+  operating_system_boot_logged: Bool
+}
+
+type LoggedStartSelection { log: HeldEvidence, starts: std.types.List<LoggedStart> }
+
+data p10dre_unit1_selected_starts: LoggedStartSelection = LoggedStartSelection {
+  log: p10dre_unit1_event_log,
+  starts: [
+    LoggedStart { clock: ClockUnset, first_record: 12, last_record: 22, alarms: [], sockets_listed: [extdeps.boards.jwipc_p10dre_n4i.Cpu1Socket], operating_system_boot_logged: true },
+    LoggedStart { clock: ClockUtc { at: "2024-04-01T09:45:58Z" }, first_record: 41, last_record: 53, alarms: [], sockets_listed: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_processor_sockets, operating_system_boot_logged: true },
+    LoggedStart { clock: ClockUtc { at: "2024-05-05T19:32:25Z" }, first_record: 268, last_record: 281, alarms: [], sockets_listed: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_processor_sockets, operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-05T21:37:18Z" }, first_record: 288, last_record: 296, alarms: [RegulatorWatchdogAlarm], sockets_listed: [], operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-08T18:01:14Z" }, first_record: 299, last_record: 302, alarms: [], sockets_listed: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_processor_sockets, operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-09T23:27:17Z" }, first_record: 317, last_record: 321, alarms: [RegulatorWatchdogAlarm], sockets_listed: [], operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-09T23:33:12Z" }, first_record: 333, last_record: 338, alarms: [], sockets_listed: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_processor_sockets, operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-09T23:37:21Z" }, first_record: 344, last_record: 352, alarms: [RegulatorWatchdogAlarm], sockets_listed: [], operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-10T00:07:18Z" }, first_record: 371, last_record: 374, alarms: [RegulatorWatchdogAlarm], sockets_listed: [], operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-10T00:28:08Z" }, first_record: 387, last_record: 392, alarms: [ProcessorMissingAlarm], sockets_listed: [], operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-10T01:04:17Z" }, first_record: 425, last_record: 437, alarms: [], sockets_listed: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_processor_sockets, operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2024-05-17T22:46:28Z" }, first_record: 480, last_record: 485, alarms: [], sockets_listed: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_processor_sockets, operating_system_boot_logged: false },
+    LoggedStart { clock: ClockUtc { at: "2026-12-23T02:30:46Z" }, first_record: 503, last_record: 504, alarms: [], sockets_listed: [], operating_system_boot_logged: false },
+  ],
+}
+
+fn booted_on_one_processor(start: LoggedStart) -> Bool {
+  start.operating_system_boot_logged && (count(start.sockets_listed) == 1)
+}
+
+fn stopped_without_an_alarm(start: LoggedStart) -> Bool {
+  (count(start.sockets_listed) == 0) && (count(start.alarms) == 0)
+}
+
+type LoggedPartFault = SlotCorrectableErrors | MemoryTrainingError
+
+type LoggedPartFaultRow {
+  part: std.types.NonEmptyStr
+  fault: LoggedPartFault
+  first_record: std.nat.Nat
+  last_record: std.nat.Nat
+}
+
+data p10dre_unit1_part_faults: std.types.List<LoggedPartFaultRow> = [
+  LoggedPartFaultRow { part: "CPU2_DIMMD1", fault: MemoryTrainingError, first_record: 29, last_record: 29 },
+  LoggedPartFaultRow { part: "CPU2_DIMME1", fault: MemoryTrainingError, first_record: 32, last_record: 32 },
+  LoggedPartFaultRow { part: "CPU2_DIMMF1", fault: MemoryTrainingError, first_record: 34, last_record: 34 },
+  LoggedPartFaultRow { part: "SLOT4", fault: SlotCorrectableErrors, first_record: 54, last_record: 73 },
+]
+
+fn part_has_a_logged_fault(part: std.types.NonEmptyStr) -> Bool {
+  any(p10dre_unit1_part_faults, r => r.part == part)
+}
+
+fn x16_slots_without_a_logged_fault(fitted: std.types.List<extdeps.boards.jwipc_p10dre_n4i.P10dreProcessorSocket>) -> std.types.List<extdeps.boards.jwipc_p10dre_n4i.P10drePcieSlot> {
+  filter(extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_slots_served(fitted: fitted, lanes: 16), s => !part_has_a_logged_fault(part: s.designator))
+}
+
+type HostPowerChange { record: std.nat.Nat, second: std.nat.Nat, on: Bool }
+
+fn host_power_change(record: std.nat.Nat, second: std.nat.Nat, on: Bool) -> HostPowerChange {
+  HostPowerChange { record: record, second: second, on: on }
+}
+
+type TestedFit
+  = EverythingFitted
+  | AcceleratorPowerUnplugged
+  | AcceleratorsRemoved
+  | SecondProcessorRemoved
+  | OneProcessorOneModule { module_site: std.types.NonEmptyStr }
+
+type PowerTest { fit: TestedFit, changes: std.types.List<HostPowerChange> }
+
+data p10dre_unit1_power_tests: std.types.List<PowerTest> = [
+  PowerTest {
+    fit: EverythingFitted,
+    changes: [
+      host_power_change(record: 502, second: 0, on: false),
+      host_power_change(record: 503, second: 6, on: true),
+      host_power_change(record: 504, second: 12, on: false),
+      host_power_change(record: 505, second: 18, on: true),
+      host_power_change(record: 506, second: 25, on: false),
+      host_power_change(record: 507, second: 30, on: true),
+      host_power_change(record: 508, second: 36, on: false),
+      host_power_change(record: 509, second: 42, on: true),
+      host_power_change(record: 510, second: 49, on: false),
+      host_power_change(record: 511, second: 54, on: true),
+      host_power_change(record: 512, second: 60, on: false),
+      host_power_change(record: 513, second: 73, on: false),
+      host_power_change(record: 515, second: 111, on: true),
+      host_power_change(record: 516, second: 125, on: false),
+      host_power_change(record: 517, second: 130, on: true),
+      host_power_change(record: 518, second: 137, on: false),
+      host_power_change(record: 519, second: 142, on: true),
+      host_power_change(record: 520, second: 149, on: false),
+      host_power_change(record: 521, second: 155, on: true),
+      host_power_change(record: 522, second: 161, on: false),
+      host_power_change(record: 523, second: 167, on: true),
+      host_power_change(record: 524, second: 174, on: false),
+      host_power_change(record: 525, second: 179, on: true),
+      host_power_change(record: 526, second: 195, on: false),
+    ],
+  },
+  PowerTest {
+    fit: AcceleratorPowerUnplugged,
+    changes: [
+      host_power_change(record: 533, second: 0, on: false),
+      host_power_change(record: 534, second: 6, on: true),
+      host_power_change(record: 535, second: 13, on: false),
+      host_power_change(record: 536, second: 18, on: true),
+      host_power_change(record: 537, second: 24, on: false),
+      host_power_change(record: 538, second: 30, on: true),
+      host_power_change(record: 539, second: 37, on: false),
+      host_power_change(record: 540, second: 41, on: true),
+      host_power_change(record: 541, second: 48, on: false),
+      host_power_change(record: 542, second: 58, on: false),
+    ],
+  },
+  PowerTest {
+    fit: AcceleratorsRemoved,
+    changes: [
+      host_power_change(record: 545, second: 0, on: false),
+      host_power_change(record: 546, second: 6, on: true),
+      host_power_change(record: 547, second: 13, on: false),
+      host_power_change(record: 548, second: 18, on: true),
+      host_power_change(record: 549, second: 36, on: false),
+      host_power_change(record: 550, second: 42, on: true),
+      host_power_change(record: 551, second: 49, on: false),
+      host_power_change(record: 552, second: 55, on: true),
+      host_power_change(record: 553, second: 61, on: false),
+      host_power_change(record: 554, second: 69, on: false),
+    ],
+  },
+  PowerTest {
+    fit: SecondProcessorRemoved,
+    changes: [
+      host_power_change(record: 559, second: 0, on: false),
+      host_power_change(record: 560, second: 5, on: true),
+      host_power_change(record: 561, second: 24, on: false),
+      host_power_change(record: 562, second: 29, on: true),
+      host_power_change(record: 563, second: 36, on: false),
+      host_power_change(record: 564, second: 41, on: true),
+      host_power_change(record: 565, second: 47, on: false),
+      host_power_change(record: 566, second: 53, on: true),
+      host_power_change(record: 567, second: 68, on: false),
+      host_power_change(record: 569, second: 111, on: true),
+      host_power_change(record: 570, second: 138, on: false),
+      host_power_change(record: 571, second: 143, on: true),
+      host_power_change(record: 572, second: 161, on: false),
+      host_power_change(record: 573, second: 167, on: true),
+      host_power_change(record: 574, second: 174, on: false),
+      host_power_change(record: 575, second: 179, on: true),
+      host_power_change(record: 576, second: 185, on: false),
+      host_power_change(record: 577, second: 205, on: true),
+    ],
+  },
+  PowerTest {
+    fit: OneProcessorOneModule { module_site: "CPU1_DIMMA1" },
+    changes: [
+      host_power_change(record: 583, second: 0, on: false),
+      host_power_change(record: 584, second: 5, on: true),
+      host_power_change(record: 585, second: 11, on: false),
+      host_power_change(record: 586, second: 16, on: true),
+      host_power_change(record: 587, second: 23, on: false),
+      host_power_change(record: 588, second: 28, on: true),
+      host_power_change(record: 589, second: 36, on: false),
+      host_power_change(record: 590, second: 41, on: true),
+      host_power_change(record: 591, second: 48, on: false),
+      host_power_change(record: 592, second: 53, on: true),
+      host_power_change(record: 593, second: 72, on: false),
+    ],
+  },
+]
+
+data p10dre_unit1_starts_that_reached_firmware: std.types.List<std.types.List<HostPowerChange>> = [
+  [
+    host_power_change(record: 9, second: 0, on: false),
+    host_power_change(record: 10, second: 3, on: true),
+    host_power_change(record: 11, second: 29, on: false),
+    host_power_change(record: 12, second: 34, on: true),
+  ],
+  [
+    host_power_change(record: 38, second: 0, on: false),
+    host_power_change(record: 39, second: 5, on: true),
+    host_power_change(record: 40, second: 32, on: false),
+    host_power_change(record: 41, second: 37, on: true),
+  ],
+]
+
+type PoweredSpan { from_record: std.nat.Nat, to_record: std.nat.Nat, seconds: std.nat.Nat }
+
+type PoweredSpanScan { on: HostPowerChange?, spans: std.types.List<PoweredSpan> }
+
+fn powered_spans(changes: std.types.List<HostPowerChange>) -> std.types.List<PoweredSpan> {
+  fold(changes, init: PoweredSpanScan { on: std.optional.Absent, spans: [] }, f: fn(acc, c) {
+    if c.on {
+      PoweredSpanScan { on: std.optional.Present { value: c }, spans: acc.spans }
+    } else {
+      match acc.on {
+        std.optional.Absent => acc
+        std.optional.Present { value: o } => match std.nat.nat_sub(a: c.second, b: o.second) {
+          std.nat.NatDifference { value: n } => PoweredSpanScan { on: std.optional.Absent, spans: concat(acc.spans, [PoweredSpan { from_record: o.record, to_record: c.record, seconds: n }]) }
+          std.nat.NatSubtrahendExceedsMinuend => PoweredSpanScan { on: std.optional.Absent, spans: acc.spans }
+        }
+      }
+    }
+  }).spans
+}
+
+fn spans_within(spans: std.types.List<PoweredSpan>, least: std.nat.Nat, most: std.nat.Nat) -> std.types.List<PoweredSpan> {
+  filter(spans, s => (s.seconds >= least) && (s.seconds <= most))
+}
+
+type FrameBracket { last_without: std.measure.Millisecond, first_with: std.measure.Millisecond }
+
+fn frame_bracket(last_without: std.nat.Nat, first_with: std.nat.Nat) -> FrameBracket {
+  FrameBracket { last_without: std.measure.millisecond(count: last_without), first_with: std.measure.millisecond(count: first_with) }
+}
+
+type FilmedPatternChange { lit: std.types.List<std.nat.Nat>, seen: FrameBracket }
+
+type FilmedStart {
+  video: HeldEvidence
+  lamp_turns_green: FrameBracket
+  debug_led_eight_lights: FrameBracket
+  lamp_returns_to_amber: FrameBracket
+  lit_before_green: std.types.List<std.nat.Nat>
+  changes: std.types.List<FilmedPatternChange>
+}
+
+data p10dre_unit1_filmed_positions: std.types.List<std.nat.Nat> = [1, 2, 3, 4, 5, 6]
+
+data p10dre_unit1_first_filmed_start: FilmedStart = FilmedStart {
+  video: p10dre_unit1_start_video,
+  lamp_turns_green: frame_bracket(last_without: 267, first_with: 300),
+  debug_led_eight_lights: frame_bracket(last_without: 267, first_with: 300),
+  lamp_returns_to_amber: frame_bracket(last_without: 6900, first_with: 6933),
+  lit_before_green: [1, 3],
+  changes: [
+    FilmedPatternChange { lit: [2, 3, 4], seen: frame_bracket(last_without: 3600, first_with: 3633) },
+    FilmedPatternChange { lit: [1, 6], seen: frame_bracket(last_without: 5967, first_with: 6000) },
+    FilmedPatternChange { lit: [1, 3, 5], seen: frame_bracket(last_without: 6200, first_with: 6233) },
+    FilmedPatternChange { lit: [1, 2, 3, 4, 5], seen: frame_bracket(last_without: 6433, first_with: 6467) },
+    FilmedPatternChange { lit: [2, 3, 5], seen: frame_bracket(last_without: 6667, first_with: 6700) },
+    FilmedPatternChange { lit: [2, 4, 6], seen: frame_bracket(last_without: 6900, first_with: 6967) },
+  ],
+}
+
+data p10dre_unit1_second_filmed_start: FilmedStart = FilmedStart {
+  video: p10dre_unit1_start_video,
+  lamp_turns_green: frame_bracket(last_without: 22932, first_with: 22965),
+  debug_led_eight_lights: frame_bracket(last_without: 22932, first_with: 22965),
+  lamp_returns_to_amber: frame_bracket(last_without: 29565, first_with: 29598),
+  lit_before_green: [1, 3],
+  changes: [
+    FilmedPatternChange { lit: [2, 3, 4], seen: frame_bracket(last_without: 26265, first_with: 26332) },
+    FilmedPatternChange { lit: [1, 6], seen: frame_bracket(last_without: 28632, first_with: 28665) },
+    FilmedPatternChange { lit: [1, 3, 5], seen: frame_bracket(last_without: 28865, first_with: 28898) },
+    FilmedPatternChange { lit: [1, 2, 3, 4, 5], seen: frame_bracket(last_without: 29098, first_with: 29132) },
+    FilmedPatternChange { lit: [2, 3, 5], seen: frame_bracket(last_without: 29332, first_with: 29365) },
+    FilmedPatternChange { lit: [2, 4, 6], seen: frame_bracket(last_without: 29565, first_with: 29632) },
+  ],
+}
+
+type ElapsedBounds { least: std.nat.Nat, most: std.nat.Nat }
+
+fn elapsed_between(from: FrameBracket, to: FrameBracket) -> ElapsedBounds? {
+  match std.nat.nat_sub(a: std.measure.millisecond_count(m: to.last_without), b: std.measure.millisecond_count(m: from.first_with)) {
+    std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent
+    std.nat.NatDifference { value: least } => match std.nat.nat_sub(a: std.measure.millisecond_count(m: to.first_with), b: std.measure.millisecond_count(m: from.last_without)) {
+      std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent
+      std.nat.NatDifference { value: most } => std.optional.Present { value: ElapsedBounds { least: least, most: most } }
+    }
+  }
+}
+
+fn elapsed_bounds_overlap(a: ElapsedBounds?, b: ElapsedBounds?) -> Bool {
+  match a {
+    std.optional.Absent => false
+    std.optional.Present { value: x } => match b {
+      std.optional.Absent => false
+      std.optional.Present { value: y } => (x.least <= y.most) && (y.least <= x.most)
+    }
+  }
+}
+
+fn green_duration(start: FilmedStart) -> ElapsedBounds? {
+  elapsed_between(from: start.lamp_turns_green, to: start.lamp_returns_to_amber)
+}
+
+fn changes_covered(of: FilmedStart, by: FilmedStart) -> Bool {
+  all(of.changes, x => any(by.changes, y => (x.lit == y.lit) && elapsed_bounds_overlap(
+    a: elapsed_between(from: of.lamp_turns_green, to: x.seen),
+    b: elapsed_between(from: by.lamp_turns_green, to: y.seen),
+  )))
+}
+
+fn filmed_starts_agree(a: FilmedStart, b: FilmedStart) -> Bool {
+  (count(a.changes) == count(b.changes))
+    && (a.lit_before_green == b.lit_before_green)
+    && changes_covered(of: a, by: b)
+    && changes_covered(of: b, by: a)
+    && elapsed_bounds_overlap(a: green_duration(start: a), b: green_duration(start: b))
+}
+
+fn led_eight_lights_with_the_green_lamp(start: FilmedStart) -> Bool {
+  start.debug_led_eight_lights == start.lamp_turns_green
+}
+
+fn filmed_patterns(start: FilmedStart) -> std.types.List<std.types.List<std.nat.Nat>> {
+  concat([start.lit_before_green], map(start.changes, c => c.lit))
+}
+
+fn filmed_step(image: std.types.NonEmptyStr, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>, lit: std.types.List<std.nat.Nat>) -> extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep? {
+  extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_step(
+    tables: tables,
+    reading: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedReading { image: image, observed_positions: p10dre_unit1_filmed_positions, lit: lit },
+  )
+}
+
+fn patterns_without_a_step(start: FilmedStart, image: std.types.NonEmptyStr, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> std.types.List<std.types.List<std.nat.Nat>> {
+  filter(filmed_patterns(start: start), lit => match filmed_step(image: image, tables: tables, lit: lit) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  })
+}
+
+type FaultedSupplyScan
+  = NoFaultYet { starting: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply? }
+  | FaultedWhileStarting { supply: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply? }
+
+fn after_filmed_step(scan: FaultedSupplyScan, step: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep?) -> FaultedSupplyScan {
+  match scan {
+    FaultedWhileStarting { supply: s } => FaultedWhileStarting { supply: s }
+    NoFaultYet { starting: s } => match step {
+      std.optional.Absent => NoFaultYet { starting: std.optional.Absent }
+      std.optional.Present { value: x } => match x {
+        extdeps.boards.jwipc_p10dre_n4i_cpld.SupplyStarting { supply: next } => NoFaultYet { starting: std.optional.Present { value: next } }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded => FaultedWhileStarting { supply: s }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.WaitingForHostStart => NoFaultYet { starting: std.optional.Absent }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.SuppliesSettling => NoFaultYet { starting: std.optional.Absent }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.HostPowered => NoFaultYet { starting: std.optional.Absent }
+      }
+    }
+  }
+}
+
+fn supply_starting_at_the_fault(start: FilmedStart, table: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable) -> extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply? {
+  match fold(filmed_patterns(start: start), init: NoFaultYet { starting: std.optional.Absent }, f: fn(scan, lit) {
+    after_filmed_step(scan: scan, step: filmed_step(image: table.image, tables: [table], lit: lit))
+  }) {
+    FaultedWhileStarting { supply: s } => s
+    NoFaultYet { starting: _ } => std.optional.Absent
+  }
+}
+
+fn first_seen(start: FilmedStart, lit: std.types.List<std.nat.Nat>) -> FrameBracket? {
+  match std.list.sole_where(xs: start.changes, keep: c => c.lit == lit) {
+    std.list.SoleMatchOne { value: c } => std.optional.Present { value: c.seen }
+    std.list.SoleMatchNone => std.optional.Absent
+    std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
+  }
+}
+
+fn filmed_dwell(start: FilmedStart, lit: std.types.List<std.nat.Nat>, next: std.types.List<std.nat.Nat>) -> ElapsedBounds? {
+  match first_seen(start: start, lit: lit) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: from } => match first_seen(start: start, lit: next) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: to } => elapsed_between(from: from, to: to)
+    }
+  }
+}
+
+type StatusLampPhase { color: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreLedColor, blink: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreLedBlink }
+
+data p10dre_unit1_status_lamp_phases: std.types.List<StatusLampPhase> = [
+  StatusLampPhase { color: extdeps.boards.jwipc_p10dre_n4i_cpld.Amber, blink: extdeps.boards.jwipc_p10dre_n4i_cpld.LedSteady },
+  StatusLampPhase { color: extdeps.boards.jwipc_p10dre_n4i_cpld.Green, blink: extdeps.boards.jwipc_p10dre_n4i_cpld.LedSteady },
+  StatusLampPhase { color: extdeps.boards.jwipc_p10dre_n4i_cpld.Amber, blink: extdeps.boards.jwipc_p10dre_n4i_cpld.LedBlinking { rate: std.measure.hertz(count: 1) } },
+]
+
+type StatusLampIdentity
+  = StatusLampUnidentified { read_obligation: std.types.NonEmptyStr }
+  | StatusLampIdentified { indicator: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreIndicator }
+
+data p10dre_unit1_status_lamp: StatusLampIdentity = StatusLampUnidentified {
+  read_obligation: "read the designator beside the filmed amber and green lamp and match it to the manual before giving its colors a meaning",
+}
+
+fn lamp_phases_without_a_state(lamp: StatusLampIdentity, phases: std.types.List<StatusLampPhase>) -> std.types.List<StatusLampPhase> {
+  match lamp {
+    StatusLampUnidentified { read_obligation: _ } => phases
+    StatusLampIdentified { indicator: i } => filter(phases, p => match extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_indicator_state(indicator: i, color: p.color, blink: p.blink) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
+    })
+  }
+}
+
+data p10dre_unit1_tested_fit_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "ask the operator which accelerator power cables were unplugged for records 533 to 543, and whether the second processor's memory stayed fitted for records 559 to 578",
+}
+
+data p10dre_unit1_filmed_step_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "every filmed pattern has a V10 code but the filmed board runs P10DRE08: with both processors out and J2 closed, read the processor VCCIN sensors through the BMC and see whether the supply the V10 codes name is the one that stays down",
+}
+
+data p10dre_unit1_cpld_applicability_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the V10 package lists two changes and does not name the images that need them: ask JWIPC support whether P10DRE08 has either fault and whether it may be updated straight to V10",
+}
+
+fn debug_led_code_requests(installed: InstalledCpldImage, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> std.types.List<std.types.NonEmptyStr> {
+  if any(tables, t => t.image == installed.version) { [] } else { [extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_request] }
+}
+
+fn status_lamp_requests(lamp: StatusLampIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  match lamp {
+    StatusLampUnidentified { read_obligation: o } => [o]
+    StatusLampIdentified { indicator: _ } => []
+  }
+}
+
+fn p10dre_unit1_owed_readings() -> std.types.List<std.types.NonEmptyStr> {
+  fold(
+    [
+      extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_signal_meaning_standing,
+      extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_standing,
+      p10dre_unit1_filmed_step_standing,
+      extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_extents_standing,
+      p10dre_unit1_tested_fit_standing,
+      p10dre_unit1_cpld_applicability_standing,
+    ],
+    init: concat(
+      debug_led_code_requests(installed: p10dre_unit1_installed_cpld, tables: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_tables),
+      status_lamp_requests(lamp: p10dre_unit1_status_lamp),
+    ),
+    f: fn(acc, s) {
+      match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+        std.optional.Present { value: o } => concat(acc, [o])
+        std.optional.Absent => acc
+      }
+    },
+  )
+}

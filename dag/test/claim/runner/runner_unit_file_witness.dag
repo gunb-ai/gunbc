@@ -110,7 +110,7 @@ fn fixture_cited_job_user_uid() -> gunbc.runner.runner_unit_file.RunnerJobUserUi
 test fn the_depriv_dropin_carries_root_the_job_user_the_ci_cache_and_rootless_docker() -> Bool {
   match gunbc.runner.runner_unit_file.gunbc_runner_unit_depriv_dropin_text_from_reading(
     deploy: wt_srv1_deploy(),
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     reading: fixture_cited_job_user_uid(),
   ) {
     gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
@@ -137,7 +137,7 @@ test fn the_depriv_user_is_the_deploy_unit_user_not_a_neighbour_row() -> Bool {
   }
   match gunbc.runner.runner_unit_file.gunbc_runner_unit_depriv_dropin_text_from_reading(
     deploy: poisoned,
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     reading: fixture_cited_job_user_uid(),
   ) {
     gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
@@ -148,14 +148,14 @@ test fn the_depriv_user_is_the_deploy_unit_user_not_a_neighbour_row() -> Bool {
 }
 
 test fn an_unread_uid_refuses_depriv_docker_host() -> Bool {
-  match gunbc.runner.runner_unit_file.gunbc_runner_unit_depriv_dropin_text_from_reading(deploy: wt_srv1_deploy(), host: gunbc.fleet.fleet_host_identity.operator_host_srv3, reading: (gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: "fixture: not read" as std.types.NonEmptyStr })) {
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_depriv_dropin_text_from_reading(deploy: wt_srv1_deploy(), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, reading: (gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: "fixture: not read" as std.types.NonEmptyStr })) {
     gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: r } => string_contains(s: r as String, pattern: "was not read")
     gunbc.runner.runner_unit_file.RunnerUnitText { text: _ } => false
   }
 }
 
 test fn the_fragment_for_a_host_pins_that_host_and_still_leaves_root_to_depriv() -> Bool {
-  match gunbc.runner.runner_unit_file.gunbc_runner_unit_fragment_from_deploy(deploy: wt_srv3_deploy(), host: gunbc.fleet.fleet_host_identity.operator_host_srv3, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_fragment_from_deploy(deploy: wt_srv3_deploy(), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
     gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
     gunbc.runner.runner_unit_file.RunnerUnitText { text: t } =>
       string_contains(s: t, pattern: "srv3")
@@ -177,7 +177,7 @@ test fn the_fragment_from_deploy_uses_the_passed_row_not_a_second_lookup() -> Bo
     app: wt_srv1_deploy().app,
     runner_count: wt_srv1_deploy().runner_count,
   }
-  match gunbc.runner.runner_unit_file.gunbc_runner_unit_fragment_from_deploy(deploy: poisoned, host: gunbc.fleet.fleet_host_identity.operator_host_srv3, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_fragment_from_deploy(deploy: poisoned, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
     gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
     gunbc.runner.runner_unit_file.RunnerUnitText { text: t } =>
       string_contains(s: t, pattern: "\nUser=fixture-runner\n")
@@ -324,14 +324,14 @@ fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
 }
 
 fn wt_srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: operator_host_dc8318) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
 fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }

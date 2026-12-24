@@ -1,25 +1,34 @@
 module test.claim.fleet.machine_handle_migration_witness
 
 
+
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data legacy_four: product.host_identity.HostIdentity = "srv4"
+data legacy_three: product.host_identity.HostIdentity = "srv3"
+data old_four: gunbc.hostname_allocation.HostnameAllocation = gunbc.hostname_allocation.HostnameAllocation {
+  fleet_slot: legacy_four, name: gunbc.hostname_allocation.fleet_machine_srv4.name, next_name: gunbc.hostname_allocation.fleet_machine_srv4.next_name,
+}
+data old_three: gunbc.hostname_allocation.HostnameAllocation = gunbc.hostname_allocation.HostnameAllocation {
+  fleet_slot: legacy_three, name: gunbc.hostname_allocation.fleet_machine_srv3.name, next_name: gunbc.hostname_allocation.fleet_machine_srv3.next_name,
+}
 data replacement: product.host_identity.HostIdentity = "host-abcdef"
-data change_four: gunbc.fleet.machine_handle_migration.MachineHandleChange = gunbc.fleet.machine_handle_migration.MachineHandleChange { original: gunbc.fleet.fleet_host_identity.operator_host_srv4, replacement: replacement }
+data change_four: gunbc.fleet.machine_handle_migration.MachineHandleChange = gunbc.fleet.machine_handle_migration.MachineHandleChange { original: legacy_four, replacement: replacement }
 
 test fn rekey_requires_an_inventory_even_if_names_are_preserved() -> Bool {
-  match gunbc.fleet.machine_handle_migration.review_handle_changes_in(retired: [], rows: [gunbc.hostname_allocation.fleet_machine_srv4], changes: [change_four]) {
+  match gunbc.fleet.machine_handle_migration.review_handle_changes_in(retired: [], rows: [old_four], changes: [change_four]) {
     gunbc.fleet.machine_handle_migration.HandleInventoryRequired { rows: rows } =>
       count(rows) == 1 && all(rows, row => row.before != row.after && row.change == change_four)
-        && gunbc.fleet.machine_handle_migration.slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 1 })
+        && gunbc.fleet.machine_handle_migration.slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: legacy_four, slot_index: 1 })
           != gunbc.fleet.machine_handle_migration.slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: replacement, slot_index: 1 })
     _ => false
   }
 }
 
 test fn partial_duplicate_and_colliding_rekeys_are_refused() -> Bool {
-  let collision = gunbc.fleet.machine_handle_migration.MachineHandleChange { original: gunbc.fleet.fleet_host_identity.operator_host_srv3, replacement: replacement }
-  let malformed = gunbc.fleet.machine_handle_migration.MachineHandleChange { original: gunbc.fleet.fleet_host_identity.operator_host_srv3, replacement: gunbc.fleet.fleet_host_identity.operator_host_srv4 }
+  let collision = gunbc.fleet.machine_handle_migration.MachineHandleChange { original: legacy_three, replacement: replacement }
+  let malformed = gunbc.fleet.machine_handle_migration.MachineHandleChange { original: legacy_three, replacement: legacy_four }
   all([[change_four], [change_four, change_four], [change_four, collision], [change_four, malformed]], changes =>
-    match gunbc.fleet.machine_handle_migration.review_handle_changes_in(retired: [], rows: [gunbc.hostname_allocation.fleet_machine_srv4, gunbc.hostname_allocation.fleet_machine_srv3], changes: changes) {
+    match gunbc.fleet.machine_handle_migration.review_handle_changes_in(retired: [], rows: [old_four, old_three], changes: changes) {
       gunbc.fleet.machine_handle_migration.HandleMigrationRefused { cause: _ } => true
       _ => false
     })
@@ -30,7 +39,7 @@ test fn a_name_draw_keeps_machine_and_slot_storage_in_place() -> Bool {
     std.optional.Present { value: pending } =>
       let old = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: gunbc.hostname_allocation.fleet_machine_srv4)
       let next = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: gunbc.hostname_allocation.HostnameAllocation {
-        fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv4, name: pending, next_name: std.optional.Absent,
+        fleet_slot: legacy_four, name: pending, next_name: std.optional.Absent,
       })
       old.runner_prefix != next.runner_prefix
         && gunbc.fleet.machine_handle_migration.machine_state_keys(machine: old.allocation.fleet_slot) == gunbc.fleet.machine_handle_migration.machine_state_keys(machine: next.allocation.fleet_slot)
@@ -41,8 +50,8 @@ test fn a_name_draw_keeps_machine_and_slot_storage_in_place() -> Bool {
 }
 
 test fn a_retirement_blocks_both_sides_of_a_rekey() -> Bool {
-  all([gunbc.fleet.fleet_host_identity.operator_host_srv4, replacement], retired =>
-    match gunbc.fleet.machine_handle_migration.review_handle_changes_in(retired: [retired], rows: [gunbc.hostname_allocation.fleet_machine_srv4], changes: [change_four]) {
+  all([legacy_four, replacement], retired =>
+    match gunbc.fleet.machine_handle_migration.review_handle_changes_in(retired: [retired], rows: [old_four], changes: [change_four]) {
       gunbc.fleet.machine_handle_migration.HandleMigrationRefused { cause: _ } => true
       _ => false
     })
@@ -54,11 +63,11 @@ test fn sold_handles_are_already_opaque_and_outside_the_move_inventory() -> Bool
     && any(gunbc.hostname_allocation.fleet_machine_registry, row => row.fleet_slot == host))
 }
 
-test fn proposed_rekey_checks_the_entire_registry_without_switching_keys() -> Bool {
+test fn every_registered_machine_has_an_opaque_handle_and_no_moves_remain() -> Bool {
   match gunbc.fleet.machine_handle_migration.review_handle_changes_in(rows: gunbc.hostname_allocation.fleet_machine_registry, retired: gunbc.spark.dgx_procurement.disposed_spark_identities(units: gunbc.spark.dgx_procurement.dgx_spark_disposed_units), changes: gunbc.fleet.machine_handle_proposal.proposed_handle_changes) {
     gunbc.fleet.machine_handle_migration.HandleInventoryRequired { rows: rows } =>
-      count(gunbc.hostname_allocation.fleet_machine_registry) == 19 && count(rows) == count(gunbc.fleet.machine_handle_proposal.proposed_handle_changes)
-        && all(rows, row => row.before != row.after)
+      count(gunbc.hostname_allocation.fleet_machine_registry) == 19 && count(rows) == 0 && count(gunbc.fleet.machine_handle_proposal.proposed_handle_changes) == 0
+        && all(gunbc.hostname_allocation.fleet_machine_registry, row => gunbc.fleet.machine_handle_migration.opaque_machine_handle(machine: row.fleet_slot))
     _ => false
   }
 }
@@ -80,10 +89,18 @@ test fn withdrawn_and_residual_slots_are_covered_once() -> Bool {
 
 test fn inventory_requires_an_empty_destination_and_a_verified_source() -> Bool {
   let missing = gunbc.fleet.machine_handle_inventory.StoreAbsent { receipt: "absence" }
-  let owned = gunbc.fleet.machine_handle_inventory.StoreOccupied { owner: gunbc.fleet.fleet_host_identity.operator_host_srv4, digest: "original" }
-  let foreign = gunbc.fleet.machine_handle_inventory.StoreOccupied { owner: gunbc.fleet.fleet_host_identity.operator_host_srv3, digest: "foreign" }
+  let owned = gunbc.fleet.machine_handle_inventory.StoreOccupied { owner: legacy_four, digest: "original" }
+  let foreign = gunbc.fleet.machine_handle_inventory.StoreOccupied { owner: legacy_three, digest: "foreign" }
   gunbc.fleet.machine_handle_inventory.inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: owned, target: missing))
     && !gunbc.fleet.machine_handle_inventory.inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: foreign, target: missing))
     && !gunbc.fleet.machine_handle_inventory.inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: gunbc.fleet.machine_handle_inventory.StoreUnread, target: missing))
     && !gunbc.fleet.machine_handle_inventory.inventory_complete(change: change_four, slots: census, evidence: inventory_fixture(source: owned, target: owned))
+}
+
+test fn installed_state_is_reached_under_the_same_keys_after_cutover() -> Bool {
+  count(gunbc.fleet.installed_machine_key.installed_machine_keys) == 6 && all(gunbc.fleet.installed_machine_key.installed_machine_keys, row =>
+    gunbc.fleet.machine_handle_migration.machine_state_keys(machine: row.machine) == gunbc.fleet.machine_handle_migration.machine_state_keys(machine: row.key as product.host_identity.HostIdentity)
+      && all([1, 11, 24], index =>
+        gunbc.fleet.machine_handle_migration.slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: row.machine, slot_index: index })
+          == gunbc.fleet.machine_handle_migration.slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: row.key as product.host_identity.HostIdentity, slot_index: index })))
 }

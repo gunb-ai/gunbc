@@ -26,8 +26,9 @@ use crate::instrument_registry_generated::{
     ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
     CLAIM_ROUTE_EVAL_STEP_STANDING_KEY, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS,
     CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED,
-    CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING, CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
-    CLAIM_ROUTE_VERDICT_WORD_HELD, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
+    CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES, CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING,
+    CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD, CLAIM_ROUTE_VERDICT_WORD_HELD,
+    CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 
 use crate::{
@@ -3394,7 +3395,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let unix_socket_path = unix_socket_dir
         .as_ref()
         .map(|dir| dir.0.join("serve.sock").display().to_string());
-    // Every launch's argv is the reader's (gunbc.native_serve_probe_plan native_serve_probe_launch); a
+    // Every launch's argv is the reader's (gunbc.http_ingress native_serve_probe_launch); a
     // phase the row does not declare owes no function.
     let unix_launch = |path: &str| -> Result<Vec<String>, String> {
         let value = crate::v1_interpreter::evaluate_entry(
@@ -3877,6 +3878,11 @@ struct ClaimRouteFold {
     /// result (`claim_route_batch_termination`), so a member another operand selected cannot stand in for
     /// an operand that selected nothing.
     unmatched: Vec<String>,
+    /// Each distinct module refusal behind an unresolved member, rendered ONCE for stderr. A refusal
+    /// is a fact about the module, not about any one claim, so the claim lines name its kind and
+    /// point here instead of each repeating its text: an entry whose closure carries thousands of
+    /// diagnostics would otherwise print them once per selected claim.
+    refusals: Vec<String>,
 }
 
 impl ClaimRouteFold {
@@ -3947,6 +3953,7 @@ fn claim_route_fold(
     let mut verdicts = Vec::with_capacity(members.len());
     let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut duplicate = None;
+    let mut refused: Vec<(&str, &str, &str)> = Vec::new();
     for (index, m) in members.iter().enumerate() {
         let label = labels::render_label(claim_route_member_label(m));
         if !seen.insert((m.module_path.clone(), m.function.clone())) {
@@ -4007,7 +4014,22 @@ fn claim_route_fold(
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
                 }
-                M::Unresolved(r) => (r.kind(), None, None, Some(r.message().to_string())),
+                M::Unresolved(r) => {
+                    if !refused.iter().any(|(module, kind, message)| {
+                        *module == m.module_path && *kind == r.kind() && *message == r.message()
+                    }) {
+                        refused.push((m.module_path.as_str(), r.kind(), r.message()));
+                    }
+                    (
+                        r.kind(),
+                        None,
+                        None,
+                        Some(format!(
+                            "module {} did not resolve; its refusal is printed once on stderr",
+                            m.module_path
+                        )),
+                    )
+                }
             };
         let mut line = format!("{label} {word} outcome={kind}");
         if let Some(cause) = &cause {
@@ -4043,7 +4065,58 @@ fn claim_route_fold(
         verdicts,
         duplicate,
         unmatched,
+        refusals: claim_route_module_refusals(&refused, CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES),
     }
+}
+
+/// THE MODULE REFUSALS, ONCE EACH, UNDER ONE BYTE BUDGET FOR THE RUN. Every refusal gets a header
+/// with its exact line count, so how much went unshown is always stated; its lines follow in order
+/// while the budget lasts. A line is shown whole or not at all, except that a module none of whose
+/// lines fit shows the budget's remainder of its first line, marked as cut, so a refusal is never
+/// reduced to its count while any budget is left.
+fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) -> Vec<String> {
+    let mut remaining = budget;
+    let mut out = Vec::new();
+    for (module, kind, message) in refused {
+        let all: Vec<&str> = message.lines().collect();
+        let mut shown: Vec<String> = Vec::new();
+        let mut cut_first = false;
+        for line in &all {
+            if line.len() <= remaining {
+                remaining -= line.len();
+                shown.push(format!("claim route:   {line}"));
+            } else {
+                if shown.is_empty() && remaining > 0 {
+                    let mut cut = remaining;
+                    while !line.is_char_boundary(cut) {
+                        cut -= 1;
+                    }
+                    shown.push(format!("claim route:   {}", &line[..cut]));
+                    cut_first = true;
+                    remaining = 0;
+                }
+                break;
+            }
+        }
+        let note = if cut_first {
+            format!("its first line follows, cut at the run's refusal budget of {budget} bytes")
+        } else if shown.len() == all.len() {
+            "all follow".to_string()
+        } else if shown.is_empty() {
+            format!("none shown: the run's refusal budget of {budget} bytes is spent")
+        } else {
+            format!(
+                "the first {} follow within the run's refusal budget of {budget} bytes",
+                shown.len()
+            )
+        };
+        out.push(format!(
+            "claim route: module {module} did not resolve (outcome={kind}): {} line(s) of refusal, {note}",
+            all.len()
+        ));
+        out.extend(shown);
+    }
+    out
 }
 
 /// The `detail` field: one double-quoted, escaped, single-line string, so the human text (panic
@@ -4456,6 +4529,9 @@ fn run_claim_selection(
     let fold = claim_route_fold(patterns, &members, &standings);
     for line in &fold.lines {
         println!("{line}");
+    }
+    for line in &fold.refusals {
+        eprintln!("{line}");
     }
     // The expectation frontier, AFTER the located lines and ON STDERR. The two channels are the
     // boundary: stdout is the machine-readable line schema a decoder keys on, and this receipt is a
@@ -5749,7 +5825,17 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
 /// floor holds. Six classes, the ones carrying the bytes; the rest are inside the shared residual.
 fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let excludes = cli_run::floor_prepared_subject_exclusions();
+    // Read ONCE, outside the leave-one-out loop: the roster is a property of the subject, not of a
+    // class, and re-resolving the authority per class would pay a `.dag` entry load nine times.
+    let excludes = match cli_run::floor_prepared_subject_exclusions() {
+        Ok(excludes) => excludes,
+        Err(refusal) => {
+            return InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
+            }
+        }
+    };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
         let picked = cli_run::whole_tree_strict_sources(&roots, &excludes)?;
         let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(
@@ -6391,8 +6477,13 @@ mod claim_route_result_contract_tests {
             lines.iter().any(|l| l.contains("b_broken")
                 && l.contains("UNOBSERVED")
                 && l.contains("outcome=ClosureDiagnostics")
-                && l.contains("phantom_fn")),
-            "B is located as unobserved with its typed arm keyed and text in detail: {lines:?}"
+                && l.contains("printed once on stderr")),
+            "B is located as unobserved with its typed arm keyed: {lines:?}"
+        );
+        assert!(
+            fold.refusals.iter().any(|l| l.contains("phantom_fn")),
+            "B's refusal text is printed, once: {:?}",
+            fold.refusals
         );
         // A and C report their own held lines -- one resolve failure does not abort the others.
         assert!(lines
@@ -6415,10 +6506,90 @@ mod claim_route_result_contract_tests {
         assert_eq!(status, 2);
         assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
         assert!(
-            lines[0].contains("UNOBSERVED")
-                && lines[0].contains("outcome=EntryMissing")
-                && lines[0].contains("detail=\"entry "),
-            "the located arm is keyed and the refusal text is in detail: {lines:?}"
+            lines[0].contains("UNOBSERVED") && lines[0].contains("outcome=EntryMissing"),
+            "the located arm is keyed: {lines:?}"
+        );
+        assert!(
+            fold.refusals
+                .iter()
+                .any(|l| l.contains("entry test/claim/zz_missing.dag is absent")),
+            "the refusal text is printed once: {:?}",
+            fold.refusals
+        );
+    }
+
+    /// ONE MODULE REFUSAL IS PRINTED ONCE, NOT ONCE PER CLAIM. Eighteen claims of one entry whose
+    /// closure refuses with a long diagnostic list put that list on stderr one time, and the claim
+    /// lines stay bounded by their own fields: the remote answer that carried the list eighteen
+    /// times outgrew its output bound and was discarded whole (gunbc.compute.restricted_compile_units
+    /// restricted_compile_answer_bound), so the caller read no verdict at all.
+    #[test]
+    fn a_module_refusal_is_printed_once_whatever_the_claim_count() {
+        let diagnostics: Vec<String> = (0..2000)
+            .map(|i| format!("unresolved type 'Watt{i}' (dag/zz/broken.dag:{i}:1)"))
+            .collect();
+        let message = diagnostics.join("\n");
+        let members: Vec<_> = (0..18)
+            .map(|i| {
+                unresolved_member(
+                    "test.claim.zz",
+                    &format!("c{i}"),
+                    R::ClosureDiagnostics {
+                        message: message.clone(),
+                    },
+                )
+            })
+            .collect();
+        let (lines, status, fold) = route_fold(&members);
+        assert_eq!(status, 2);
+        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 18);
+        assert!(
+            lines.iter().all(|l| !l.contains("Watt")),
+            "no claim line repeats the module's refusal text"
+        );
+        let headers: Vec<_> = fold
+            .refusals
+            .iter()
+            .filter(|l| l.starts_with("claim route: module test.claim.zz did not resolve"))
+            .collect();
+        assert_eq!(headers.len(), 1, "one header for one module: {headers:?}");
+        assert!(
+            headers[0].contains("(outcome=ClosureDiagnostics): 2000 line(s) of refusal"),
+            "the exact count is stated: {}",
+            headers[0]
+        );
+        let shown: usize = fold.refusals.iter().skip(1).map(|l| l.len()).sum();
+        assert!(
+            shown <= CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES + 16 * fold.refusals.len(),
+            "the shown lines stay inside the budget plus their prefixes"
+        );
+        assert!(
+            fold.refusals[1].contains("'Watt0'"),
+            "the first line comes first"
+        );
+    }
+
+    /// The budget is SHARED by the run, and a module none of whose lines fit still shows a cut
+    /// prefix of its first line while budget remains, then later modules show only their count.
+    #[test]
+    fn the_refusal_budget_is_shared_and_never_silent_about_what_it_withholds() {
+        let wide = "x".repeat(100);
+        let refused = [
+            ("test.claim.a", "ClosureDiagnostics", "one\ntwo"),
+            ("test.claim.b", "ClosureDiagnostics", wide.as_str()),
+            ("test.claim.c", "EntryMissing", "entry absent"),
+        ];
+        let out = claim_route_module_refusals(&refused, 20);
+        assert_eq!(
+            out,
+            vec![
+                "claim route: module test.claim.a did not resolve (outcome=ClosureDiagnostics): 2 line(s) of refusal, all follow".to_string(),
+                "claim route:   one".to_string(),
+                "claim route:   two".to_string(),
+                "claim route: module test.claim.b did not resolve (outcome=ClosureDiagnostics): 1 line(s) of refusal, its first line follows, cut at the run's refusal budget of 20 bytes".to_string(),
+                format!("claim route:   {}", "x".repeat(14)),
+                "claim route: module test.claim.c did not resolve (outcome=EntryMissing): 1 line(s) of refusal, none shown: the run's refusal budget of 20 bytes is spent".to_string(),
+            ]
         );
     }
 

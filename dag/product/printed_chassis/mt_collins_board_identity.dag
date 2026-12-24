@@ -1,0 +1,82 @@
+module product.printed_chassis.mt_collins_board_identity
+
+
+type CollinsBoardLabelReading {
+  assembly_part: std.types.NonEmptyStr
+  serial: std.types.NonEmptyStr
+  motherboard_revision: std.types.NonEmptyStr
+  label_frame: product.electrical.photograph.Photograph
+  pcb_fab_revision: std.types.NonEmptyStr
+  fab_frame: product.electrical.photograph.Photograph
+}
+
+data collins_board_label_2026_12_22: std.claim_evidence.RecordedFact<CollinsBoardLabelReading> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-board-label-2026-12-22",
+  value: CollinsBoardLabelReading {
+    assembly_part: "02030A800-600-G",
+    serial: "02030A800TEXFT02L",
+    motherboard_revision: "EX",
+    label_frame: product.printed_chassis.mt_collins_photographs.collins_photo_img_0385,
+    pcb_fab_revision: "0C",
+    fab_frame: product.printed_chassis.mt_collins_photographs.collins_photo_img_0388,
+  },
+}
+
+type CollinsAssemblyRevision
+  = CollinsRevisionResolved { revision: std.types.NonEmptyStr, phase: extdeps.ampere.mt_collins_getting_started_guide.board_revisions.MtCollinsBuildPhase }
+  | CollinsRevisionUnmapped { revision: std.types.NonEmptyStr }
+  | CollinsRevisionContradictsFru { revision: std.types.NonEmptyStr }
+
+fn text_or(t: String?, default: String) -> String {
+  match t {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => default
+  }
+}
+
+fn after_first(parts: std.types.List<String>, separator: String) -> String {
+  join(map(filter(enumerate(parts), p => p.first > 0), p => p.second), separator)
+}
+
+fn fru_field_values(fru: String, key: String) -> std.types.List<String> {
+  let fields = map(split(s: fru, delimiter: "\n"), line => split(s: line, delimiter: ": "))
+  map(filter(fields, f => length(f) >= 2 && std.algebra.trim(s: text_or(t: first(f), default: "")) == key), f => std.algebra.trim(s: after_first(parts: f, separator: ": ")))
+}
+
+fn revision_of_claim(claim: String, parts: std.types.List<String>) -> String {
+  if length(parts) >= 2 && text_or(t: first(parts), default: "x") == "" { std.algebra.trim(s: after_first(parts: parts, separator: "PCBAVer:")) } else { concat("malformed:", claim) }
+}
+
+fn pcba_revisions(fru: String) -> std.types.List<String> {
+  let claims = filter(fru_field_values(fru: fru, key: "Board Extra"), v => length(split(s: v, delimiter: "PCBAVer")) >= 2)
+  map(claims, v => revision_of_claim(claim: v, parts: split(s: v, delimiter: "PCBAVer:")))
+}
+
+fn fru_agrees(reading: CollinsBoardLabelReading, fru: String) -> Bool {
+  fru_field_values(fru: fru, key: "Board Serial") == [reading.serial as String]
+    && fru_field_values(fru: fru, key: "Board Part Number") == [reading.assembly_part as String]
+    && pcba_revisions(fru: fru) == [reading.motherboard_revision as String]
+}
+
+fn assembly_revision_of(reading: CollinsBoardLabelReading, fru: String) -> CollinsAssemblyRevision {
+  if !fru_agrees(reading: reading, fru: fru) {
+    CollinsRevisionContradictsFru { revision: reading.motherboard_revision }
+  } else {
+    match extdeps.ampere.mt_collins_getting_started_guide.board_revisions.build_phase_of_revision(revision: reading.motherboard_revision as String) {
+      std.optional.Present { value: p } => CollinsRevisionResolved { revision: reading.motherboard_revision, phase: p }
+      std.optional.Absent => CollinsRevisionUnmapped { revision: reading.motherboard_revision }
+    }
+  }
+}
+
+fn open_obligations_for(revision: CollinsAssemblyRevision) -> std.types.List<product.printed_chassis.cassette_profile.DesignObligation> {
+  match revision {
+    CollinsRevisionResolved { revision: _, phase: _ } => filter(product.printed_chassis.cassette_profile.transplant_obligations, o => o != product.printed_chassis.cassette_profile.ExactAssemblyRevision)
+    CollinsRevisionUnmapped { revision: _ } => product.printed_chassis.cassette_profile.transplant_obligations
+    CollinsRevisionContradictsFru { revision: _ } => product.printed_chassis.cassette_profile.transplant_obligations
+  }
+}
+
+fn collins_open_obligations() -> std.types.List<product.printed_chassis.cassette_profile.DesignObligation> {
+  open_obligations_for(revision: assembly_revision_of(reading: collins_board_label_2026_12_22.value, fru: extdeps.bmc.ipmitool_observed_output.ipmitool_fru_print_0_mt_collins))
+}

@@ -351,7 +351,7 @@ fn device_enrol_response_at(realization: gunbc.auth.approval_device_crypto_reali
   }
 }
 
-fn device_enrol_admit(r: gunbc.auth.approval_device_wire.GoogleEnrolmentRequest, claims: OidcIdTokenClaims, signature: extdeps.auth.oidc.OidcIdTokenSignature, app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate, observed_at: std.types.Timestamp, epoch: Int) -> DeviceRouteResponse {
+fn device_enrol_admit(r: gunbc.auth.approval_device_wire.GoogleEnrolmentRequest, claims: extdeps.auth.oidc.OidcIdTokenClaims, signature: extdeps.auth.oidc.OidcIdTokenSignature, app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate, observed_at: std.types.Timestamp, epoch: Int) -> DeviceRouteResponse {
   match gunbc.auth.approval_google_enrolment.admit_google_approver(claims: claims, signature: signature, keys: google_enrolment_keys_of(r: r), observed_at: (extdeps.auth.jwt.NumericDateWholeSeconds { seconds: epoch })) {
     gunbc.auth.approval_google_enrolment.GoogleApproverRefused { cause: c } => google_enrolment_refused(r: c)
     gunbc.auth.approval_google_enrolment.GoogleApproverAdmitted { approver: approver } =>

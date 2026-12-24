@@ -120,6 +120,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
                     | "emit-generated"
                     | "normalize-rust"
                     | "prepare-programs"
+                    | "prepare-client-program"
             ))
     {
         return usage("stage0 write operations cannot run with --dry-run");
@@ -184,6 +185,9 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         "verify-compiler" => return verify_compiler(paths, &request.source_roots),
         // Preserve the source-root spelling and order of the subsequent run.
         "prepare-programs" => return prepare_programs(&request.source_roots, paths),
+        // The remote client's own program, from the running binary's sources, into the store
+        // beside it (gunbc.host.gunbc_client_publish): the client names its roots and entry itself.
+        "prepare-client-program" => return prepare_client_program(&request.source_roots),
         // THE SEED'S EMISSION ENTRY AND NORMALIZER for the .dag fixed-point check
         // (gunbc.heal_check): emit with this binary and write, judge nothing.
         "emit-generated" => {
@@ -363,6 +367,28 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
         eprintln!("prepare-programs: ready {} {} key={key}", pair[0], pair[1]);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Store the remote client's program beside this executable and read it back under the key a
+/// dispatch looks up. The client's roots and entry are the client's own facts, so a `--source-root`
+/// here would be a second, competing statement of them and refuses.
+fn prepare_client_program(roots: &[String]) -> Status {
+    if !roots.is_empty() {
+        return usage(
+            "prepare-client-program takes no --source-root: the client reads its own roots from the \
+             running binary's sources",
+        );
+    }
+    match super::remote_client_slots::prepare_remote_client_program() {
+        Ok(key) => {
+            eprintln!("prepare-client-program: ready key={key}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(cause) => {
+            eprintln!("prepare-client-program: REFUSED: {cause}");
+            Err(ExitCode::from(2))
+        }
+    }
 }
 
 fn write_inputs(path: &str) -> Status {

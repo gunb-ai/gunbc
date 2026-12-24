@@ -27,7 +27,7 @@ test fn missing_or_foreign_authority_cannot_launch() -> Bool {
 }
 
 fn recovery_check(workload: gunbc.runner.runner_microvm_cell_readiness.MicroVmWorkload, expect_recovery: Bool) -> Bool {
-  match gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 13 }), attempt_id: "withdrawal-test") {
+  match gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 13 }), attempt_id: "withdrawal-test") {
     gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt } => match gunbc.runner.runner_microvm_cell_readiness.bind_attempt_to_cell(cell: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13) as product.fabric.sanitation.CellId, generation: 2,
       attempt: (gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt { attempt: attempt, invocation_id: "inv-withdrawal" as std.types.NonEmptyStr,
         workload: workload, credential_device_path: "/fixture/bootstrap" })) {
@@ -64,9 +64,9 @@ test fn desired_workspace_transfer_withdraws_only_the_budgeted_demo_cell_from_ci
   let other = gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()
   let cell = gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as std.types.NonEmptyStr
   let other_cell = gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: other) as std.types.NonEmptyStr
-  let retired = gunbc.runner.runner_microvm_ci_admission.microvm_ci_admission(executor: cell, sanction: gunbc.fabric.fabric_executor_class.fleet_cell_sanction(slot: slot),
+  let retired = gunbc.runner.runner_microvm_ci_admission.microvm_ci_admission(executor: cell, sanction: gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: slot),
     readiness: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: cell as product.fabric.sanitation.CellId, generation: 1 })
-  let retained = gunbc.runner.runner_microvm_ci_admission.microvm_ci_admission(executor: other_cell, sanction: gunbc.fabric.fabric_executor_class.fleet_cell_sanction(slot: other),
+  let retained = gunbc.runner.runner_microvm_ci_admission.microvm_ci_admission(executor: other_cell, sanction: gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: other),
     readiness: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: other_cell as product.fabric.sanitation.CellId, generation: 1 })
   gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities() == [slot]
     && std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: slot).memory_max) == 30064771072
