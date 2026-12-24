@@ -1202,9 +1202,9 @@ fn applied_argument_opaque_verdict(left: v1.std.core.Node, right: v1.std.core.No
   if left.return_cardinality != right.return_cardinality { return Present { value: v1.compiler.infer_env.SettleHeadsDifferent {} } }
   match left.inferred {
     Present { value: v1.std.core.CompilerError { message: _, span: _ } } => Present { value: v1.compiler.infer_env.SettleHeadsUndecided {} }
-    Present { value: v1.std.core.TypeVariable { id: left_id } } =>
+    Present { value: v1.std.core.TypeVariable { id: _ } } =>
       match right.inferred {
-        Present { value: v1.std.core.TypeVariable { id: right_id } } =>
+        Present { value: v1.std.core.TypeVariable { id: _ } } =>
           match left.declaration {
             Present { value: l } =>
               match right.declaration {
@@ -1216,16 +1216,7 @@ fn applied_argument_opaque_verdict(left: v1.std.core.Node, right: v1.std.core.No
                   }
                 Absent => Present { value: v1.compiler.infer_env.SettleHeadsUndecided {} }
               }
-            Absent =>
-              match right.declaration {
-                Present { value: _ } => Present { value: v1.compiler.infer_env.SettleHeadsUndecided {} }
-                Absent =>
-                  if left_id == right_id {
-                    Present { value: v1.compiler.infer_env.SettleHeadsSame { argument_pairs: [] } }
-                  } else {
-                    Present { value: v1.compiler.infer_env.SettleHeadsUndecided {} }
-                  }
-              }
+            Absent => Present { value: v1.compiler.infer_env.SettleHeadsUndecided {} }
           }
         _ => Present { value: v1.compiler.infer_env.SettleHeadsUndecided {} }
       }
