@@ -1649,12 +1649,14 @@ fn nominal_call_arg_brand_mismatch(formal: v1.std.core.Node, actual: v1.std.core
       right: actual,
       source_indices: source_indices,
       env: type_env,
-      agree: (a, b) => v1.compiler.infer_types.applied_argument_agrees(
+      agree: (a, b, fuel) => v1.compiler.infer_types.applied_argument_agrees(
         left: v1.compiler.infer_types.child_type_node(ch: a),
         right: v1.compiler.infer_types.child_type_node(ch: b),
         source_indices: source_indices,
-        text: v1.compiler.infer_types.TextJudgedIn { env: type_env }
-      )
+        text: v1.compiler.infer_types.TextJudgedIn { env: type_env },
+        fuel: fuel
+      ),
+      fuel: 8
     ) {
       v1.compiler.infer_env.SettleHeadsSame { argument_pairs: _ } => CallArgHeadsAgree {}
       v1.compiler.infer_env.SettleHeadsDifferent {} => CallArgHeadsDiffer {}
