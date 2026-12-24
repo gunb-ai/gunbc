@@ -21,6 +21,13 @@ fn comparing(predicate: v2.std.compilers.target_model.OrderingPredicate) -> v2.s
   )
 }
 
+fn expected_add_row() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_operator_realization_node(
+    operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+    shape: v2.std.compilers.target_model.InfixToken { token: ^ts_token_plus }
+  )
+}
+
 fn malformed_row_node() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^operations_are_declarations_not_a_row } },
@@ -53,6 +60,7 @@ test fn every_operator_names_its_declaration_in_stds_existing_home() -> Bool {
     && operator_is_a_field_of(module_path: "std.algebra", decl_name: "OrderedRing", field_name: "ne", operation: v2.std.compilers.target_model.canonical_operation_op_ne())
     && operator_is_a_field_of(module_path: "std.algebra", decl_name: "Lattice", field_name: "meet", operation: v2.std.compilers.target_model.canonical_operation_op_and())
     && operator_is_a_field_of(module_path: "std.algebra", decl_name: "Lattice", field_name: "join", operation: v2.std.compilers.target_model.canonical_operation_op_or())
+    && operator_is_a_field_of(module_path: "std.algebra", decl_name: "Ring", field_name: "negate", operation: v2.std.compilers.target_model.canonical_operation_op_negate())
     && operator_is_a_field_of(module_path: "std.algebra", decl_name: "BooleanAlgebra", field_name: "complement", operation: v2.std.compilers.target_model.canonical_operation_op_not())
     && operator_is_a_field_of(module_path: "std.algebra", decl_name: "TotalOrder", field_name: "compare", operation: v2.std.compilers.target_model.canonical_operation_op_lt())
     && operator_is_a_whole_declaration(module_path: "v2.std.coercion", decl_name: "coercion_cast_crossing", operation: v2.std.compilers.target_model.canonical_operation_op_coerce())
@@ -80,6 +88,9 @@ test fn the_ordering_quartet_stays_distinguishable_through_the_wire() -> Bool {
     && v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_lt()), operation: v2.std.compilers.target_model.canonical_operation_op_le()) == false
     && v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_eq()), operation: v2.std.compilers.target_model.canonical_operation_op_ne()) == false
     && v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_lt()), operation: v2.std.compilers.target_model.canonical_operation_op_lt())
+    && v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_le()), operation: v2.std.compilers.target_model.canonical_operation_op_le())
+    && v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_gt()), operation: v2.std.compilers.target_model.canonical_operation_op_gt())
+    && v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_ge()), operation: v2.std.compilers.target_model.canonical_operation_op_ge())
 }
 
 test fn a_target_without_a_realization_refuses_naming_the_declaration() -> Bool {
@@ -105,14 +116,14 @@ test fn the_refusal_discriminates_by_declaration_not_by_catalog_state() -> Bool 
     catalog: malformed_and_valid_operator_catalog(),
     canonical_op: v2.std.compilers.target_model.canonical_operation_op_add()
   ) {
-    v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: _ } => true
+    v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: row } => v2.std.node.node_equal_ignoring_provenance(a: row, b: expected_add_row())
     v2.std.compilers.target_model.TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => false
   }
     && match v2.std.compilers.target_model.target_operator_realization_catalog_lookup(
       catalog: v2.extdeps.languages.typescript.ts_operator_realizations_catalog_node(),
       canonical_op: v2.std.compilers.target_model.canonical_operation_op_add()
     ) {
-      v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: _ } => true
+      v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: row } => v2.std.node.node_equal_ignoring_provenance(a: row, b: expected_add_row())
       v2.std.compilers.target_model.TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => false
     }
     && match v2.std.compilers.target_model.target_operator_realization_catalog_lookup(
@@ -148,4 +159,90 @@ test fn two_rows_for_one_declaration_refuse_ambiguously() -> Bool {
         _ => false
       }
   }
+}
+
+fn oad_lex() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
+      rules: [
+        v2.extdeps.languages.typescript.ts_lex_rule(token_class: ^oad_token_plus, text: " + "),
+        v2.extdeps.languages.typescript.ts_lex_rule(token_class: ^oad_token_minus, text: " - ")
+      ],
+      modes: []
+    }
+  }
+}
+
+fn oad_bundle() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn oad_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: oad_bundle(),
+    lex: oad_lex(),
+    binding_spellings: v2.extdeps.languages.typescript.ts_binding_spellings(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
+    authority_source_text: "",
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
+  }
+}
+
+fn oad_catalog(token: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+    rows: [
+      v2.std.compilers.target_model.target_operator_realization_node(
+        operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+        shape: v2.std.compilers.target_model.InfixToken { token: token }
+      )
+    ]
+  )
+}
+
+fn oad_add_expr() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_primitive_apply(
+    operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+    operands: [
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^ts_binding_param_x),
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^ts_binding_param_y)
+    ]
+  )
+}
+
+fn oad_emit(catalog: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_value_expression_primitive_apply_to_concrete_tokens(
+      expr: oad_add_expr(),
+      projection: v2.extdeps.languages.typescript.ts_value_expression_projection(),
+      catalog: v2.std.compilers.target_model.TargetRealizationCatalog { operators: catalog, primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired }
+    ),
+    f: fn(tokens) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(
+          target: oad_model(),
+          tokens: tokens
+        ),
+        f: fn(carrier) {
+          v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.render_target_text(t: carrier), diagnostics: v2.std.diagnostic.None }
+        }
+      )
+    }
+  )
+}
+
+test fn the_emitted_operator_follows_the_token_of_the_selected_row() -> Bool {
+  match oad_emit(catalog: oad_catalog(token: ^oad_token_plus)) {
+    v2.std.diagnostic.Accepted { value: plus, diagnostics: _ } => plus == "x + y"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+    && match oad_emit(catalog: oad_catalog(token: ^oad_token_minus)) {
+      v2.std.diagnostic.Accepted { value: minus, diagnostics: _ } => minus == "x - y"
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    }
 }
