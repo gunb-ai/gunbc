@@ -271,7 +271,7 @@ fn sdaw_emission_exit(entry: String) -> std.process.ProcessExit {
             v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
               std.process.exit_failure(reason: "emitted: " + candidate.source.carried)
             v2.std.diagnostic.Rejected { diagnostics: r } =>
-              if std.list.list_member(xs: sdaw_reasons(r: r), x: "pending_owner_reference", eq: fn(s, n) { std.host_text.contains(s: s, sub: n) }) {
+              if std.list.list_member(xs: sdaw_reasons(r: r), x: "pending_owner_reference", eq: fn(s, n) { std.host_text.string_length(text: std.host_text.replace(s: s, from: n, to: "")) != std.host_text.string_length(text: s) }) {
                 std.process.ExitSuccess
               } else {
                 std.process.exit_failure(reason: "emit: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
