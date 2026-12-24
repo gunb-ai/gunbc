@@ -474,12 +474,20 @@ struct TempTree(PathBuf);
 
 impl TempTree {
     fn create(tag: &str) -> Self {
-        let dir = workspace_root().join("target").join(format!(
-            "gunbc-load-{tag}-{}-{}",
-            std::process::id(),
-            FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("temp tree");
+        let parent = workspace_root().join("target");
+        std::fs::create_dir_all(&parent).expect("temp tree parent");
+        let dir = loop {
+            let candidate = parent.join(format!(
+                "gunbc-load-{tag}-{}-{}",
+                std::process::id(),
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match std::fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("temp tree: {e}"),
+            }
+        };
         Self(dir)
     }
 

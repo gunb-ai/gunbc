@@ -1,0 +1,37 @@
+module gunbc.integration_concern.a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers
+
+
+data a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers",
+  kind: gunbc.integration_concern.SuspectedFork {
+    authorities: gunbc.integration_concern.a_source_roots_file_set_is_answered_by_the_census_and_by_two_walkers_authorities,
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_build_module_index"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_index_source_root_into_module_index"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_result"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.emission", decl_name: "prepare"),
+      std.decl_ref.decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "run_typed_graph_exclusive_bytes"),
+    ],
+  },
+  question: "Which files does a source root hold? The demand census answers it by walking each governed root and admitting a candidate against the root being walked, while try_build_module_index and try_index_source_root_into_module_index answer the same question by walking each root themselves through collect_dag_files_result and handing the result straight to ModuleSourceIndex, with no admission in between. Which population is the authority for `which files belong to this root`, and should the two walkers be cut over to the census admission so one question has one answer?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "972a019851e3b5561aacaf717c59e6b645057750",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_build_module_index") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "try_index_source_root_into_module_index") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.emission", decl_name: "prepare") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "run_typed_graph_exclusive_bytes") },
+        ],
+      },
+      account: "The authority is the census: custom_root_census_walk walks each governed root and under_source_roots is the one place that decides whether a located file belongs to the root it was found under. The second population is the pair of index builders in cli_run.rs -- try_build_module_index and try_index_source_root_into_module_index -- each of which calls collect_dag_files_result on every root and fills ModuleSourceIndex from whatever comes back, so neither asks the walked root whether the file may be there. Who uses that population outside tests: gunbc compile over a whole root, through v1_compiler.cli_run.emission::prepare with CompileSubject::PrimaryRoot, and the typed-graph exclusive-bytes instrument behind gunbc test, v1_compiler.target_invocation_host::run_typed_graph_exclusive_bytes; the builders are also reached from v1_compiler.cli_run.entry_resolve (try_process_shared_index, process_shared_index_or_refuse) and from namespace_baseline::evaluate_owned_item_in, and every caller found there is under cfg(test) or a test helper, so no run, test or claim route serves a module out of that index. What can go wrong: a .dag file reached through a directory link that leads out of the root it was walked from is indexed, counted and emitted by the two walkers, while a keyed read of the same module refuses it -- the same path is inside the root for one answer and outside it for the other, and only one of the two populations asks the question. What would close it: both populations take their file set from the one admission the census uses, and the typed-graph exclusive-bytes instrument's figures are read again at that point, since they are counted over the population that is being cut over.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

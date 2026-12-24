@@ -230,13 +230,18 @@ fn read_set_record_chain_from(
         }
     }
     if !links.is_empty() {
-        read_set_record_to(
-            out,
-            kind,
-            &super::module_index_path_key(&current),
-            consumed,
-            decided,
-        );
+        let referent = super::module_index_path_key(&current);
+        let (referent_kind, referent_consumed) = match kind {
+            "contain"
+                if std::fs::metadata(workspace_root().join(&referent))
+                    .is_ok_and(|m| m.is_dir()) =>
+            {
+                ("dir", None)
+            }
+            "contain" => ("file", None),
+            other => (other, consumed),
+        };
+        read_set_record_to(out, referent_kind, &referent, referent_consumed, None);
     }
 }
 
@@ -455,6 +460,9 @@ pub(crate) fn demand_acquired_entry_resolved(
     String,
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
+    if let Some(refusal) = entry_spelling_refusal(source_roots, entry_file) {
+        return Err(refusal);
+    }
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     acquisition
         .settle(&module, &source, options)
@@ -493,6 +501,59 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     read_set_record(if regular.is_ok() { "file" } else { "probe" }, rel);
     regular?;
     std::fs::read_to_string(path).map(Some)
+}
+
+fn normalize_spelling(spelled: &Path) -> std::path::PathBuf {
+    let mut parts: Vec<std::path::Component> = Vec::new();
+    for part in spelled.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if parts.last().is_some_and(|last| {
+                    !matches!(
+                        last,
+                        std::path::Component::RootDir | std::path::Component::Prefix(_)
+                    )
+                }) {
+                    parts.pop();
+                    continue;
+                }
+                parts.push(part);
+            }
+            other => parts.push(other),
+        }
+    }
+    let mut out = std::path::PathBuf::new();
+    for part in parts {
+        out.push(part.as_os_str());
+    }
+    out
+}
+
+fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<String> {
+    if source_roots.is_empty() {
+        return None;
+    }
+    let ws = workspace_root();
+    let abs = normalize_spelling(&workspace_anchored(&ws, Path::new(entry_file)));
+    let spelled_under_a_root = source_roots
+        .iter()
+        .any(|root| abs.starts_with(workspace_anchored(&ws, Path::new(root))));
+    if !spelled_under_a_root {
+        return None;
+    }
+    let dir = located_directory_identity(&abs);
+    if source_roots
+        .iter()
+        .any(|root| dir.starts_with(source_root_identity(root)))
+    {
+        return None;
+    }
+    Some(format!(
+        "the entry {entry_file} is spelled under a source root, but its directory is {}, which no \
+         source root holds; a keyed read of that module refuses it",
+        dir.display()
+    ))
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
@@ -1059,6 +1120,9 @@ impl DemandAcquisition {
         path: &str,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        if let Some(refusal) = entry_spelling_refusal(&self.source_roots, path) {
+            return Err(EntryResolveRefusal::EntryMissing { message: refusal });
+        }
         let (module, source) = read_entry(path)?;
         self.resolve(&module, &source, functions)
     }
@@ -1334,8 +1398,9 @@ enum CustomRootPopulation {
     ClaimSources,
 }
 
-fn spelling_admissible(source_roots: &[String], rel: &str) -> bool {
-    under_source_roots(source_roots, &workspace_root().join(rel))
+fn census_candidate_under_walked_root(walked_root: &str, rel: &str) -> bool {
+    let located = workspace_anchored(&workspace_root(), Path::new(rel));
+    located_directory_identity(&located).starts_with(source_root_identity(walked_root))
 }
 
 fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
@@ -1387,6 +1452,9 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
+            if !census_candidate_under_walked_root(&anchored, &rel) {
+                continue;
+            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
@@ -1408,12 +1476,6 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if !spelling_admissible(source_roots, &existing.path)
-                    && spelling_admissible(source_roots, &src.path)
-                {
-                    by_module.insert(name, Rc::clone(&src));
-                    continue;
-                }
                 if same_custom_census_identity(&existing.path, &src.path) {
                     continue;
                 }
@@ -1751,13 +1813,7 @@ mod tests {
     impl GovernedRootAlias {
         fn create(role: &str) -> Self {
             let ws = crate::cli_run::process_workspace_root();
-            let dir = ws.join("target").join(format!(
-                "gunbc-demand-acquire-alias-{}-{}-{}",
-                std::process::id(),
-                FIXTURE.fetch_add(1, Ordering::Relaxed),
-                role
-            ));
-            fs::create_dir_all(&dir).expect("alias directory");
+            let dir = exclusive_dir_under(&ws, &format!("alias-{role}"));
             let link = dir.join("dag");
             std::os::unix::fs::symlink(ws.join("dag"), &link)
                 .expect("a symlink standing for the governed dag corpus");
@@ -1778,12 +1834,7 @@ mod tests {
 
     fn enter_nested_cwd(tag: &str) -> NestedCwd {
         let ws = crate::cli_run::process_workspace_root();
-        let dir = ws.join("target").join(format!(
-            "gunbc-demand-acquire-nested-{}-{}",
-            std::process::id(),
-            tag
-        ));
-        fs::create_dir_all(&dir).expect("nested directory");
+        let dir = exclusive_dir_under(&ws, &format!("nested-{tag}"));
         let previous =
             std::env::current_dir().expect("the working directory before the nested leg");
         std::env::set_current_dir(&dir).expect("enter the nested directory");
@@ -2626,6 +2677,25 @@ mod tests {
 
     fn fixture_dir() -> PathBuf {
         fixture_dir_under(&repo_root())
+    }
+
+    fn exclusive_dir_under(root: &Path, label: &str) -> PathBuf {
+        let parent = root.join("target");
+        fs::create_dir_all(&parent).expect("fixture parent");
+        for _ in 0..64 {
+            let dir = parent.join(format!(
+                "gunbc-demand-acquire-{}-{}-{}",
+                label,
+                std::process::id(),
+                FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => return dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("fixture directory: {e}"),
+            }
+        }
+        panic!("no exclusive fixture directory in 64 attempts");
     }
 
     fn fixture_dir_under(root: &Path) -> PathBuf {
