@@ -51,16 +51,89 @@ test data w_candidate_renders_the_invoke_bound_delegation_test: gunbc.instrument
     emitted_file: "src/main.rs",
     includes: [
       "fn invoke_bound_target_producer(",
-      "cli_run::target_invocation_host::test_verb_checked(",
-      "&cli_run::target_invocation_host::TestInvocationOptions {",
-      "Verdict {",
-      "v1_compiler::gunbc_invocation_termination::invocation_exit_status(",
-      "outcome.termination,",
-      ") as i32,",
-      "message: Some(outcome.message),",
-      ".apply()"
+      "gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(\n            self,\n            operands,\n            hermetic,\n            wet,\n            record,\n            fixture_store,\n            source_roots,\n            eval_step_standing,\n            local,\n            host,\n        )"
     ],
-    excludes: ["REFUSED: generated candidate has no retained CLI host body for test"]
+    excludes: [
+      "REFUSED: generated candidate has no retained CLI host body for test",
+      "cli_run::target_invocation_host::test_verb_checked(",
+      "cli_run::target_invocation_host::invocation_exit_status(outcome.termination),"
+    ]
+  )
+
+test data w_candidate_renders_the_invoke_bound_host_boundary_function_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
+    includes: [
+      "pub fn invoke_bound_target_producer_host_body(",
+      "    cli_host: &RetainedCliHost,",
+      "    operands: Vec<String>,",
+      "    hermetic: bool,",
+      "    wet: bool,",
+      "    record: bool,",
+      "    fixture_store: Option<String>,",
+      "    source_roots: Vec<String>,",
+      "    eval_step_standing: bool,",
+      "    local: bool,",
+      "    host: Option<String>,",
+      ") -> ! \{",
+      "    match super::test_route(",
+      "        &operands,",
+      "        local,",
+      "        wet,",
+      "        record,",
+      "        cli_host.dry_run,",
+      "        &fixture_store,",
+      "        &source_roots,",
+      "        &host,",
+      "        &|name| std::env::var(name).ok(),",
+      "    ) \{",
+      "        super::TestRoute::Local => \{\}",
+      "        super::TestRoute::Remote => super::run_remotely(",
+      "            super::RemoteVerb::TEST,",
+      "        super::TestRoute::Refused(why) => super::Verdict \{",
+      "            message: Some(format!(\"gunbc test: REFUSED: \{why\}\")),",
+      "    let outcome = v1_compiler::cli_run::target_invocation_host::test_verb_checked(",
+      "        &v1_compiler::cli_run::target_invocation_host::TestInvocationOptions \{",
+      "            dry_run: cli_host.dry_run,",
+      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(",
+      "        message: Some(outcome.message),",
+      "    \}",
+      "    .apply()"
+    ],
+    excludes: [
+      "REFUSED: test producer route slot names a field the test row does not bind",
+      "REFUSED: test producer kernel option names a field the test row does not bind",
+      "REFUSED: test producer host body has no kernel for method",
+      "REFUSED: host boundary template has no renderer",
+      "self.dry_run,",
+      "let disposition =",
+      "invoke_bound_target_producer_kernel"
+    ]
+  )
+
+test data w_candidate_renders_the_invoke_bound_bool_argument_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
+    includes: [
+      "    hermetic: bool,",
+      "        local,",
+      "        wet,",
+      "        record,",
+      "            hermetic,",
+      "            eval_step_standing,",
+      "            dry_run: cli_host.dry_run,"
+    ],
+    excludes: [
+      "REFUSED: host body has no argument form for a field of type bool passed by_value",
+      "\"hermetic\",",
+      "        &hermetic,",
+      "            &hermetic,",
+      "        &local,",
+      "        &wet,",
+      "        &record,"
+    ]
   )
 
 test data w_candidate_renders_the_verdict_scaffold_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -113,7 +186,7 @@ test data w_candidate_renders_the_run_verb_host_boundary_function_test: gunbc.in
     ],
     excludes: [
       "REFUSED: run_verb host body slot names a field the run row does not bind",
-      "REFUSED: run_verb host body has no argument form for field type",
+      "REFUSED: host body has no argument form for a field of type",
       "REFUSED: host boundary template has no renderer",
       "self.dry_run,"
     ]

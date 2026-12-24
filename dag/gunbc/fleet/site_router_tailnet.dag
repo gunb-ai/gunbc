@@ -83,7 +83,7 @@ type SiteRouterTailnetRead
   = SiteRouterTailnetReadTaken { wire: SiteRouterTailnetWire }
   | SiteRouterTailnetReadRefused { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
 
-fn read_site_router_tailnet(base: String, username: String, password: Secret) -> SiteRouterTailnetRead uses net: Network {
+fn read_site_router_tailnet(base: String, username: String, password: Secret) -> SiteRouterTailnetRead uses net: std.resources.Network {
   match extdeps.mikrotik.routeros.routeros.Rest.ListBridges(base: base, username: username, password: password) {
     extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListBridges", refusal: r }
     extdeps.transports.rest.RestAnswered { answer: bridges } =>
@@ -111,7 +111,7 @@ fn read_site_router_tailnet(base: String, username: String, password: Secret) ->
   }
 }
 
-fn read_site_router_containers(base: String, username: String, password: Secret, network: SiteRouterTailnetWire) -> SiteRouterTailnetRead uses net: Network {
+fn read_site_router_containers(base: String, username: String, password: Secret, network: SiteRouterTailnetWire) -> SiteRouterTailnetRead uses net: std.resources.Network {
   match extdeps.mikrotik.routeros.routeros.Rest.GetContainerConfig(base: base, username: username, password: password) {
     extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.GetContainerConfig", refusal: r }
     extdeps.transports.rest.RestAnswered { answer: config } =>
@@ -354,7 +354,7 @@ type SiteRouterTailnetApplied
   | SiteRouterTailnetChangeRefused { refusal: extdeps.transports.rest.RestRefusal }
   | SiteRouterTailnetAuthKeyUnavailable
 
-fn apply_site_router_tailnet_change(base: String, username: String, password: Secret, auth_key: std.optional.Optional<Secret>, change: SiteRouterTailnetChange) -> SiteRouterTailnetApplied uses net: Network {
+fn apply_site_router_tailnet_change(base: String, username: String, password: Secret, auth_key: std.optional.Optional<Secret>, change: SiteRouterTailnetChange) -> SiteRouterTailnetApplied uses net: std.resources.Network {
   match change {
     AddContainerBridge { name: n } =>
       match extdeps.mikrotik.routeros.routeros.Rest.AddBridge(base: base, username: username, password: password, name: n as String) {

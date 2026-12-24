@@ -39,8 +39,12 @@ type LeaseStanding
   | LeaseLapsed { at: std.types.EpochSecs }
   | LeaseTermUnknown
 
+fn pool_lease_reference<Q: std.measure.Quantity, S: std.measure.Scale>(lease: PoolLease<Q, S>) -> std.types.NonEmptyStr {
+  lease.encumbrance.reference
+}
+
 fn pool_lease_for<Q: std.measure.Quantity, S: std.measure.Scale>(pool: Pool<Q, S>, reference: std.types.NonEmptyStr) -> PoolLease<Q, S>? {
-  first(filter(pool.leases, l => (l.encumbrance.reference as String) == (reference as String)))
+  first(filter(pool.leases, l => (pool_lease_reference(lease: l) as String) == (reference as String)))
 }
 
 fn lease_standing_of<Q: std.measure.Quantity, S: std.measure.Scale>(l: PoolLease<Q, S>, at: std.types.EpochSecs) -> LeaseStanding {
@@ -169,7 +173,7 @@ fn pool_acquire<Q: std.measure.Quantity, S: std.measure.Scale>(pool: Pool<Q, S>,
 fn pool_acquire_admitting<Q: std.measure.Quantity, S: std.measure.Scale>(pool: Pool<Q, S>, reference: std.types.NonEmptyStr, amount: std.measure.Measure<Q, S, std.nat.Nat>, at: std.types.EpochSecs, term_seconds: std.nat.Nat, admission: AcquireAdmission) -> PoolOutcome<Q, S> {
   if term_seconds == 0 {
     PoolRefused { refusal: EmptyTerm { reference: reference } }
-  } else if length(filter(pool.leases, l => (l.encumbrance.reference as String) == (reference as String))) > 0 {
+  } else if length(filter(pool.leases, l => (pool_lease_reference(lease: l) as String) == (reference as String))) > 0 {
     PoolRefused { refusal: LedgerRefusal { refusal: extdeps.accounting.encumbrance.DuplicateReference { reference: reference } } }
   } else {
     let expires_at = (at + (term_seconds))
@@ -217,8 +221,8 @@ fn pool_transition<Q: std.measure.Quantity, S: std.measure.Scale>(pool: Pool<Q, 
   match transition {
     extdeps.accounting.encumbrance.EntryRefused { refusal: r } => PoolRefused { refusal: LedgerRefusal { refusal: r } }
     extdeps.accounting.encumbrance.EntryAdvanced { entry: n } => PoolAdvanced { pool: pool_with(pool: pool, leases: map(pool.leases, l =>
-      if l.encumbrance.reference == reference {
-        PoolLease { encumbrance: extdeps.accounting.encumbrance.Encumbrance { reference: l.encumbrance.reference, state: n.state }, acquired_at: l.acquired_at, expires_at: l.expires_at }
+      if pool_lease_reference(lease: l) == reference {
+        PoolLease { encumbrance: extdeps.accounting.encumbrance.Encumbrance { reference: pool_lease_reference(lease: l), state: n.state }, acquired_at: l.acquired_at, expires_at: l.expires_at }
       } else {
         l
       })) }
@@ -269,7 +273,7 @@ fn lapse_pass<Q: std.measure.Quantity, S: std.measure.Scale>(pool: Pool<Q, S>, a
     std.resource_release_law.QuiescenceRequired => LapsePass { pool: pool, lapsed: [] }
     std.resource_release_law.FencedResource => {
       let reason = join(["lapsed at ", to_string(at)], "") as std.types.NonEmptyStr
-      let lapsed = map(filter(pool.leases, l => lease_is_held_and_lapsed_at(l: l, at: at)), l => l.encumbrance.reference)
+      let lapsed = map(filter(pool.leases, l => lease_is_held_and_lapsed_at(l: l, at: at)), l => pool_lease_reference(lease: l))
       let leases = map(pool.leases, l =>
         if !lease_is_held_and_lapsed_at(l: l, at: at) { l } else {
           match extdeps.accounting.encumbrance.release_entry(e: l.encumbrance, reason: reason, released_at: to_string(at) as std.types.Timestamp) {

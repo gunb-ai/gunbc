@@ -181,11 +181,14 @@ fn goals_fixture() -> gunbc.roadmap.roadmap_page.DailyGoals {
   let check = gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "t.made"))
   gunbc.roadmap.roadmap_page.DailyGoals {
     given: gunbc.planning.piece.Plan { pieces: [
-      gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "top"), identity: gunbc.planning.piece.minted(s: "rnfx_top"), owner: gunbc.planning.piece.PlanningOwner, name: "Top", produces: [], delivers: [gunbc.planning.piece.rid(s: "held")], needs: [gunbc.planning.piece.pid(s: "base")], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "t.top"))] },
+      gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "top"), identity: gunbc.planning.piece.minted(s: "rnfx_top"), owner: gunbc.planning.piece.PlanningOwner, name: "Top", produces: [], delivers: [gunbc.planning.piece.rid(s: "held")], needs: [gunbc.planning.piece.pid(s: "base"), gunbc.planning.piece.pid(s: "side")], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "t.top"))] },
       gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "base"), identity: gunbc.planning.piece.minted(s: "rnfx_base"), owner: gunbc.planning.piece.PlanningOwner, name: "Base", produces: [], delivers: [], needs: [], checks: [check] },
+      gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "side"), identity: gunbc.planning.piece.minted(s: "rnfx_side"), owner: gunbc.planning.piece.PlanningOwner, name: "Side", produces: [], delivers: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "t.side"))] },
+      gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "stray"), identity: gunbc.planning.piece.minted(s: "rnfx_stray"), owner: gunbc.planning.piece.PlanningOwner, name: "Stray", produces: [], delivers: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "t.stray"))] },
     ] },
     results: [gunbc.planning.result.Result { id: gunbc.planning.piece.rid(s: "held"), identity: gunbc.planning.piece.minted(s: "rnfx_result_held"), name: "Outcome", checks: [check] }],
-    accepted: ["base"], withheld: [], receipt_mismatched: [],
+    accepted: ["base"], withheld: [], receipt_mismatched: [], working: ["side"],
+    accepted_on: std.algebra.map_insert(m: std.algebra.empty_map(), key: "rnfx_base", value: "2026-12-20"), today: "2026-12-22T10:00:00Z",
   }
 }
 
@@ -223,7 +226,11 @@ test fn the_daily_page_heads_its_main_region_with_the_goals_its_projection_carri
   let base = goals_page_base()
   main_prefix_holds(
     projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
-    present: ["class=\"goals-ledger\"", "1 of 2 accepted", "1 unblocked", "1 awaiting tests"],
+    present: [
+      "class=\"goals-ledger\"", "1 goal · 1 of 4 pieces accepted · 1 working now", "1 of 3 accepted",
+      "<a href=\"/issue/side\">Side</a>", ">Active<", "<td>Side</td>", "Not under a declared result · 1 piece",
+      ">+1</span>", "<td>2026-12-20</td>", "class=\"goal-weeks\"",
+    ],
     absent: ["roadmap-authority-refused"],
   )
 }
@@ -247,5 +254,5 @@ test fn the_served_daily_route_renders_the_goals_its_projection_carries() -> Boo
   served.status == 200
     && std.algebra.string_contains(s: served.body, pattern: "<main class=\"daily-workspace\"")
     && std.algebra.string_contains(s: served.body, pattern: "class=\"goals-ledger\"")
-    && std.algebra.string_contains(s: served.body, pattern: "1 of 2 accepted")
+    && std.algebra.string_contains(s: served.body, pattern: "1 of 3 accepted")
 }

@@ -42,7 +42,7 @@ type EmissionSubjectRead
 type EmissionMeasurementSubject {
   scope: EmissionScope
   render_target: EmissionRenderTarget
-  source_revision: CommitSha
+  source_revision: std.types.CommitSha
   working_tree: WorkingTreeStanding
   compiler: extdeps.crypto.hash.Digest
   assembler: extdeps.crypto.hash.Digest
@@ -209,13 +209,13 @@ fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> extdeps.
     }
   )
   match content {
-    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as NonEmptyStr, reason: why }
+    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as std.types.NonEmptyStr, reason: why }
     ArtifactContentHeld { bytes: observed } => {
       let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: digest_path, content: observed)
       if !written.success {
-        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as NonEmptyStr, reason: written.error }
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as std.types.NonEmptyStr, reason: written.error }
       } else {
-        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as NonEmptyStr)
+        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as std.types.NonEmptyStr)
       }
     }
   }
@@ -377,7 +377,7 @@ fn measure_cargo_half(
           emitted_files: emitted_files
         }
       } else {
-        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as NonEmptyStr)
+        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as std.types.NonEmptyStr)
         if !listed_rust.success {
           EmissionCargoUnreached {
             subject: subject,
@@ -488,11 +488,11 @@ fn establish_subject(scope: EmissionScope, render_target: EmissionRenderTarget, 
     if !status.success {
       SubjectUnreadable { cause: "could not read the working-tree standing (git status --porcelain)" }
     } else {
-      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as NonEmptyStr) {
+      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as std.types.NonEmptyStr) {
         extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
           SubjectUnreadable { cause: concat(concat("could not digest the compiler at ", p as String), concat(": ", r)) }
         extdeps.tools.sha256sum.Sha256FileDigest { digest: compiler } =>
-          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as NonEmptyStr) {
+          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as std.types.NonEmptyStr) {
             extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
               SubjectUnreadable { cause: concat(concat("could not digest the assembler at ", p as String), concat(": ", r)) }
             extdeps.tools.sha256sum.Sha256FileDigest { digest: assembler } =>
@@ -582,20 +582,46 @@ fn measure_with_subject(
     args: emission_compile_args(scope: subject.scope, render_target: subject.render_target, out_dir: out_dir),
     stderr_capture: std.shell_stream_capture.Complete
   )
-  let read = gunbc.emit_diagnostic_observation.read_emit_diagnostics(
-    stderr: emit.stderr,
-    capture: gunbc.emit_diagnostic_observation.CaptureExtent {
-      truncated: emit.stderr_truncated,
-      total: std.measure.byte_size(count: emit.stderr_total_bytes),
-      retained: std.measure.byte_size(count: emit.stderr_retained_bytes)
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(
+    truncated: emit.stderr_truncated,
+    total_bytes: emit.stderr_total_bytes,
+    retained_bytes: emit.stderr_retained_bytes
+  ) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: f, value: v } => EmissionUnreached {
+      subject: subject,
+      stage: StageEmitDecode,
+      cause: join(["the witness reported ", f as String, " = ", to_string(value: v), ", and a byte count below zero is not a capture extent"], "")
     }
-  )
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentObserved { extent: capture } => measure_emit_half(
+      subject: subject,
+      root: root,
+      out_dir: out_dir,
+      cssl_assemble_bin: cssl_assemble_bin,
+      success: emit.success,
+      exit_code: emit.exit_code,
+      stderr_text: emit.stderr,
+      capture: capture
+    )
+  }
+}
+
+fn measure_emit_half(
+  subject: EmissionMeasurementSubject,
+  root: String,
+  out_dir: String,
+  cssl_assemble_bin: String,
+  success: Bool,
+  exit_code: Int,
+  stderr_text: String,
+  capture: gunbc.emit_diagnostic_observation.CaptureExtent
+) -> EmissionMeasurement {
+  let read = gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: stderr_text, capture: capture)
   match read {
     gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: files, declared_total: _ } =>
-      if !emit.success {
+      if !success {
         EmissionEmitRefused {
           subject: subject,
-          exit_code: emit.exit_code,
+          exit_code: exit_code,
           emit_diagnostics: ds,
           emitted_files: files
         }
