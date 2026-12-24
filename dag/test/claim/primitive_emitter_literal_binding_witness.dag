@@ -590,6 +590,46 @@ test fn the_row_a_primitive_selects_names_only_the_arm_it_belongs_to() -> std.ty
   trim_named_by_its_own_arm && trim_row_names_no_foreign_arm && string_contains_row_is_not_the_trim_row
 }
 
+test fn the_arm_bound_lookup_answers_only_for_the_literal_that_names_the_arm() -> std.types.Bool {
+  let trim_named_by_its_own_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+    all_rows: extdeps.languages.rust.emit.native_emitter_literals,
+    primitive: std.primitive_projection.primitive_identity_slug(name: "trim")
+  ) {
+    extdeps.languages.rust.emit.RowSelected { literal: selected } =>
+      selected.arm_identity == "free_call.trim" as std.types.NonEmptyStr
+    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
+  }
+  let trim_not_named_by_a_foreign_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+    all_rows: extdeps.languages.rust.emit.native_emitter_literals ++ [
+      extdeps.languages.rust.emit.NativeEmitterLiteral {
+        primitive: "trim" as std.types.NonEmptyStr,
+        arm_identity: "free_call.starts_with" as std.types.NonEmptyStr,
+        carrier_method: false,
+        body: "unreachable!()" as std.types.NonEmptyStr
+      }
+    ],
+    primitive: std.primitive_projection.primitive_identity_slug(name: "trim")
+  ) {
+    extdeps.languages.rust.emit.RowSelected { literal: _ } => false
+    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => true
+  }
+  let contains_not_named_by_the_trim_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+    all_rows: extdeps.languages.rust.emit.native_emitter_literals,
+    primitive: std.primitive_projection.primitive_identity_slug(name: "string_contains")
+  ) {
+    extdeps.languages.rust.emit.RowSelected { literal: selected } =>
+      selected.arm_identity == "free_call.string_contains" as std.types.NonEmptyStr
+    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
+  }
+  trim_named_by_its_own_arm && trim_not_named_by_a_foreign_arm && contains_not_named_by_the_trim_arm
+}
+
 test fn the_positionally_indexed_literals_answer_from_the_carrier() -> std.types.Bool {
   count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal => literal.carrier_method)) == 3
     && count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal => !(literal.carrier_method))) == 5
