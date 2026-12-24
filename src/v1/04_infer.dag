@@ -19055,7 +19055,11 @@ fn alias_rhs_reference(pre: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv
     Present { value: rhs } =>
       match v1.compiler.infer_env.owner_type_declaration(env: env, module_path: env.module_path, name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs)) {
         Present { value: d } => Present { value: v1.compiler.infer_resolve.node_with_declaration(n: rhs, declaration: d) }
-        Absent => Present { value: v1.compiler.infer_resolve.reference_with_declaration(n: rhs, env: env) }
+        Absent =>
+          match v1.compiler.infer_env.verified_fallback_stamp(rhs: rhs, written: v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs), env: env) {
+            Present { value: d } => Present { value: v1.compiler.infer_resolve.node_with_declaration(n: rhs, declaration: d) }
+            Absent => Present { value: rhs }
+          }
       }
     Absent => none
   }
