@@ -9204,6 +9204,11 @@ fn rust_arguments_are_declared_parameter_references(
     source_indices: source_indices
   )
   (args |> count) == (params |> count)
+    && (args |> all(pair =>
+      match v1.std.core.arg_name_at(n: pair, source_indices: source_indices) {
+        Present { value: label } => map_contains_key(correspondence.by_label, label)
+        Absent => true
+      }))
     && (args |> enumerate |> all(pair =>
       match v1.compiler.infer.call_argument_selection_at(
         correspondence: correspondence,

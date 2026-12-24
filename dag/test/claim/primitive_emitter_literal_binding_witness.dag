@@ -559,37 +559,6 @@ test fn every_literal_backed_arm_generates_its_own_dispatch_without_refusal() ->
   }
 }
 
-test fn the_row_a_primitive_selects_names_only_the_arm_it_belongs_to() -> std.types.Bool {
-  let trim_named_by_its_own_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
-    all_rows: extdeps.languages.rust.emit.native_emitter_literals,
-    primitive: std.primitive_projection.primitive_identity_slug(name: "trim")) {
-    extdeps.languages.rust.emit.RowSelected { literal: literal } =>
-      literal.arm_identity == ("free_call.trim" as std.types.NonEmptyStr)
-    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
-    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
-    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
-  }
-  let trim_row_names_no_foreign_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
-    all_rows: extdeps.languages.rust.emit.native_emitter_literals,
-    primitive: std.primitive_projection.primitive_identity_slug(name: "trim")) {
-    extdeps.languages.rust.emit.RowSelected { literal: literal } =>
-      !(literal.arm_identity == ("free_call.starts_with" as std.types.NonEmptyStr))
-    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
-    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
-    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
-  }
-  let string_contains_row_is_not_the_trim_row = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
-    all_rows: extdeps.languages.rust.emit.native_emitter_literals,
-    primitive: std.primitive_projection.primitive_identity_slug(name: "string_contains")) {
-    extdeps.languages.rust.emit.RowSelected { literal: literal } =>
-      !(literal.arm_identity == ("free_call.trim" as std.types.NonEmptyStr))
-    extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
-    extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
-    extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
-  }
-  trim_named_by_its_own_arm && trim_row_names_no_foreign_arm && string_contains_row_is_not_the_trim_row
-}
-
 test fn the_arm_bound_lookup_answers_only_for_the_literal_that_names_the_arm() -> std.types.Bool {
   let trim_named_by_its_own_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
     all_rows: extdeps.languages.rust.emit.native_emitter_literals,
@@ -601,15 +570,20 @@ test fn the_arm_bound_lookup_answers_only_for_the_literal_that_names_the_arm() -
     extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
     extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
   }
+  let another_primitive_claiming_the_trim_arm = extdeps.languages.rust.emit.native_emitter_literals
+    |> filter(row => std.host_seam_realization.host_seam_primitive_eq(
+      left: row.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "string_contains")))
+    |> map(row => extdeps.languages.rust.emit.NativeEmitterLiteral {
+      primitive: row.primitive,
+      arm_identity: "free_call.trim" as std.types.NonEmptyStr,
+      bridge: row.bridge,
+      carrier_method: row.carrier_method,
+      arguments: row.arguments,
+      answer: row.answer
+    })
   let trim_not_named_by_a_foreign_arm = match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
-    all_rows: extdeps.languages.rust.emit.native_emitter_literals ++ [
-      extdeps.languages.rust.emit.NativeEmitterLiteral {
-        primitive: "trim" as std.types.NonEmptyStr,
-        arm_identity: "free_call.starts_with" as std.types.NonEmptyStr,
-        carrier_method: false,
-        body: "unreachable!()" as std.types.NonEmptyStr
-      }
-    ],
+    all_rows: extdeps.languages.rust.emit.native_emitter_literals ++ another_primitive_claiming_the_trim_arm,
     primitive: std.primitive_projection.primitive_identity_slug(name: "trim")
   ) {
     extdeps.languages.rust.emit.RowSelected { literal: _ } => false
