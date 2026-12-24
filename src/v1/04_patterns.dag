@@ -340,6 +340,15 @@ fn qualified_head_identity_agrees(resolved: v1.std.core.Node, scrut_node: v1.std
   }
 }
 
+fn qualified_record_destructure_subject(resolved: v1.std.core.Node, scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> NodeLookupResult {
+  let expanded = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+  if expanded.connective == v1.std.core.Conj {
+    node_lookup_resolved(node: expanded)
+  } else {
+    node_lookup_resolved(node: resolved)
+  }
+}
+
 fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std.types.SourceSpan, module_name: String, env: v1.compiler.infer_env.TypeEnv, field_binding_count: Int) -> NodeLookupResult {
   match scrut {
     PatternLookupBlocked =>
@@ -385,7 +394,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
             } else if field_binding_count == 0 {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
-              node_lookup_resolved(node: resolved)
+              qualified_record_destructure_subject(resolved: resolved, scrut_node: scrut_node, env: env)
             }
           Absent =>
             variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)

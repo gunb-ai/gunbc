@@ -8,6 +8,13 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
   }
 }
 
+data jwipc_p10dre_n4i_cpld_v10_copy_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "drive.google.com/file/d/13rjjZKRGORbOSp9yiEOG8HUnm3kuxYW7/view"
+  }
+}
+
 data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
   subject: extdeps.external_authority.ExternalSubjectRef {
     declaration: std.decl_ref.DeclarationRef {
@@ -17,7 +24,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [jwipc_p10dre_n4i_cpld_v10_copy_authority]
 }
 
 type P10dreCpldChange
@@ -30,6 +37,9 @@ type P10dreCpldImage {
   device: std.types.NonEmptyStr
   device_vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   fuse_file_sha256: std.types.NonEmptyStr
+  package_sha256: std.types.NonEmptyStr
+  package: extdeps.external_authority.ExternalAuthority
+  pin_assignments: std.nat.Nat
   changes: std.types.List<P10dreCpldChange>
 }
 
@@ -39,6 +49,9 @@ data jwipc_p10dre_n4i_cpld_v10: P10dreCpldImage = P10dreCpldImage {
   device: "LCMXO3LF-2100C-5CABGA256",
   device_vendor: extdeps.vendor.lattice_semiconductor.lattice_semiconductor_vendor,
   fuse_file_sha256: "114451694f3479e8fa6db2813b512e1cb27cf2f148a052cf6eb5d2a976afdee1",
+  package_sha256: "a670c36677b7bee2ecf5e5a68d35446e1f18cd5ad55e41e937fb4ab343e68e5a",
+  package: jwipc_p10dre_n4i_cpld_v10_copy_authority,
+  pin_assignments: 171,
   changes: [FastPowerCyclingRepaired, PowerFaultNoLongerHoldsOffTheNextStart],
 }
 
@@ -169,20 +182,18 @@ type P10dreSequenceStep
 type DebugLedCode { lit: std.types.List<std.nat.Nat>, step: P10dreSequenceStep }
 
 type DebugLedCodeTable {
-  image: std.types.NonEmptyStr
+  read_from: P10dreCpldImage
   coded_positions: std.types.List<std.nat.Nat>
   codes: std.types.List<DebugLedCode>
-  authority: extdeps.external_authority.ExternalAuthority
 }
 
-type DebugLedReading {
-  image: std.types.NonEmptyStr
-  observed_positions: std.types.List<std.nat.Nat>
-  lit: std.types.List<std.nat.Nat>
+type DebugLedCodeBook {
+  held_images: std.types.List<P10dreCpldImage>
+  tables: std.types.List<DebugLedCodeTable>
 }
 
 data jwipc_p10dre_n4i_cpld_v10_debug_led_codes: DebugLedCodeTable = DebugLedCodeTable {
-  image: jwipc_p10dre_n4i_cpld_v10.image,
+  read_from: jwipc_p10dre_n4i_cpld_v10,
   coded_positions: [1, 2, 3, 4, 5, 6],
   codes: [
     DebugLedCode { lit: [1, 3], step: WaitingForHostStart },
@@ -196,14 +207,16 @@ data jwipc_p10dre_n4i_cpld_v10_debug_led_codes: DebugLedCodeTable = DebugLedCode
     DebugLedCode { lit: [1, 5], step: HostPowered },
     DebugLedCode { lit: [2, 4, 6], step: PowerFaultRecorded },
   ],
-  authority: extdeps_external_authority_anchor,
 }
 
 data jwipc_p10dre_n4i_debug_led_code_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "the V10 debug LED codes are read from the logic of the V10 fuse file and JWIPC states none of them: confirm each step against the vendor's own state list or the board schematic",
 }
 
-data jwipc_p10dre_n4i_debug_led_code_tables: std.types.List<DebugLedCodeTable> = [jwipc_p10dre_n4i_cpld_v10_debug_led_codes]
+data jwipc_p10dre_n4i_debug_led_code_book: DebugLedCodeBook = DebugLedCodeBook {
+  held_images: [jwipc_p10dre_n4i_cpld_v10],
+  tables: [jwipc_p10dre_n4i_cpld_v10_debug_led_codes],
+}
 
 data jwipc_p10dre_n4i_debug_led_code_request: std.types.NonEmptyStr = "the V10 debug LED codes are read from its fuse file and the installed image is older: ask JWIPC support for the power sequence state each SYS_CPLD_DEBUG_LED1 to LED8 pattern stands for in the installed image"
 
@@ -211,39 +224,59 @@ fn position_in(xs: std.types.List<std.nat.Nat>, x: std.nat.Nat) -> Bool {
   any(xs, y => y == x)
 }
 
-fn debug_led_positions_are_valid(xs: std.types.List<std.nat.Nat>) -> Bool {
-  (count(std.list.distinct_by_key(xs: xs, key: x => to_string(x as Int))) == count(xs))
-    && all(xs, x => any(jwipc_p10dre_n4i_debug_leds(), s => match s.meaning {
-      DebugLed { number: n } => n == x
-      _ => false
-    }))
+fn debug_led_numbers() -> std.types.List<std.nat.Nat> {
+  flat_map(jwipc_p10dre_n4i_debug_leds(), s => match s.meaning {
+    DebugLed { number: n } => [n]
+    _ => []
+  })
 }
 
-fn debug_led_step_in(table: DebugLedCodeTable, lit: std.types.List<std.nat.Nat>) -> P10dreSequenceStep? {
-  let coded = filter(lit, x => position_in(xs: table.coded_positions, x: x))
-  match std.list.sole_where(xs: table.codes, keep: c => (count(c.lit) == count(coded)) && all(c.lit, x => position_in(xs: coded, x: x))) {
-    std.list.SoleMatchOne { value: c } => std.optional.Present { value: c.step }
+fn debug_led_positions_are_valid(xs: std.types.List<std.nat.Nat>, among: std.types.List<std.nat.Nat>) -> Bool {
+  (count(std.list.distinct_by_key(xs: xs, key: x => to_string(x as Int))) == count(xs))
+    && all(xs, x => position_in(xs: among, x: x))
+}
+
+fn debug_led_table_is_valid(table: DebugLedCodeTable) -> Bool {
+  (count(table.coded_positions) > 0)
+    && debug_led_positions_are_valid(xs: table.coded_positions, among: debug_led_numbers())
+    && all(table.codes, c => debug_led_positions_are_valid(xs: c.lit, among: table.coded_positions))
+}
+
+fn cpld_image_is_held(held: std.types.List<P10dreCpldImage>, image: P10dreCpldImage) -> Bool {
+  match std.list.sole_where(xs: held, keep: h => h.image == image.image) {
+    std.list.SoleMatchOne { value: h } => h.fuse_file_sha256 == image.fuse_file_sha256
+    std.list.SoleMatchNone => false
+    std.list.SoleMatchRepeated { occurrences: _ } => false
+  }
+}
+
+fn debug_led_table_answers(book: DebugLedCodeBook, table: DebugLedCodeTable, observed_positions: std.types.List<std.nat.Nat>) -> Bool {
+  debug_led_table_is_valid(table: table)
+    && cpld_image_is_held(held: book.held_images, image: table.read_from)
+    && debug_led_positions_are_valid(xs: observed_positions, among: debug_led_numbers())
+    && all(table.coded_positions, p => position_in(xs: observed_positions, x: p))
+}
+
+fn debug_led_table_for(book: DebugLedCodeBook, image: std.types.NonEmptyStr, observed_positions: std.types.List<std.nat.Nat>) -> DebugLedCodeTable? {
+  match std.list.sole_where(xs: book.tables, keep: t => t.read_from.image == image) {
+    std.list.SoleMatchOne { value: t } =>
+      if debug_led_table_answers(book: book, table: t, observed_positions: observed_positions) {
+        std.optional.Present { value: t }
+      } else {
+        std.optional.Absent
+      }
     std.list.SoleMatchNone => std.optional.Absent
     std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
   }
 }
 
-fn debug_led_reading_is_valid(reading: DebugLedReading) -> Bool {
-  debug_led_positions_are_valid(xs: reading.lit)
-    && debug_led_positions_are_valid(xs: reading.observed_positions)
-    && all(reading.lit, x => position_in(xs: reading.observed_positions, x: x))
-}
-
-fn debug_led_table_answers(table: DebugLedCodeTable, reading: DebugLedReading) -> Bool {
-  (table.image == reading.image) && all(table.coded_positions, p => position_in(xs: reading.observed_positions, x: p))
-}
-
-fn debug_led_step(tables: std.types.List<DebugLedCodeTable>, reading: DebugLedReading) -> P10dreSequenceStep? {
-  if !debug_led_reading_is_valid(reading: reading) {
+fn debug_led_step_in(table: DebugLedCodeTable, observed_positions: std.types.List<std.nat.Nat>, lit: std.types.List<std.nat.Nat>) -> P10dreSequenceStep? {
+  if !debug_led_positions_are_valid(xs: lit, among: observed_positions) {
     std.optional.Absent
   } else {
-    match std.list.sole_where(xs: tables, keep: t => debug_led_table_answers(table: t, reading: reading)) {
-      std.list.SoleMatchOne { value: t } => debug_led_step_in(table: t, lit: reading.lit)
+    let coded = filter(lit, x => position_in(xs: table.coded_positions, x: x))
+    match std.list.sole_where(xs: table.codes, keep: c => (count(c.lit) == count(coded)) && all(c.lit, x => position_in(xs: coded, x: x))) {
+      std.list.SoleMatchOne { value: c } => std.optional.Present { value: c.step }
       std.list.SoleMatchNone => std.optional.Absent
       std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
     }

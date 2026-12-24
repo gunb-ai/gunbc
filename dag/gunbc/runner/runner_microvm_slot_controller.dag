@@ -63,13 +63,13 @@ fn bind_slot_host(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentit
 }
 
 fn path_is_executable(path: String) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_executable_command(path: path), transport: extdeps.exec.command.LocalExec))
 }
 
 fn path_exists(path: String) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: path), transport: extdeps.exec.command.LocalExec))
 }
@@ -94,7 +94,7 @@ fn guest_image_sources(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> 
 }
 
 fn observe_reservation(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObservation
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
     gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => gunbc.fabric.fabric_required_build_cell.ReservationUnreadable { slot_key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: slot), cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: detail } }
@@ -122,7 +122,7 @@ fn attempt_mint_binding(binding: gunbc.runner.runner_microvm_attempt.MicroVmCell
 }
 
 fn observe_app_control_plane() -> gunbc.auth.github_apps.GitHubAppControlPlaneState
-  uses net: Network
+  uses net: std.resources.Network
 {
   gunbc.runner.runner_jit_mint_binding.observe_jit_mint_control_plane(
     signer: gunbc.github_effect_perform.lifecycle_controller_app_key,
@@ -131,7 +131,7 @@ fn observe_app_control_plane() -> gunbc.auth.github_apps.GitHubAppControlPlaneSt
 }
 
 fn mint_attempt_credential(binding: gunbc.runner.runner_microvm_attempt.MicroVmCellBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> gunbc.github_effect_perform.JitMintPerformance
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "slot_controller_launch_admitted")]
 {
   gunbc.runner.runner_jit_mint_binding.mint_for_binding(binding: attempt_mint_binding(binding: binding), state: state).performance
@@ -142,7 +142,7 @@ type NetworkSubjectResolution
   | NetworkSubjectRefused { refusal: SlotControllerRefusal }
 
 fn resolve_network_subject(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> NetworkSubjectResolution
-  uses fs: Filesystem
+  uses fs: std.resources.Filesystem
 {
   match gunbc.runner.runner_microvm_network_receipt_store.read_network_receipt(host: slot.host) {
     gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptAbsent => NetworkSubjectRefused { refusal: NetworkReceiptUnreadable { path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path, detail: "network receipt is absent" } }
@@ -155,7 +155,7 @@ fn resolve_network_subject(slot: gunbc.build_cache.build_cache_instance.RunnerSl
 }
 
 fn slot_controller(instance: String, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   match slot_of_instance(instance: instance) {
     std.optional.Absent => SlotControllerRefused { refusal: SlotNotAFabricMember { instance: instance } }
@@ -169,7 +169,7 @@ fn slot_controller(instance: String, release_dir: String, invocation_id: std.typ
 }
 
 fn slot_controller_on_host(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   let bins = locus_binaries(release_dir: release_dir)
   let image = guest_image_sources(spec: spec)
@@ -187,7 +187,7 @@ fn slot_controller_on_reservation(
   image: GuestImageSources,
   invocation_id: std.types.NonEmptyStr,
 ) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   match gunbc.runner.runner_microvm_ci_admission.microvm_ci_admission(executor: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as std.types.NonEmptyStr,
     sanction: gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: slot),
@@ -207,7 +207,7 @@ fn slot_controller_on_reservation(
 
 fn slot_controller_launch_admitted(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot,
   bins: LocusBinaries, image: GuestImageSources, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "slot_controller_on_reservation")]
 {
   if !path_is_executable(path: bins.firecracker) {
@@ -286,7 +286,7 @@ fn slot_controller_launch(
   invocation_id: std.types.NonEmptyStr,
   mint: gunbc.github_effect_perform.JitMintPerformance,
 ) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   let plan = gunbc.runner.runner_attempt_launch.plan_attempt_launch_cell_granted(
     snapshot: snapshot,
@@ -368,7 +368,7 @@ fn controller_outcome_label(c: gunbc.runner.runner_microvm_lifecycle_realize.Con
 }
 
 fn microvm_slot_controller_main() -> std.process.ProcessExit
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   match environment_value(name: gunbc.runner.runner_microvm_slot_unit.microvm_slot_env_name) {
     std.optional.Absent => std.process.exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: gunbc.runner.runner_microvm_slot_unit.microvm_slot_env_name }))
@@ -392,7 +392,7 @@ fn microvm_slot_controller_main() -> std.process.ProcessExit
 data systemd_invocation_id_env_name: String = "INVOCATION_ID"
 
 fn controller_exit(instance: String, invocation_id: std.types.NonEmptyStr, outcome: SlotControllerOutcome) -> std.process.ProcessExit
-  uses fs: Filesystem
+  uses fs: std.resources.Filesystem
 {
   let text = outcome_text(o: outcome)
   match gunbc.runner.runner_microvm_slot_unit.microvm_receipt_store(tree: gunbc.host_state_root.host_state_tree()) {
@@ -737,7 +737,7 @@ fn workspace_settle_controller_outcome(reservation: gunbc.workspace_allocation.W
   }
 }
 
-fn workspace_settle_teardown_result(reservation: gunbc.workspace_allocation.WorkspaceReservation, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, cells: FabricAllocationStore, outcome: gunbc.runner.runner_microvm_lifecycle_realize.ControllerOutcome, teardown: gunbc.runner.runner_microvm_lifecycle_realize.TeardownRun) -> SlotControllerOutcome {
+fn workspace_settle_teardown_result(reservation: gunbc.workspace_allocation.WorkspaceReservation, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, outcome: gunbc.runner.runner_microvm_lifecycle_realize.ControllerOutcome, teardown: gunbc.runner.runner_microvm_lifecycle_realize.TeardownRun) -> SlotControllerOutcome {
   match gunbc.clock_read.clock_now_probed_at() {
     std.optional.Absent => workspace_slot_refused(reason: "teardown completed but release clock is unreadable; reservation remains held")
     std.optional.Present { value: now } => match gunbc.workspace_allocation_lifecycle.workspace_complete_teardown(store: store, cells: cells,

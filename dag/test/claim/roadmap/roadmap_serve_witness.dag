@@ -9,7 +9,11 @@ fn live_table_or_empty() -> extdeps.http.server.ServedRouteTable<gunbc.roadmap.r
 }
 
 fn selects(method: extdeps.ietf.http_semantics.HttpMethod, path: String, want: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
-  match extdeps.http.server.serve_select_route(table: live_table_or_empty(), method: method, path: path) {
+  selects_from(table: live_table_or_empty(), method: method, path: path, want: want)
+}
+
+fn selects_from(table: extdeps.http.server.ServedRouteTable<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>, method: extdeps.ietf.http_semantics.HttpMethod, path: String, want: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
+  match extdeps.http.server.serve_select_route(table: table, method: method, path: path) {
     extdeps.http.server.SelectedDynamic { handler: h, params: _ } => h == want
     extdeps.http.server.SelectedStatic { route: _ } => false
     extdeps.http.server.MethodNotAllowed { allowed: _ } => false
@@ -18,19 +22,22 @@ fn selects(method: extdeps.ietf.http_semantics.HttpMethod, path: String, want: g
 }
 
 test fn witness_serve_table_selection() -> Bool {
-  selects(method: extdeps.ietf.http_semantics.GET, path: "/", want: gunbc.roadmap.roadmap_serve.RoadmapDailyPageHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: "/target/roadmap-dispatch.json", want: gunbc.roadmap.roadmap_serve.DispatchJsonHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: "/healthz", want: gunbc.roadmap.roadmap_serve.HealthzHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: "/instance.json", want: gunbc.roadmap.roadmap_serve.DashboardInstanceHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: "/sessions.json", want: gunbc.roadmap.roadmap_serve.SessionsJsonHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: "/attempts.json", want: gunbc.roadmap.roadmap_serve.AttemptsJsonHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: "/workflow.json", want: gunbc.roadmap.roadmap_serve.WorkflowJsonHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: "/standings.json", want: gunbc.roadmap.roadmap_serve.StandingsJsonHandler)
-    && selects(method: extdeps.ietf.http_semantics.GET, path: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path, want: gunbc.roadmap.roadmap_serve.DispatchAssetHandler)
-    && selects(method: extdeps.ietf.http_semantics.POST, path: "/dispatch/some-node", want: gunbc.roadmap.roadmap_serve.BeltDispatchHandler)
-    && selects(method: extdeps.ietf.http_semantics.POST, path: "/cleanup/some-node", want: gunbc.roadmap.roadmap_serve.BeltStopHandler)
-    && selects(method: extdeps.ietf.http_semantics.POST, path: "/stop/some-node", want: gunbc.roadmap.roadmap_serve.BeltStopHandler)
-    && selects(method: extdeps.ietf.http_semantics.POST, path: "/publish/some-node", want: gunbc.roadmap.roadmap_serve.BeltPublishHandler)
+  let table = live_table_or_empty()
+  selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/", want: gunbc.roadmap.roadmap_serve.RoadmapDailyPageHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/target/roadmap-dispatch.json", want: gunbc.roadmap.roadmap_serve.DispatchJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/healthz", want: gunbc.roadmap.roadmap_serve.HealthzHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/instance.json", want: gunbc.roadmap.roadmap_serve.DashboardInstanceHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/sessions.json", want: gunbc.roadmap.roadmap_serve.SessionsJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/attempts.json", want: gunbc.roadmap.roadmap_serve.AttemptsJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/workflow.json", want: gunbc.roadmap.roadmap_serve.WorkflowJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/pieces.json", want: gunbc.roadmap.roadmap_serve.PiecesJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/fabric/pieces", want: gunbc.roadmap.roadmap_serve.FabricPiecesHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/standings.json", want: gunbc.roadmap.roadmap_serve.StandingsJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path, want: gunbc.roadmap.roadmap_serve.DispatchAssetHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/dispatch/some-node", want: gunbc.roadmap.roadmap_serve.BeltDispatchHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/cleanup/some-node", want: gunbc.roadmap.roadmap_serve.BeltStopHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/stop/some-node", want: gunbc.roadmap.roadmap_serve.BeltStopHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/publish/some-node", want: gunbc.roadmap.roadmap_serve.BeltPublishHandler)
 }
 
 test fn witness_asset_route_serves_modeled_js() -> Bool {
@@ -492,7 +499,7 @@ fn daily_page_html_over_plan(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthor
     launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(),
     stale_nodes: [],
     profiles: [],
-    stylesheet: gunbc.site.document.site_styles(rules: []),
+    stylesheet: gunbc.site.document.site_styles(rules: []), source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded()
   )) {
     extdeps.languages.html.EmitOk { html } => html
     extdeps.languages.html.EmitRejected { reason } => reason

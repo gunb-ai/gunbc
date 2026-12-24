@@ -2,14 +2,14 @@ module test.claim.temporal_effect_spine
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data witness_intent_hash: ContentHash = content_hash_of_value(value: "temporal-spine-witness-intent-v1" as NonEmptyStr)
+data witness_intent_hash: ContentHash = content_hash_of_value(value: "temporal-spine-witness-intent-v1" as std.types.NonEmptyStr)
 data witness_escalation_id: std.types.NonEmptyStr = "srv3-boot-once-cd" as std.types.NonEmptyStr
 data witness_observed_at: Timestamp = "2026-07-02T23:05:00Z"
 
 data witness_intent: EffectAttemptIntent = EffectAttemptIntent {
-  attempt_id: "attempt-witness-1" as NonEmptyStr,
+  attempt_id: "attempt-witness-1" as std.types.NonEmptyStr,
   intent_hash: witness_intent_hash,
-  target: "srv3" as NonEmptyStr,
+  target: "srv3" as std.types.NonEmptyStr,
   created_at: "2026-07-02T23:00:00Z",
 }
 
@@ -19,19 +19,19 @@ data witness_scope: AuthorizationScope = AuthorizationScope {
     tree: ServiceOpTree { service: "redfish" },
     path: ["redfish", "v1", "Systems", "system", "Boot"],
   },
-  action: "redfish.boot-source-override.set" as AuthorizedAction,
+  action: "redfish.boot-source-override.set" as std.scoped_authorization.AuthorizedAction,
 }
 
 type WitnessSubject { label: std.types.NonEmptyStr }
 
-data witness_subject: WitnessSubject = WitnessSubject { label: "srv3-boot" as NonEmptyStr }
+data witness_subject: WitnessSubject = WitnessSubject { label: "srv3-boot" as std.types.NonEmptyStr }
 
 data witness_request: AuthorizationRequest<WitnessSubject> = authorization_request_for_attempt(
   intent: witness_intent,
   escalation_id: witness_escalation_id,
   scopes: [witness_scope],
   subject: witness_subject,
-  purpose: "witness: boot srv3 from CD once" as NonEmptyStr,
+  purpose: "witness: boot srv3 from CD once" as std.types.NonEmptyStr,
   destructive: true,
 )
 
@@ -44,7 +44,7 @@ fn witness_grant(granted_at: Timestamp, expires_at: Timestamp) -> ScopedAuthoriz
       purpose: witness_request.purpose,
       attempt: witness_request.attempt,
       intent_hash: witness_intent_hash,
-      granted_by: "operator" as NonEmptyStr,
+      granted_by: "operator" as std.types.NonEmptyStr,
       granted_at: granted_at,
       expires_at: expires_at,
     },
@@ -62,8 +62,8 @@ data witness_lease_key: std.types.NonEmptyStr = "srv3-nbd-proxy-10809" as std.ty
 data foreign_lease: HeldLease = held_lease(
   epoch: LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "foreign-owner" as NonEmptyStr),
+    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: content_hash_of_value(value: "foreign-owner" as std.types.NonEmptyStr),
     generation: cas_generation_first(),
   },
   observed: LeasePortForeign,
@@ -72,8 +72,8 @@ data foreign_lease: HeldLease = held_lease(
 data stale_lease: HeldLease = held_lease(
   epoch: LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "expected-owner" as NonEmptyStr),
+    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: content_hash_of_value(value: "expected-owner" as std.types.NonEmptyStr),
     generation: match cas_generation(n: 2) { Present { value: g } => g  Absent => cas_generation_first() },
   },
   observed: LeaseRunningPastExpiry,
@@ -82,8 +82,8 @@ data stale_lease: HeldLease = held_lease(
 data expected_lease: HeldLease = held_lease(
   epoch: LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "expected-owner" as NonEmptyStr),
+    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: content_hash_of_value(value: "expected-owner" as std.types.NonEmptyStr),
     generation: match cas_generation(n: 3) { Present { value: g } => g  Absent => cas_generation_first() },
   },
   observed: LeaseRunningExpected,
@@ -92,8 +92,8 @@ data expected_lease: HeldLease = held_lease(
 data absent_lease: HeldLease = held_lease(
   epoch: LeaseEpoch {
     lease_key: witness_lease_key,
-    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as NonEmptyStr),
-    owner_fingerprint: content_hash_of_value(value: "no-owner" as NonEmptyStr),
+    resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+    owner_fingerprint: content_hash_of_value(value: "no-owner" as std.types.NonEmptyStr),
     generation: cas_generation_first(),
   },
   observed: LeaseAbsent,
@@ -103,10 +103,10 @@ fn converged_serve_receipt() -> EffectStepReceipt {
   EffectStepReceipt {
     attempt_id: witness_intent.attempt_id,
     step_id: witness_step_serve,
-    observation_digest: content_hash_of_value(value: "obs" as NonEmptyStr),
-    verdict_label: "Converged" as NonEmptyStr,
-    plan_label: "Noop" as NonEmptyStr,
-    applied: EffectApplied { effect_id: "nbd-serve-effect-1" as NonEmptyStr },
+    observation_digest: content_hash_of_value(value: "obs" as std.types.NonEmptyStr),
+    verdict_label: "Converged" as std.types.NonEmptyStr,
+    plan_label: "Noop" as std.types.NonEmptyStr,
+    applied: EffectApplied { effect_id: "nbd-serve-effect-1" as std.types.NonEmptyStr },
     read_back_ok: true,
     recorded_at: "2026-07-02T23:02:00Z",
   }
@@ -181,10 +181,10 @@ test fn applied_without_read_back_refuses() -> Bool {
   let bad_receipt = EffectStepReceipt {
     attempt_id: witness_intent.attempt_id,
     step_id: witness_step_serve,
-    observation_digest: content_hash_of_value(value: "obs" as NonEmptyStr),
-    verdict_label: "Stale" as NonEmptyStr,
-    plan_label: "Apply" as NonEmptyStr,
-    applied: EffectApplied { effect_id: "nbd-serve-effect-1" as NonEmptyStr },
+    observation_digest: content_hash_of_value(value: "obs" as std.types.NonEmptyStr),
+    verdict_label: "Stale" as std.types.NonEmptyStr,
+    plan_label: "Apply" as std.types.NonEmptyStr,
+    applied: EffectApplied { effect_id: "nbd-serve-effect-1" as std.types.NonEmptyStr },
     read_back_ok: false,
     recorded_at: "2026-07-02T23:01:00Z",
   }
@@ -265,10 +265,10 @@ test fn derived_cursor_uses_last_receipt_step() -> Bool {
   let receipts = [
     EffectStepReceipt {
       attempt_id: witness_intent.attempt_id,
-      step_id: "toolchain-ensure" as NonEmptyStr,
-      observation_digest: content_hash_of_value(value: "a" as NonEmptyStr),
-      verdict_label: "Converged" as NonEmptyStr,
-      plan_label: "Noop" as NonEmptyStr,
+      step_id: "toolchain-ensure" as std.types.NonEmptyStr,
+      observation_digest: content_hash_of_value(value: "a" as std.types.NonEmptyStr),
+      verdict_label: "Converged" as std.types.NonEmptyStr,
+      plan_label: "Noop" as std.types.NonEmptyStr,
       applied: NoEffectApplied,
       read_back_ok: true,
       recorded_at: "2026-07-02T22:58:00Z",
@@ -276,9 +276,9 @@ test fn derived_cursor_uses_last_receipt_step() -> Bool {
     EffectStepReceipt {
       attempt_id: witness_intent.attempt_id,
       step_id: witness_step_serve,
-      observation_digest: content_hash_of_value(value: "b" as NonEmptyStr),
-      verdict_label: "Stale" as NonEmptyStr,
-      plan_label: "DrainThenStart" as NonEmptyStr,
+      observation_digest: content_hash_of_value(value: "b" as std.types.NonEmptyStr),
+      verdict_label: "Stale" as std.types.NonEmptyStr,
+      plan_label: "DrainThenStart" as std.types.NonEmptyStr,
       applied: NoEffectApplied,
       read_back_ok: false,
       recorded_at: "2026-07-02T22:59:00Z",
@@ -286,7 +286,7 @@ test fn derived_cursor_uses_last_receipt_step() -> Bool {
   ]
   let pending = derived_pending_step_id(
     receipts: receipts,
-    default_step: "toolchain-ensure" as NonEmptyStr,
+    default_step: "toolchain-ensure" as std.types.NonEmptyStr,
   )
   pending == witness_step_serve
     && match prior_receipt_for_step(receipts: receipts, step_id: witness_step_serve) {
@@ -344,8 +344,8 @@ test fn inaccessible_lease_refuses() -> Bool {
     lease: held_lease(
       epoch: LeaseEpoch {
         lease_key: witness_lease_key,
-        resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as NonEmptyStr),
-        owner_fingerprint: content_hash_of_value(value: "no-owner" as NonEmptyStr),
+        resource_fingerprint: content_hash_of_value(value: "seeded-iso-fp" as std.types.NonEmptyStr),
+        owner_fingerprint: content_hash_of_value(value: "no-owner" as std.types.NonEmptyStr),
         generation: cas_generation_first(),
       },
       observed: LeaseInaccessible,
@@ -541,9 +541,9 @@ fn consumed_witness_authorization() -> ScopedAuthorization<WitnessSubject> {
 
 data witness_denied: ScopedAuthorization<WitnessSubject> = AuthorizationDenied {
   escalation_id: witness_escalation_id,
-  denied_by: "operator" as NonEmptyStr,
+  denied_by: "operator" as std.types.NonEmptyStr,
   denied_at: witness_observed_at,
-  reason: "the convergence does not need standing access to this secret" as NonEmptyStr,
+  reason: "the convergence does not need standing access to this secret" as std.types.NonEmptyStr,
 }
 
 test fn a_denied_authorization_refuses_with_the_denial_not_with_absence() -> Bool {

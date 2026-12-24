@@ -7763,10 +7763,12 @@ pub fn structured_application_lit_is_declared_optional_variant(
         if ((formal.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
             && (((lit_name.clone() == "Present".to_string())
                 || (lit_name.clone() == "Absent".to_string()))
-                || crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(
-                    lit_name.clone(),
-                    scope.type_env.clone(),
-                )))
+                || (((lit_name.clone() == "std.optional.Present".to_string())
+                    || (lit_name.clone() == "std.optional.Absent".to_string()))
+                    && crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(
+                        lit_name.clone(),
+                        scope.type_env.clone(),
+                    ))))
         {
             true
         } else {
@@ -11102,6 +11104,78 @@ pub fn build_call_application_plan(
     }
 }
 
+pub fn direct_call_optional_payload_diags(
+    formal: Rc<Node>,
+    actual_expr: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        if ((formal.return_cardinality.clone() != crate::v1_std_core::Cardinality::CardOptional)
+            || direct_call_formal_has_unbound_type_variable(formal.clone()))
+        {
+            return Rc::new(vec![]);
+        }
+        let si = scope.type_env.source_indices.clone();
+        match (*actual_expr.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                match crate::v1_std_core::record_lit_type_name_at(actual_expr.clone(), si.clone()) {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(name) => Rc::new({
+                        let mut __result = Vec::new();
+                        for fi in actual_expr.children.clone().iter().cloned() {
+                            __result.extend(
+                                (*match present_payload_declared_from_optional(
+                                    name.clone(),
+                                    crate::v1_std_core::field_init_node_name_at(
+                                        fi.clone(),
+                                        si.clone(),
+                                    ),
+                                    Some(formal.clone()),
+                                    scope.clone(),
+                                ) {
+                                    std::option::Option::None => Rc::new(vec![]),
+                                    Some(declared) => {
+                                        let payload =
+                                            crate::v1_std_core::field_init_node_value(fi.clone());
+                                        let produced =
+                                            crate::v1_compiler_infer_types::resolved_type(
+                                                payload.clone(),
+                                            );
+                                        if declared_type_kernel_inhabitance_mismatch(
+                                            declared.clone(),
+                                            produced.clone(),
+                                            scope.clone(),
+                                        ) {
+                                            Rc::new(vec![type_mismatch_error(
+                                                crate::v1_compiler_infer_types::node_type_shape(
+                                                    declared.clone(),
+                                                    si.clone(),
+                                                ),
+                                                crate::v1_compiler_infer_types::node_type_shape(
+                                                    produced.clone(),
+                                                    si.clone(),
+                                                ),
+                                                payload.span.clone(),
+                                                scope.module_name.clone(),
+                                            )])
+                                        } else {
+                                            Rc::new(vec![])
+                                        }
+                                    }
+                                })
+                                .iter()
+                                .cloned(),
+                            );
+                        }
+                        __result
+                    }),
+                }
+            }
+            _ => Rc::new(vec![]),
+        }
+    }
+}
+
 pub fn direct_call_structured_application_mismatch_diags(
     plan: Rc<Vec<Rc<ResolvedCallFormal>>>,
     typed_args: Rc<Vec<Rc<Node>>>,
@@ -11132,7 +11206,7 @@ let actual = crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(actual_r
 Rc::new(vec![text_crossing_or_type_mismatch_error(formal.clone(), actual.clone(), type_env.clone(), actual_expr.span.clone(), module_name.clone())])
 }
                     } else {
-                        Rc::new(vec![])
+                        direct_call_optional_payload_diags(formal_subst.clone(), actual_expr.clone(), scope.clone())
                     }
                 }
 },
@@ -20213,6 +20287,7 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                 crate::v1_std_core::node_name_span(texpr.clone()),
                 scope.clone(),
                 expected.clone(),
+                std::option::Option::None,
             )
         }
         crate::v1_std_core::ExprData::ExprListLit => {
@@ -21359,7 +21434,7 @@ pub fn infer_positional_variant_payload(
         let si = scope.type_env.source_indices.clone();
         let parent_node = owner.parent.clone();
         let variant_node = owner.variant.clone();
-        if variant_has_positional_payload_shape(variant_node, si.clone()) {
+        if variant_has_positional_payload_shape(variant_node.clone(), si.clone()) {
             if ((call_args.clone().len() as i64) == 1) {
                 match call_args.clone().first().cloned() {
                     Some(arg) => match crate::v1_std_core::arg_name_at(arg.clone(), si.clone()) {
@@ -21411,6 +21486,7 @@ pub fn infer_positional_variant_payload(
                                 } else {
                                     expected.clone()
                                 },
+                                Some(variant_node.clone()),
                             ))
                         }
                     },
@@ -22679,6 +22755,7 @@ pub fn infer_record_lit(
     name_span: Rc<SourceSpan>,
     scope: Rc<InferScope>,
     expected: Option<Rc<Node>>,
+    selected_variant: Option<Rc<Node>>,
 ) -> Rc<InferResult> {
     {
         let unrecovered_optional = match expected.clone() {
@@ -22702,7 +22779,7 @@ pub fn infer_record_lit(
 }),
     std::option::Option::None => match map_literal_expected_keyed_node(type_name.clone(), expected.clone(), scope.clone()) {
     Some(map_node) => infer_map_literal(occurrence_identity.clone(), map_node.clone(), field_inits.clone(), span.clone(), scope.clone()),
-    std::option::Option::None => infer_record_lit_structural(occurrence_identity.clone(), type_name.clone(), field_inits.clone(), span.clone(), name_span, scope.clone(), record_lit_expected_through_generic_alias(expected.clone(), scope.clone(), 8)),
+    std::option::Option::None => infer_record_lit_structural(occurrence_identity.clone(), type_name.clone(), field_inits.clone(), span.clone(), name_span, scope.clone(), record_lit_expected_through_generic_alias(expected.clone(), scope.clone(), 8), selected_variant),
 },
 }
     }
@@ -23938,6 +24015,7 @@ pub fn infer_record_lit_structural(
     name_span: Rc<SourceSpan>,
     scope: Rc<InferScope>,
     expected: Option<Rc<Node>>,
+    selected_variant: Option<Rc<Node>>,
 ) -> Rc<InferResult> {
     {
         let caller_instantiation =
@@ -23971,13 +24049,20 @@ pub fn infer_record_lit_structural(
             == std::option::Option::None)
             && (expected_struct_fields.clone() == std::option::Option::None))
         {
-            match type_name.clone() {
-                Some(_) => record_lit_variant_from_expected(
-                    type_name.clone(),
-                    expected.clone(),
-                    scope.clone(),
-                ),
-                std::option::Option::None => std::option::Option::None,
+            {
+                let from_expected = match type_name.clone() {
+                    Some(_) => record_lit_variant_from_expected(
+                        type_name.clone(),
+                        expected.clone(),
+                        scope.clone(),
+                    ),
+                    std::option::Option::None => std::option::Option::None,
+                };
+                if (from_expected.clone() == std::option::Option::None) {
+                    selected_variant.clone()
+                } else {
+                    from_expected.clone()
+                }
             }
         } else {
             std::option::Option::None
