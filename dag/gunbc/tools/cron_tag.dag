@@ -150,7 +150,7 @@ fn upsert_tagged_cron_tab(
   ) {
     CronEntryRefused { field, detail } => return CronTabCronRefused { field: field, detail: detail }
     CronEntryMinted { schedule: schedule, command_statement: command_statement, marker: marker } => {
-      let listed = cron.Tab.List()
+      let listed = extdeps.cron.cron.Tab.List()
       let entry_line = extdeps.cron.schedule_model.render_cron_entry_line(
         schedule: schedule,
         command_statement: command_statement,
@@ -161,7 +161,7 @@ fn upsert_tagged_cron_tab(
         tag: tag,
         entry_line: entry_line
       )
-      let installed = cron.Tab.Replace(entries: updated)
+      let installed = extdeps.cron.cron.Tab.Replace(entries: updated)
       if installed.success {
         return CronTabInstalled {}
       } else {
