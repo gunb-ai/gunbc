@@ -4392,6 +4392,8 @@ fn product_versus_coproduct_head_mismatch(declared: v1.std.core.Node, produced: 
       Present { value: actual } =>
         if std.decl_ref.declaration_ref_eq(a: expected.head, b: actual.head) {
           false
+        } else if settled_head_is_std_algebra_empty(n: produced, env: scope.type_env) {
+          product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
         } else {
           settled_crossing_rejects(expected: expected, actual: actual, declared: declared, produced: produced, scope: scope)
         }
@@ -4432,6 +4434,8 @@ fn coproduct_declared_head_rejects_foreign_coproduct(
             } else {
               true
             }
+          } else if settled_head_is_std_algebra_empty(n: produced, env: scope.type_env) {
+            coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
           } else {
             settled_crossing_rejects(expected: expected, actual: actual, declared: declared, produced: produced, scope: scope)
           }
@@ -4503,12 +4507,6 @@ fn settled_crossing_rejects(expected: SettledDeclarationReading, actual: Settled
     || (v1.compiler.infer_types.is_coproduct_type(n: expected.declaration) && v1.compiler.infer_types.is_product_type(n: actual.declaration))
   if !crossing {
     false
-  } else if settled_head_is_std_algebra_empty(n: declared, env: scope.type_env) || settled_head_is_std_algebra_empty(n: produced, env: scope.type_env) {
-    // match_bound_element_type_mask: the binder of a `Present { value: list }` pattern loses the element type
-    // (dag/std/occurrence_binding_candidates.dag:755) and the element arrives as the Empty variant of
-    // std.algebra.FreeMonoid. On this route it cannot be judged, so main's name comparison answers, as on main.
-    // The Present repair deletes this branch.
-    false
   } else {
     true
   }
@@ -4523,7 +4521,9 @@ fn settled_head_is_std_algebra_empty(n: v1.std.core.Node, env: v1.compiler.infer
 }
 
 fn settled_product_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
-  if n.declaration == none && n.connective != v1.std.core.Conj { return none }
+  // A primitive node carries its declaration in `declaration` while `type_name` holds the
+  // owner module: read it here so the caller's name fallback cannot agree two different
+  // declarations by their last segment.
   match settled_declaration_reading(n: n, env: env) {
     Present { value: reading } =>
       if v1.compiler.infer_types.is_product_type(n: reading.declaration) { Present { value: reading.head } } else { none }
