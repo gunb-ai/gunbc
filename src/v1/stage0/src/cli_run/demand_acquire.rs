@@ -1533,7 +1533,9 @@ fn demanded_module_names(
             }
             ReadContractModule { home } => {
                 if holds(home) {
-                    names.entry(home.clone()).or_default().whole = whole;
+                    let target = names.entry(home.clone()).or_default();
+                    target.interpreter = true;
+                    target.whole = whole;
                 }
             }
         }
@@ -3848,24 +3850,19 @@ fn main() -> Bool {{
             owner.clone(),
             names.iter().map(|name| name.to_string()).collect(),
         )]);
-        let acquire = |selection| {
-            super::close_over_layout(
-                vec![(owner.clone(), source.clone())],
-                &|name| session.read(name),
-                &mut session.frontend.borrow_mut(),
-                selection,
-            )
-            .unwrap()
-        };
-        let selected = acquire(Some(&roots));
-        let full = acquire(None);
-        for (path, parsed) in selected.syntax.iter() {
-            let whole = full
-                .syntax
-                .get(path)
-                .unwrap_or_else(|| panic!("{names:?} alone acquired {path}"))
-                .tree()
-                .unwrap();
+        let selected = session
+            .index_for_request(&owner, &source, &[], Some(&roots))
+            .unwrap();
+        let full = session
+            .index_for_request(&owner, &source, &[], None)
+            .unwrap();
+        let files = super::super::entry_resolve::provider_closure_of(&full, &owner).unwrap();
+        for (path, parsed) in selected.acquired_syntax.iter() {
+            assert!(
+                files.iter().any(|f| &f.path == path),
+                "{names:?} alone compiled {path}"
+            );
+            let whole = full.acquired_syntax[path].tree().unwrap();
             for item in parsed.tree().unwrap().children.iter() {
                 assert!(
                     whole
