@@ -168,3 +168,36 @@ test fn irc2_never_derived_condition_is_named_once_at_itself() -> Bool {
       ) == 1
   }
 }
+
+fn irc2_facts_without_a_derived_grounding(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.GroundingNotDerived {
+      node: node,
+      site: v2.compiler.inferred_tree.ConstructTypeAbsent,
+      cause: std.optional.optional_present(value: v2.compiler.inferred_tree.ObligationsUndecided)
+    },
+    descent: v2.std.witness.Holds { value: v2.std.cardinality.structural_node_size_termination_proof() },
+    denotation: std.optional.optional_absent(),
+    type_instances: [],
+    refinement_carrier: std.optional.optional_absent()
+  }
+}
+
+test fn irc2_the_caller_hands_on_the_site_and_the_cause_it_was_given() -> Bool {
+  let n = irc2_operand_side(atom: ^irc2_construct_atom)
+  match v2.compiler.infer.canonical_grounding_from_inferred_facts(
+    node: n,
+    facts: irc2_facts_without_a_derived_grounding(node: n)
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      d.head.reason == ^infer_grounding_demanded_not_derived
+        && test.claim.infer_refusal_carries_its_cause_witness.irc_locus_is_node(d: d.head, n: n)
+        && irc2_correction_names_exactly(
+          c: d.head.correction,
+          site: ^grounding_site_construct_type_absent,
+          cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
+          binder: irc2_absent_symbol()
+        )
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}

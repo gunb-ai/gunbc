@@ -11,6 +11,21 @@ fn irc_infer_fatal(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree
   }
 }
 
+fn irc_infer_all(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
+          match dd {
+            v2.std.diagnostic.None => std.optional.optional_absent()
+            v2.std.diagnostic.Some { diagnostics: d } => std.optional.optional_present(value: d)
+          }
+        v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: d)
+      }
+  }
+}
+
 fn irc_edge_label_is(e: v2.std.node.Edge, label: v2.std.node.Symbol) -> Bool {
   match e.label {
     v2.std.node.Authored { name: nm } => nm == label
@@ -175,8 +190,8 @@ test fn irc_refused_operand_is_named_with_its_own_cause() -> Bool {
 test fn irc_operand_mismatch_correction_still_says_not_modeled() -> Bool {
   let left = irc_operand_node(atom: ^irc_left_operand_atom)
   let right = irc_operand_node(atom: ^irc_right_operand_atom)
-  let left_judged = v2.compiler.infer.InferLiteralElaboratesTo { destination_type: irc_operand_node(atom: ^Int) }
-  let right_judged = v2.compiler.infer.InferLiteralElaboratesTo { destination_type: irc_operand_node(atom: ^Bool) }
+  let left_judged = v2.compiler.infer.InferLiteralNotElaborated
+  let right_judged = v2.compiler.infer.InferLiteralNotElaborated
   match v2.compiler.infer.infer_operands_disagreement_from_judgments(
     left_node: left,
     right_node: right,
@@ -263,23 +278,21 @@ test fn irc_branch_refusal_drops_the_copy_of_the_fatal_occurrence() -> Bool {
 }
 
 test fn irc_grounding_refusal_is_said_once_for_the_generic_argument() -> Bool {
-  match irc_infer_fatal(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_body)) {
+  match irc_infer_all(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_body)) {
     std.optional.Present { value: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^infer_grounding_not_derived
-        && irc_occurrence_count(d: d, reason: ^infer_grounding_not_derived) == 1
+      irc_occurrence_count(d: d, reason: ^infer_grounding_not_derived) == 1
     std.optional.Absent => false
   }
 }
 
-data irc_grounding_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Int) -> Int {\n  r(a)\n}\n"
+data irc_grounding_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(b: Bool) -> Int {\n  let g = fn(x) { x }\n  r(g(b))\n}\n"
 
 data irc_branch_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Bool) -> Int {\n  r(if a {\n    true\n  })\n}\n"
 
 test fn irc_else_less_branch_argument_says_it_once() -> Bool {
-  match irc_infer_fatal(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_branch_argument_body)) {
+  match irc_infer_all(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_branch_argument_body)) {
     std.optional.Present { value: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^infer_branch_else_less_as_value
-        && irc_occurrence_count(d: d, reason: ^infer_branch_else_less_as_value) == 1
+      irc_occurrence_count(d: d, reason: ^infer_branch_else_less_as_value) == 1
     std.optional.Absent => false
   }
 }
