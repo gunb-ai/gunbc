@@ -2560,6 +2560,61 @@ pub fn observed_thread_cpu_nanos(_label: String) -> i64 {
         .saturating_add(ts.tv_nsec as i64)
 }
 
+/// This process's own peak resident bytes; `None` is unobserved, never zero. Linux reads
+/// /proc/self/status VmHWM: ru_maxrss is seeded at exec from the replaced address space, so a
+/// child of a large parent would read the parent's peak. macOS keeps getrusage, bytes there.
+pub fn peak_resident_bytes_reading() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        proc_status_field_bytes("VmHWM:").filter(|b| *b > 0)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        peak_resident_getrusage_bytes()
+    }
+    // Unmodeled hosts (the BSDs report kibibytes) refuse: no unit is guessed.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn proc_status_field_bytes(key: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|l| l.starts_with(key))?;
+    let kib: u64 = line[key.len()..]
+        .trim()
+        .trim_end_matches(" kB")
+        .trim()
+        .parse()
+        .ok()?;
+    kib.checked_mul(1024)
+}
+
+#[cfg(target_os = "macos")]
+fn peak_resident_getrusage_bytes() -> Option<u64> {
+    // SAFETY: `ru` is a live, fully-owned zeroed `rusage`; `getrusage` only writes it.
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
+    if rc != 0 || ru.ru_maxrss <= 0 {
+        return None;
+    }
+    Some(ru.ru_maxrss as u64)
+}
+
+/// Realization of std.realization_measurement observed_peak_resident_bytes. An unreadable peak is
+/// a refusal, never a number.
+pub fn observed_peak_resident_bytes() -> i64 {
+    match peak_resident_bytes_reading() {
+        Some(bytes) => match i64::try_from(bytes) {
+            Ok(b) => b,
+            Err(_) => panic!("REFUSED: peak_resident_bytes_reading reported {} bytes, above i64::MAX; a clamped figure would be a fabricated measurement", bytes),
+        },
+        None => panic!("REFUSED: observed_peak_resident_bytes has no own-process peak reader on this host (Linux /proc/self/status VmHWM, macOS getrusage(RUSAGE_SELF).ru_maxrss); refusing to fabricate a resident-set reading"),
+    }
+}
+
 /// THE EMITTED REALIZATION OF std.realization_measurement ObserveAllocationAtSubject.
 ///
 /// CountingAllocator is the global allocator of exactly the binaries whose entry `uses`

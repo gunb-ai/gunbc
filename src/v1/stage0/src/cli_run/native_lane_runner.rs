@@ -5442,7 +5442,7 @@ fn run_required_v2_native_inner(
     eprintln!(
         "v2-native-route: telemetry peak_rss_bytes={:?} rss_bytes={:?} cgroup_current_bytes={cgroup_current:?} \
          cgroup_peak_bytes_slot_lifetime={cgroup_peak:?} wall_s={}",
-        super::peak_rss_vhwm_bytes(),
+        crate::v1_rt::peak_resident_bytes_reading(),
         super::current_rss_bytes(),
         lane_started.elapsed().as_secs()
     );

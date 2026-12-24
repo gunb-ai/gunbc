@@ -1,0 +1,120 @@
+module test.claim.host_seam_host_probe_trio_witness
+
+
+
+fn trio_decl(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)
+}
+
+fn peak_rss_seam_declaration() -> std.decl_ref.DeclarationRef {
+  trio_decl(module_path: "std.realization_measurement", decl_name: "observed_peak_resident_bytes")
+}
+
+fn toolchain_probe_seam_declaration() -> std.decl_ref.DeclarationRef {
+  trio_decl(module_path: "v2.extdeps.toolchain_interference", decl_name: "toolchain_home_interference_probe")
+}
+
+fn deleted_cache_evict_declaration() -> std.decl_ref.DeclarationRef {
+  trio_decl(module_path: "extdeps.realization.emit_on_demand_host", decl_name: "emit_host_native_cache_evict")
+}
+
+fn peak_rss_call_probe_source() -> String {
+  "module test.claim.host_seam_peak_rss_bridge_probe\nimport std.integer { Int }\nimport std.realization_measurement { observed_peak_resident_bytes }\n\nfn peak_rss_probe() -> Int {\n  observed_peak_resident_bytes()\n}\n"
+}
+
+test fn the_peak_resident_seam_call_emits_its_bridge_not_the_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(peak_rss_call_probe_source())),
+    "src/test_claim_host_seam_peak_rss_bridge_probe.rs",
+    ["v1_rt::observed_peak_resident_bytes()"],
+    ["v1_rt::unrealized_host_seam::<", "crate::std_realization_measurement::observed_peak_resident_bytes("]
+  )
+}
+
+test fn the_peak_resident_seam_declaration_selects_a_bridge_by_identity() -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(declaration: peak_rss_seam_declaration()) {
+    std.optional.Present { value: bridge } =>
+      bridge.bridge_name == "observed_peak_resident_bytes"
+        && std.decl_ref.declaration_ref_eq(a: bridge.declaration, b: peak_rss_seam_declaration())
+        && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: peak_rss_seam_declaration()) == ""
+    std.optional.Absent => false
+  }
+}
+
+fn peak_rss_spelling_control_source() -> String {
+  "module test.claim.host_seam_peak_rss_spelling_control\nimport std.integer { Int }\n\nfn observed_peak_resident_bytes() -> Int {\n  4096\n}\n\nfn local_peak_probe() -> Int {\n  observed_peak_resident_bytes()\n}\n"
+}
+
+test fn the_peak_rss_spelling_in_another_module_keeps_its_own_body() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(peak_rss_spelling_control_source())),
+    "src/test_claim_host_seam_peak_rss_spelling_control.rs",
+    ["pub fn observed_peak_resident_bytes() -> i64", "local_peak_probe() -> i64"],
+    ["v1_rt::observed_peak_resident_bytes(", "v1_rt::unrealized_host_seam::<"]
+  )
+}
+
+fn toolchain_probe_call_source() -> String {
+  "module test.claim.host_seam_toolchain_probe_call\nimport v2.extdeps.toolchain_interference { toolchain_home_interference_probe }\n\nfn interference_probe() -> v2.extdeps.toolchain_interference.ToolchainInterferenceProbeResult {\n  toolchain_home_interference_probe()\n}\n"
+}
+
+test fn the_toolchain_home_interference_probe_call_emits_a_located_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(toolchain_probe_call_source())),
+    "src/test_claim_host_seam_toolchain_probe_call.rs",
+    [
+      "v1_rt::unrealized_host_seam::<",
+      "primitive toolchain_home_interference_probe has no v1_rt realization",
+      "extdeps.languages.rust.emit rust_host_bridge_shapes",
+      "v1.runtime_rust"
+    ],
+    ["v1_rt::toolchain_home_interference_probe("]
+  )
+}
+
+test fn the_toolchain_probe_definition_refuses_with_its_declaration_and_cure() -> Bool {
+  let refusal = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: toolchain_probe_seam_declaration())
+  std.algebra.string_contains(s: refusal, pattern: "v2.extdeps.toolchain_interference.toolchain_home_interference_probe")
+    && std.algebra.string_contains(s: refusal, pattern: "HostRealizedSeam")
+    && std.algebra.string_contains(s: refusal, pattern: "rust_host_bridge_shapes carries no bridge row")
+    && !std.algebra.string_contains(s: refusal, pattern: "v1_rt::toolchain_home_interference_probe(")
+}
+
+test fn the_toolchain_probe_spelling_in_another_module_is_not_a_seam() -> Bool {
+  let stranger = trio_decl(module_path: "test.fixture.unrostered", decl_name: "toolchain_home_interference_probe")
+  !std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: stranger)
+    && match extdeps.languages.rust.emit.rust_host_seam_bridge_by_declaration(declaration: stranger) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+    && std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: toolchain_probe_seam_declaration())
+}
+
+test fn emit_host_native_cache_evict_is_absent_from_every_realization_surface() -> Bool {
+  match std.host_seam_realization.host_seam_realization_for_declaration(declaration: deleted_cache_evict_declaration()) {
+    std.optional.Absent =>
+      match extdeps.languages.rust.emit.rust_host_bridge_by_runtime_name(runtime_name: "emit_host_native_cache_evict") {
+        std.optional.Absent =>
+          count(gunbc.v1.v1_interpreter_primitive_surface.spelling_arm_identities(
+            rows: gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_primitive_arms(),
+            spelling: "emit_host_native_cache_evict"
+          )) == 0
+        std.optional.Present { value: _ } => false
+      }
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn deleted_cache_evict_reference_source() -> String {
+  "module test.claim.host_seam_cache_evict_deleted_probe\nimport extdeps.realization.emit_on_demand_host { emit_host_native_cache_evict }\n\nfn evict_probe() -> std.integer.Int {\n  1\n}\n"
+}
+
+test fn a_reference_to_the_deleted_cache_evict_name_refuses_before_any_emission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(deleted_cache_evict_reference_source())),
+    "src/test_claim_host_seam_cache_evict_deleted_probe.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "emit_host_native_cache_evict")
+    ]
+  )
+}
