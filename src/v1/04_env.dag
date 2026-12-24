@@ -2099,7 +2099,8 @@ fn settled_rhs(rhs: v1.std.core.Node, head: std.decl_ref.DeclarationRef, source_
 
 fn transparent_alias_rhs(pre: v1.std.core.Node) -> v1.std.core.Node? {
   if pre.connective != v1.std.core.NoConnective || (pre.params |> count) > 0 || pre.type_annotation != none
-    || (pre.children |> count) > 0 || pre.return_cardinality != v1.std.core.Required {
+    || (pre.children |> count) > 0 || pre.return_cardinality != v1.std.core.Required
+    || type_declaration_has_implicit_self_leaf(decl: pre) {
     none
   } else {
     match pre.inferred {
