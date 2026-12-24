@@ -24,33 +24,41 @@ fn klv_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, pa
   }
 }
 
-fn klv_assemble(ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+fn klv_assemble(ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>, host_dotted: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   match klv_language {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
     v2.std.diagnostic.Accepted { value: prep, diagnostics: _ } =>
       v2.compiler.program_assembly.assemble_program_from_prepared_ingest(
         ingest: ingest,
-        admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+        admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: host_dotted) }, imports: std.algebra.Empty },
         prep: prep
       )
   }
 }
 
-fn klv_program_one(host: String, host_id: v2.std.node.Symbol, host_path: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  klv_assemble(ingest: std.algebra.Cons {
-    head: klv_read(source: host, id: host_id, unit: ^klv_host_cu, path: host_path),
-    tail: std.algebra.Empty
-  })
+fn klv_trivial_host() -> String { "module v2.test.klv_t of v2.lang.core\n\nfn trivial(): Bool = true\n" }
+
+fn klv_program_one(host: String, host_id: v2.std.node.Symbol, host_path: String, host_dotted: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  klv_assemble(
+    ingest: std.algebra.Cons {
+      head: klv_read(source: host, id: host_id, unit: ^klv_host_cu, path: host_path),
+      tail: std.algebra.Empty
+    },
+    host_dotted: host_dotted
+  )
 }
 
-fn klv_program_two(first: String, first_id: v2.std.node.Symbol, second: String, second_id: v2.std.node.Symbol, second_path: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  klv_assemble(ingest: std.algebra.Cons {
-    head: klv_read(source: first, id: first_id, unit: ^klv_provider_cu, path: "src/v2/test/fixture/kernel_local_variant/provider.dag"),
-    tail: std.algebra.Cons {
-      head: klv_read(source: second, id: second_id, unit: ^klv_host_cu, path: second_path),
-      tail: std.algebra.Empty
-    }
-  })
+fn klv_program_two(first: String, first_id: v2.std.node.Symbol, second: String, second_id: v2.std.node.Symbol, second_path: String, host_dotted: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  klv_assemble(
+    ingest: std.algebra.Cons {
+      head: klv_read(source: first, id: first_id, unit: ^klv_provider_cu, path: "src/v2/test/fixture/kernel_local_variant/provider.dag"),
+      tail: std.algebra.Cons {
+        head: klv_read(source: second, id: second_id, unit: ^klv_host_cu, path: second_path),
+        tail: std.algebra.Empty
+      }
+    },
+    host_dotted: host_dotted
+  )
 }
 
 fn klv_accepted_tree(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.resolve.ResolvedTree> {
@@ -120,28 +128,35 @@ fn klv_refuses_with<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symb
 }
 
 test fn own_variant_in_value_position_binds_to_it() -> Bool {
-  match klv_accepted_tree(o: klv_program_one(host: klv_own_variant_value_host, host_id: ^klv_a_read, host_path: "src/v2/test/fixture/kernel_local_variant/own_variant_value.dag")) {
+  match klv_accepted_tree(o: klv_program_one(host: klv_own_variant_value_host, host_id: ^klv_a_read, host_path: "src/v2/test/fixture/kernel_local_variant/own_variant_value.dag", host_dotted: "v2.test.klv_a")) {
     std.optional.Present { value: tree } => klv_exactly_one_bound_to_path(tree: tree, path: [^v2, ^test, ^klv_a, ^TestClass, ^Unit])
     std.optional.Absent => false
   }
 }
 
 test fn own_top_level_type_named_unit_binds_to_it() -> Bool {
-  match klv_accepted_tree(o: klv_program_one(host: klv_own_top_level_host, host_id: ^klv_c_read, host_path: "src/v2/test/fixture/kernel_local_variant/own_top_level.dag")) {
+  match klv_accepted_tree(o: klv_program_one(host: klv_own_top_level_host, host_id: ^klv_c_read, host_path: "src/v2/test/fixture/kernel_local_variant/own_top_level.dag", host_dotted: "v2.test.klv_c")) {
     std.optional.Present { value: tree } => klv_exactly_one_bound_to_path(tree: tree, path: [^v2, ^test, ^klv_c, ^Unit])
     std.optional.Absent => false
   }
 }
 
 test fn another_modules_variant_unit_is_not_taken_as_own() -> Bool {
-  match klv_accepted_tree(o: klv_program_two(first: klv_foreign_variant_provider, first_id: ^klv_d2_read, second: klv_foreign_variant_host, second_id: ^klv_d3_read, second_path: "src/v2/test/fixture/kernel_local_variant/foreign_variant.dag")) {
+  match klv_accepted_tree(o: klv_program_two(first: klv_foreign_variant_provider, first_id: ^klv_d2_read, second: klv_foreign_variant_host, second_id: ^klv_d3_read, second_path: "src/v2/test/fixture/kernel_local_variant/foreign_variant.dag", host_dotted: "v2.test.klv_d3")) {
     std.optional.Present { value: tree } => klv_exactly_one_bound_to_kernel(tree: tree)
     std.optional.Absent => false
   }
 }
 
 test fn bare_unit_in_type_position_beside_own_variant_refuses_by_category() -> Bool {
-  klv_refuses_with(o: klv_program_one(host: klv_type_position_host, host_id: ^klv_e_read, host_path: "src/v2/test/fixture/kernel_local_variant/type_position.dag"), reason: ^resolve_reason_reference_category_mismatch)
+  klv_refuses_with(o: klv_program_one(host: klv_type_position_host, host_id: ^klv_e_read, host_path: "src/v2/test/fixture/kernel_local_variant/type_position.dag", host_dotted: "v2.test.klv_e"), reason: ^resolve_reason_reference_category_mismatch)
+}
+
+test fn trivial_host_resolves_through_the_helper() -> Bool {
+  match klv_accepted_tree(o: klv_program_one(host: klv_trivial_host(), host_id: ^klv_t_read, host_path: "src/v2/test/fixture/kernel_local_variant/trivial.dag", host_dotted: "v2.test.klv_t")) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
 }
 
 test fn a_truly_foreign_kernel_spelling_path_still_refuses() -> Bool {
