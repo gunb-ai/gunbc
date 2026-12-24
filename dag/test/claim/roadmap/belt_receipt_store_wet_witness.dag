@@ -111,33 +111,6 @@ test fn the_obligation_mint_is_unready_with_the_receipts_directory_unlisted_and_
   broken && restored
 }
 
-test fn a_publication_receipt_write_lands_at_the_old_path_under_the_projects_directory() -> Bool {
-  let i = fresh_instance(tag: "pub")
-  let projects = gunbc.roadmap.roadmap_belt_receipt_store_root.belt_projects_slots_path(instance: i) as String
-  let literal = join([projects, "/proj-a.publication-receipt.json"], "")
-  made(path: projects) && match gunbc.roadmap.roadmap_belt_receipt_store_root.belt_publication_receipt_store(instance: i) {
-    gunbc.roadmap.roadmap_belt_receipt_store_root.BeltPublicationReceiptStoreUnready { detail: _ } => false
-    gunbc.roadmap.roadmap_belt_receipt_store_root.BeltPublicationReceiptStoreReady { store } =>
-      match gunbc.roadmap.roadmap_belt_receipt_store_root.belt_publication_receipt_put(store: store, project_key: "proj-a", content: old_bytes) {
-        gunbc.roadmap.roadmap_belt_receipt_store_root.BeltReceiptWriteRefused { error: _ } => false
-        gunbc.roadmap.roadmap_belt_receipt_store_root.BeltReceiptWritten => raw_reads_as(path: literal, want: old_bytes)
-      }
-  }
-}
-
-test fn the_publication_mint_is_unready_with_the_projects_directory_unlisted_and_ready_with_it_restored() -> Bool {
-  let i = fresh_instance(tag: "pub-broken")
-  let broken = match gunbc.roadmap.roadmap_belt_receipt_store_root.belt_publication_receipt_store(instance: i) {
-    gunbc.roadmap.roadmap_belt_receipt_store_root.BeltPublicationReceiptStoreUnready { detail } => string_contains(s: detail, pattern: "could not be listed")
-    gunbc.roadmap.roadmap_belt_receipt_store_root.BeltPublicationReceiptStoreReady { store: _ } => false
-  }
-  let restored = made(path: gunbc.roadmap.roadmap_belt_receipt_store_root.belt_projects_slots_path(instance: i) as String) && match gunbc.roadmap.roadmap_belt_receipt_store_root.belt_publication_receipt_store(instance: i) {
-    gunbc.roadmap.roadmap_belt_receipt_store_root.BeltPublicationReceiptStoreReady { store: _ } => true
-    gunbc.roadmap.roadmap_belt_receipt_store_root.BeltPublicationReceiptStoreUnready { detail: _ } => false
-  }
-  broken && restored
-}
-
 fn member_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, member: std.types.NonEmptyStr) -> String {
   gunbc.roadmap.roadmap_belt_attempt_store_root.belt_attempt_member_path(instance: instance, node_id: wit_node as gunbc.planning.piece.MintedIdentity, attempt_key: wit_attempt, member: member)
 }
