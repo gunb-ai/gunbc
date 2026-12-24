@@ -105,7 +105,7 @@ fn classify_oci_compartment_ensure(read: OciCompartmentRead) -> std.upsert_decis
         oci_compartment_refuse(verdict: std.upsert_decision.Conflict, reason: join(["more than one live compartment is named ", oci_free_compartment_name as String, " under the tenancy"], ""))
       } else {
         match live.first() {
-          std.upsert_decision.Absent => oci_compartment_refuse(verdict: std.upsert_decision.UnknownRefused, reason: "the live compartment list was nonempty and had no first element")
+          std.optional.Absent => oci_compartment_refuse(verdict: std.upsert_decision.UnknownRefused, reason: "the live compartment list was nonempty and had no first element")
           Present { value: c } => match c.state {
             CompartmentActive => std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Converged, decision: std.upsert_decision.Noop }
             CompartmentCreating => oci_compartment_refuse(verdict: std.upsert_decision.Drifted, reason: join(["compartment ", c.id as String, " is still CREATING; run this entry again"], ""))
