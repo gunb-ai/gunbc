@@ -2280,6 +2280,13 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                         let _ = std::fs::write(&minted, "planted: a file where the probe staged root was\n");
                         staged_root_planted = true;
                     }
+                    // RED CONTROL (node://demand-serve-program-image, red r5-carrier-missing) -- NEVER MERGE.
+                    // The staged events carrier (the worktree the served documents read through
+                    // instance.repo_root's git consults) is gone before either arm boots. Every served
+                    // document and the readiness probe must refuse naming the missing carrier under this
+                    // arm's staged root -- the carrier read stays inside the staged fixture, and its
+                    // absence is reported, never papered over with state read from anywhere else.
+                    let _ = std::fs::remove_dir_all(format!("{minted}/roadmap-events"));
                 }
                 Some(reason) => {
                     let _ = std::fs::remove_dir_all(&stage_dir);
