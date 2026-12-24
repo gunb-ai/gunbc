@@ -1,18 +1,5 @@
 module test.claim.typed_refusals_own_control_flow_witness
 
-
-# Witness for the piece typed-refusals-own-control-flow, on the seed route.
-#
-# Every row here asks a PRODUCTION CALLER - the function that decides, not the function that answers it - and
-# pins that caller's outcome. That is deliberate: a row that called the new typed functions would hold even if
-# every caller still compared reason symbols, which is the failure the piece is about. The rows that exercise
-# the callee's typed answer directly live in the module beside this one, typed_answers, so this
-# module still resolves on a tree that does not carry the new functions.
-#
-# RED, per site: rename the reason atom at its single mint and ask this module. The rows marked RED below stop
-# being held, because the caller's comparison no longer matches; the CONTROL rows keep holding, which is what
-# makes the red mean something.
-
 fn probe_node() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_own_control_flow_probe } },
@@ -60,8 +47,6 @@ fn shell_base_accepted(coerced: v2.std.node.Node) -> Bool {
   }
 }
 
-# ---- translate_coerced_shell_base: the no-realization-row case ----
-
 test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
   shell_base_accepted(coerced: probe_node())
 }
@@ -69,8 +54,6 @@ test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
 test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
   shell_base_accepted(coerced: v2.std.logic.bool_node())
 }
-
-# ---- translate_arrow_carries_body: the body child, its absence, and a node that is no arrow ----
 
 test fn an_arrow_with_a_body_child_carries_a_body() -> Bool {
   v2.compiler.translate.translate_arrow_carries_body(
@@ -85,8 +68,6 @@ test fn an_arrow_without_a_body_child_carries_no_body() -> Bool {
 test fn a_node_that_is_not_an_arrow_carries_no_body() -> Bool {
   !(v2.compiler.translate.translate_arrow_carries_body(node: probe_node()))
 }
-
-# ---- lens find_child_by_label: ambiguous is a different answer from absent ----
 
 fn path_reason(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.node.Symbol {
   match v2.lens.application.find_child_by_label(root: root, label: v2.std.node.Authored { name: name }) {
@@ -119,13 +100,82 @@ test fn no_child_with_the_label_answers_the_unresolvable_path_reason() -> Bool {
   ) == ^path_unresolvable_reason
 }
 
-# ---- the signature boundary caller, reached as far as a row can without a builder for a catalog-carrying target ----
-
 test fn a_boundary_with_no_matching_signature_row_is_accepted_as_absent() -> Bool {
   match v2.compiler.target_serialize.translate_target_function_signature_realization_for_boundary(
     target: host_model(),
     emitted: probe_node(),
     boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn catalog_free_target_model() -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    bundle: conj_node([]),
+    lex: base.lex,
+    binding_spellings: base.binding_spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row,
+    produced_decl_support: base.produced_decl_support,
+    primitive_realizations: base.primitive_realizations
+  }
+}
+
+fn shell_base_accepted_in(coerced: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> Bool {
+  match v2.compiler.translate.translate_coerced_shell_base(coerced: coerced, target: target) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn a_target_without_any_realization_catalog_still_gets_the_bare_form() -> Bool {
+  shell_base_accepted_in(coerced: probe_node(), target: catalog_free_target_model())
+}
+
+test fn an_arrow_with_two_body_children_still_carries_a_body() -> Bool {
+  v2.compiler.translate.translate_arrow_carries_body(
+    node: arrow_node([
+      arrow_body_edge(target: v2.std.logic.bool_node()),
+      arrow_body_edge(target: v2.std.logic.bool_node())
+    ])
+  )
+}
+
+fn typed_refusals_exact_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(
+    lhs: ^typed_refusals_atom_lhs,
+    rhs: [v2.std.grammar.grammar_formal_terminal_bound(
+      identity: ^typed_refusals_token,
+      binding: ^typed_refusals_atom_tag
+    )]
+  )
+}
+
+fn tagged_atom_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_atom_tag } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn typed_refusals_rules_with_productions_only() -> v2.std.node.Node {
+  conj_node([
+    authored_edge(
+      ^grammar_relation_rules_formal_productions,
+      v2.std.grammar.formal_productions_catalog_to_node(productions: [typed_refusals_exact_production()])
+    )
+  ])
+}
+
+test fn rules_with_no_rows_still_get_the_row_derived_from_their_productions() -> Bool {
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: typed_refusals_rules_with_productions_only(),
+    emitted: tagged_atom_node()
   ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: _ } => false

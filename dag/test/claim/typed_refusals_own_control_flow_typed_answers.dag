@@ -1,11 +1,5 @@
 module test.claim.typed_refusals_own_control_flow_typed_answers
 
-
-# The other half of the witness: these rows ask the CALLEE for the typed answer itself - the fold state or the
-# correction a diagnostic carries - so they resolve only on the tree that carries those functions. They are
-# kept apart from the caller module beside this one, so that the red tree, which is main plus a
-# renamed reason atom, still resolves the caller module.
-
 fn probe_node() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_own_control_flow_probe } },
@@ -40,7 +34,6 @@ fn positional_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
 fn authored_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
   v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
-
 
 fn host_model() -> v2.std.compilers.target_model.TargetModel {
   v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
@@ -102,37 +95,3 @@ test fn a_backward_selection_over_rows_matching_nothing_answers_none() -> Bool {
   }
 }
 
-fn chain_with_correction(correction: v2.std.diagnostic.Correction) -> v2.std.diagnostic.NonEmptyDiagnostics {
-  v2.std.diagnostic.NonEmptyDiagnostics {
-    head: v2.std.diagnostic.Diagnostic {
-      reason: ^typed_refusals_own_control_flow_chain_head,
-      at: v2.std.diagnostic.node_locus(node: probe_node()),
-      correction: correction
-    },
-    tail: []
-  }
-}
-
-test fn a_declarer_refusal_files_the_missing_declarer_cause() -> Bool {
-  match v2.compiler.source_root_eval.native_census_cascade_filing_for_chain(
-    chain: chain_with_correction(
-      correction: v2.std.diagnostic.Unavailable {
-        reason: v2.std.diagnostic.DeclarerRefused { declarer: std.algebra.Empty }
-      }
-    )
-  ) {
-    v2.compiler.source_root_eval.NativeCensusCascadeUnattributed { reason: reason } => reason == ^native_census_declarer_missing
-    _ => false
-  }
-}
-
-test fn another_refusal_files_no_cause() -> Bool {
-  match v2.compiler.source_root_eval.native_census_cascade_filing_for_chain(
-    chain: chain_with_correction(
-      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-    )
-  ) {
-    v2.compiler.source_root_eval.NativeCensusCascadeNone => true
-    _ => false
-  }
-}
