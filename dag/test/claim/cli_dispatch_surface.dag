@@ -1,38 +1,38 @@
 module test.claim.cli_dispatch_surface
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn option_row(long: String, emission: CliSurfaceEmission) -> CliOptionRow {
-  CliOptionRow {
+fn option_row(long: String, emission: gunbc.cli_dispatch_surface.CliSurfaceEmission) -> gunbc.cli_dispatch_surface.CliOptionRow {
+  gunbc.cli_dispatch_surface.CliOptionRow {
     field: long,
     long: long,
-    value: CliTextValue { text_default: none },
-    arity: CliRequired,
+    value: gunbc.cli_dispatch_surface.CliTextValue { text_default: none },
+    arity: gunbc.cli_dispatch_surface.CliRequired,
     doc: [],
     emission: emission
   }
 }
 
-fn fixture_subcommands() -> List<CliSubcommandRow> {
+fn fixture_subcommands() -> List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
   [
-    CliSubcommandRow {
+    gunbc.cli_dispatch_surface.CliSubcommandRow {
       verb: "alpha",
       variant: "Alpha",
       doc: [],
       operands: [],
-      options: [option_row(long: "kept", emission: CarriedByGeneratedDispatch), option_row(long: "missing", emission: AbsentFromShippedDispatch)],
+      options: [option_row(long: "kept", emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch), option_row(long: "missing", emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch)],
       realization: CliRetainedHostKernel,
-      emission: CarriedByGeneratedDispatch
+      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
     },
-    CliSubcommandRow {
+    gunbc.cli_dispatch_surface.CliSubcommandRow {
       verb: "beta",
       variant: "Beta",
       doc: [],
       operands: [],
-      options: [option_row(long: "one", emission: AbsentFromShippedDispatch), option_row(long: "two", emission: AbsentFromShippedDispatch)],
+      options: [option_row(long: "one", emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch), option_row(long: "two", emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch)],
       realization: CliRetainedHostKernel,
-      emission: AbsentFromShippedDispatch
+      emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch
     }
   ]
 }
@@ -47,14 +47,14 @@ test fn gap_subsumes_options_under_an_absent_verb() -> Bool {
 
 test fn gap_is_empty_when_every_row_is_emitted() -> Bool {
   let all_present = [
-    CliSubcommandRow {
+    gunbc.cli_dispatch_surface.CliSubcommandRow {
       verb: "alpha",
       variant: "Alpha",
       doc: [],
       operands: [],
-      options: [option_row(long: "kept", emission: CarriedByGeneratedDispatch)],
+      options: [option_row(long: "kept", emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch)],
       realization: CliRetainedHostKernel,
-      emission: CarriedByGeneratedDispatch
+      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
     }
   ]
   cli_shipped_dispatch_gap_of(subcommands: all_present) |> count == 0
@@ -65,14 +65,14 @@ test fn generated_dispatch_executor_name_shifts_when_a_modeled_field_collides() 
   let collision = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 0)
   let shifted = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 1)
   let rows = [
-    CliSubcommandRow {
+    gunbc.cli_dispatch_surface.CliSubcommandRow {
       verb: "fixture",
       variant: "Fixture",
       doc: [],
       operands: [],
-      options: [option_row(long: collision, emission: CarriedByGeneratedDispatch)],
+      options: [option_row(long: collision, emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch)],
       realization: CliRetainedHostKernel,
-      emission: CarriedByGeneratedDispatch
+      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
     }
   ]
   extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: gunbc.cli_dispatch_surface.dispatch_local_binding_names(rows: rows), prefix: prefix) == Present { value: shifted }
@@ -95,16 +95,16 @@ test fn interpreter_first_returns_the_modeled_optional() -> Bool {
 }
 
 test fn bootstrap_successor_admission_is_closed_over_the_admitted_operations() -> Bool {
-  let build = admitted_bootstrap_operation_declaration(identity: GunbcProductBuildBootstrapOperation {})
-  let converge = admitted_bootstrap_operation_declaration(identity: GunbcFleetConvergeOperation {})
+  let build = admitted_bootstrap_operation_declaration(identity: gunbc.cli_dispatch_surface.GunbcProductBuildBootstrapOperation {})
+  let converge = admitted_bootstrap_operation_declaration(identity: gunbc.cli_dispatch_surface.GunbcFleetConvergeOperation {})
   build == gunbc_build_operation_ref()
-    && build.field == WholeDeclaration
+    && build.field == std.decl_ref.WholeDeclaration
     && converge == gunbc_fleet_converge_operation_ref()
-    && converge.field == WholeDeclaration
+    && converge.field == std.decl_ref.WholeDeclaration
     && converge.module_path == "gunbc.fleet.fleet_converge_plan_cli"
 }
 
-fn bootstrap_binding_fields_are_row_fields(verb: String, binding: CliBootstrapDagOperationBinding) -> Bool {
+fn bootstrap_binding_fields_are_row_fields(verb: String, binding: gunbc.cli_dispatch_surface.CliBootstrapDagOperationBinding) -> Bool {
   let rows = gunbc_cli_subcommands() |> filter(sub => sub.verb == verb)
   (rows |> count) == 1
     && (rows |> all(sub => {
@@ -127,12 +127,12 @@ test fn the_converge_verb_invokes_a_bootstrap_dag_operation() -> Bool {
   gunbc_cli_subcommands()
     |> filter(sub => sub.verb == "converge")
     |> all(sub => match sub.realization {
-      CliInvokesBootstrapDagOperation { binding: b } => b.operation == GunbcFleetConvergeOperation {}
+      gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding: b } => b.operation == gunbc.cli_dispatch_surface.GunbcFleetConvergeOperation {}
       CliInvokesBoundTargetProducer => false
-      CliDelegatesToHostFn { symbol: _ } => false
+      gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol: _ } => false
       CliRetainedHostKernel => false
-      CliRefusesUnwired { successor: _ } => false
-      CliKnownOperationNoRealization { operation: _ } => false
+      gunbc.cli_dispatch_surface.CliRefusesUnwired { successor: _ } => false
+      gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: _ } => false
     })
 }
 
@@ -156,7 +156,7 @@ test fn live_long_spellings_are_distinct_within_a_verb() -> Bool {
 }
 
 test fn clean_version_identity_is_the_exact_commit() -> Bool {
-  let commit = "0123456789abcdef0123456789abcdef01234567" as CommitSha
+  let commit = "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha
   gunbc_cli_version_text(
     identity: gunbc_cli_version_identity(source_commit: commit, source_dirty: false)
   )
@@ -164,32 +164,32 @@ test fn clean_version_identity_is_the_exact_commit() -> Bool {
 }
 
 test fn dirty_version_identity_cannot_impersonate_the_commit() -> Bool {
-  let commit = "0123456789abcdef0123456789abcdef01234567" as CommitSha
+  let commit = "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha
   gunbc_cli_version_text(
     identity: gunbc_cli_version_identity(source_commit: commit, source_dirty: true)
   )
     == concat(commit, "-dirty")
 }
 
-fn fixture_subcommands_with_an_operand() -> List<CliSubcommandRow> {
+fn fixture_subcommands_with_an_operand() -> List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
   [
-    CliSubcommandRow {
+    gunbc.cli_dispatch_surface.CliSubcommandRow {
       verb: "alpha",
       variant: "Alpha",
       doc: [],
       operands: [
-        CliOperandRow {
+        gunbc.cli_dispatch_surface.CliOperandRow {
           field: "subject",
           placeholder: "LABEL",
-          value: CliAbsoluteLabelOperand {},
-          arity: CliExactlyOneOperand {},
+          value: gunbc.cli_dispatch_surface.CliAbsoluteLabelOperand {},
+          arity: gunbc.cli_dispatch_surface.CliExactlyOneOperand {},
           doc: [],
-          emission: AbsentFromShippedDispatch
+          emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch
         }
       ],
-      options: [option_row(long: "kept", emission: CarriedByGeneratedDispatch)],
+      options: [option_row(long: "kept", emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch)],
       realization: CliRetainedHostKernel,
-      emission: CarriedByGeneratedDispatch
+      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
     }
   ]
 }
@@ -199,7 +199,7 @@ test fn gap_lists_an_unemitted_operand_under_a_present_verb() -> Bool {
     == "alpha.LABEL"
 }
 
-fn test_verb_rows() -> List<CliSubcommandRow> {
+fn test_verb_rows() -> List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
   gunbc_cli_subcommands() |> filter(sub => sub.verb == "test")
 }
 
@@ -208,25 +208,25 @@ test fn the_test_verb_declares_one_target_pattern_operand_and_no_options() -> Bo
     ((sub.operands |> count) == 1)
       && ((sub.options |> count) == 0)
       && (sub.operands |> all(operand =>
-           (operand.value == CliTargetPatternOperand {})
-             && (operand.arity == CliExactlyOneOperand {})))
+           (operand.value == gunbc.cli_dispatch_surface.CliTargetPatternOperand {})
+             && (operand.arity == gunbc.cli_dispatch_surface.CliExactlyOneOperand {})))
   ) && ((test_verb_rows() |> count) == 1)
 }
 
 test fn the_test_verb_names_no_host_function() -> Bool {
   test_verb_rows() |> all(sub => match sub.realization {
     CliInvokesBoundTargetProducer => true
-    CliDelegatesToHostFn { symbol: _ } => false
+    gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol: _ } => false
     CliRetainedHostKernel => false
-    CliRefusesUnwired { successor: _ } => false
-    CliInvokesBootstrapDagOperation { binding: _ } => false
-    CliKnownOperationNoRealization { operation: _ } => false
+    gunbc.cli_dispatch_surface.CliRefusesUnwired { successor: _ } => false
+    gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding: _ } => false
+    gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: _ } => false
   })
 }
 
 test fn a_known_operation_without_a_realization_refuses_as_such() -> Bool {
   match cli_realization_missing_refusal(
-    realization: CliKnownOperationNoRealization { operation: gunbc_build_operation_ref() },
+    realization: gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: gunbc_build_operation_ref() },
   ) {
     Present { value } => value == "known operation, no realization: gunbc.devboot.build.gunbc_build_cli_entry"
     Absent => false

@@ -1033,12 +1033,12 @@ fn decode_corpus_manifest(acc: DecodeAcc, entry_values: std.types.List<extdeps.l
               )
             gunbc.scm.object_store.CorpusManifestObjectBuilt { object: object, reference: reference } =>
               match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
-                StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
+                gunbc.scm.object_store.StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
                   decode_acc_refused(
                     acc: acc,
                     cause: ObjectTableObjectCollision { identity: i },
                   )
-                StoreAdmissionAdmitted { admission: next_admission } =>
+                gunbc.scm.object_store.StoreAdmissionAdmitted { admission: next_admission } =>
                   DecodeAcc {
                     admission: next_admission,
                     positions: std.algebra.map_insert(
@@ -1058,9 +1058,9 @@ fn decode_corpus_manifest(acc: DecodeAcc, entry_values: std.types.List<extdeps.l
 fn decode_authored_source(acc: DecodeAcc, text: String) -> DecodeAcc {
   let object = gunbc.scm.object_store.authored_source_object(text: text)
   match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
-    StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
+    gunbc.scm.object_store.StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
       decode_acc_refused(acc: acc, cause: ObjectTableObjectCollision { identity: i })
-    StoreAdmissionAdmitted { admission: next_admission } =>
+    gunbc.scm.object_store.StoreAdmissionAdmitted { admission: next_admission } =>
       DecodeAcc {
         admission: next_admission,
         positions: std.algebra.map_insert(
@@ -1146,9 +1146,9 @@ fn decode_object_members(acc: DecodeAcc, object_value: extdeps.languages.json.em
                 Absent => {
                   let object = gunbc.scm.object_store.derived_node_object(kind: kind, children: reverse(reversed_edges))
                   match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
-                    StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
+                    gunbc.scm.object_store.StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
                       decode_acc_refused(acc: acc, cause: ObjectTableObjectCollision { identity: i })
-                    StoreAdmissionAdmitted { admission: next_admission } =>
+                    gunbc.scm.object_store.StoreAdmissionAdmitted { admission: next_admission } =>
                       DecodeAcc {
                         admission: next_admission,
                         positions: std.algebra.map_insert(
@@ -1167,7 +1167,7 @@ fn decode_object_members(acc: DecodeAcc, object_value: extdeps.languages.json.em
   }
 }
 
-type NodeDecodePositions = std.types.Map<String, SemanticNodeObjectRef>
+type NodeDecodePositions = std.types.Map<String, gunbc.scm.object_store.SemanticNodeObjectRef>
 
 type NodeDecodeAcc {
   store: gunbc.scm.object_store.ObjectStore
