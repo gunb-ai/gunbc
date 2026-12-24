@@ -448,11 +448,7 @@ fn match_arm_view(arm: v2.std.node.Node) -> v2.std.diagnostic.Outcome<MatchArmVi
                   match operand_slot_of(n: b.target) {
                     ResidueOperand { node: r } => view_refusal(reason: ^body_view_operand_residue, at: r)
                     WholeOperand { node: body } =>
-                      if v2.std.node.pending_owner_reference_optional(node: p.target) {
-                        view_refusal(reason: ^body_view_pending_owner_reference_unadmitted, at: p.target)
-                      } else {
-                        v2.std.diagnostic.outcome_accepted(value: MatchArmView { arm: arm, pattern: p.target, body: body })
-                      }
+                      v2.std.diagnostic.outcome_accepted(value: MatchArmView { arm: arm, pattern: p.target, body: body })
                   }
                 } else {
                   view_refusal(reason: ^body_view_match_arm_malformed, at: arm)
