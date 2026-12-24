@@ -279,10 +279,13 @@ fn srv1_l2_roster_shares_one_store() -> Bool {
   )
 }
 
+fn srv1_l2_replica_count_nat() -> std.nat.Nat {
+  std.algebra.fold_list(xs: srv1_serving_replica_roster, empty: std.nat.Zero, cons: fn(acc, _item) { std.nat.Succ { prev: acc } })
+}
+
 fn srv1_l2_capacity_requirement() -> std.measure.ByteSize {
   let per_replica = std.measure.byte_size_count(b: srv1_disk_guard_contract.required_free_per_replica)
-  let replicas = std.algebra.length(srv1_serving_replica_roster)
-  std.measure.byte_size(count: per_replica * replicas)
+  std.measure.byte_size(count: std.nat.nat_mul(a: per_replica, b: srv1_l2_replica_count_nat()))
 }
 
 data srv1_l2_capacity_contract_identity: std.types.NonEmptyStr = "srv1-l2-capacity-anchor" as std.types.NonEmptyStr
@@ -335,7 +338,7 @@ fn srv1_l2_capacity_check() -> v2.std.diagnostic.Outcome<Bool> {
   let free = srv1_l2_free_space()
   let verdict = srv1_l2_capacity_verdict(
     tier: srv1_disk_guard_contract.required_free_per_replica,
-    replicas: std.algebra.length(srv1_serving_replica_roster),
+    replicas: srv1_l2_replica_count_nat(),
     free: free,
     sharing_permission_read: srv1_l2_store_sharing_is_read(s: srv1_l2_store_sharing),
     roster_shares_one_store: srv1_l2_roster_shares_one_store()
@@ -1199,13 +1202,13 @@ fn srv1_bash_node(built: std.optional.Optional<Node>, site: String) -> v2.std.di
 
 fn srv1_bash_emit(stmt: Node) -> v2.std.diagnostic.Outcome<String> {
   match v2.workflow.bash_emit.bash_emit_stmt(stmt: stmt) {
-    v2.std.diagnostic.Accepted { value: line, diagnostics: None } => v2.std.diagnostic.outcome_accepted(value: line)
-    v2.std.diagnostic.Accepted { value: _, diagnostics: Some { diagnostics: emitted } } => v2.std.diagnostic.Rejected { diagnostics: emitted }
+    v2.std.diagnostic.Accepted { value: line, diagnostics: v2.std.diagnostic.None } => v2.std.diagnostic.outcome_accepted(value: line)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.Some { diagnostics: emitted } } => v2.std.diagnostic.Rejected { diagnostics: emitted }
     v2.std.diagnostic.Rejected { diagnostics: emitted } => v2.std.diagnostic.Rejected { diagnostics: emitted }
   }
 }
 
-data srv1_bash_short_circuit: v2.std.diagnostic.StageDiagnosticPolicy = v2.std.diagnostic.StageDiagnosticPolicy { accumulation: ShortCircuit }
+data srv1_bash_short_circuit: v2.std.diagnostic.StageDiagnosticPolicy = v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }
 
 fn srv1_bash_parts(parts: std.types.List<v2.std.diagnostic.Outcome<Node>>) -> v2.std.diagnostic.Outcome<std.types.List<Node>> {
   v2.std.diagnostic.sequence_outcome(xs: parts, policy: srv1_bash_short_circuit)
@@ -1302,11 +1305,11 @@ fn srv1_bash_command(words: std.types.List<v2.std.diagnostic.Outcome<Node>>) -> 
   srv1_bash_built(parts: words, build: ws => v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes(words: ws))
 }
 
-fn srv1_bash_test_bracket(words: std.types.List<v2.std.diagnostic.Outcome<Node>>, spelling: TestBracketSpelling) -> v2.std.diagnostic.Outcome<Node> {
+fn srv1_bash_test_bracket(words: std.types.List<v2.std.diagnostic.Outcome<Node>>, spelling: v2.extdeps.languages.bash_build.TestBracketSpelling) -> v2.std.diagnostic.Outcome<Node> {
   srv1_bash_built(parts: words, build: ws => v2.extdeps.languages.bash_build.bash_build_test_bracket(words: ws, spelling: spelling))
 }
 
-fn srv1_bash_test_comparison(left: v2.std.diagnostic.Outcome<Node>, op: String, right: v2.std.diagnostic.Outcome<Node>, spelling: TestBracketSpelling) -> v2.std.diagnostic.Outcome<Node> {
+fn srv1_bash_test_comparison(left: v2.std.diagnostic.Outcome<Node>, op: String, right: v2.std.diagnostic.Outcome<Node>, spelling: v2.extdeps.languages.bash_build.TestBracketSpelling) -> v2.std.diagnostic.Outcome<Node> {
   srv1_bash_built2(
     first: left,
     second: right,

@@ -1923,6 +1923,38 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
     )
 }
 
+fn hermetic_facts_or_refusal(observed: &Observation) -> Result<&EmissionFacts, CheckVerdict> {
+    let rows = match &observed.census {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return Err(CheckVerdict::Refused(
+                FixtureCheckRefusal::CensusNotRunnable {
+                    cause: cause.clone(),
+                },
+            ));
+        }
+    };
+    let Some(facts) = &observed.emission else {
+        return Err(CheckVerdict::Refused(
+            FixtureCheckRefusal::PositiveControlNotHermetic,
+        ));
+    };
+    if !facts.completed {
+        let blocking: Vec<(String, String, i64)> = rows
+            .iter()
+            .filter(|r| r.blocking)
+            .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
+            .collect();
+        return Err(CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
+            cause: format!(
+                "the fixture compile was refused and emitted nothing, so this check cannot read \
+                 its result; its blocking diagnostics: {blocking:?}"
+            ),
+        }));
+    }
+    Ok(facts)
+}
+
 /// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
 /// census and positive control read (the fold rendered every module), compared with the row's
 /// `includes`/`excludes` exactly as the single-source `Text` arm does — the SAME comparison, different
@@ -1936,16 +1968,9 @@ fn run_readout_hermetic_check(
     excludes: &[String],
     observed: &Observation,
 ) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    let facts = match hermetic_facts_or_refusal(observed) {
+        Ok(facts) => facts,
+        Err(verdict) => return verdict,
     };
     check_emitted_text(
         "hermetic_text",
@@ -2007,16 +2032,9 @@ fn run_projection_check(
     compare: &ProjectionCompare,
     observed: &Observation,
 ) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    let facts = match hermetic_facts_or_refusal(observed) {
+        Ok(facts) => facts,
+        Err(verdict) => return verdict,
     };
     let Some(sig) = facts
         .resolved_rust_functions
@@ -4031,6 +4049,112 @@ mod tests {
             CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted { .. }) => {}
             other => panic!(
                 "a clean compile that did not emit the read path must be the typed refusal, got {other:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn a_refused_hermetic_compile_reports_compile_refused_with_the_blocking_diagnostics() {
+        let refused_obs = || Observation {
+            census: super::CompileDiagnosticCensus::Observed(vec![
+                super::CompileDiagnosticCensusRow {
+                    diagnostic_class: "SomeBlockingClass".to_string(),
+                    subject_name: "some/blocking_subject".to_string(),
+                    blocking: true,
+                    count: 2,
+                    rendered_pair: None,
+                },
+                super::CompileDiagnosticCensusRow {
+                    diagnostic_class: "LoudNonBlocking".to_string(),
+                    subject_name: "non/blocking_subject".to_string(),
+                    blocking: false,
+                    count: 9,
+                    rendered_pair: None,
+                },
+            ]),
+            emission: Some(EmissionFacts {
+                completed: false,
+                module_count: 1,
+                emitted_files: 0,
+                emitted: Vec::new(),
+                resolved_rust_functions: Vec::new(),
+            }),
+        };
+        match run_readout_hermetic_check("m/a.rs", &["x".to_string()], &[], &refused_obs()) {
+            CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
+                let text = refusal.to_string();
+                assert!(
+                    text.contains("(\"SomeBlockingClass\", \"some/blocking_subject\", 2)"),
+                    "the refusal must name the blocking row with its class, subject and count: {text}"
+                );
+                assert!(
+                    !text.contains("LoudNonBlocking") && !text.contains("non/blocking_subject"),
+                    "the refusal must omit the non-blocking row: {text}"
+                );
+                assert!(
+                    !text.contains("clean"),
+                    "a refused compile must never be reported as clean: {text}"
+                );
+            }
+            other => panic!("a refused hermetic compile must be CompileRefused, got {other:?}"),
+        }
+        match run_projection_check(
+            "m",
+            "f",
+            &ProjectionCompare::Contains("x".to_string()),
+            &refused_obs(),
+        ) {
+            CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
+                let text = refusal.to_string();
+                assert!(
+                    text.contains("(\"SomeBlockingClass\", \"some/blocking_subject\", 2)"),
+                    "the projection arm must name the blocking row with its class, subject and count: {text}"
+                );
+                assert!(
+                    !text.contains("LoudNonBlocking") && !text.contains("non/blocking_subject"),
+                    "the projection arm must omit the non-blocking row: {text}"
+                );
+                assert!(
+                    !text.contains("clean"),
+                    "a refused compile must never be reported as clean: {text}"
+                );
+            }
+            other => panic!(
+                "a refused compile must be CompileRefused on the projection arm, got {other:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn a_completed_hermetic_compile_still_reports_its_own_harness_error() {
+        let completed_obs = Observation {
+            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
+            emission: Some(EmissionFacts {
+                completed: true,
+                module_count: 1,
+                emitted_files: 1,
+                emitted: vec![(
+                    "m/a.rs".to_string(),
+                    "fn answer() -> i64 { 42 }".to_string(),
+                )],
+                resolved_rust_functions: Vec::new(),
+            }),
+        };
+        match run_readout_hermetic_check("m/absent.rs", &["x".to_string()], &[], &completed_obs) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted { .. }) => {}
+            other => panic!(
+                "a clean compile with an unemitted read path must stay ReadPathNotEmitted, got {other:?}"
+            ),
+        }
+        match run_projection_check(
+            "m",
+            "missing_fn",
+            &ProjectionCompare::Contains("x".to_string()),
+            &completed_obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => panic!(
+                "a clean compile with an absent declaration must stay ProjectionDeclarationAbsent, got {other:?}"
             ),
         }
     }

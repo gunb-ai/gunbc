@@ -67,13 +67,13 @@ fn mtcollins1_boot_step_timeout_minutes() -> std.measure.Minute {
 
 fn proc_stat_after_comm(stat: String) -> List<String> {
   match split(s: stat, delimiter: ") ").last() {
-    std.upsert_decision.Absent => []
+    std.optional.Absent => []
     std.optional.Present { value: rest } => filter(split(s: std.algebra.trim(s: rest), delimiter: " "), w => w != "")
   }
 }
 
 fn proc_stat_is_zombie(fields: List<String>) -> Bool {
-  match fields.first() { std.optional.Present { value: st } => st == "Z"  std.upsert_decision.Absent => false }
+  match fields.first() { std.optional.Present { value: st } => st == "Z"  std.optional.Absent => false }
 }
 
 type ProcReadOutcome
@@ -117,7 +117,7 @@ fn sol_collector_observation_of(pid_path_set: Bool, pid_file: ProcReadOutcome, s
               ProcRead { content: st } => {
                 let fields = proc_stat_after_comm(stat: st)
                 match fields.skip(n: 19).first() {
-                  std.upsert_decision.Absent => SolCollectorUnobservable { cause: "the recorded pid's /proc stat did not parse (no start-time field)" }
+                  std.optional.Absent => SolCollectorUnobservable { cause: "the recorded pid's /proc stat did not parse (no start-time field)" }
                   std.optional.Present { value: live_start } =>
                     if live_start != recorded {
                       SolCollectorExited { evidence: SolExitPidReused }
@@ -207,7 +207,7 @@ fn mtcollins1_sol_release(
 {
   match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, label: "mtcollins1 SOL release") {
     std.optional.Present { value: _ } => return false
-    std.upsert_decision.Absent => {}
+    std.optional.Absent => {}
   }
   dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
     bmc_host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host,
@@ -282,7 +282,7 @@ fn mtcollins1_sol_acquire_under_unit_hold(
   ]
 {
   match mtcollins1_bmc_username {
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       std.process.exit_failure(reason: "mtcollins1 boot: BMC is not BmcSecured; refusing SOL acquire")
     std.optional.Present { value: username } =>
       match sol_acquire_plan(
@@ -330,7 +330,7 @@ type SolEstablishmentFailure
 fn last_nonempty_line(s: String) -> String {
   match filter(map(split(s: s, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != "").last() {
     std.optional.Present { value: l } => l
-    std.upsert_decision.Absent => ""
+    std.optional.Absent => ""
   }
 }
 
@@ -342,10 +342,10 @@ fn sol_establishment_failure(collector: SolCollectorObservation, client_diagnost
   } else {
     match extdeps.bmc.ipmi.ipmitool_sol_activate_refusal(output: client_diagnostics) {
       std.optional.Present { value: r } => SolActivateRefused { refusal: r }
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         match gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_session_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value), at: at, stderr: client_diagnostics) {
           std.optional.Present { value: c } => SolSessionRefused { cause: c }
-          std.upsert_decision.Absent => SolCollectorLeftUnexplained { collector: collector, last_line: last_nonempty_line(s: client_diagnostics) }
+          std.optional.Absent => SolCollectorLeftUnexplained { collector: collector, last_line: last_nonempty_line(s: client_diagnostics) }
         }
     }
   }
@@ -381,7 +381,7 @@ fn mtcollins1_sol_activate_held(
 {
   match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, label: "mtcollins1 SOL activate") {
     std.optional.Present { value: why } => return std.process.exit_failure(reason: why)
-    std.upsert_decision.Absent => {}
+    std.optional.Absent => {}
   }
   if pid_path == "" {
     return std.process.exit_failure(reason: "mtcollins1 boot: SOL pid path unset; refusing acquire")
@@ -422,7 +422,7 @@ type SolEstablishment
 fn sol_capture_opens_with_banner(capture: String) -> Bool {
   match split(s: capture, delimiter: "\n").first() {
     std.optional.Present { value: l } => string_contains(s: l, pattern: extdeps.bmc.ipmi.ipmitool_sol_operational_banner)
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -600,7 +600,7 @@ fn qualification_judged(name: String, exit_code: String, cause: MtCollins1BootTe
     QualificationRefused { cause: TerminalSectionFailed { name: name, exit_code: exit_code } }
   } else {
     match cause {
-      std.upsert_decision.Absent => QualificationHeld
+      std.optional.Absent => QualificationHeld
       std.optional.Present { value: c } => QualificationRefused { cause: c }
     }
   }
@@ -676,15 +676,15 @@ type WorkloadByteReading
 
 fn workload_byte_reading(out: List<String>, token: String) -> WorkloadByteReading {
   match gunbc.machine_intake.host_capture_envelope.host_capture_output_value_after(output: out, token: token) {
-    std.upsert_decision.Absent => WorkloadBytesUnreported
+    std.optional.Absent => WorkloadBytesUnreported
     std.optional.Present { value: v } =>
       match parse_int(s: v) {
         std.optional.Present { value: n } =>
           match std.checked_arithmetic.checked_int_to_nat(n: n) {
             std.optional.Present { value: k } => WorkloadBytesReported { bytes: std.measure.byte_size(count: k) }
-            std.upsert_decision.Absent => WorkloadBytesUnparsed { spelling: v }
+            std.optional.Absent => WorkloadBytesUnparsed { spelling: v }
           }
-        std.upsert_decision.Absent => WorkloadBytesUnparsed { spelling: v }
+        std.optional.Absent => WorkloadBytesUnparsed { spelling: v }
       }
   }
 }
@@ -769,9 +769,9 @@ fn workload_reported_footprint_judge(
 fn workload_judge(workload: gunbc.machine_intake.host_capture_envelope.HostCaptureWorkloadShape, out: List<String>) -> MtCollins1BootTerminalCause? {
   match workload_footprint_judge(workload: workload, out: out) {
     std.optional.Present { value: c } => std.optional.Present { value: c }
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       match gunbc.machine_intake.host_capture_envelope.host_capture_output_value_after(output: out, token: gunbc.machine_intake.host_capture_envelope.host_capture_workload_write_rc_token) {
-        std.upsert_decision.Absent => std.optional.Present { value: WorkloadWriteFailed { rc: "unreported" } }
+        std.optional.Absent => std.optional.Present { value: WorkloadWriteFailed { rc: "unreported" } }
         std.optional.Present { value: rc } =>
           if rc != "0" {
             std.optional.Present { value: WorkloadWriteFailed { rc: rc } }
@@ -791,16 +791,16 @@ fn workload_qualification(envelope: gunbc.machine_intake.host_capture_envelope.B
     gunbc.machine_intake.host_capture_envelope.SectionPending { output: out } =>
       match workload_pending_footprint_judge(workload: workload, out: out) {
         std.optional.Present { value: c } => QualificationRefused { cause: c }
-        std.upsert_decision.Absent =>
+        std.optional.Absent =>
           match gunbc.machine_intake.host_capture_envelope.host_capture_output_value_after(output: out, token: gunbc.machine_intake.host_capture_envelope.host_capture_workload_write_rc_token) {
-            std.upsert_decision.Absent => QualificationPending
+            std.optional.Absent => QualificationPending
             std.optional.Present { value: rc } => if rc == "0" { QualificationPending } else { QualificationRefused { cause: WorkloadWriteFailed { rc: rc } } }
           }
       }
     gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: code, output: out } =>
       match workload_judge(workload: workload, out: out) {
         std.optional.Present { value: c } => QualificationRefused { cause: c }
-        std.upsert_decision.Absent => if code == "0" { QualificationHeld } else { QualificationRefused { cause: TerminalSectionFailed { name: "workload", exit_code: code } } }
+        std.optional.Absent => if code == "0" { QualificationHeld } else { QualificationRefused { cause: TerminalSectionFailed { name: "workload", exit_code: code } } }
       }
   }
 }
@@ -955,8 +955,8 @@ fn mtcollins1_boot_terminal_cause_text(cause: MtCollins1BootTerminalCause) -> St
     WorkloadDigestUnstable => "workload digest not stable across passes"
     PreOsFirmwareRefusal { statement: st, locus: locus } =>
       concat("firmware refused before any kernel: ", st as String,
-        (match locus.socket { std.optional.Present { value: sk } => concat(" [socket ", to_string(sk), "]")  std.upsert_decision.Absent => "" }),
-        (match locus.memory_controller { std.optional.Present { value: mc } => concat(" [memory controller ", to_string(mc), "]")  std.upsert_decision.Absent => "" }))
+        (match locus.socket { std.optional.Present { value: sk } => concat(" [socket ", to_string(sk), "]")  std.optional.Absent => "" }),
+        (match locus.memory_controller { std.optional.Present { value: mc } => concat(" [memory controller ", to_string(mc), "]")  std.optional.Absent => "" }))
     PreOsBootLoaderRefusal { errors: es } =>
       concat("boot loader failed both default and fallback entries before any kernel", if count(es) == 0 { "" } else { concat(" (", join(map(es, e => extdeps.bootloader.grub.grub_error_text(error: e)), "; "), ")") })
   }
@@ -988,7 +988,7 @@ data sol_keepalive_lost_line: String = "No response to keepalive"
 fn has_line(lines: List<String>, pattern: String) -> Bool {
   match filter(lines, l => string_contains(s: l, pattern: pattern)).first() {
     std.optional.Present { value: _ } => true
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -1002,13 +1002,13 @@ fn sol_client_diagnostics(text: String) -> SolClientDiagnostics {
           std.optional.Present { value: rest } => {
             let parts = split(s: rest, delimiter: gunbc.machine_intake.sol_hold.sol_hold_exit_record_instant_marker)
             SolCollectorExitRecorded {
-              status: match parts.first() { std.optional.Present { value: st } => std.algebra.trim(s: st)  std.upsert_decision.Absent => "" },
-              at: match parts.skip(n: 1).first() { std.optional.Present { value: t } => std.algebra.trim(s: t)  std.upsert_decision.Absent => "" },
+              status: match parts.first() { std.optional.Present { value: st } => std.algebra.trim(s: st)  std.optional.Absent => "" },
+              at: match parts.skip(n: 1).first() { std.optional.Present { value: t } => std.algebra.trim(s: t)  std.optional.Absent => "" },
             }
           }
-          std.upsert_decision.Absent => SolCollectorExitUnrecorded
+          std.optional.Absent => SolCollectorExitUnrecorded
         }
-      std.upsert_decision.Absent => SolCollectorExitUnrecorded
+      std.optional.Absent => SolCollectorExitUnrecorded
     },
     report: if has_line(lines: client_lines, pattern: sol_session_closed_line) {
       SolClientReportedSessionClosed
@@ -1017,7 +1017,7 @@ fn sol_client_diagnostics(text: String) -> SolClientDiagnostics {
     } else {
       SolClientReportedNothing
     },
-    last_client_line: match client_lines.last() { std.optional.Present { value: l } => l  std.upsert_decision.Absent => "" },
+    last_client_line: match client_lines.last() { std.optional.Present { value: l } => l  std.optional.Absent => "" },
   }
 }
 
@@ -1194,13 +1194,13 @@ fn mtcollins1_boot_channel_lost(loss: SolObservationLoss, capture_path: String, 
   let freeze = mtcollins1_sol_loss_freeze(loss: loss, capture_path: capture_path)
   let asked = match screen {
     std.optional.Present { value: st } => ChannelLostStillAsked { accepted: gunbc.machine_intake.megarac_kvm_still.kvm_observer_trigger(start: st, order: 2, reason: "sol-channel-lost") }
-    std.upsert_decision.Absent => ChannelLostStillNotAsked { reason: "the loss was seen before the boot handoff, so power was never touched" }
+    std.optional.Absent => ChannelLostStillNotAsked { reason: "the loss was seen before the boot handoff, so power was never touched" }
   }
   let reads = if password_file == "" {
     ChannelLostReadsNotTaken { reason: "no BMC credential path is bound to this watch" }
   } else {
     match mtcollins1_bmc_username {
-      std.upsert_decision.Absent => ChannelLostReadsNotTaken { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }
+      std.optional.Absent => ChannelLostReadsNotTaken { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }
       std.optional.Present { value: user } => ChannelLostReadsTaken {
         bmc: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bmc_reachability(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password_file: password_file as std.types.NonEmptyStr),
         power: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_chassis_power(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password_file: password_file as std.types.NonEmptyStr),
@@ -1218,7 +1218,7 @@ fn mtcollins1_sol_supervised(stage: SolLossStage, pid_path: String, capture_path
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
   match mtcollins1_sol_observer_refusal(capture_path: capture_path) {
     std.optional.Present { value: why } => return SolLostAt { outcome: std.process.exit_failure(reason: why) }
-    std.upsert_decision.Absent => {}
+    std.optional.Absent => {}
   }
   let collector = mtcollins1_sol_collector_observe(pid_path: pid_path)
   match collector {
@@ -1304,7 +1304,7 @@ fn sol_observer_refusal_of(record: ProcReadOutcome, stat: ProcReadOutcome) -> St
             ProcRead { content: st } => {
               let fields = proc_stat_after_comm(stat: st)
               match fields.skip(n: 19).first() {
-                std.upsert_decision.Absent => std.optional.Present { value: concat(lead, "the watcher's /proc stat did not parse") }
+                std.optional.Absent => std.optional.Present { value: concat(lead, "the watcher's /proc stat did not parse") }
                 std.optional.Present { value: live } =>
                   if live != recorded { std.optional.Present { value: concat(lead, "the recorded pid now names a different process") } }
                   else if proc_stat_is_zombie(fields: fields) { std.optional.Present { value: concat(lead, "the recorded watcher process has exited (zombie)") } }
@@ -1455,14 +1455,14 @@ fn mtcollins1_boot_watched_fan_settle(
   }
   let stop = match lost {
     std.optional.Present { value: o } => std.optional.Present { value: o }
-    std.upsert_decision.Absent => match mtcollins1_sol_observer_refusal(capture_path: capture_path) {
+    std.optional.Absent => match mtcollins1_sol_observer_refusal(capture_path: capture_path) {
       std.optional.Present { value: gone } => std.optional.Present { value: mtcollins1_boot_watch_observer_gone(gone: gone) }
-      std.upsert_decision.Absent => none
+      std.optional.Absent => none
     }
   }
   match stop {
     std.optional.Present { value: o } => FanSettleStopped { watch: TerminalWatch { outcome: o, census_ended: ended, smpro_census: gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "the SOL watch stopped the boot during the chassis-fan settle, before the census was watched" }, screen_reported: reported, runner_host: none } }
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       if remaining <= 0 {
         FanSettleElapsed { last_live_at: live_at, screen_reported: reported }
       } else {
@@ -1565,7 +1565,7 @@ fn mtcollins1_boot_smpro_from_row(h: gunbc.host.managed_host.ManagedHost, userna
 
 fn mtcollins1_boot_smpro_read(username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr) -> gunbc.host.smpro_platform_capability.SmproReading {
   match gunbc.host.managed_host.managed_membership_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
-    std.upsert_decision.Absent => gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "mtcollins1 is not a managed host row: its secure standing is not derived" }
+    std.optional.Absent => gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "mtcollins1 is not a managed host row: its secure standing is not derived" }
     std.optional.Present { value: m } =>
       match m {
         gunbc.host.managed_host.OrdinaryMember { host: h } => mtcollins1_boot_smpro_from_row(h: h, username: username, password_file: password_file)
@@ -1580,7 +1580,7 @@ fn mtcollins1_boot_smpro_pass(password_file: String) -> gunbc.host.smpro_platfor
     return gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "no BMC credential path is bound to this watch" }
   }
   match mtcollins1_bmc_username {
-    std.upsert_decision.Absent => gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }
+    std.optional.Absent => gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }
     std.optional.Present { value: user } =>
       mtcollins1_boot_smpro_read(username: user, password_file: password_file as std.types.NonEmptyStr)
   }
@@ -1754,7 +1754,7 @@ fn mtcollins1_boot_param5_under_hold(password_file: String) -> gunbc.machine_int
   ]
 {
   match mtcollins1_bmc_username {
-    std.upsert_decision.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParamNotTaken { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParamNotTaken { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }
     std.optional.Present { value: user } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_param5(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password_file: password_file as std.types.NonEmptyStr)
   }
 }
@@ -1766,7 +1766,7 @@ fn mtcollins1_boot_param5_clear_under_hold(password_file: String, before: gunbc.
 {
   if gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_owes_clear(read: before) {
     match mtcollins1_bmc_username {
-      std.upsert_decision.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParam5ClearNotIssued { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to clear it with" }
+      std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParam5ClearNotIssued { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to clear it with" }
       std.optional.Present { value: user } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_param5_clear(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password_file: password_file as std.types.NonEmptyStr)
     }
   } else {
@@ -1781,7 +1781,7 @@ fn mtcollins1_boot_param5_release(password_file: String, owed: Bool) -> gunbc.ma
 {
   if owed {
     match mtcollins1_bmc_username {
-      std.upsert_decision.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParam5ClearNotIssued { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to clear it with" }
+      std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParam5ClearNotIssued { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to clear it with" }
       std.optional.Present { value: user } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_param5_clear(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password_file: password_file as std.types.NonEmptyStr)
     }
   } else {
@@ -1795,9 +1795,9 @@ fn mtcollins1_boot_stale_clear_refusal(clearance: gunbc.host.boot_attempt.StaleO
       std.optional.Present { value: concat("mtcollins1 boot: handoff withheld: the override pending before this attempt would not clear; parameter 5 still reads it pending after the clear (", gunbc.host.boot_attempt.stale_override_clear_write_text(w: w), "), and setting this attempt's override on top of bytes this attempt did not remove cannot attribute any consumption to it") }
     StaleOverrideUnread { reason: r } =>
       std.optional.Present { value: concat("mtcollins1 boot: handoff withheld: parameter 5's standing before this attempt was never established and the pre-power clear never read back as cleared (", r as String, "); the set is refused because the state it would go in over is unknown") }
-    StaleOverrideNoneFound => std.upsert_decision.Absent
-    StaleOverrideCleared => std.upsert_decision.Absent
-    StaleOverrideClearedUnread { reason: _ } => std.upsert_decision.Absent
+    StaleOverrideNoneFound => std.optional.Absent
+    StaleOverrideCleared => std.optional.Absent
+    StaleOverrideClearedUnread { reason: _ } => std.optional.Absent
   }
 }
 
@@ -1808,7 +1808,7 @@ fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, r
   ]
 {
   match mtcollins1_bmc_username {
-    std.upsert_decision.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_power_reading_not_taken(reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" as std.types.NonEmptyStr)
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_power_reading_not_taken(reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" as std.types.NonEmptyStr)
     std.optional.Present { value: user } => {
       let observed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_power_after_from_observation(observation: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_chassis_power(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password_file: password_file as std.types.NonEmptyStr))
       match observed {
@@ -1920,7 +1920,7 @@ fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHold
   ]
 {
   match mtcollins1_bmc_username {
-    std.upsert_decision.Absent => SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }
+    std.optional.Absent => SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }
     std.optional.Present { value: user } => {
       let _recorded = mtcollins1_sol_teardown_record(capture_path: capture_path, act: mtcollins1_sol_teardown_act)
       let _attempted = mtcollins1_sol_release(proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr)
@@ -2046,20 +2046,20 @@ type MtCollins1BootEffects {
   param5_release: fn(String, Bool) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParam5Clear
   screen_start: fn(String, String, fn() -> gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution) -> gunbc.machine_intake.megarac_kvm_still.KvmObserverStart
   sol_supervised: fn(SolLossStage, String, String, String, String) -> SolSupervision
-  served_readback: fn(gunbc.host.boot_medium.BootMedium, BootMediumServedCheck, std.types.NonEmptyStr) -> BootMediumServedReadback
+  served_readback: fn(gunbc.host.boot_medium.BootMedium, gunbc.host.boot_medium_served_readback.BootMediumServedCheck, std.types.NonEmptyStr) -> gunbc.host.boot_medium_served_readback.BootMediumServedReadback
   attach: fn(gunbc.host.managed_host_boot.AdmittedBootSubject, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, std.algebra.FreeSemigroup<std.types.NonEmptyStr>, gunbc.machine_intake.megarac_boot_media_attach.MegaRacIpmiReadBound, String, String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttach
   handoff_when_media_ready: fn(gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttach, gunbc.host.managed_host_boot.AdmittedBootSubject, String, String, String, String, String) -> MediaGatedHandoff
   handoff_without_media: fn(gunbc.host.managed_host_boot.AdmittedBootSubject, String, String, String, String) -> MediaGatedHandoff
   kvm_trigger: fn(gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, Int, String) -> Bool
   smpro_pass: fn(String) -> gunbc.host.smpro_platform_capability.SmproReading
   watched_fan_settle: fn(Int, String, String, gunbc.host.managed_host_boot.AdmittedBootSubject, String, String, gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, List<String>) -> FanSettleWatch
-  fan_gate: fn(BootHandoffPoweredOn, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
-  fan_gate_abandon: fn(BootHandoffPoweredOn, std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
+  fan_gate: fn(gunbc.host.managed_host_boot_handoff.BootHandoffPoweredOn, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
+  fan_gate_abandon: fn(gunbc.host.managed_host_boot_handoff.BootHandoffPoweredOn, std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
   await_capture_terminal: fn(Int, String, String, gunbc.host.managed_host_boot.AdmittedBootSubject, String, gunbc.host.smpro_platform_capability.SmproReading, String, gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, List<String>) -> TerminalWatch
   kvm_finish: fn(gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, String, Int) -> gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord
   power_after_poll: fn(String, Bool, Int) -> gunbc.host.boot_attempt.HostPowerReading
   release_sol: fn(String, String, String) -> SolReleaseOutcome
-  observe_presentation: fn(std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, String, String, std.types.NonEmptyStr, MegaRacAttachRoute?) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
+  observe_presentation: fn(std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, String, String, std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacAttachRoute?) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   release_session: fn(std.types.NonEmptyStr, std.algebra.FreeSemigroup<std.types.NonEmptyStr>, extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation, String, String) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   uptime: fn() -> extdeps.linux.proc_uptime.ProcUptimeRead
   clock_probed: fn() -> std.types.NonEmptyStr
@@ -2101,7 +2101,7 @@ fn mtcollins1_media_attach_withheld_reason(subject: gunbc.host.managed_host_boot
   match gunbc.host.managed_host_boot.boot_control_route(control: subject.control) {
     gunbc.host.managed_host_boot.ActuateOverNetwork => std.optional.Present { value: gunbc.host.managed_host_boot.boot_network_no_media_reason }
     gunbc.host.managed_host_boot.NoActuationRoute => std.optional.Present { value: gunbc.host.managed_host_boot.boot_uefi_http_no_media_reason }
-    gunbc.host.managed_host_boot.ActuateViaVirtualMedia => std.upsert_decision.Absent
+    gunbc.host.managed_host_boot.ActuateViaVirtualMedia => std.optional.Absent
   }
 }
 
@@ -2155,13 +2155,13 @@ fn mtcollins1_boot_actuate(
       let lane_stems = std.algebra.FreeSemigroup { head: image_stem, tail: [gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem] }
       let media = match mtcollins1_media_attach_withheld_reason(subject: subject) {
         std.optional.Present { value: why } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: why }
-        std.upsert_decision.Absent => {
+        std.optional.Absent => {
         match before_attach {
         SolLostAt { outcome: o } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: sol_supervision_refusal_reason(outcome: o) }
         SolHeldAt { at: _ } =>
           match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal_before_attach(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: fx.served_readback(medium, gunbc.machine_intake.mtcollins1_census_image.census_served_check(medium: medium, image: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image), gunbc.host.boot_medium_served_readback.boot_medium_served_attempt_raw)) {
             std.optional.Present { value: why } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: why as std.types.NonEmptyStr }
-            std.upsert_decision.Absent =>
+            std.optional.Absent =>
               fx.attach(subject, mtcollins1_media_share, lane_stems, mtcollins1_boot_ipmi_read_bound, password_file, attempt)
           }
         }
@@ -2182,7 +2182,7 @@ fn mtcollins1_boot_actuate(
           media: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffNotReached { reason: why as std.types.NonEmptyStr },
           live_at: attach_live_at,
         }
-        std.upsert_decision.Absent => match sol_handoff_admission(sol: before_attach) {
+        std.optional.Absent => match sol_handoff_admission(sol: before_attach) {
         SolHandoffRefused { cause: why } => MediaGatedHandoff {
           result: gunbc.host.managed_host_boot_handoff.boot_handoff_not_issued(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: handoff refused: no SOL observation of this run holds: ", why))),
           media: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffNotReached { reason: concat("no SOL observation of this run holds: ", why) as std.types.NonEmptyStr },
@@ -2232,7 +2232,7 @@ fn mtcollins1_boot_actuate(
             }
           }
         }
-        std.upsert_decision.Absent => ActuationWatch {
+        std.optional.Absent => ActuationWatch {
           outcome: handoff.result.outcome,
           stage: gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationNotPoweredOn { reason: "the SOL supervision, the attach or the handoff refused, so power on was never observed" },
           smpro_step: gunbc.host.managed_host_boot_phase_timing.PhaseStepSkipped { reason: "power on was never verified" },
@@ -2262,7 +2262,7 @@ fn mtcollins1_boot_actuate(
         none
       }
       let end_media = match end_look {
-        std.upsert_decision.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEndMediaNotTaken { reason: "the media attach was not attempted, so this attempt reached no media state to observe" }
+        std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEndMediaNotTaken { reason: "the media attach was not attempted, so this attempt reached no media state to observe" }
         std.optional.Present { value: look } =>
           gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEndMediaObserved {
             look: look,
@@ -2350,8 +2350,8 @@ fn mtcollins1_boot_under_live_unit_hold(
         actuation: actuation_not_powered_on(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: ", r as String)), reason: "the unit hold was refused, so nothing was written"),
         configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_not_recorded(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, reason: "the unit hold was refused, so the attempt receipt was not admitted"),
         baseline: baseline_not_taken(reason: "the unit hold was refused, so the controller was not read"),
-        mc_info: std.upsert_decision.Absent,
-        fru: std.upsert_decision.Absent,
+        mc_info: std.optional.Absent,
+        fru: std.optional.Absent,
       }
     gunbc.host.managed_host_unit_hold.UnitHeld { proof: p } =>
       match gunbc.host.host_boot_attempt_admission.admit_boot_attempt(proof: p, revision: subject.execution_revision, tree: gunbc.host_state_root.host_state_tree()) {
@@ -2361,8 +2361,8 @@ fn mtcollins1_boot_under_live_unit_hold(
             actuation: actuation_not_powered_on(outcome: gunbc.host.managed_host_unit_hold.unit_hold_release(proof: p, outcome: std.process.exit_failure(reason: why)), reason: "the named attempt receipt was refused, so nothing was written"),
             configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_refused(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, cause: c),
             baseline: baseline_not_taken(reason: "the named attempt receipt was refused, so the controller was not read"),
-            mc_info: std.upsert_decision.Absent,
-            fru: std.upsert_decision.Absent,
+            mc_info: std.optional.Absent,
+            fru: std.optional.Absent,
           }
         }
         gunbc.host.host_boot_attempt_admission.BootAttemptCleared { clearance: clearance } => {
@@ -2383,7 +2383,7 @@ type MtCollins1PrePowerPhase {
 
 fn mtcollins1_boot_pre_power(configuration: gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt, clearance: gunbc.host.host_boot_attempt_admission.BootAttemptClearance, run_attempt: std.types.NonEmptyStr, password_file: String) -> MtCollins1PrePowerPhase {
   match mtcollins1_bmc_username {
-    std.upsert_decision.Absent => {
+    std.optional.Absent => {
       let why = "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with"
       MtCollins1PrePowerPhase {
         configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_with_pre_power(c: configuration, firmware: gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: why }),
@@ -2523,8 +2523,8 @@ fn mtcollins1_boot_ended_before_bmc(outcome: std.process.ProcessExit) -> MtColli
     runner_host: none,
     fan_gate: gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateNotReached { reason: "the attempt ended before the unit hold" },
     configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_not_recorded(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: "not reached", reason: "the attempt ended before the unit hold, so no attempt receipt was admitted"),
-    mc_info: std.upsert_decision.Absent,
-    fru: std.upsert_decision.Absent,
+    mc_info: std.optional.Absent,
+    fru: std.optional.Absent,
     pxe: none,
   }
 }
@@ -2664,7 +2664,7 @@ fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> std.process.Proce
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "fru", executed: attempt.fru, run: run,
       path_of: a => gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_boot_fru_print_path(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, run_attempt: a)),
     concat("account=", join(findings.account.notes, "; ")),
-    concat("coverage=", match findings.account.account { std.optional.Present { value: a } => join(map(filter(a.coverage, c => match c.standing { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead => false gunbc.machine_intake.mtcollins1_power_on_account.CarrierReadEmpty => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierPartial { detail: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: _ } => true }), c => concat(gunbc.machine_intake.mtcollins1_power_on_account.carrier_text(c: c.carrier), ": ", gunbc.machine_intake.mtcollins1_power_on_account.carrier_standing_text(s: c.standing))), "; ")  std.upsert_decision.Absent => "no account read on this row" }),
+    concat("coverage=", match findings.account.account { std.optional.Present { value: a } => join(map(filter(a.coverage, c => match c.standing { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead => false gunbc.machine_intake.mtcollins1_power_on_account.CarrierReadEmpty => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierPartial { detail: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: _ } => true }), c => concat(gunbc.machine_intake.mtcollins1_power_on_account.carrier_text(c: c.carrier), ": ", gunbc.machine_intake.mtcollins1_power_on_account.carrier_standing_text(s: c.standing))), "; ")  std.optional.Absent => "no account read on this row" }),
     concat("harness=", if count(findings.harness) == 0 { "none" } else { join(map(findings.harness, f => gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: f)), "; ") }),
     mtcollins1_boot_write_disk_capture(attempt: attempt),
   ], "\n")
@@ -2676,7 +2676,7 @@ fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> std.process.Proce
     }
   }
   match mtcollins1_boot_write_running_os_receipt(attempt: attempt) {
-    std.upsert_decision.Absent => concluded
+    std.optional.Absent => concluded
     std.optional.Present { value: why } => match concluded {
       std.process.ExitSuccess => std.process.exit_failure(reason: concat("mtcollins1 boot: ", why))
       std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: concat(r, " | ", why) }
@@ -2686,7 +2686,7 @@ fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> std.process.Proce
 
 fn mtcollins1_boot_write_running_os_receipt(attempt: MtCollins1BootAttempt) -> String? {
   match attempt.runner_host {
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
     std.optional.Present { value: terminal } => {
       let run_id = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr)
       let run_attempt = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_run_attempt_variable_name as std.types.NonEmptyStr)
@@ -2722,7 +2722,7 @@ fn mtcollins1_boot_await_disk_envelope(remaining: Int, capture_path: String, acc
 
 fn mtcollins1_boot_write_disk_capture(attempt: MtCollins1BootAttempt) -> String {
   match attempt.runner_host {
-    std.upsert_decision.Absent => "disk=not read: no runner host was accepted"
+    std.optional.Absent => "disk=not read: no runner host was accepted"
     std.optional.Present { value: terminal } => {
       let wrote = gunbc.runner.runner_host_disk_capture.runner_host_disk_artifact_write(reading: terminal.disk, path: mtcollins1_boot_disk_capture_path)
       let summary = gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: terminal.disk, write: wrote)
@@ -2758,7 +2758,7 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: gunbc.host.boot_medium.Bo
 {
   let image_stem = match extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_stem(image_name: medium.image_name, output_digest: medium.digest) {
     std.optional.Present { value: st } => st
-    std.upsert_decision.Absent => return mtcollins1_boot_ended_before_bmc(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: the boot medium ", medium.image_name as String, " is not named for its own digest, so no image stem derives from it; controller untouched")))
+    std.optional.Absent => return mtcollins1_boot_ended_before_bmc(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: the boot medium ", medium.image_name as String, " is not named for its own digest, so no image stem derives from it; controller untouched")))
   }
   let cred = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.host.host_reset_return_run.host_reset_bmc_credential_path_env)
   if cred == "" {
@@ -2786,13 +2786,13 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: gunbc.host.boot_medium.Bo
   }
   match mtcollins1_boot_medium_refusal(medium: medium) {
     std.optional.Present { value: why } => return mtcollins1_boot_ended_before_bmc(outcome: std.process.exit_failure(reason: why))
-    std.upsert_decision.Absent => {}
+    std.optional.Absent => {}
   }
   let pxe_inputs = match pxe_target {
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
     std.optional.Present { value: t } =>
       match cited {
-        std.upsert_decision.Absent => gunbc.host.pxe_boot_delivery.pxe_run_inputs_without_edge_evidence(target: t, expected_site: gunbc.fleet.fleet_physical_inventory.operator_site, medium: medium)
+        std.optional.Absent => gunbc.host.pxe_boot_delivery.pxe_run_inputs_without_edge_evidence(target: t, expected_site: gunbc.fleet.fleet_physical_inventory.operator_site, medium: medium)
         std.optional.Present { value: c } => gunbc.host.pxe_boot_delivery.pxe_run_inputs_citing_edge_run(target: t, expected_site: gunbc.fleet.fleet_physical_inventory.operator_site, medium: medium, cited: c)
       }
   }
@@ -2801,9 +2801,9 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: gunbc.host.boot_medium.Bo
   }
   match pxe_target {
     std.optional.Present { value: _ } => {}
-    std.upsert_decision.Absent => match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal_before_filing(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: gunbc.host.boot_medium_served_readback.boot_medium_served_readback(medium: medium, check: gunbc.machine_intake.mtcollins1_census_image.census_served_check(medium: medium, image: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image), attempt: gunbc.host.boot_medium_served_readback.boot_medium_served_attempt_raw)) {
+    std.optional.Absent => match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal_before_filing(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: gunbc.host.boot_medium_served_readback.boot_medium_served_readback(medium: medium, check: gunbc.machine_intake.mtcollins1_census_image.census_served_check(medium: medium, image: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image), attempt: gunbc.host.boot_medium_served_readback.boot_medium_served_attempt_raw)) {
       std.optional.Present { value: why } => return mtcollins1_boot_ended_before_bmc(outcome: std.process.exit_failure(reason: why))
-      std.upsert_decision.Absent => {}
+      std.optional.Absent => {}
     }
   }
   let pw_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: cred)
@@ -2812,7 +2812,7 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: gunbc.host.boot_medium.Bo
   }
   let admission = match pxe_target {
     std.optional.Present { value: _ } => gunbc.host.managed_host_boot.boot_subject_pxe_admission_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: medium, execution_revision: sha as std.types.NonEmptyStr)
-    std.upsert_decision.Absent => gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: medium, execution_revision: sha as std.types.NonEmptyStr)
+    std.optional.Absent => gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: medium, execution_revision: sha as std.types.NonEmptyStr)
   }
   let subject = match admission {
     gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: s } => s
@@ -2820,7 +2820,7 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: gunbc.host.boot_medium.Bo
       return mtcollins1_boot_ended_before_bmc(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: the boot subject was not admitted: ", gunbc.host.managed_host_boot.boot_subject_refusal_cause_text(cause: c), "; controller untouched")))
   }
   match mtcollins1_bmc_username {
-    std.upsert_decision.Absent => {
+    std.optional.Absent => {
       let held = mtcollins1_boot_under_live_unit_hold(medium: medium, image_stem: image_stem, run_id: run_id as std.types.NonEmptyStr, subject: subject, password_file: cred, sol_pid_path: sol_pid_path, sol_capture_path: sol_capture_path, resolve_toolchain: resolve_toolchain, baseline: fn() { baseline_not_taken(reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with") })
       let act = held.actuation
       mtcollins1_boot_attempt_of(act: act, bmc: BmcAccessNotReached { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }, configuration: held.configuration, mc_info: held.mc_info, fru: held.fru, pxe: pxe_inputs)
@@ -2836,7 +2836,7 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: gunbc.host.boot_medium.Bo
 fn mtcollins1_pxe_boot_wet(cited: gunbc.fleet.site_pxe_edge_live_receipt.CitedEdgeLiveEvidence?) -> MtCollins1BootAttempt
 {
   match mtcollins1_pxe_boot_target() {
-    std.upsert_decision.Absent => mtcollins1_boot_ended_before_bmc(outcome: std.process.exit_failure(reason: "mtcollins1 pxe boot: client MAC not yet observed (site_pxe_edge_live_sources has no parsed client row), or no intake subject; controller untouched"))
+    std.optional.Absent => mtcollins1_boot_ended_before_bmc(outcome: std.process.exit_failure(reason: "mtcollins1 pxe boot: client MAC not yet observed (site_pxe_edge_live_sources has no parsed client row), or no intake subject; controller untouched"))
     std.optional.Present { value: t } => mtcollins1_boot_on_srv1_resolving_toolchain(medium: mtcollins1_boot_medium, resolve_toolchain: fn() { gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_here_wet() }, pxe_target: std.optional.Present { value: t }, cited: cited)
   }
 }
@@ -2853,12 +2853,12 @@ type PxeClientRow {
 fn mtcollins1_pxe_boot_target_over(rows: List<PxeClientRow>) -> gunbc.machine_intake.access.BootDeliveryTarget? {
   let mine = filter(rows, r => r.host == gunbc.fleet.fleet_host_identity.operator_host_4a10df)
   match if std.algebra.length(xs: mine) == 1 { std.list.first_where(xs: mine, keep: fn(r) { true }) } else { none } {
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
     std.optional.Present { value: first } =>
       match first.client {
         extdeps.network.mac.MacParsed { address: a } =>
           match gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject() {
-            std.upsert_decision.Absent => none
+            std.optional.Absent => none
             std.optional.Present { value: sub } => std.optional.Present { value: gunbc.machine_intake.access.NetworkAddressedTarget { subject: sub, mac: a } }
           }
         extdeps.network.mac.MacParseFailed { error: _ } => none

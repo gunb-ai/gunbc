@@ -269,7 +269,7 @@ fn environment_receipt_path(protection: gunbc.auth.github_deployment_environment
   concat(concat("target/github-environment-", protection.environment as String), "-receipt.json")
 }
 
-fn provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, decision: gunbc.auth.github_deployment_environment.ArrivalReviewerDecision) -> std.process.ProcessExit uses net: Network {
+fn provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.ArrivalEnvironmentProtection, decision: gunbc.auth.github_deployment_environment.ArrivalReviewerDecision) -> std.process.ProcessExit uses net: std.resources.Network {
   match arrival_environment_admission(protection: protection, decision: decision) {
     std.optional.Present { value: refusal } => std.process.exit_failure(reason: environment_provision_line(outcome: EnvironmentProvisionRefused { refusal: refusal }))
     std.optional.Absent =>
@@ -295,6 +295,6 @@ fn provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_en
   }
 }
 
-fn provision_host_021171_arrival_environment() -> std.process.ProcessExit uses net: Network {
+fn provision_host_021171_arrival_environment() -> std.process.ProcessExit uses net: std.resources.Network {
   provision_arrival_environment_wet(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, decision: gunbc.auth.github_deployment_environment.host_021171_arrival_reviewer_decision)
 }

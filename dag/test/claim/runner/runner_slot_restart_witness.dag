@@ -127,26 +127,33 @@ test fn an_unread_before_never_reads_back_as_restarted() -> Bool {
   !gunbc.runner.runner_slot_actuation.slot_restart_read_back_holds(r: reading(load: "loaded", file: "enabled", active: "active"), before: gunbc.runner.runner_local_state.MainProcessUnread { cause: "show refused" as std.types.NonEmptyStr }, after_main: with_pid(pid: 444, boot: "b1"))
 }
 
+test fn the_tick_rate_is_the_read_one_and_not_a_fixed_hundred() -> Bool {
+  match gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "cpu 0 0 0\nbtime 1793700000\nintr 1\n"), clock_ticks_text: present_string(value: "250\n"), start_ticks: present_nat(value: 650)) {
+    gunbc.runner.runner_local_state.StartObserved { started_at: s } => s == 1793700002
+    gunbc.runner.runner_local_state.StartUnread { cause: _ } => false
+  }
+}
+
 test fn the_absolute_start_is_btime_plus_ticks_over_the_read_tick_rate() -> Bool {
-  match gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "cpu 0 0 0\nbtime 1793700000\nintr 1\n"), clock_ticks_text: present_string(value: "100\n"), start_ticks: present_int(value: 100)) {
+  match gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "cpu 0 0 0\nbtime 1793700000\nintr 1\n"), clock_ticks_text: present_string(value: "100\n"), start_ticks: present_nat(value: 100)) {
     gunbc.runner.runner_local_state.StartObserved { started_at: s } => s == 1793700001
     gunbc.runner.runner_local_state.StartUnread { cause: _ } => false
   }
 }
 
 test fn an_unread_component_of_the_absolute_start_is_never_a_zero() -> Bool {
-  (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: absent_string(), clock_ticks_text: present_string(value: "100"), start_ticks: present_int(value: 100))))
-    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "cpu 0 0 0\nintr 1\n"), clock_ticks_text: present_string(value: "100"), start_ticks: present_int(value: 100))))
-    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: absent_string(), start_ticks: present_int(value: 100))))
-    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: present_string(value: "nope"), start_ticks: present_int(value: 100))))
-    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: present_string(value: "0"), start_ticks: present_int(value: 100))))
-    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: present_string(value: "100"), start_ticks: absent_int())))
+  (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: absent_string(), clock_ticks_text: present_string(value: "100"), start_ticks: present_nat(value: 100))))
+    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "cpu 0 0 0\nintr 1\n"), clock_ticks_text: present_string(value: "100"), start_ticks: present_nat(value: 100))))
+    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: absent_string(), start_ticks: present_nat(value: 100))))
+    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: present_string(value: "nope"), start_ticks: present_nat(value: 100))))
+    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: present_string(value: "0"), start_ticks: present_nat(value: 100))))
+    && (is_start_unread(v: gunbc.runner.runner_slot_actuation.proc_absolute_start_of(proc_stat: present_string(value: "btime 1793700000"), clock_ticks_text: present_string(value: "100"), start_ticks: absent_nat())))
 }
 
 fn present_string(value: String) -> String? { std.optional.Present { value: value } }
 fn absent_string() -> String? { std.optional.Absent }
-fn present_int(value: Int) -> Int? { std.optional.Present { value: value } }
-fn absent_int() -> Int? { std.optional.Absent }
+fn present_nat(value: std.nat.Nat) -> std.nat.Nat? { std.optional.Present { value: value } }
+fn absent_nat() -> std.nat.Nat? { std.optional.Absent }
 
 fn is_start_unread(v: gunbc.runner.runner_local_state.ProcessAbsoluteStart) -> Bool {
   match v {
