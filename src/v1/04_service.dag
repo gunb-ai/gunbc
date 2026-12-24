@@ -52,6 +52,19 @@ fn collect_typed_service_calls(texpr: v1.std.core.Node, source_indices: Map<Stri
   result.result
 }
 
+fn collect_typed_service_calls_of_declaration(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  match item.body {
+    Absent => []
+    Present { value: body } =>
+      let from_body = collect_typed_service_calls_into(texpr: body, acc: UniqueAccum { seen: empty_map(), result: [] }, source_indices: source_indices)
+      (item.params |> fold(init: from_body, f: (acc, param) =>
+        match v1.std.core.param_node_default_value(n: param) {
+          Absent => acc
+          Present { value: default_expr } => collect_typed_service_calls_into(texpr: default_expr, acc: acc, source_indices: source_indices)
+        })).result
+  }
+}
+
 fn collect_typed_service_calls_into(texpr: v1.std.core.Node, acc: UniqueAccum, source_indices: Map<String, v1.std.core.NewlineIndex>) -> UniqueAccum {
   let this_acc = match texpr.expr_data {
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
@@ -136,6 +149,19 @@ fn collect_callee_edges(texpr: v1.std.core.Node, source_indices: Map<String, v1.
   result.result
 }
 
+fn collect_callee_edges_of_declaration(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<CalleeEdge> {
+  match item.body {
+    Absent => []
+    Present { value: body } =>
+      let from_body = collect_callee_edges_into(texpr: body, acc: CalleeAccum { seen: empty_map(), result: [] }, source_indices: source_indices)
+      (item.params |> fold(init: from_body, f: (acc, param) =>
+        match v1.std.core.param_node_default_value(n: param) {
+          Absent => acc
+          Present { value: default_expr } => collect_callee_edges_into(texpr: default_expr, acc: acc, source_indices: source_indices)
+        })).result
+  }
+}
+
 type ItemCallees {
   item_identity: v1.std.core.DeclaredCallableIdentity
   has_body: Bool
@@ -158,7 +184,7 @@ fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String,
     ItemCallees {
       item_identity: item_identity,
       has_body: true,
-      called: collect_callee_edges(texpr: item.body.value, source_indices: m.type_env.source_indices)
+      called: collect_callee_edges_of_declaration(item: item, source_indices: m.type_env.source_indices)
     }
   }
 }
@@ -187,6 +213,30 @@ fn merge_reached_resources(existing: List<v1.compiler.infer_items.ReachedResourc
   merged.result
 }
 
+type CalleeEffectAccum {
+  services: List<String>
+  resources: List<v1.compiler.infer_items.ReachedResource>
+}
+
+fn fold_callee_effects(called: List<CalleeEdge>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, acc: CalleeEffectAccum) -> CalleeEffectAccum {
+  called |> fold(init: acc, f: (a, edge) =>
+    match edge {
+      ResolvedCallee { identity: callee_identity, call_site: _ } =>
+        match map_get(registry, v1.std.core.callable_identity(id: callee_identity)) {
+          Present { value: callee_info } => CalleeEffectAccum {
+            services: concat(a.services, callee_info.service_names),
+            resources: concat(a.resources, callee_info.reached_resources)
+          }
+          Absent => a
+        }
+      PrimitiveCallee => a
+      FunctionValueCallee { call_site: _ } => a
+      LocalBindingCallee { name: _, call_site: _ } => a
+      UnresolvedCallee { spelling: _, call_site: _ } => a
+    }
+  )
+}
+
 fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Map<String, v1.compiler.infer_items.ItemInfo> {
   module_callees |> fold(init: registry, f: (reg, m) =>
     m.items |> fold(init: reg, f: (reg2, entry) =>
@@ -197,41 +247,16 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
         if has_no_body { reg2 }
         else {
           let called = entry.called
-          let extra = called |> flat_map(edge =>
-            match edge {
-              ResolvedCallee { identity: callee_identity, call_site: _ } =>
-                match map_get(reg2, v1.std.core.callable_identity(id: callee_identity)) {
-                  Present { value: callee_info } => callee_info.service_names
-                  Absent => []
-                }
-              PrimitiveCallee => []
-              FunctionValueCallee { call_site: _ } => []
-              LocalBindingCallee { name: _, call_site: _ } => []
-              UnresolvedCallee { spelling: _, call_site: _ } => []
-            }
-          )
-          let extra_resources = called |> flat_map(edge =>
-            match edge {
-              ResolvedCallee { identity: callee_identity, call_site: _ } =>
-                match map_get(reg2, v1.std.core.callable_identity(id: callee_identity)) {
-                  Present { value: callee_info } => callee_info.reached_resources
-                  Absent => []
-                }
-              PrimitiveCallee => []
-              FunctionValueCallee { call_site: _ } => []
-              LocalBindingCallee { name: _, call_site: _ } => []
-              UnresolvedCallee { spelling: _, call_site: _ } => []
-            }
-          )
+          let effects = fold_callee_effects(called: called, registry: reg2, acc: CalleeEffectAccum { services: [], resources: [] })
           let seeded = UniqueAccum {
             seen: info.service_names |> fold(init: empty_map(), f: (seen, svc) => map_insert(seen, svc, true)),
             result: info.service_names
           }
-          let merged = (extra |> fold(init: seeded, f: (acc, svc) =>
+          let merged = (effects.services |> fold(init: seeded, f: (acc, svc) =>
             if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: svc) { acc }
             else { UniqueAccum { seen: map_insert(acc.seen, svc, true), result: list_push(acc.result, svc) } }
           )).result
-          let merged_resources = merge_reached_resources(existing: info.reached_resources, extra: extra_resources)
+          let merged_resources = merge_reached_resources(existing: info.reached_resources, extra: effects.resources)
           let same_count = merged |> count == info.service_names |> count && merged_resources |> count == info.reached_resources |> count
           if same_count { reg2 }
           else {

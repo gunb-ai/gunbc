@@ -16575,7 +16575,7 @@ fn refresh_one_item_service_names(
         acc
       } else {
         map_insert(acc, key, with(info, {
-          service_names: v1.compiler.infer_service.collect_typed_service_calls(texpr: item.body.value, source_indices: source_indices)
+          service_names: v1.compiler.infer_service.collect_typed_service_calls_of_declaration(item: item, source_indices: source_indices)
         }))
       }
   }
@@ -16602,7 +16602,7 @@ fn build_item_info(item: v1.std.core.Node, source_indices: Map<String, v1.std.co
         name: item_name_str,
         module_name: module_name,
         kind: kind,
-        service_names: if item.body == none { [] } else { v1.compiler.infer_service.collect_typed_service_calls(texpr: item.body.value, source_indices: source_indices) },
+        service_names: v1.compiler.infer_service.collect_typed_service_calls_of_declaration(item: item, source_indices: source_indices),
         resource_requirements: requirements,
         reached_resources: v1.compiler.infer_items.reached_resources_of(requirements: requirements, owner_module: module_name),
         params: item.params,

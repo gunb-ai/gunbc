@@ -100,6 +100,39 @@ pub fn collect_typed_service_calls(
     }
 }
 
+pub fn collect_typed_service_calls_of_declaration(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    match item.body.clone() {
+        std::option::Option::None => Rc::new(vec![]),
+        Some(body) => {
+            let from_body = collect_typed_service_calls_into(
+                body,
+                Rc::new(UniqueAccum {
+                    seen: v1_rt::rc_empty_map::<String, bool>(),
+                    result: Rc::new(vec![]),
+                }),
+                source_indices.clone(),
+            );
+            let with_defaults = item.params.clone().iter().cloned().fold(
+                from_body,
+                |acc: Rc<UniqueAccum>, param: Rc<Node>| {
+                    match crate::v1_std_core::param_node_default_value(param.clone()) {
+                        std::option::Option::None => acc.clone(),
+                        Some(default_expr) => collect_typed_service_calls_into(
+                            default_expr,
+                            acc.clone(),
+                            source_indices.clone(),
+                        ),
+                    }
+                },
+            );
+            with_defaults.result.clone()
+        }
+    }
+}
+
 pub fn collect_typed_service_calls_into(
     texpr: Rc<Node>,
     acc: Rc<UniqueAccum>,
@@ -353,6 +386,39 @@ pub fn collect_callee_edges(
     }
 }
 
+pub fn collect_callee_edges_of_declaration(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<CalleeEdge>>> {
+    match item.body.clone() {
+        std::option::Option::None => Rc::new(vec![]),
+        Some(body) => {
+            let from_body = collect_callee_edges_into(
+                body,
+                Rc::new(CalleeAccum {
+                    seen: v1_rt::rc_empty_map::<String, bool>(),
+                    result: Rc::new(vec![]),
+                }),
+                source_indices.clone(),
+            );
+            let with_defaults = item.params.clone().iter().cloned().fold(
+                from_body,
+                |acc: Rc<CalleeAccum>, param: Rc<Node>| {
+                    match crate::v1_std_core::param_node_default_value(param.clone()) {
+                        std::option::Option::None => acc.clone(),
+                        Some(default_expr) => collect_callee_edges_into(
+                            default_expr,
+                            acc.clone(),
+                            source_indices.clone(),
+                        ),
+                    }
+                },
+            );
+            with_defaults.result.clone()
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ItemCallees {
     pub item_identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
@@ -389,8 +455,8 @@ pub fn item_callees_for(
             Rc::new(ItemCallees {
                 item_identity: item_identity.clone(),
                 has_body: true,
-                called: collect_callee_edges(
-                    item.body.clone().clone().unwrap(),
+                called: collect_callee_edges_of_declaration(
+                    item.clone(),
                     m.type_env.source_indices.clone(),
                 ),
             })
@@ -463,6 +529,32 @@ pub fn merge_reached_resources(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CalleeEffectAccum {
+    pub services: Rc<Vec<String>>,
+    pub resources: Rc<Vec<Rc<crate::v1_compiler_infer_items::ReachedResource>>>,
+}
+
+pub fn fold_callee_effects(
+    called: Rc<Vec<Rc<CalleeEdge>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    acc: Rc<CalleeEffectAccum>,
+) -> Rc<CalleeEffectAccum> {
+    called.iter().cloned().fold(acc, |a: Rc<CalleeEffectAccum>, edge: Rc<CalleeEdge>| match (*edge.clone()).clone() {
+        crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, .. } => match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(callee_identity.clone())) {
+            Some(callee_info) => Rc::new(CalleeEffectAccum {
+                services: v1_rt::rc_list_concat(a.services.clone(), callee_info.service_names.clone()),
+                resources: v1_rt::rc_list_concat(a.resources.clone(), callee_info.reached_resources.clone()),
+            }),
+            std::option::Option::None => a.clone(),
+        },
+        crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => a.clone(),
+        crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => a.clone(),
+        crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => a.clone(),
+        crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => a.clone(),
+    })
+}
+
 pub fn expand_transitive_services_once(
     module_callees: Rc<Vec<Rc<ModuleCallees>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -477,31 +569,12 @@ if has_no_body.clone() {
             } else {
                 {
                     let called = entry.called.clone();
-let extra = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
-    crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, .. } => match v1_rt::map_get(&reg2, crate::v1_std_core::callable_identity(callee_identity.clone())) {
-    Some(callee_info) => callee_info.service_names.clone(),
-    std::option::Option::None => Rc::new(vec![]),
-},
-    crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
-    crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
-    crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
-    crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
-}).iter().cloned()); } __result });
-let extra_resources = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
-    crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, .. } => match v1_rt::map_get(&reg2, crate::v1_std_core::callable_identity(callee_identity.clone())) {
-    Some(callee_info) => callee_info.reached_resources.clone(),
-    std::option::Option::None => Rc::new(vec![]),
-},
-    crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
-    crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
-    crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
-    crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
-}).iter().cloned()); } __result });
+let effects = fold_callee_effects(called.clone(), reg2.clone(), Rc::new(CalleeEffectAccum { services: Rc::new(vec![]), resources: Rc::new(vec![]) }));
 let seeded = Rc::new(UniqueAccum {
     seen: info.service_names.clone().iter().cloned().fold(v1_rt::rc_empty_map::<String, bool>(), |seen: Rc<HashMap<String, bool>>, svc: String| v1_rt::rc_map_insert(seen, svc.clone(), true)),
     result: info.service_names.clone(),
 });
-let merged = extra.iter().cloned().fold(seeded.clone(), |acc: Rc<UniqueAccum>, svc: String| if crate::v1_compiler_infer_types::emit_map_has(acc.seen.clone(), svc.clone()) {
+let merged = effects.services.clone().iter().cloned().fold(seeded.clone(), |acc: Rc<UniqueAccum>, svc: String| if crate::v1_compiler_infer_types::emit_map_has(acc.seen.clone(), svc.clone()) {
                         acc.clone()
                     } else {
                         Rc::new(UniqueAccum {
@@ -509,7 +582,7 @@ let merged = extra.iter().cloned().fold(seeded.clone(), |acc: Rc<UniqueAccum>, s
     result: v1_rt::rc_list_push(acc.result.clone(), svc.clone()),
 })
                     }).result.clone();
-let merged_resources = merge_reached_resources(info.reached_resources.clone(), extra_resources.clone());
+let merged_resources = merge_reached_resources(info.reached_resources.clone(), effects.resources.clone());
 let same_count = (((merged.clone().len() as i64) == (info.service_names.clone().len() as i64)) && ((merged_resources.clone().len() as i64) == (info.reached_resources.clone().len() as i64)));
 if same_count.clone() {
                         reg2.clone()

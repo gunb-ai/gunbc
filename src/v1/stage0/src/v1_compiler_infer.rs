@@ -37652,8 +37652,8 @@ pub fn refresh_one_item_service_names(
                             key.clone(),
                             Rc::new(ItemInfo {
                                 service_names:
-                                    crate::v1_compiler_infer_service::collect_typed_service_calls(
-                                        item.body.clone().clone().unwrap(),
+                                    crate::v1_compiler_infer_service::collect_typed_service_calls_of_declaration(
+                                        item.clone(),
                                         source_indices.clone(),
                                     ),
                                 ..(*info.clone()).clone()
@@ -37704,14 +37704,11 @@ pub fn build_item_info(
                     name: item_name_str.clone(),
                     module_name: module_name.clone(),
                     kind: kind.clone(),
-                    service_names: if (item.body.clone() == std::option::Option::None) {
-                        Rc::new(vec![])
-                    } else {
-                        crate::v1_compiler_infer_service::collect_typed_service_calls(
-                            item.body.clone().clone().unwrap(),
+                    service_names:
+                        crate::v1_compiler_infer_service::collect_typed_service_calls_of_declaration(
+                            item.clone(),
                             source_indices.clone(),
-                        )
-                    },
+                        ),
                     resource_requirements: requirements.clone(),
                     reached_resources: crate::v1_compiler_infer_items::reached_resources_of(
                         requirements.clone(),
