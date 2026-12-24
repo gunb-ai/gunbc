@@ -569,26 +569,6 @@ fn measure_scope_emission(scope: EmissionScope, render_target: EmissionRenderTar
   }
 }
 
-type StderrCaptureExtent
-  = StderrCaptureExtentObserved { extent: gunbc.emit_diagnostic_observation.CaptureExtent }
-  | StderrCaptureExtentUnwhole { field: std.types.NonEmptyStr, value: Int }
-
-fn stderr_capture_extent(truncated: Bool, total_bytes: Int, retained_bytes: Int) -> StderrCaptureExtent {
-  match std.checked_arithmetic.checked_int_to_nat(n: total_bytes) {
-    std.optional.Absent => StderrCaptureExtentUnwhole { field: "stderr_total_bytes", value: total_bytes }
-    std.optional.Present { value: total } => match std.checked_arithmetic.checked_int_to_nat(n: retained_bytes) {
-      std.optional.Absent => StderrCaptureExtentUnwhole { field: "stderr_retained_bytes", value: retained_bytes }
-      std.optional.Present { value: retained } => StderrCaptureExtentObserved {
-        extent: gunbc.emit_diagnostic_observation.CaptureExtent {
-          truncated: truncated,
-          total: std.measure.byte_size(count: total),
-          retained: std.measure.byte_size(count: retained)
-        }
-      }
-    }
-  }
-}
-
 fn measure_with_subject(
   subject: EmissionMeasurementSubject,
   root: String,
@@ -602,17 +582,17 @@ fn measure_with_subject(
     args: emission_compile_args(scope: subject.scope, render_target: subject.render_target, out_dir: out_dir),
     stderr_capture: std.shell_stream_capture.Complete
   )
-  match stderr_capture_extent(
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(
     truncated: emit.stderr_truncated,
     total_bytes: emit.stderr_total_bytes,
     retained_bytes: emit.stderr_retained_bytes
   ) {
-    StderrCaptureExtentUnwhole { field: f, value: v } => EmissionUnreached {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: f, value: v } => EmissionUnreached {
       subject: subject,
       stage: StageEmitDecode,
       cause: join(["the witness reported ", f as String, " = ", to_string(value: v), ", and a byte count below zero is not a capture extent"], "")
     }
-    StderrCaptureExtentObserved { extent: capture } => measure_emit_half(
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentObserved { extent: capture } => measure_emit_half(
       subject: subject,
       root: root,
       out_dir: out_dir,

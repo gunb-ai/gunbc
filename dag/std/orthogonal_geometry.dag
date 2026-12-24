@@ -112,20 +112,22 @@ fn axis_aligned_rectangle2(min: std.affine_space.Point2, max: std.affine_space.P
   } else {
     match width {
       std.optional.Absent => OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
-      std.optional.Present { value: width_count } => match height {
-        std.optional.Absent => OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
-        std.optional.Present { value: height_count } => if width_count == 0 {
-          OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
-        } else if height_count == 0 {
-          OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
-        } else {
-          OrthogonalReady { value: AxisAlignedRectangle2 {
-            frame: min.frame,
-            min: min,
-            max: max,
-            width: width_count,
-            height: height_count,
-          } }
+      std.optional.Present { value: width_count } => if width_count == 0 {
+        OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
+      } else {
+        match height {
+          std.optional.Absent => OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
+          std.optional.Present { value: height_count } => if height_count == 0 {
+            OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
+            } else {
+            OrthogonalReady { value: AxisAlignedRectangle2 {
+              frame: min.frame,
+              min: min,
+              max: max,
+              width: width_count,
+              height: height_count,
+            } }
+          }
         }
       }
     }

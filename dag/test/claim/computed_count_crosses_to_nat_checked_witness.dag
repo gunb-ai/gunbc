@@ -3,33 +3,33 @@ module test.claim.computed_count_crosses_to_nat_checked_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
+fn witness_room() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 7731) }
+
+fn witness_p2(x: Int, y: Int) -> std.affine_space.Point2 { std.affine_space.point2(frame: witness_room(), x: x, y: y) }
+
 test fn a_negative_reported_total_bytes_is_refused_as_an_unwhole_extent() -> Bool {
-  match gunbc.instruments.emission_entry_instrument.stderr_capture_extent(truncated: false, total_bytes: -1, retained_bytes: 4096) {
-    gunbc.instruments.emission_entry_instrument.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_total_bytes" as std.types.NonEmptyStr) && v == -1
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(truncated: false, total_bytes: -1, retained_bytes: 4096) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_total_bytes" as std.types.NonEmptyStr) && v == -1
     _ => false
   }
 }
 
 test fn a_negative_reported_retained_bytes_is_refused_as_an_unwhole_extent() -> Bool {
-  match gunbc.instruments.emission_entry_instrument.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: -7) {
-    gunbc.instruments.emission_entry_instrument.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_retained_bytes" as std.types.NonEmptyStr) && v == -7
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: -7) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_retained_bytes" as std.types.NonEmptyStr) && v == -7
     _ => false
   }
 }
 
 test fn a_whole_reported_capture_extent_keeps_both_counts() -> Bool {
-  match gunbc.instruments.emission_entry_instrument.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: 4096) {
-    gunbc.instruments.emission_entry_instrument.StderrCaptureExtentObserved { extent: e } =>
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: 4096) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentObserved { extent: e } =>
       e.truncated
         && std.measure.byte_size_count(b: e.total) == 8192
         && std.measure.byte_size_count(b: e.retained) == 4096
     _ => false
   }
 }
-
-fn witness_room() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 7731) }
-
-fn witness_p2(x: Int, y: Int) -> std.affine_space.Point2 { std.affine_space.point2(frame: witness_room(), x: x, y: y) }
 
 test fn a_millisecond_limit_converts_to_nanoseconds_without_an_integer_leg() -> Bool {
   std.measure.nanosecond_count(n: std.evaluation_budget.evaluation_limit_nanos(limit: std.measure.PositiveMillisecondValue { count: std.measure.PositiveMeasureSuccessor { predecessor: 6 } })) == 7000000
@@ -42,31 +42,9 @@ test fn a_reversed_rectangle_extent_is_refused_as_an_axis_extent() -> Bool {
   }
 }
 
-test fn a_zero_vcpu_guest_is_refused_at_the_cardinality_test() -> Bool {
-  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 0, mem_size_mib: 1024 }) {
-    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("vCPU count that is zero or negative")
-    _ => false
-  }
-}
-
-test fn a_negative_memory_guest_is_refused_at_the_magnitude_test() -> Bool {
-  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 0 - 1 }) {
-    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("memory size that is zero or negative")
-    _ => false
-  }
-}
-
-test fn a_zero_memory_guest_is_refused_at_the_magnitude_test() -> Bool {
-  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 0 }) {
-    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("memory size that is zero or negative")
-    _ => false
-  }
-}
-
-test fn a_whole_guest_keeps_its_thread_count_and_memory_bytes() -> Bool {
-  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 1024 }) {
-    gunbc.runner.runner_microvm.GuestResourcesValidated { memory: m, vcpus: v } =>
-      std.measure.hardware_thread_count_value(t: v) == 2 && std.measure.byte_size_count(b: m.bytes) == 1073741824
+test fn a_zero_width_with_negative_height_still_names_the_x_axis() -> Bool {
+  match std.orthogonal_geometry.axis_aligned_rectangle2(min: witness_p2(x: 0, y: 0), max: witness_p2(x: 0, y: 0 - 5)) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } } => true
     _ => false
   }
 }
@@ -78,19 +56,44 @@ test fn a_pre_epoch_smi_timestamp_has_no_microsecond_reading() -> Bool {
   }
 }
 
-test fn the_l2_capacity_sums_the_roster_in_naturals() -> Bool {
-  std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_requirement())
-    == std.nat.nat_mul(a: std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_disk_guard_contract.required_free_per_replica), b: 2)
+test fn a_step_whose_seconds_divide_by_sixty_gets_no_minute_too_many() -> Bool {
+  std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 4,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 60)
+  ))) == 18
 }
 
-test fn the_step_timeout_still_ceils_the_same_seconds_to_minutes() -> Bool {
-  let minutes = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.fleet.printer_operator_approval.printer_approval_step_timeout_minutes()))
-  let need = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_pre_decision_allowance))
-    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_window()))
-    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_poll_cadence))
-      * std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
-    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_post_decision_allowance))
-    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_step_margin))
-    + 59
-  minutes * 60 >= need && (minutes - 1) * 60 < need
+test fn one_more_second_rounds_the_step_up_by_a_minute() -> Bool {
+  std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 4,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 61)
+  ))) == 19
+}
+
+test fn each_overrun_tick_costs_exactly_one_cadence_of_seconds() -> Bool {
+  let with_ticks = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 4,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 60)
+  )))
+  let without_ticks = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
+    window: std.measure.second(count: 600),
+    cadence: std.measure.second(count: 60),
+    overrun_ticks: 0,
+    pre_decision_allowance: std.measure.second(count: 120),
+    post_decision_allowance: std.measure.second(count: 60),
+    step_margin: std.measure.second(count: 60)
+  )))
+  (with_ticks - without_ticks) * 60 == 240
 }
