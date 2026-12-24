@@ -30,7 +30,7 @@ test fn apt_installed_bin_path_is_apt_bin_dir_plus_the_binary_name() -> Bool {
 }
 
 test fn the_nfct_row_derives_the_path_the_helper_read_execs() -> Bool {
-  match extdeps.tools.apt_binary_path_of(tool: extdeps.netfilter.nfct.nfct_cli_tool) {
+  match extdeps.package_managers.apt.apt_binary_path_of(tool: extdeps.netfilter.nfct.nfct_cli_tool) {
     std.optional.Present { value: p } => (p as String) == (gunbc.fleet.fleet_posix_accounts.fleet_nfct_binary_path as String)
     std.optional.Absent => false
   }
@@ -43,21 +43,21 @@ data nfct_declared_in_the_wrong_dir: extdeps.tools.CliTool = extdeps.tools.CliTo
 }
 
 test fn a_row_declaring_the_wrong_dir_derives_a_path_the_readback_refuses() -> Bool {
-  match extdeps.tools.apt_binary_path_of(tool: nfct_declared_in_the_wrong_dir) {
+  match extdeps.package_managers.apt.apt_binary_path_of(tool: nfct_declared_in_the_wrong_dir) {
     std.optional.Present { value: p } => (p as String) != (gunbc.fleet.fleet_posix_accounts.fleet_nfct_binary_path as String)
     std.optional.Absent => false
   }
 }
 
 test fn a_tool_with_no_apt_source_has_no_declared_path() -> Bool {
-  match extdeps.tools.apt_binary_path_of(tool: extdeps.tools.websocat.websocat_cli_tool) {
+  match extdeps.package_managers.apt.apt_binary_path_of(tool: extdeps.tools.websocat.websocat_cli_tool) {
     std.optional.Present { value: _ } => false
     std.optional.Absent => true
   }
 }
 
 fn row_derives(tool: extdeps.tools.CliTool, exec_path: String) -> Bool {
-  match extdeps.tools.apt_binary_path_of(tool: tool) {
+  match extdeps.package_managers.apt.apt_binary_path_of(tool: tool) {
     std.optional.Present { value: p } => (p as String) == exec_path
     std.optional.Absent => false
   }

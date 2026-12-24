@@ -1,0 +1,39 @@
+module extdeps.exec.operation_row_command
+
+type OperationRowArgvCommand
+  = OperationRowArgvCommandReady { command: extdeps.exec.command.ArgvCommand }
+  | OperationRowArgvCommandRefused { cause: String }
+
+fn operation_row_argv_command(
+  path: String,
+  service: String,
+  operation: String,
+  binds: std.types.List<std.operation_argv.OperationInputBinding>,
+) -> OperationRowArgvCommand {
+  match std.operation_argv.shell_materialize_operation_argv(path, service, operation, binds) {
+    std.operation_argv.ArgvMaterialized { argv: materialized } =>
+      match materialized {
+        std.algebra.Cons { head: head, tail: tail } =>
+          if head == "" {
+            OperationRowArgvCommandRefused {
+              cause: concat("operation row ", service, " ", operation, " materialized an empty token in its executable position"),
+            }
+          } else {
+            OperationRowArgvCommandReady {
+              command: extdeps.exec.command.argv_command(
+                program: extdeps.exec.program.uncataloged_program(invocation: head as std.types.NonEmptyStr),
+                arguments: tail,
+              ),
+            }
+          }
+        std.algebra.Empty =>
+          OperationRowArgvCommandRefused {
+            cause: concat("operation row ", service, " ", operation, " materialized an empty argv"),
+          }
+      }
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: c } =>
+      OperationRowArgvCommandRefused {
+        cause: concat("operation row ", service, " ", operation, " refused materialization: ", std.operation_argv.operation_argv_cause_label(cause: c)),
+      }
+  }
+}
