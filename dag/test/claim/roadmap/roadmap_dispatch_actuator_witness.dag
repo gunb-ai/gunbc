@@ -181,7 +181,7 @@ test fn witness_tmux_spawn_argv_threads_claude_argv() -> Bool {
 test fn witness_probe_bridge_ineligible_standing_refuses_actuator_selection() -> Bool {
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
     std.optional.Present { value: executable } =>
       match gunbc.dispatch_selection.resolve_dispatch_selection(
         inventory: (gunbc.dispatch_selection.ProviderInventory {
@@ -339,7 +339,7 @@ test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
           instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
         ) {
           std.optional.Present { value: executable } => executable as String
-          std.upsert_decision.Absent => ""
+          std.optional.Absent => ""
         },
       )
   }
@@ -379,7 +379,7 @@ test fn witness_tmux_attempt_panes_parse_alive_and_exit() -> Bool {
                  extdeps.tmux.TmuxAttemptPaneExited { status: _ } => false
                  extdeps.tmux.TmuxAttemptPaneSignaled { signal: _ } => false
                }
-             std.upsert_decision.Absent => false
+             std.optional.Absent => false
            })
         && (match panes.skip(n: 1).first() {
              std.optional.Present { value: pane } =>
@@ -388,7 +388,7 @@ test fn witness_tmux_attempt_panes_parse_alive_and_exit() -> Bool {
                  extdeps.tmux.TmuxAttemptPaneAlive => false
                  extdeps.tmux.TmuxAttemptPaneSignaled { signal: _ } => false
                }
-             std.upsert_decision.Absent => false
+             std.optional.Absent => false
            })
     extdeps.tmux.AttemptPanesParseRefused { line_number: _, raw: _, reason: _ } => false
   }
@@ -406,7 +406,7 @@ test fn witness_tmux_attempt_panes_parse_signal_dead() -> Bool {
             extdeps.tmux.TmuxAttemptPaneAlive => false
             extdeps.tmux.TmuxAttemptPaneExited { status: _ } => false
           }
-        std.upsert_decision.Absent => false
+        std.optional.Absent => false
       }
     extdeps.tmux.AttemptPanesParseRefused { line_number: _, raw: _, reason: _ } => false
   }
@@ -470,7 +470,7 @@ test fn witness_tmux_ls_parse_filters_prefix() -> Bool {
         && match filtered.first() {
              std.optional.Present { value: entry } =>
                entry.session_name == "gunbc-dispatch-node-4" && entry.windows == 2
-             std.upsert_decision.Absent => false
+             std.optional.Absent => false
            }
     }
     extdeps.tmux.TmuxLsParseRefused { line_number: _, raw: _, reason: _ } => false
@@ -580,7 +580,7 @@ test fn witness_live_sessions_panel_rows() -> Bool {
               && row.session_name == "gunbc-dispatch-rnfx_panel-a"
               && row.lease_verdict == std.upsert_decision.UnknownRefused
           }
-          std.upsert_decision.Absent => false
+          std.optional.Absent => false
         }
       } else {
         false
