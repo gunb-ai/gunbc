@@ -44,9 +44,13 @@ fn cca_route_reading() -> CcaRouteReading {
   cca_reading_of(v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: cca_route_source))
 }
 
-test fn cca_route_runs_on_the_real_path() -> Bool {
+fn cca_row_binds_readably() -> Bool {
   let r = cca_route_reading()
   r.row_references == 1 && r.parameter_named_concat_bound && r.infer_accepted
+}
+
+test fn cca_route_runs_on_the_real_path() -> Bool {
+  cca_row_binds_readably()
 }
 
 data cca_control_source: String = "module p\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: std.types.List<Pair>, b: std.types.List<Pair>) -> std.types.List<Pair> {\n  concat(a, b)\n}\n"
@@ -57,9 +61,15 @@ fn cca_control_peers() -> std.types.List<v2.compiler.source_authority.DagSourceR
   ]
 }
 
-test fn cca_control_algebra_absent_not_bound_to_the_row() -> Bool {
-  let r = cca_reading_of(v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: cca_control_source, peers: cca_control_peers()))
-  r.row_references == 0 && !r.infer_accepted
+fn cca_row_absent_refuses_unbound() -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: cca_control_source, peers: cca_control_peers()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+  }
+}
+
+test fn cca_control_algebra_absent_refuses_unbound() -> Bool {
+  cca_row_absent_refuses_unbound()
 }
 
 fn cca_formals() -> std.types.List<v2.std.node.Node> {
