@@ -1,0 +1,18 @@
+module test.claim.generic_comparison_per_instantiation_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn eq_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+data case_call_with_function_members_source: String = "module eq_instantiation_call_with_function_members\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: std.types.Set<P> }\nfn audience_same<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> Bool {\n  match left {\n    UniversalAudience => false\n    EnumeratedAudience { members: members } => match right {\n      UniversalAudience => false\n      EnumeratedAudience { members: right_members } => members == right_members\n    }\n  }\n}\nfn call_with_handlers(left: AudienceSet<fn(Int) -> Int>, right: AudienceSet<fn(Int) -> Int>) -> Bool {\n  audience_same(left: left, right: right)\n}\n"
+
+test fn a_comparison_judged_once_for_the_parameter_is_still_judged_where_a_function_type_is_passed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(case_call_with_function_members_source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(case_call_with_function_members_source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(eq_fixture(case_call_with_function_members_source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
+  ])
+}
