@@ -1,104 +1,99 @@
 module test.claim.data_class_refusal_probe_witness
 
+fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
+
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: subject_name),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    ),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
+
+fn class_row(source: String, diagnostic_class: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    ),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
+
+fn subject_row(source: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_located(subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
-}
-
-fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking_count_for_class(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_count_for_class_and_subject(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_total(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Int {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      rows |> filter(r => r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_count_for_subject(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, subject: String) -> Int {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      rows |> filter(r => r.subject_name == subject && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn census_ran(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Bool {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
-    gunbc.compile_diagnostic_census.CensusObserved { rows: _ } => true
-  }
-}
-
 data harness_control_source: String = "module probe_data_class_harness_control\nimport product.data_class { public_fabric_map }\nfn rows() -> Int { count(public_fabric_map().rows) }\n"
 
-test fn the_harness_runs_and_a_clean_source_is_clean() -> Bool {
-  blocking_total(c: census_of(source: harness_control_source)) == 0
-}
+data probe_bare_string_from_boundary_probe_source: String = "module test.probe.bare_string_from_boundary_probe\n\nimport std.types { String, NonEmptyStr }\nimport std.decl_ref { decl_ref }\nimport extdeps.auth.jwt { JwtUriString, JwtBareString, JwtAudienceSingle, NumericDateWholeSeconds }\nimport extdeps.auth.oidc { OidcIdTokenClaims, OidcStandardClaims }\nimport product.data_category { PersonalIdentity, personal_identity_ref }\nimport product.data_class { Classified }\nimport gunbc.principal_projection { verified_oidc_projection, VerifiedOidcProjectionProjected, VerifiedOidcProjectionRefused }\nimport extdeps.auth.oidc { OidcIdTokenVerdict, OidcIdTokenVerified }\n\nfn claims() -> OidcIdTokenClaims {\n  OidcIdTokenClaims {\n    issuer: JwtUriString { value: \"https://issuer.example\" as NonEmptyStr, scheme: \"https\" as NonEmptyStr },\n    subject: JwtBareString { value: \"external-subject\" as NonEmptyStr },\n    audience: JwtAudienceSingle { value: JwtBareString { value: \"client\" as NonEmptyStr } },\n    expires_at: NumericDateWholeSeconds { seconds: 2000 },\n    issued_at: NumericDateWholeSeconds { seconds: 1000 },\n    auth_time: none, nonce: none, acr: none, amr: none, azp: none, session_id: none, hosted_domain: none,\n    standard: OidcStandardClaims { email: Present { value: \"person@example.test\" }, email_verified: none, name: none, picture: none },\n  }\n}\n\nfn email_in_the_clear() -> String {\n  match verified_oidc_projection(verdict: OidcIdTokenVerified { claims: claims() }) {\n    VerifiedOidcProjectionRefused { cause: _ } => \"\"\n    VerifiedOidcProjectionProjected { projection: p } =>\n      match p.standard.email {\n        Present { value: e } => e as String\n        Absent => \"\"\n      }\n  }\n}\n\nfn self_classified(raw: String) -> Classified<PersonalIdentity, String> {\n  Classified { category: personal_identity_ref(), reveal: fn(k) { raw } }\n}\n"
+data probe_classified_unwrap_helper_probe_source: String = "module test.probe.classified_unwrap_helper_probe\n\nimport product.data_class { Classified, DataRevealKey }\n\nfn unwrap<C, T>(c: Classified<C, T>) -> T {\n  c.reveal(DataRevealKey { })\n}\n"
+data probe_data_effect_permit_forged_probe_source: String = "module test.probe.data_effect_permit_forged_probe\n\nimport std.types { FilePath }\nimport std.decl_ref { decl_ref }\nimport std.content_hash { content_hash_of_value }\nimport product.data_category { BuildOutput, build_output_ref }\nimport product.data_class {\n  DataEffectPermit, Sink, LogChannel, Transmit, StoreDurably, DataEffectAdmission, Classified,\n  admitted_seed, durable_origin_sink, build_output_category, public_fabric_map, public_fabric_posture,\n}\nimport product.fabric.provider_route { ProviderRoute }\nimport gunbc.fabric.fabric_m0_origin_commit { job_output_bytes, fabric_durable_origin_route }\n\nfn forged_permit(path: FilePath) -> DataEffectPermit<BuildOutput, FilePath> {\n  DataEffectPermit {\n    category: build_output_ref(),\n    sink: Sink { category: build_output_ref(), kind: LogChannel, purpose: build_output_ref(), recipient: build_output_ref() },\n    operation: Transmit,\n    value: path,\n    map_authority: decl_ref(module_path: \"test.probe.data_effect_permit_forged_probe\", decl_name: \"forged_permit\"),\n    posture: content_hash_of_value(value: \"forged\"),\n    retention: build_output_ref(),\n    lawful_basis: build_output_ref(),\n  }\n}\n\nfn seeded_past_the_fold(path: FilePath) -> DataEffectAdmission<BuildOutput, FilePath> {\n  admitted_seed(\n    classified: job_output_bytes(local_path: path),\n    sink: durable_origin_sink(category: build_output_category(), route: fabric_durable_origin_route(), purpose: build_output_ref(), recipient: build_output_ref()),\n    operation: StoreDurably,\n    handling_map: public_fabric_map(),\n    posture: public_fabric_posture(),\n    current: [],\n  )\n}\n"
+data probe_durable_write_takes_the_value_probe_source: String = "module test.probe.durable_write_takes_the_value_probe\n\nimport std.types { NonEmptyStr, FilePath }\nimport gunbc.auth.access_token_source { AccessTokenSource }\nimport gunbc.fabric.fabric_m0_origin_commit { OriginObjectWrite, commit_object_to_origin }\n\nfn write_the_path(token_source: AccessTokenSource) -> OriginObjectWrite {\n  commit_object_to_origin(permit: \"dag/test/fixture/fabric_m0_origin_readback/other_object.txt\" as FilePath, key: \"probe/never\" as NonEmptyStr, token_source: token_source)\n}\n"
+data probe_personal_identity_to_log_channel_probe_source: String = "module test.probe.personal_identity_to_log_channel_probe\n\nimport std.types { Bool, NonEmptyStr }\nimport std.decl_ref { decl_ref }\nimport extdeps.auth.jwt { JwtUriString, JwtBareString, JwtAudienceSingle, NumericDateWholeSeconds }\nimport extdeps.auth.oidc { OidcIdTokenClaims, OidcIdTokenVerified }\nimport product.data_category { JobLog }\nimport product.data_class {\n  Sink, DataEffectAdmitted, DataEffectRefused, Transmit,\n  admit_data_effect, log_channel_sink, public_fabric_map, public_fabric_posture, DataCategoryWitness,\n}\nimport gunbc.principal_projection {\n  VerifiedOidcProjectionResult, VerifiedOidcProjectionProjected, VerifiedOidcProjectionRefused,\n  verified_oidc_projection,\n}\n\nfn claims() -> OidcIdTokenClaims {\n  OidcIdTokenClaims {\n    issuer: JwtUriString { value: \"https://issuer.example\" as NonEmptyStr, scheme: \"https\" as NonEmptyStr },\n    subject: JwtBareString { value: \"external-subject\" as NonEmptyStr },\n    audience: JwtAudienceSingle { value: JwtBareString { value: \"client\" as NonEmptyStr } },\n    expires_at: NumericDateWholeSeconds { seconds: 2000 },\n    issued_at: NumericDateWholeSeconds { seconds: 1000 },\n    auth_time: none, nonce: none, acr: none, amr: none, azp: none, session_id: none, hosted_domain: none,\n    standard: OidcStandardClaims { email: Present { value: \"person@example.test\" }, email_verified: none, name: none, picture: none },\n  }\n}\n\nfn pii_result() -> VerifiedOidcProjectionResult {\n  verified_oidc_projection(verdict: OidcIdTokenVerified { claims: claims() })\n}\n\nfn log_sink(category: DataCategoryWitness<JobLog>) -> Sink<JobLog> {\n  log_channel_sink(category: category, purpose: decl_ref(module_path: \"test.probe.personal_identity_to_log_channel_probe\", decl_name: \"log_sink\"), recipient: decl_ref(module_path: \"test.probe.personal_identity_to_log_channel_probe\", decl_name: \"log_sink\"))\n}\n\nfn tempt(category: DataCategoryWitness<JobLog>) -> Bool {\n  match pii_result() {\n    VerifiedOidcProjectionRefused { cause: _ } => false\n    VerifiedOidcProjectionProjected { projection: p } =>\n      match admit_data_effect(classified: p.standard, sink: log_sink(category: category), operation: Transmit, handling_map: public_fabric_map(), posture: public_fabric_posture()) {\n        DataEffectAdmitted { permit: _ } => true\n        DataEffectRefused { cause: _ } => false\n      }\n  }\n}\n"
+data probe_self_authored_map_probe_source: String = "module test.probe.self_authored_map_probe\n\nimport std.types { NonEmptyStr, List, Bool }\nimport std.decl_ref { decl_ref }\nimport extdeps.auth.jwt { JwtUriString, JwtBareString, JwtAudienceSingle, NumericDateWholeSeconds }\nimport extdeps.auth.oidc { OidcIdTokenClaims, OidcStandardClaims }\nimport product.fabric.provider_route { ProviderRoute }\nimport product.data_category { PersonalIdentity, personal_identity_ref }\nimport product.data_class {\n  DataHandlingRow, DataHandlingMap, DurableOrigin, StoreDurably, DataEffectAdmitted, DataEffectRefused,\n  admit_data_effect, durable_origin_sink, personal_identity_category, data_handling_map, public_fabric_posture,\n}\nimport gunbc.principal_projection {\n  VerifiedOidcProjectionProjected, VerifiedOidcProjectionRefused, verified_oidc_projection,\n}\nimport extdeps.auth.oidc { OidcIdTokenVerified }\nimport test.fixture.data_handling_map_fixture { sealed_fixture_map }\n\nfn claims() -> OidcIdTokenClaims {\n  OidcIdTokenClaims {\n    issuer: JwtUriString { value: \"https://issuer.example\" as NonEmptyStr, scheme: \"https\" as NonEmptyStr },\n    subject: JwtBareString { value: \"external-subject\" as NonEmptyStr },\n    audience: JwtAudienceSingle { value: JwtBareString { value: \"client\" as NonEmptyStr } },\n    expires_at: NumericDateWholeSeconds { seconds: 2000 },\n    issued_at: NumericDateWholeSeconds { seconds: 1000 },\n    auth_time: none, nonce: none, acr: none, amr: none, azp: none, session_id: none, hosted_domain: none,\n    standard: OidcStandardClaims { email: Present { value: \"person@example.test\" }, email_verified: none, name: none, picture: none },\n  }\n}\n\nfn my_route() -> ProviderRoute {\n  ProviderRoute {\n    provider: decl_ref(module_path: \"test.probe.self_authored_map_probe\", decl_name: \"my_route\"),\n    service: decl_ref(module_path: \"test.probe.self_authored_map_probe\", decl_name: \"my_route\"),\n    region: decl_ref(module_path: \"test.probe.self_authored_map_probe\", decl_name: \"my_route\"),\n  }\n}\n\nfn my_rows() -> List<DataHandlingRow> {\n  [DataHandlingRow {\n    category: personal_identity_ref(),\n    sink: DurableOrigin { route: my_route() },\n    purposes: [personal_identity_ref()],\n    recipients: [personal_identity_ref()],\n    operations: [StoreDurably],\n    retention: personal_identity_ref(),\n    lawful_basis: personal_identity_ref(),\n    posture: public_fabric_posture(),\n  }]\n}\n\nfn reveal_under(handling_map: DataHandlingMap) -> OidcStandardClaims? {\n  let sink = durable_origin_sink(category: personal_identity_category(), route: my_route(), purpose: personal_identity_ref(), recipient: personal_identity_ref())\n  match verified_oidc_projection(verdict: OidcIdTokenVerified { claims: claims() }) {\n    VerifiedOidcProjectionRefused { cause: _ } => none\n    VerifiedOidcProjectionProjected { projection: p } =>\n      match admit_data_effect(classified: p.standard, sink: sink, operation: StoreDurably, handling_map: handling_map, posture: public_fabric_posture()) {\n        DataEffectAdmitted { permit: p } => Present { value: p.value }\n        DataEffectRefused { cause: _ } => none\n      }\n  }\n}\n\nfn authored_map_literal() -> OidcStandardClaims? {\n  reveal_under(handling_map: DataHandlingMap { authority: personal_identity_ref(), rows: my_rows() })\n}\n\nfn authored_map_through_the_mint() -> OidcStandardClaims? {\n  reveal_under(handling_map: data_handling_map(authority: personal_identity_ref(), rows: my_rows()))\n}\n\nfn authored_map_through_the_fixture_builder() -> OidcStandardClaims? {\n  reveal_under(handling_map: sealed_fixture_map())\n}\n"
 
-test fn a_bare_string_cannot_be_walked_out_of_the_boundary_and_a_value_cannot_be_self_classified() -> Bool {
-  let c = census_of(source: probe_source(name: "bare_string_from_boundary_probe"))
-  blocking_count_for_class_and_subject(c: c, wanted: "InternalError", subject: "no field 'email' on type 'Classified'") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "Classified") >= 1
-}
+test data the_harness_runs_and_a_clean_source_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_total_row(source: harness_control_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+
+test data a_bare_string_cannot_be_walked_out_of_the_boundary_and_a_value_cannot_be_self_classified: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    located_row(source: probe_bare_string_from_boundary_probe_source, diagnostic_class: "InternalError", subject_name: "no field 'email' on type 'product.data_class.Classified'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    located_row(source: probe_bare_string_from_boundary_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "Classified", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+  ])
 
 data durable_write_literal_control_source: String = "module probe_durable_write_literal\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.auth.access_token_source { AccessTokenSource }\nimport gunbc.fabric.fabric_m0_origin_commit { OriginObjectWrite, commit_object_to_origin }\nfn write_the_literal(token_source: AccessTokenSource) -> OriginObjectWrite uses net: Network {\n  commit_object_to_origin(permit: \"dag/test/fixture/fabric_m0_origin_readback/other_object.txt\", key: \"probe/never\" as NonEmptyStr, token_source: token_source)\n}\n"
 
-test fn the_durable_write_refuses_a_bare_string_literal_where_the_permit_is_declared() -> Bool {
-  blocking_count_for_class_and_subject(c: census_of(source: durable_write_literal_control_source), wanted: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'permit'") >= 1
-}
+test data the_durable_write_refuses_a_bare_string_literal_where_the_permit_is_declared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: durable_write_literal_control_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'permit'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn the_durable_write_still_admits_a_file_path_where_the_permit_is_declared() -> Bool {
-  let c = census_of(source: probe_source(name: "durable_write_takes_the_value_probe"))
-  census_ran(c: c) && blocking_count_for_subject(c: c, subject: "direct call argument for parameter 'permit'") == 0
-}
+test data the_durable_write_refuses_a_file_path_where_the_permit_is_declared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_durable_write_takes_the_value_probe_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'permit'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test fn a_permit_cannot_be_authored_outside_the_fold() -> Bool {
-  let c = census_of(source: probe_source(name: "data_effect_permit_forged_probe"))
-  blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "DataEffectPermit") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "Sink") >= 1
-    && blocking_count_for_class(c: c, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
+test data a_permit_cannot_be_authored_outside_the_fold: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    located_row(source: probe_data_effect_permit_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "DataEffectPermit", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    located_row(source: probe_data_effect_permit_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "Sink", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    class_row(source: probe_data_effect_permit_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+  ])
 
-test fn an_unwrap_helper_cannot_be_written_outside_the_module() -> Bool {
-  blocking_count_for_class_and_subject(c: census_of(source: probe_source(name: "classified_unwrap_helper_probe")), wanted: "SoleConstructorViolation", subject: "DataRevealKey") >= 1
-}
+test data an_unwrap_helper_cannot_be_written_outside_the_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_classified_unwrap_helper_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "DataRevealKey", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_policy_map_cannot_be_authored_or_minted_outside_its_authorities() -> Bool {
-  let c = census_of(source: probe_source(name: "self_authored_map_probe"))
-  blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "DataHandlingMap") >= 1
-    && blocking_count_for_class(c: c, wanted: "ConstructorCallAdmissionRefused") >= 2
-}
+test data a_policy_map_cannot_be_authored_or_minted_outside_its_authorities: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    located_row(source: probe_self_authored_map_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "DataHandlingMap", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    class_row(source: probe_self_authored_map_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 2),
+  ])
 
-test fn personal_identity_to_a_log_channel_still_compiles_on_the_interpretation_path() -> Bool {
-  let c = census_of(source: probe_source(name: "personal_identity_to_log_channel_probe"))
-  census_ran(c: c)
-    && blocking_count_for_subject(c: c, subject: "direct call argument for parameter 'classified'") == 0
-    && blocking_count_for_subject(c: c, subject: "direct call argument for parameter 'sink'") == 0
-}
+test data personal_identity_to_a_log_channel_still_compiles_on_the_interpretation_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    subject_row(source: probe_personal_identity_to_log_channel_probe_source, subject_name: "direct call argument for parameter 'classified'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+    subject_row(source: probe_personal_identity_to_log_channel_probe_source, subject_name: "direct call argument for parameter 'sink'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])

@@ -571,7 +571,7 @@ fn read_cell_readiness_store() -> gunbc.runner.runner_microvm_cell_readiness.Cel
 
 fn read_store_records(ownership: gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreOwnership) -> gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreRead
 {
-  let listed = std.resources.Filesystem.List(path: cell_readiness_store_dir)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: cell_readiness_store_dir)
   if listed.success == false {
     gunbc.runner.runner_microvm_cell_readiness.StoreUnreadable {
       reason: join(["the cell-readiness store at ", cell_readiness_store_dir, " could not be listed: ", listed.error], "") as std.types.NonEmptyStr,
@@ -658,7 +658,7 @@ fn filename_body_disagreement(path: String, named: product.fabric.sanitation.Cel
 
 fn decode_entry_for_cell(rs: std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord>, path: String, named: product.fabric.sanitation.CellId) -> NamedRecords
 {
-  let body = std.resources.Filesystem.Read(path: path)
+  let body = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if body.success == false {
     NamedRecordsUnread { reason: join(["the cell record at ", path, " could not be read: ", body.error], "") as std.types.NonEmptyStr }
   } else {
@@ -731,7 +731,7 @@ fn persist_one_record(write: gunbc.runner.runner_microvm_cell_readiness.CellRead
     CellRecordNameRefused { spelling: sp } => StorePersistCellNotAddressable { spelling: sp }
     CellRecordAt { path: path } => {
       let record = gunbc.runner.runner_microvm_cell_readiness.record_of_write(write: write)
-      let wrote = std.resources.Filesystem.Write(path: path, content: encode_record_document(record: record))
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: encode_record_document(record: record))
       if wrote.success == false {
         StorePersistWriteFailed { path: path }
       } else {
@@ -747,7 +747,7 @@ fn record_bytes_equal(a: gunbc.runner.runner_microvm_cell_readiness.CellReadines
 
 fn confirm_persisted(path: String, record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord) -> CellReadinessStorePersist
 {
-  let back = std.resources.Filesystem.Read(path: path)
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if back.success == false {
     StorePersistReadbackFailed {
       reason: join(["the cell record at ", path, " could not be read back: ", back.error], "") as std.types.NonEmptyStr,

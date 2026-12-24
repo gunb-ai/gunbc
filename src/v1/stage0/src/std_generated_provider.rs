@@ -24,6 +24,7 @@ pub enum GeneratedProviderCause {
     GeneratedListHead,
     GeneratedMapHead,
     GeneratedTemplateHead,
+    GeneratedNativeIngressReference,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -447,6 +448,9 @@ pub fn generated_provider_cause_label(c: GeneratedProviderCause) -> String {
         crate::std_generated_provider::GeneratedProviderCause::GeneratedTemplateHead => {
             "string template head".to_string()
         }
+        crate::std_generated_provider::GeneratedProviderCause::GeneratedNativeIngressReference => {
+            "native ingress program reference".to_string()
+        }
     }
 }
 
@@ -521,6 +525,8 @@ pub struct GeneratedListHead;
 pub struct GeneratedMapHead;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GeneratedTemplateHead;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GeneratedNativeIngressReference;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProviderSatisfied;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -39,7 +39,7 @@ type BuildCacheEndpointSurvey {
 }
 
 fn proc_net_unix_read_command() -> extdeps.exec.command.ArgvCommand {
-  extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcNetUnix) as String)
+  extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcNetUnix) as String)
 }
 
 data boot_id_path: String = "/proc/sys/kernel/random/boot_id"
@@ -487,6 +487,10 @@ fn owner_identity(
             extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: f } =>
               OwnerIdentityUnread {
                 detail: concat("the endpoint owner's /proc/PID/stat starttime field is not an integer: ", f) as std.types.NonEmptyStr,
+              }
+            extdeps.linux.proc_pid_stat.StartTimeNegative { value: n } =>
+              OwnerIdentityUnread {
+                detail: concat("the endpoint owner's /proc/PID/stat starttime is not a nonnegative integer: ", to_string(n)) as std.types.NonEmptyStr,
               }
           }
       }

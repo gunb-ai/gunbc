@@ -61,7 +61,7 @@ test fn a_non_holder_spec_is_refused_while_install_is_pending() -> Bool {
   match gunbc.live_deploy.desired.prod_role_actuated_realization() {
     gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => false
     gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } =>
-      match gunbc.live_deploy.role_singleton_convergence.classify_role_singleton_admission(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment()), desired: gunbc.live_deploy.desired.prod_role_actuated_realization(), decision: (gunbc.live_deploy.role_singleton_convergence.RoleSingletonInstall { holder: holder })) {
+      match gunbc.live_deploy.role_singleton_convergence.classify_role_singleton_admission(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment()), desired: gunbc.live_deploy.desired.prod_role_actuated_realization(), decision: gunbc.live_deploy.role_singleton_convergence.RoleSingletonInstall { holder: holder }) {
         gunbc.live_deploy.role_singleton_convergence.RoleSingletonInadmissible { cause: gunbc.live_deploy.role_singleton_convergence.RoleSingletonStaleSpec { instance_id: _, detail: _ } } => true
         _ => false
       }
@@ -325,22 +325,22 @@ test fn every_marker_field_mismatch_is_named() -> Bool {
   let m = gunbc.fabric.fabric_storage_placement.fabric_storage_ownership_marker_spec(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
   let exact = gunbc.fabric.fabric_storage_placement.FabricStorageMarkerReading { path: m.path, content: m.content as String, mode: "644", owner: m.owner as String, group: m.group as String }
   (match gunbc.fabric.fabric_storage_placement.fabric_storage_marker_verdict(spec: m, reading: exact) { gunbc.fabric.fabric_storage_placement.FabricStorageMarkerExact => true  gunbc.fabric.fabric_storage_placement.FabricStorageMarkerMismatched { field: _, expected: _, observed: _ } => false })
-    && (match gunbc.fabric.fabric_storage_placement.fabric_storage_marker_verdict(spec: m, reading: (gunbc.fabric.fabric_storage_placement.FabricStorageMarkerReading { path: m.path, content: "other", mode: "644", owner: m.owner as String, group: m.group as String })) { gunbc.fabric.fabric_storage_placement.FabricStorageMarkerMismatched { field, expected: _, observed: _ } => (field as String) == "content"  gunbc.fabric.fabric_storage_placement.FabricStorageMarkerExact => false })
+    && (match gunbc.fabric.fabric_storage_placement.fabric_storage_marker_verdict(spec: m, reading: gunbc.fabric.fabric_storage_placement.FabricStorageMarkerReading { path: m.path, content: "other", mode: "644", owner: m.owner as String, group: m.group as String }) { gunbc.fabric.fabric_storage_placement.FabricStorageMarkerMismatched { field, expected: _, observed: _ } => (field as String) == "content"  gunbc.fabric.fabric_storage_placement.FabricStorageMarkerExact => false })
 }
 
 test fn the_marker_readback_has_three_distinct_outcomes() -> Bool {
   let r = gunbc.live_deploy.desired.srv1_production_desired_deployment()
   let host = "srv1" as std.types.NonEmptyStr
   let m = gunbc.fabric.fabric_storage_placement.fabric_storage_ownership_marker_spec(instance: r.instance)
-  let exact = match gunbc.live_deploy.role_singleton_convergence.marker_sighting_of(host: host, r: r, presence: gunbc.live_deploy.member_observe.EntryPresent, read_back: p => (gunbc.live_deploy.role_singleton_convergence.MarkerReadBack { reading: (gunbc.fabric.fabric_storage_placement.FabricStorageMarkerReading { path: p, content: m.content as String, mode: "644", owner: m.owner as String, group: m.group as String }) })) {
+  let exact = match gunbc.live_deploy.role_singleton_convergence.marker_sighting_of(host: host, r: r, presence: gunbc.live_deploy.member_observe.EntryPresent, read_back: p => gunbc.live_deploy.role_singleton_convergence.MarkerReadBack { reading: gunbc.fabric.fabric_storage_placement.FabricStorageMarkerReading { path: p, content: m.content as String, mode: "644", owner: m.owner as String, group: m.group as String } }) {
     gunbc.live_deploy.role_singleton_convergence.MarkerSightingOf { sighting: gunbc.live_deploy.role_singleton_convergence.SightedDeploymentMember { host: _, deployment: _, member: gunbc.live_deploy.role_singleton_convergence.StoreMarkerMember } } => true
     _ => false
   }
-  let absent = match gunbc.live_deploy.role_singleton_convergence.marker_sighting_of(host: host, r: r, presence: gunbc.live_deploy.member_observe.EntryAbsent, read_back: p => (gunbc.live_deploy.role_singleton_convergence.MarkerReadRefused { cause: "unused" })) {
+  let absent = match gunbc.live_deploy.role_singleton_convergence.marker_sighting_of(host: host, r: r, presence: gunbc.live_deploy.member_observe.EntryAbsent, read_back: p => gunbc.live_deploy.role_singleton_convergence.MarkerReadRefused { cause: "unused" }) {
     gunbc.live_deploy.role_singleton_convergence.MarkerSightingAbsent => true
     _ => false
   }
-  let denied = match gunbc.live_deploy.role_singleton_convergence.marker_sighting_of(host: host, r: r, presence: (gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: "permission denied" }), read_back: p => (gunbc.live_deploy.role_singleton_convergence.MarkerReadRefused { cause: "unused" })) {
+  let denied = match gunbc.live_deploy.role_singleton_convergence.marker_sighting_of(host: host, r: r, presence: gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: "permission denied" }, read_back: p => gunbc.live_deploy.role_singleton_convergence.MarkerReadRefused { cause: "unused" }) {
     gunbc.live_deploy.role_singleton_convergence.MarkerSightingUnobservable { cause } => string_contains(s: cause, pattern: "permission denied")
     _ => false
   }
@@ -353,33 +353,40 @@ data canonical_apply_source: String = "module probe_canonical_apply\nimport gunb
 
 data spec_to_production_apply_source: String = "module probe_spec_to_production_apply\nimport gunbc.live_deploy.apply { live_deploy_apply_with_access }\nimport gunbc.live_deploy.desired { deployment_spec_srv1 }\nimport gunbc.live_deploy.candidate_identity { CandidateRelease }\nimport gunbc.ci.ci_deploy_access { DeployAccess }\nimport gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }\nfn hand(c: CandidateRelease, a: DeployAccess) -> Bool { let r = live_deploy_apply_with_access(spec: deployment_spec_srv1(), access: a, approval: RouteHoldsNoApproval { route: \"probe\" }, candidate: c)\n true }\n"
 
-fn forged_route_verdict(class: String, subject: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
-  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: forged_deploy_routes_source, wanted_class: class, wanted_subject: subject), holds: holds)
-}
-
-fn admission_verdict(source: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
-  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: source, wanted_class: "ConstructorCallAdmissionRefused"), holds: holds)
-}
-
-test fn no_caller_supplied_spec_reaches_the_role_singleton_assessment() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: spec_to_production_apply_source, wanted_class: "CallArgumentNameUnknown"), holds: fn(n) { n >= 1 }),
-    admission_verdict(source: spec_to_production_apply_source, holds: fn(n) { n == 0 })
+test fn no_caller_supplied_spec_reaches_the_role_singleton_assessment() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: spec_to_production_apply_source)), classes: ["CallArgumentNameUnknown"], k: 1),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: spec_to_production_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
   ])
 }
 
-test fn an_altered_spec_is_refused_at_the_assessor_seal() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(forged_route_verdict(class: "ConstructorCallAdmissionRefused", subject: "assess_and_admit_rostered", holds: fn(n) { n >= 1 }))
+test fn an_altered_spec_is_refused_at_the_assessor_seal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assess_and_admit_rostered", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_canonical_row_taking_apply_compiles_without_admission_refusal() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(admission_verdict(source: canonical_apply_source, holds: fn(n) { n == 0 }))
+test fn the_canonical_row_taking_apply_compiles_without_admission_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: canonical_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
 }
 
-test fn no_outside_module_can_mint_a_warrant() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(forged_route_verdict(class: "ConstructorCallAdmissionRefused", subject: "warrant_live_deploy_apply", holds: fn(n) { n >= 1 }))
+test fn no_outside_module_can_mint_a_warrant() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "warrant_live_deploy_apply", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn no_outside_module_can_write_a_warrant_literal() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(forged_route_verdict(class: "SoleConstructorViolation", subject: "AdmittedLiveDeployApply", holds: fn(n) { n >= 1 }))
+test fn no_outside_module_can_write_a_warrant_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedLiveDeployApply", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

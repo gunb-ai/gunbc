@@ -86,8 +86,8 @@ test fn bmcweb_session_login_command_uses_curl_authority() -> Bool {
 }
 
 fn witness_bmcweb_session_login_command_fields_hold() -> Bool {
-  let body = "/tmp/bmcweb-login.json" as NonEmptyStr
-  let response = "/tmp/bmcweb-login-response.json" as NonEmptyStr
+  let body = "/tmp/bmcweb-login.json" as std.types.NonEmptyStr
+  let response = "/tmp/bmcweb-login-response.json" as std.types.NonEmptyStr
   let login = curl_bmcweb_session_login_command(
     bmc_host: asrock_srv3_live_bmc_host,
     request_body_file: body,
@@ -110,18 +110,18 @@ test fn nbd_proxy_serve_host_role_is_nbd_server() -> Bool {
 fn nbd_proxy_observe_port_test_scope() -> ProcessPortScope {
   ProcessPortScope {
     listen_port: 10809,
-    expected_owner_label: "gunbc-nbd-proxy" as NonEmptyStr,
-    expected_process_fingerprint: "gunbc-nbd-proxy" as NonEmptyStr,
+    expected_owner_label: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
+    expected_process_fingerprint: "gunbc-nbd-proxy" as std.types.NonEmptyStr,
   }
 }
 
 test fn nbd_proxy_observe_port_active_capture_yields_port_observed() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
     scope: scope,
     websocat_unit: unit,
-    capture: UnitIsActiveCaptured { state: "active" as NonEmptyStr, active: true },
+    capture: UnitIsActiveCaptured { state: "active" as std.types.NonEmptyStr, active: true },
   ) {
     PortObserved { observed_port: port, pid: p, cmdline: c, process_fingerprint: fp } =>
       port == scope.listen_port
@@ -134,11 +134,11 @@ test fn nbd_proxy_observe_port_active_capture_yields_port_observed() -> Bool {
 
 test fn nbd_proxy_observe_port_inactive_capture_yields_port_absent() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
     scope: scope,
     websocat_unit: unit,
-    capture: UnitIsActiveCaptured { state: "inactive" as NonEmptyStr, active: false },
+    capture: UnitIsActiveCaptured { state: "inactive" as std.types.NonEmptyStr, active: false },
   ) {
     PortAbsent => true
     _ => false
@@ -147,7 +147,7 @@ test fn nbd_proxy_observe_port_inactive_capture_yields_port_absent() -> Bool {
 
 test fn nbd_proxy_observe_port_capture_refusal_yields_port_observation_refused_not_answer() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observation_from_is_active_capture(
     scope: scope,
     websocat_unit: unit,
@@ -169,7 +169,7 @@ test fn nbd_proxy_observe_port_capture_refusal_yields_port_observation_refused_n
 
 test fn nbd_proxy_observe_port_local_shell_is_active_active_wires_through() -> Bool {
   let scope = nbd_proxy_observe_port_test_scope()
-  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr
+  let unit = "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr
   match host_effect_nbd_proxy_serve_observe_port(scope: scope, transport: LocalShell, websocat_unit: unit) {
     PortObserved { observed_port: port, pid: _, cmdline: _, process_fingerprint: fp } =>
       port == scope.listen_port && fp == scope.expected_process_fingerprint
@@ -179,7 +179,7 @@ test fn nbd_proxy_observe_port_local_shell_is_active_active_wires_through() -> B
 
 test fn witness_systemd_run_transient_operation_argv_matches_authority() -> Bool {
   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
+    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
     properties: [],
     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
   ) {
@@ -190,8 +190,8 @@ test fn witness_systemd_run_transient_operation_argv_matches_authority() -> Bool
 
 test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bool {
   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
-    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as NonEmptyStr })],
+    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
   ) {
     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
@@ -201,8 +201,8 @@ test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bo
 
 test fn witness_systemd_run_property_value_with_space_keeps_token_identity() -> Bool {
   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
-    unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
-    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/srv/path with space" as NonEmptyStr })],
+    unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr,
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/srv/path with space" as std.types.NonEmptyStr })],
     command_argv: ["nbdkit", "-p", "10809"],
   ) {
     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
@@ -219,7 +219,7 @@ test fn witness_argv_exact_token_equal_separates_split_words() -> Bool {
 test fn witness_systemd_run_property_argv_renders_the_wire_name() -> Bool {
   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
     unit: "nbd-proxy-witness.service",
-    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as NonEmptyStr })],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
@@ -230,11 +230,11 @@ test fn witness_systemd_run_property_argv_renders_the_wire_name() -> Bool {
 }
 
 test fn witness_systemctl_stop_operation_argv_matches_authority() -> Bool {
-  systemctl_stop_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr)
+  systemctl_stop_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809" as std.types.NonEmptyStr)
 }
 
 test fn witness_systemctl_is_active_operation_argv_matches_authority() -> Bool {
-  systemctl_is_active_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809-ws" as NonEmptyStr)
+  systemctl_is_active_operation_argv_matches_authority(unit: "nbd-proxy-srv3-nbd-proxy-10809-ws" as std.types.NonEmptyStr)
 }
 
 fn token_observation(

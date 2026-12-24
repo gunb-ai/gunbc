@@ -553,3 +553,18 @@ fn admit_serving_benchmark_run(version: gunbc.serving.serving_benchmark.ServingB
     ServingBenchmarkRunRefused { gaps: gaps }
   }
 }
+
+fn group_milliwatts(telemetry: std.types.List<LevelTelemetry>, active: std.nat.Nat) -> Int {
+  let rows = filter(telemetry, t => t.active == active)
+  if count(rows) != 1 { 0 } else {
+    fold(rows, init: 0, f: (acc, t) =>
+      if any(t.gpus, g => std.measure.milliwatt_count(w: g.power_mean) == 0 || count(filter(t.gpus, other => other.uuid == g.uuid)) != 1) { 0 }
+      else { fold(t.gpus, init: acc, f: (total, g) => total + std.measure.milliwatt_count(w: g.power_mean)) })
+  }
+}
+
+fn group_energy_text(telemetry: std.types.List<LevelTelemetry>, active: std.nat.Nat, window_us: Int, tokens: Int) -> String {
+  let mw = group_milliwatts(telemetry: telemetry, active: active)
+  if mw <= 0 || window_us <= 0 || tokens <= 0 { " gpu_energy=unread" }
+  else { join([" gpu_group_mean_mW=", to_string(mw), " gpu_estimated_mJ_per_generated_token=", to_string(mw * window_us / (1000000 * tokens))], "") }
+}

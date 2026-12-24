@@ -1,0 +1,19 @@
+module test.claim.spool_chain_successor_witness
+
+
+test fn each_chain_role_is_followed_by_the_next_declared_role_holds() -> Bool {
+  gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolAttemptUnit, role: gunbc.spool_queue.RolePending) == std.optional.Present { value: gunbc.spool_queue.RoleClaimed }
+    && gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolAttemptExit, role: gunbc.spool_queue.RolePending) == std.optional.Present { value: gunbc.spool_queue.RoleHandedOff }
+    && gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolAttemptExit, role: gunbc.spool_queue.RoleHandedOff) == std.optional.Present { value: gunbc.spool_queue.RoleClaimed }
+}
+
+test fn the_last_chain_role_has_no_successor_holds() -> Bool {
+  std.optional.optional_is_absent(opt: gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolAttemptUnit, role: gunbc.spool_queue.RoleClaimed))
+    && std.optional.optional_is_absent(opt: gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolAttemptExit, role: gunbc.spool_queue.RoleClaimed))
+    && std.optional.optional_is_absent(opt: gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolPublication, role: gunbc.spool_queue.RolePending))
+}
+
+test fn a_role_outside_the_chain_has_no_successor_holds() -> Bool {
+  std.optional.optional_is_absent(opt: gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolAttemptExit, role: gunbc.spool_queue.RoleDone))
+    && std.optional.optional_is_absent(opt: gunbc.spool_queue.spool_chain_successor(kind: gunbc.spool_queue.SpoolAttemptUnit, role: gunbc.spool_queue.RoleDeferred))
+}
