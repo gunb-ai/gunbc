@@ -1,18 +1,5 @@
 module test.claim.typed_refusals_own_control_flow_witness
 
-
-# Witness for the piece typed-refusals-own-control-flow, on the seed route.
-#
-# Every row here asks a PRODUCTION CALLER - the function that decides, not the function that answers it - and
-# pins that caller's outcome. That is deliberate: a row that called the new typed functions would hold even if
-# every caller still compared reason symbols, which is the failure the piece is about. The rows that exercise
-# the callee's typed answer directly live in the module beside this one, typed_answers, so this
-# module still resolves on a tree that does not carry the new functions.
-#
-# RED, per site: rename the reason atom at its single mint and ask this module. The rows marked RED below stop
-# being held, because the caller's comparison no longer matches; the CONTROL rows keep holding, which is what
-# makes the red mean something.
-
 fn probe_node() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_own_control_flow_probe } },
@@ -60,8 +47,6 @@ fn shell_base_accepted(coerced: v2.std.node.Node) -> Bool {
   }
 }
 
-# ---- translate_coerced_shell_base: the no-realization-row case ----
-
 test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
   shell_base_accepted(coerced: probe_node())
 }
@@ -69,8 +54,6 @@ test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
 test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
   shell_base_accepted(coerced: v2.std.logic.bool_node())
 }
-
-# ---- translate_arrow_carries_body: the body child, its absence, and a node that is no arrow ----
 
 test fn an_arrow_with_a_body_child_carries_a_body() -> Bool {
   v2.compiler.translate.translate_arrow_carries_body(
@@ -85,8 +68,6 @@ test fn an_arrow_without_a_body_child_carries_no_body() -> Bool {
 test fn a_node_that_is_not_an_arrow_carries_no_body() -> Bool {
   !(v2.compiler.translate.translate_arrow_carries_body(node: probe_node()))
 }
-
-# ---- lens find_child_by_label: ambiguous is a different answer from absent ----
 
 fn path_reason(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.node.Symbol {
   match v2.lens.application.find_child_by_label(root: root, label: v2.std.node.Authored { name: name }) {
@@ -118,8 +99,6 @@ test fn no_child_with_the_label_answers_the_unresolvable_path_reason() -> Bool {
     name: ^typed_refusals_own_control_flow_child
   ) == ^path_unresolvable_reason
 }
-
-# ---- the signature boundary caller, reached as far as a row can without a builder for a catalog-carrying target ----
 
 test fn a_boundary_with_no_matching_signature_row_is_accepted_as_absent() -> Bool {
   match v2.compiler.target_serialize.translate_target_function_signature_realization_for_boundary(
