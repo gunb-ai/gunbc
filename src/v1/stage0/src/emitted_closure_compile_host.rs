@@ -71,6 +71,8 @@
 
 use std::path::{Path, PathBuf};
 
+use sha2::Digest;
+
 use super::{
     ci_layer_roots_authority_content, compile_entry_emission, process_workspace_root,
     string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
@@ -686,7 +688,7 @@ pub fn lane_emit_compile_probe_root() -> Result<PrivateProbeRoot, String> {
     ))
 }
 
-fn probe_crate_dir(probe_root: &PrivateProbeRoot, entry: &str) -> PathBuf {
+pub(crate) fn probe_crate_dir(probe_root: &PrivateProbeRoot, entry: &str) -> PathBuf {
     let slug: String = entry
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -1014,13 +1016,35 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
 /// without a toolchain, and the resolving arm is testable separately). Every channel named
 /// above is SET on the spawn — never inherited, never left to config: an ambient value would
 /// make the verdict a fact about the runner rather than the crate.
-fn probe_cargo_command_bound(
+/// THE ONE REMOVAL LOOP, injectable so the control exercises the SAME code the production
+/// spawn runs: `ambient` names the variables the spawn would inherit (production passes the
+/// process's own keys; the control passes a planted list) and every `CARGO_*` name outside the
+/// three the lane itself binds or folds is removed from the command. A control that mutated the
+/// harness process instead would leak its planted variables into sibling tests.
+fn bind_probe_cargo_removals(
+    command: &mut std::process::Command,
+    ambient: impl IntoIterator<Item = std::ffi::OsString>,
+) {
+    for key in ambient {
+        let name = key.to_string_lossy().into_owned();
+        if name.starts_with("CARGO_")
+            && !matches!(
+                name.as_str(),
+                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
+            )
+        {
+            command.env_remove(name);
+        }
+    }
+}
+
+pub(crate) fn probe_cargo_command_bound(
     crate_dir: &Path,
     target_dir: &Path,
     compiler: &Path,
     identity: &str,
 ) -> (std::process::Command, ProbeCargoInvocation) {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let cargo = probe_resolved_cargo_binary();
     let manifest = crate_dir.join("Cargo.toml");
     // `--color never` BECAUSE THE ATTRIBUTION READS PLAIN TEXT. attributed_diagnostic keys on a
     // trimmed line that STARTS WITH `error`; a colored header is `ESC[1mESC[91merror[E0308]`, so
@@ -1051,6 +1075,15 @@ fn probe_cargo_command_bound(
         .env(RUSTC_WRAPPER_ENV, "")
         .env(RUSTC_WORKSPACE_WRAPPER_ENV, "")
         .current_dir(crate_dir);
+    // AMBIENT CARGO CONFIG OVERRIDERS DO NOT ENTER THIS BUILD: cargo reads every `CARGO_*`
+    // variable as a config override (`CARGO_PROFILE_RELEASE_OPT_LEVEL` is
+    // `profile.release.opt-level`), so an inherited one would move the product bytes without
+    // moving the key. The spawn strips the whole `CARGO_` namespace except the variables this
+    // lane itself binds or folds: `CARGO_HOME` (its config the digest folds), `CARGO_TARGET_DIR`
+    // and `CARGO_ENCODED_RUSTFLAGS` (both set explicitly above). The completeness claim of the
+    // build-configuration axis is bounded by this removal: the probe build never sees an
+    // ambient `CARGO_*` override, so none needs an axis.
+    bind_probe_cargo_removals(&mut command, std::env::vars_os().map(|(key, _)| key));
     (
         command,
         ProbeCargoInvocation {
@@ -2454,27 +2487,912 @@ fn probe_cargo_build_flags() -> Vec<String> {
 }
 
 /// The build-configuration axis of a native product's key: the flags the build runs
-/// (`probe_cargo_build_flags`) and both rustflags channels it sets, read from the same values the
-/// command is built from.
-pub(crate) fn probe_build_configuration_for_key() -> String {
-    format!(
-        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={}",
+/// (`probe_cargo_build_flags`), both rustflags channels it sets, read from the same values the
+/// command is built from, and the cargo configuration the build's cargo discovers from the probe
+/// root and the cargo home -- a discovered config changes the product bytes, so an axis that
+/// missed it could serve a product built under a configuration this run never observed.
+pub(crate) fn probe_build_configuration_for_key(probe_root: &Path) -> Result<String, String> {
+    probe_build_configuration_for_key_with(probe_root, None)
+}
+
+/// The same axis with its two discovery roots injectable: `probe_root` is the directory the build
+/// runs from (its ancestors are cargo's config discovery chain) and `cargo_home_override` replaces
+/// the environment's `CARGO_HOME` for controls only -- production passes `None` and cargo's own
+/// resolution (``CARGO_HOME``, else `$HOME/.cargo`) applies.
+pub(crate) fn probe_build_configuration_for_key_with(
+    probe_root: &Path,
+    cargo_home_override: Option<&Path>,
+) -> Result<String, String> {
+    let config_digest = discovered_cargo_config_digest(probe_root, cargo_home_override)?;
+    Ok(format!(
+        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
         probe_cargo_build_flags().join(" "),
         WARNING_DENIAL_RUSTFLAGS,
         WARNING_DENIAL_ENCODED_RUSTFLAGS
+    ))
+}
+
+/// THE CARGO CONFIG THE BUILD'S CARGO DISCOVERS, folded into one digest. Cargo reads its home
+/// config (`$CARGO_HOME/config[.toml]`, the home being the override, else `$CARGO_HOME`, else
+/// `$HOME/.cargo`) and then every `.cargo/config[.toml]` along the ancestor chain of the build's
+/// working directory; each admitted file changes the product bytes it can reach (`[profile.*]`,
+/// `[source]`, `[registries]`, ...), so all of them enter one digest. Labels are machine-
+/// independent (kind and ancestor depth, never absolute paths), and entries sort, so equal
+/// discovery on different hosts mints the same digest. A config that exists but cannot be read
+/// is a typed refusal: it still changes the product while its contents are unknown, so the key
+/// may not be minted over it. The probe crate's own directory chain under the target tree is
+/// created by this lane alone and carries no config; an attacker who can write there can write
+/// anywhere the key cannot defend, so it is out of the digest's admitted roots by intent.
+fn discovered_cargo_config_digest(
+    probe_root: &Path,
+    cargo_home_override: Option<&Path>,
+) -> Result<String, String> {
+    let cargo_home: Option<PathBuf> = match cargo_home_override {
+        Some(home) => {
+            reject_unnormalized_cargo_home(home, "CARGO_HOME")?;
+            Some(home.to_path_buf())
+        }
+        // Both reads mirror how cargo reads them at the pinned commit: cargo resolves its home
+        // through the `home` crate, whose `cargo_home()` reads CARGO_HOME and whose `home_dir()`
+        // reads HOME - both via `env::var_os`, OsString all the way. var_os here is the SAME
+        // way cargo reads, so a non-UTF-8 value is treated identically on both sides.
+        None => account_home_fallback(
+            std::env::var_os("CARGO_HOME").as_deref(),
+            std::env::var_os("HOME").as_deref(),
+            probe_root,
+            &effective_account_home(),
+        )?,
+    };
+    discovered_cargo_config_digest_at(probe_root, cargo_home.as_deref())
+}
+
+/// Cargo lexically normalizes an absolute `CARGO_HOME` (`cargo-util` `paths::normalize_path` at
+/// cargo 3acc79c0c), so `…/missing/../home` names `…/home` to the build's cargo while a plain
+/// fold would name the unnormalized path. This lane refuses rather than reimplement that walk:
+/// a `.` or `..` component means the home the digest folds may not be the home cargo reads, and
+/// the key may not be minted over that disagreement.
+fn reject_unnormalized_cargo_home(home: &Path, kind: &str) -> Result<(), String> {
+    if home.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::CurDir | std::path::Component::ParentDir
+        )
+    }) {
+        return Err(format!(
+            "CargoHomePathUnnormalized: {kind} {} carries a . or .. component; cargo normalizes \
+             that path lexically and this lane will not mint a key over a home it has not \
+             normalized",
+            home.display()
+        ));
+    }
+    Ok(())
+}
+
+/// The same digest over an ALREADY-RESOLVED cargo home (`None` admits no home config at all),
+/// so a control observes the discovery fold with no environment at all: the account-home control
+/// passes the pair `(None, None)` for the env vars and the account directory for the effective
+/// home, exactly what production's `account_home_fallback` yields when both vars are absent.
+pub(crate) fn probe_build_configuration_for_key_with_roots(
+    probe_root: &Path,
+    cargo_home: Option<&Path>,
+) -> Result<String, String> {
+    let config_digest = discovered_cargo_config_digest_at(probe_root, cargo_home)?;
+    Ok(format!(
+        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
+        probe_cargo_build_flags().join(" "),
+        WARNING_DENIAL_RUSTFLAGS,
+        WARNING_DENIAL_ENCODED_RUSTFLAGS
+    ))
+}
+
+fn discovered_cargo_config_digest_at(
+    probe_root: &Path,
+    cargo_home: Option<&Path>,
+) -> Result<String, String> {
+    // PASS 1 folds every discovered file's bytes and parsed-table facts; PASS 2 (below, after
+    // every occurrence has folded) decides root binding, because the merged [env] rule needs
+    // EVERY file's relative declarations before any file is bound: cargo merges nearer configs
+    // first and the winning entry keeps the definition of the table it merged into
+    // (cargo@083ac5135f96 mod.rs L1328, config_value.rs L177, schema.rs L475-L502), so a
+    // relative declaration in any one file makes every file declaring that variable an input
+    // of the effective config. Cross-file ACCUMULATED values (arrays) keep their own defining
+    // directories and are covered by the per-file walk alone.
+    let mut folds: Vec<DiscoveredConfigFold> = Vec::new();
+    // CARGO'S ANCESTOR CHAIN IS LEXICAL FROM A PHYSICAL ANCHOR: its walk starts at the process
+    // working directory (`GlobalContext::cwd` via `std::env::current_dir`, which is the `getcwd`
+    // syscall - the KERNEL-RESOLVED path), and `paths::ancestors(pwd, search_stop_path)` is then
+    // pure `path.parent()` iteration (rust-lang/cargo@083ac5135f96
+    // crates/cargo-util/src/paths.rs L433-470), canonicalizing nothing further. So the anchor is
+    // canonicalized here (a build handed to us through a symlinked path walks the ancestors the
+    // build's cargo really sees - control `the_config_discovery_follows_the_physical_build_directory`),
+    // while the HOME below stays the RAW string as cargo takes it from `CARGO_HOME` (only
+    // `paths::normalize_path`ed), because cargo's `seen_dir.contains(home)` compares that raw
+    // string against the physical-derived chain. The only production setter of a walk stop is
+    // `cargo install` (src/bin/cargo/commands/install.rs), never a plain `cargo build`, so a
+    // build's walk reaches the filesystem root; `__CARGO_TEST_ROOT`, when set, replaces the stop
+    // (paths.rs L445) and is honoured here because it then changes what the build's cargo reads.
+    let build_root = if probe_root.is_absolute() {
+        std::fs::canonicalize(probe_root).map_err(|e| {
+            format!(
+                "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
+                probe_root.display()
+            )
+        })?
+    } else {
+        let cwd = std::env::current_dir().map_err(|e| {
+            format!(
+                "CargoConfigDiscoveryUnrootable: relative probe root {} cannot be joined to a \
+                 working directory: {e}",
+                probe_root.display()
+            )
+        })?;
+        std::fs::canonicalize(cwd.join(probe_root)).map_err(|e| {
+            format!(
+                "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
+                probe_root.display()
+            )
+        })?
+    };
+    // Cargo reads this variable as a UTF-8 String (cargo@083ac5135f96
+    // crates/cargo-util/src/paths.rs, PathAncestors::new: `env::var("__CARGO_TEST_ROOT").ok()`),
+    // so a value that is not valid UTF-8 is UNSET for cargo and its ancestor walk reads on
+    // above the named ancestor. A `var_os` read here would STOP this walk where cargo walks
+    // on, folding two different parent configurations into ONE key - a collision, not a miss,
+    // and the same incompleteness this file exists to remove.
+    let stop_at = std::env::var("__CARGO_TEST_ROOT").ok().map(PathBuf::from);
+    let mut ancestor_cargo_dirs: Vec<PathBuf> = Vec::new();
+    let mut depth = 0usize;
+    let mut cursor = build_root;
+    loop {
+        let candidate = cursor.join(".cargo");
+        ancestor_cargo_dirs.push(candidate.clone());
+        for path in cargo_config_files_at(&candidate, &format!("ancestor-{depth}"))? {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config");
+            collect_discovered_cargo_config(
+                &path,
+                &format!("ancestor-{depth}/.cargo/{name}"),
+                &mut std::collections::BTreeSet::new(),
+                &mut folds,
+            )?;
+        }
+        if stop_at.as_ref().is_some_and(|stop| stop == &cursor) {
+            break;
+        }
+        match cursor.parent() {
+            Some(parent) => {
+                cursor = parent.to_path_buf();
+                depth += 1;
+            }
+            None => break,
+        }
+    }
+    // CARGO SKIPS THE HOME WHEN THE ANCESTOR WALK ALREADY MET THAT DIRECTORY, COMPARING THE
+    // RAW STRINGS: `walk_tree` inserts every ancestor's `.cargo` into `seen_dir: HashSet<PathBuf>`
+    // (whether or not that directory holds a config file) and folds the home config only
+    // `if !seen_dir.contains(home)` (rust-lang/cargo@083ac5135f96
+    // src/cargo/util/context/mod.rs L1674-1691). The comparison is raw `PathBuf` equality, and
+    // there is NO physical-file or (fd,ino) deduplication anywhere in the walk:
+    // `same_file::Handle` appears only in `get_file_path`'s both-spellings warning (L1620-1665),
+    // and the `seen` sets in `load_file`/`_load_file` (L1277, L1347) are per-call include-cycle
+    // guards. So a home spelled differently from - or symlinked to - a met ancestor `.cargo` is
+    // NOT skipped: cargo loads that file a second time, arrays ACCUMULATE across the two
+    // discoveries, and each relative value keeps its own defining directory - cargo joins
+    // relative values to `Definition::root`, the directory ABOVE the defining file's `.cargo`
+    // (src/cargo/util/context/value.rs L105-112; util/context/path.rs L32-33,
+    // util/context/schema.rs L492-509). A home that merely resolves to a met ancestor's
+    // directory therefore folds here too, named by its own spelling, exactly as cargo reads it.
+    // Each occurrence keeps its own per-occurrence repeat set: a repeated physical file inside
+    // ONE occurrence's include graph still refuses.
+    if let Some(home) = cargo_home {
+        if !ancestor_cargo_dirs.iter().any(|met| met == home) {
+            for path in cargo_config_files_at(home, "cargo-home")? {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("config");
+                collect_discovered_cargo_config(
+                    &path,
+                    &format!("cargo-home/{name}"),
+                    &mut std::collections::BTreeSet::new(),
+                    &mut folds,
+                )?;
+            }
+        }
+    }
+    // PASS 2: root binding. REL is the cross-file union of relative variable declarations over
+    // this probe's whole discovered set; a file binds when the per-file walk fired OR it
+    // declares a variable some file declared relative. The bound root is the file's definition
+    // root - the grandparent of its `.cargo` directory, RAW spelling as discovery named it
+    // (cargo takes Definition::root from the path it read, only normalize_path'd), folded as
+    // the ROOT BYTES IN HEX: lossless by construction (std::os::unix::ffi::OsStrExt::as_bytes),
+    // no Display or Debug round-trip whose escaping rules could shift with the toolchain.
+    let mut rel: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for fold in &folds {
+        rel.extend(fold.env_relative.iter().map(String::as_str));
+    }
+    let mut entries: Vec<String> = Vec::new();
+    for fold in &folds {
+        let bind = fold.other_fires || fold.env_decls.iter().any(|var| rel.contains(var.as_str()));
+        if bind {
+            let root = fold
+                .path
+                .parent()
+                .and_then(|parent| parent.parent())
+                .ok_or_else(|| {
+                    format!(
+                        "CargoConfigUnrootable: {} has no grandparent directory to name cargo's \
+                     definition root for its relative values",
+                        fold.path.display()
+                    )
+                })?;
+            let hex: String = std::os::unix::ffi::OsStrExt::as_bytes(root.as_os_str())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            entries.push(format!(
+                "{}\u{1c}root={hex}\u{1c}={}",
+                fold.label, fold.body
+            ));
+        } else {
+            entries.push(format!("{}={}", fold.label, fold.body));
+        }
+    }
+    entries.sort();
+    let preimage = entries.join("\u{1f}");
+    Ok(format!("{:x}", sha2::Sha256::digest(preimage.as_bytes())))
+}
+
+/// The config key SEGMENTS whose values cargo 1.93 can resolve RELATIVE TO a definition root -
+/// the directory above the defining file's `.cargo` (rust-lang/cargo@083ac5135f96
+/// src/cargo/util/context/value.rs L105-112) - enumerated conservatively from the pinned
+/// source, unstable and non-build consumers included:
+/// - `paths` entries: tests/testsuite/path.rs L1214 and L1573 (`b/.cargo/config.toml` with
+///   `paths = ["../a"]` resolves `../a` against that config's root);
+/// - `target-dir`, `build-dir`, `rustc-wrapper`, `rustc-workspace-wrapper`, `rustc`,
+///   `rustdoc`, `out-dir`, `artifact-dir`, `dep-info-basedir` (`build.*`,
+///   src/cargo/util/context/schema.rs L195-L214; `build.target-dir` also mod.rs L682;
+///   `build.rustc`/`build.rustdoc` tools, mod.rs L1794-1812, `ConfigRelativePath`);
+/// - `target` for custom JSON target files (schema.rs L275-L297);
+/// - `relative` (`[env] <k>.relative`, src/cargo/util/context/schema.rs L492-L502);
+/// - `linker`, `runner` (src/cargo/util/context/target.rs L97-L127, `OptValue<
+///   ConfigRelativePath>` / `OptValue<PathAndArgs>`; util/context/path.rs L32-33, L75);
+/// - `directory`, `local-registry` (src/cargo/sources/config.rs L277-L283);
+/// - `cainfo`, `proxy-cainfo` (src/cargo/util/network/http.rs L60-L67);
+/// - `index` for relative file URLs (`registries.*.index`, mod.rs L1725-L1734);
+/// - `credential-provider`, `global-credential-providers`, `credential-alias`
+///   (src/cargo/util/auth/mod.rs L30-L54, L105-L126, L346-L367);
+/// - `browser` (`doc.browser`, src/cargo/ops/cargo_doc.rs L79-L80) and `root`
+///   (`install.root`, src/cargo/ops/common_for_install_and_uninstall.rs L550-L558);
+/// - `path` and `patch`, `path-bases` (`patch.*.*.path`, `path-bases.*`;
+///   src/cargo/core/workspace.rs L484-L518, src/cargo/util/toml/mod.rs L2439-L2447).
+/// This is ONE segment more than the conservative 26-count reading: `patch` is kept because
+/// `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
+/// (`cargo_segments_hit_semantic_key`) is deliberately over-approximate in three stated ways,
+/// every one of which separates digests for distinct homes - a cache MISS, never a collision,
+/// the safe direction; the collision side is MISSING a key cargo really resolves:
+/// - VALUE-BLIND: the name fires whatever its value, including `relative = false`, which cargo
+///   does not resolve;
+/// - CASE-INSENSITIVE: the match lowercases, where cargo's table lookups are case-sensitive;
+/// - GENERIC NAMES: `target` fires on unrelated `[target.<triple>]` tables, and `index`,
+///   `root`, `path`, `patch` are common words that fire where cargo reads no path at all.
+/// A folded file that binds (per the rule in `discovered_cargo_config_digest_at`: this list,
+/// or a merged-`[env]` participation) contributes its definition root - the directory above
+/// the file's `.cargo`, cargo's `Definition::root` - to the digest, so two byte-identical
+/// configs whose relative values cargo resolves against different directories cannot share a
+/// key. A file that binds nothing folds as bare bytes, so two worktree roots carrying
+/// identical non-relative config keep ONE key. The product key's pinned `toolchain` axis
+/// (rustc -vV, with the resolved cargo's identity) bounds this enumeration against a future
+/// cargo's relative-key set.
+const CARGO_RELATIVE_SEMANTIC_KEYS: [&str; 27] = [
+    "paths",
+    "target-dir",
+    "path",
+    "linker",
+    "runner",
+    "local-registry",
+    "directory",
+    "relative",
+    "rustc",
+    "rustdoc",
+    "build-dir",
+    "rustc-wrapper",
+    "rustc-workspace-wrapper",
+    "out-dir",
+    "artifact-dir",
+    "dep-info-basedir",
+    "target",
+    "cainfo",
+    "proxy-cainfo",
+    "index",
+    "credential-provider",
+    "global-credential-providers",
+    "credential-alias",
+    "browser",
+    "root",
+    "patch",
+    "path-bases",
+];
+
+/// One folded config file before root binding: its fold label, the path discovery named it by
+/// (its grandparent directory is cargo's `Definition::root`), the raw bytes, and the parsed-
+/// table facts the binding rule needs. Root binding is DEFERRED to the rule in
+/// `discovered_cargo_config_digest_at` because the merged `[env]` case needs every folded
+/// file's facts before any file is bound.
+struct DiscoveredConfigFold {
+    label: String,
+    path: PathBuf,
+    body: String,
+    other_fires: bool,
+    env_decls: Vec<String>,
+    env_relative: Vec<String>,
+}
+
+/// Key-name walk over the ONE parsed TOML table every admitted config file receives: fires iff
+/// a DECODED key segment at any depth (tables, inline tables, arrays of tables; dotted keys
+/// split on `.`) equals a member of `CARGO_RELATIVE_SEMANTIC_KEYS`, regardless of the key's
+/// value. The three stated over-approximations (value-blind, case-insensitive, generic names)
+/// and the per-segment cargo sources are on the const. The walk fires wherever the retired
+/// line-scan fired (same trim, quote-trim and lowercase), plus every position the line-scan
+/// could not see: rhs inline tables (`[env] ASSET = { relative = true }`), decoded quoted and
+/// escaped keys, and any nesting depth. Unparseable TOML never reaches this walk:
+/// `collect_discovered_cargo_config` parses first and refuses with `CargoConfigUnparseable`.
+fn cargo_segments_hit_semantic_key(table: &toml::Table) -> bool {
+    fn segment_hits(key: &str) -> bool {
+        key.split('.')
+            .map(|segment| {
+                segment
+                    .trim()
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .to_ascii_lowercase()
+            })
+            .any(|segment| CARGO_RELATIVE_SEMANTIC_KEYS.contains(&segment.as_str()))
+    }
+    fn value_hits(value: &toml::Value) -> bool {
+        match value {
+            toml::Value::Table(nested) => table_hits(nested),
+            toml::Value::Array(items) => items.iter().any(value_hits),
+            _ => false,
+        }
+    }
+    fn table_hits(table: &toml::Table) -> bool {
+        table
+            .iter()
+            .any(|(key, value)| segment_hits(key) || value_hits(value))
+    }
+    // The table/array walk recurses on INPUT-shaped values, so it runs under the value-depth
+    // guard like every other Value walker in this crate (gunbc.recurring_failure_mode
+    // recursion_over_value_depth_uncounted_by_the_call_limit; enforced by build.rs).
+    crate::v1_interpreter::value_depth_guarded(|| table_hits(table))
+}
+
+/// Decoded variable names declared by the file's TOP-LEVEL `[env]` table (exact `env`,
+/// case-sensitive - cargo looks the table up by exact key). A non-table `[env]` declares none.
+fn cargo_env_declarations(table: &toml::Table) -> Vec<String> {
+    match table.get("env") {
+        Some(toml::Value::Table(entries)) => entries.keys().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Variables of the file's TOP-LEVEL `[env]` whose entry contains a decoded `relative` segment
+/// at any depth - VALUE-BLIND (`relative = false` counts; the chosen over-approximation and its
+/// safe direction are on `CARGO_RELATIVE_SEMANTIC_KEYS`). Cargo merges `[env]` across the
+/// discovered files, nearest first, and the winning entry KEEPS THE DEFINITION OF THE TABLE IT
+/// MERGED INTO (cargo@083ac5135f96 src/cargo/util/context/mod.rs L1328, config_value.rs L177,
+/// schema.rs L475-L502): a `relative` declared by a FARTHER file resolves a NEARER file's value
+/// against the NEARER file's root, so the declaration alone cannot bind the file that needs
+/// binding - the rule in `discovered_cargo_config_digest_at` unions these declarations across
+/// every folded file and binds every file that declares a variable any file made relative.
+fn cargo_env_relative_declarations(table: &toml::Table) -> Vec<String> {
+    let entries = match table.get("env") {
+        Some(toml::Value::Table(entries)) => entries,
+        _ => return Vec::new(),
+    };
+    fn relative_in(value: &toml::Value) -> bool {
+        match value {
+            toml::Value::Table(nested) => nested.iter().any(|(key, value)| {
+                key.split('.')
+                    .map(|segment| {
+                        segment
+                            .trim()
+                            .trim_matches('"')
+                            .trim_matches('\'')
+                            .to_ascii_lowercase()
+                    })
+                    .any(|segment| segment == "relative")
+                    || crate::v1_interpreter::value_depth_guarded(|| relative_in(value))
+            }),
+            toml::Value::Array(items) => items
+                .iter()
+                .any(|item| crate::v1_interpreter::value_depth_guarded(|| relative_in(item))),
+            _ => false,
+        }
+    }
+    entries
+        .iter()
+        .filter(|(_, value)| relative_in(value))
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+/// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
+/// a typed cause when it exists but cannot be named (unreadable, or not a file).
+/// Cargo's own home rules: an empty `CARGO_HOME` behaves as unset (the home is `$HOME/.cargo`), a
+/// relative `CARGO_HOME` resolves against the working directory the build runs from, an absolute
+/// one is used as given, and with NEITHER variable carrying a value the effective account's home
+/// (the passwd entry `getpwuid_r` returns for this process's euid) is cargo's home -- the same
+/// fallback cargo and std take. The failed-observation answers are NOT absence: cargo's own
+/// resolution fails there (its `home_dir` returns `None` and config load refuses the build), so
+/// the fallback REFUSES the key with a typed cause instead of minting an absence-equivalent
+/// identity that a drifted host could later disagree with.
+pub(crate) fn account_home_fallback(
+    cargo_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+    build_location: &Path,
+    account: &AccountHome,
+) -> Result<Option<PathBuf>, String> {
+    // THE ONE GUARD IS ON THE RESOLVED HOME, WHATEVER NAMED IT. Cargo runs
+    // `paths::normalize_path` on the home AFTER resolution (`home` crate plus cwd-join for
+    // relative values), so `..` from ANY source — `CARGO_HOME`, `HOME`, or the passwd entry —
+    // names a different directory to the build's cargo than an unnormalized fold would name.
+    // The guard therefore runs once per branch, after the join, on the path actually returned.
+    let resolved = |home_dir: PathBuf, kind: &str| -> Result<PathBuf, String> {
+        let joined = if home_dir.is_relative() {
+            build_location.join(home_dir)
+        } else {
+            home_dir
+        };
+        reject_unnormalized_cargo_home(&joined, kind)?;
+        Ok(joined)
+    };
+    // `CARGO_HOME` names the home directory itself; `HOME` needs its `.cargo` child.
+    if let Some(value) = cargo_home.filter(|h| !h.is_empty()) {
+        return Ok(Some(resolved(PathBuf::from(value), "CARGO_HOME")?));
+    }
+    if let Some(value) = home.filter(|h| !h.is_empty()) {
+        return Ok(Some(resolved(PathBuf::from(value).join(".cargo"), "HOME")?));
+    }
+    match account {
+        AccountHome::Observed(home) => {
+            Ok(Some(resolved(home.join(".cargo"), "account passwd entry")?))
+        }
+        AccountHome::NoPasswdEntry => Err(
+            "CargoAccountHomeAbsent — neither CARGO_HOME nor HOME is set and the passwd              database has no entry for the effective uid; cargo's own home resolution fails              there, so no build configuration may be assumed"
+                .to_string(),
+        ),
+        AccountHome::Unobservable { errno, detail } => Err(format!(
+            "CargoAccountHomeUnobservable — neither CARGO_HOME nor HOME is set and the account              home could not be observed (errno {errno}: {detail}); a failed lookup is not              evidence of absence"
+        )),
+    }
+}
+
+/// The three possible answers of the effective-account-home observation are NOT
+/// interchangeable: only `Observed` makes the account-home config a real observation; a
+/// failed lookup is ignorance and must refuse the key, never mint over a guess.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AccountHome {
+    /// The passwd entry named a home directory.
+    Observed(PathBuf),
+    /// The lookup succeeded and the database has no entry for the euid — cargo's `home_dir`
+    /// returns `None` there and its config load refuses the build; no product is buildable
+    /// under an assumed home, so no key may be minted.
+    NoPasswdEntry,
+    /// The lookup itself failed (errno kept): no answer about the account home exists.
+    Unobservable { errno: i32, detail: String },
+}
+
+/// THE EFFECTIVE ACCOUNT'S HOME, via the passwd database -- the `getpwuid_r` route cargo and
+/// std fall back to when `HOME` is absent or empty, including the `ERANGE` grow-and-retry loop.
+/// Cargo's fallback keys on the REAL uid, so this observes the uid's entry; a process whose
+/// euid differs from its uid answers for a different account than cargo would, which is
+/// ignorance about cargo's home and refuses the key rather than minting over it.
+pub(crate) fn effective_account_home() -> AccountHome {
+    // SAFETY: getuid and geteuid take no arguments, cannot fail and touch no memory.
+    account_home_observation(unsafe { libc::getuid() }, unsafe { libc::geteuid() })
+}
+
+/// The observation split so the uid/euid agreement rule is testable without changing the
+/// process's ids: disagreement returns `Unobservable` before any passwd lookup, and only an
+/// agreeing pair consults the database for `uid`.
+pub(crate) fn account_home_observation(uid: u32, euid: u32) -> AccountHome {
+    if uid != euid {
+        return AccountHome::Unobservable {
+            errno: 0,
+            detail: format!(
+                "euid {euid} differs from uid {uid}; cargo's home resolution answers for the \
+                 uid's passwd entry while an effective-uid observation would answer for {euid}"
+            ),
+        };
+    }
+    // SAFETY: `getpwuid_r` writes only into the caller-provided buffer and result pointer and
+    // is reentrant; the CStr read is from the filled `passwd` entry the call set.
+    unsafe {
+        let mut size: usize = 4096;
+        loop {
+            let mut buf = vec![0u8; size];
+            let mut pwd: libc::passwd = std::mem::zeroed();
+            let mut result: *mut libc::passwd = std::ptr::null_mut();
+            let rc = libc::getpwuid_r(
+                uid,
+                &mut pwd,
+                buf.as_mut_ptr().cast::<libc::c_char>(),
+                buf.len(),
+                &mut result,
+            );
+            if rc == libc::ERANGE {
+                if size >= 1 << 20 {
+                    return AccountHome::Unobservable {
+                        errno: rc,
+                        detail: "passwd entry did not fit in 1 MiB".to_string(),
+                    };
+                }
+                size *= 2;
+                continue;
+            }
+            if rc != 0 {
+                return AccountHome::Unobservable {
+                    errno: rc,
+                    detail: format!("getpwuid_r(uid {uid}) failed"),
+                };
+            }
+            if result.is_null() {
+                return AccountHome::NoPasswdEntry;
+            }
+            return match std::ffi::CStr::from_ptr(pwd.pw_dir).to_str() {
+                Ok(dir) if !dir.is_empty() => AccountHome::Observed(PathBuf::from(dir)),
+                _ => AccountHome::Unobservable {
+                    errno: 0,
+                    detail: format!("passwd entry for uid {uid} names an unusable home"),
+                },
+            };
+        }
+    }
+}
+
+/// ONE admitted config file, folded with the includes it resolves. The DIGESTED VALUE IS THE
+/// FILE'S EXACT BYTES: the lane never interprets ordinary keys (`[net]`, `[registries]`,
+/// `[http]`, ...), so no semantic model can go stale and no ordinary config is refused. TOML is
+/// parsed for ONE purpose — finding the top-level `include` key, which makes cargo merge another
+/// file whose bytes the digest would otherwise never see. Every resolved include is then folded
+/// with its own exact bytes, recursively, in discovery order. Anything the lane cannot resolve to
+/// bytes is a typed refusal — an unparseable file, a glob it does not expand, a non-`.toml`
+/// include (cargo's own extension rule), a missing required include, an include cycle — never a
+/// silent mint over bytes this run has not seen.
+/// Cargo reads AT MOST ONE config file per directory, preferring the extensionless `config`
+/// when both spellings exist; a `config.toml` shadowed by an existing `config` is never
+/// opened, so its bytes - even malformed ones - are not an input of the product. Cargo 1.93
+/// asks `same_file::Handle::from_path` whether the extensionless candidate exists
+/// (rust-lang/cargo@083ac5135f96 src/cargo/util/context/mod.rs L1631); this probe conservatively
+/// substitutes `std::fs::metadata`, which follows symlinks, so a dangling extensionless
+/// `config` symlink is NOT a selection - the TOML is selected and read like any other file,
+/// and a broken target shadowed by a real `config` is never opened. A metadata error other
+/// than NotFound (e.g. EACCES on the directory) is not an observation of absence: it refuses
+/// the key as CargoConfigUnreadable.
+fn cargo_config_files_at(dir: &Path, label: &str) -> Result<Vec<PathBuf>, String> {
+    for name in ["config", "config.toml"] {
+        let candidate = dir.join(name);
+        match std::fs::metadata(&candidate) {
+            Ok(_) => return Ok(vec![candidate]),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                return Err(format!(
+                    "CargoConfigUnreadable: {label} cannot inspect config candidate {} for \
+                     selection: {e}",
+                    candidate.display()
+                ))
+            }
+        }
+    }
+    Ok(Vec::new())
+}
+
+fn collect_discovered_cargo_config(
+    path: &Path,
+    label: &str,
+    seen: &mut std::collections::BTreeSet<PathBuf>,
+    folds: &mut Vec<DiscoveredConfigFold>,
+) -> Result<(), String> {
+    match std::fs::metadata(path) {
+        // Absent is what cargo sees when nothing is there: nothing folded, nothing refused.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => Err(format!(
+            "CargoConfigUnreadable: {label} at {}: {e}",
+            path.display()
+        )),
+        Ok(meta) if !meta.is_file() => Err(format!(
+            "CargoConfigInadmissible: {label} at {}: not a regular file",
+            path.display()
+        )),
+        Ok(_) => match std::fs::read_to_string(path) {
+            Err(e) => Err(format!(
+                "CargoConfigUnreadable: {label} at {}: {e}",
+                path.display()
+            )),
+            Ok(body) => {
+                // A REPEATED PHYSICAL FILE ANYWHERE IN ONE OCCURRENCE'S INCLUDE GRAPH REFUSES
+                // THE KEY: cargo 1.94 applies later includes with higher precedence and 1.93
+                // gives no stable repeat spec this lane can model, so a silent skip would hide
+                // a precedence change (side-chat P1: root includes a.toml then b.toml then an
+                // optional last.toml symlinked to a.toml moves the effective opt-level 3 -> 0
+                // with an unchanged digest). Two separate discovery OCCURRENCES each keep their
+                // own set: cargo merges each discovered level separately, so the same physical
+                // file folded by the home and by an ancestor is two reads with two labels.
+                let physical = std::fs::canonicalize(path).map_err(|e| {
+                    format!(
+                        "CargoConfigUnrootable: {label} at {} cannot be resolved to its physical \
+                         path: {e}",
+                        path.display()
+                    )
+                })?;
+                if !seen.insert(physical.clone()) {
+                    return Err(format!(
+                        "CargoConfigIncludeRepeatUnsupported: {label} at {} repeats a config \
+                         file already read in this occurrence's include graph; cargo 1.93 gives \
+                         no stable repeat semantics, so the key refuses",
+                        path.display()
+                    ));
+                }
+
+                // THE ONE PARSE, upstream of every use of the bytes: the walk below and the
+                // include scan both consume THIS table, no second model of the file. A file
+                // that does not parse is a typed refusal (the verbatim refusal the include scan
+                // carried before it moved here): cargo fails the build on it, so no key may be
+                // minted over it either.
+                let table = body.parse::<toml::Table>().map_err(|e| {
+                    format!(
+                        "CargoConfigUnparseable: {label}: the TOML parser reports {e}; cargo fails                  the build on this file, so this lane refuses the key"
+                    )
+                })?;
+                folds.push(DiscoveredConfigFold {
+                    label: label.to_string(),
+                    path: path.to_path_buf(),
+                    body,
+                    other_fires: cargo_segments_hit_semantic_key(&table),
+                    env_decls: cargo_env_declarations(&table),
+                    env_relative: cargo_env_relative_declarations(&table),
+                });
+                let base = physical.parent().ok_or_else(|| {
+                    format!(
+                        "CargoConfigUnrootable: {label} at {} has no parent to name its include \
+                         directory",
+                        path.display()
+                    )
+                })?;
+                for include in cargo_config_top_level_includes(&table, label)? {
+                    if include.path.chars().any(|c| matches!(c, '*' | '?' | '[')) {
+                        return Err(format!(
+                            "CargoConfigIncludeGlobUnsupported: {label} includes {} with glob                              metacharacters; this lane refuses rather than half-support cargo's                              glob matcher",
+                            include.path
+                        ));
+                    }
+                    if Path::new(&include.path)
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        != Some("toml")
+                    {
+                        return Err(format!(
+                            "CargoConfigIncludeExtUnsupported: {label} includes {}; cargo's                              include rule admits only .toml files and this lane follows it",
+                            include.path
+                        ));
+                    }
+                    if !Path::new(&include.path).is_absolute()
+                        && std::fs::symlink_metadata(path)
+                            .map(|m| m.file_type().is_symlink())
+                            .unwrap_or(false)
+                    {
+                        return Err(format!(
+                            "CargoConfigIncludeSymlinkUnsupported: {label} at {} is read                              through a symlink and includes {}; a relative                              include under a symlinked config resolves against the                              destination, and cargo 1.93 gives no stable spec to                              follow, so the key refuses",
+                            path.display(),
+                            include.path
+                        ));
+                    }
+                    let candidate = base.join(&include.path);
+                    let include_label = format!("{label}/include/{}", include.path);
+                    match std::fs::metadata(&candidate) {
+                        // An OPTIONAL include that is absent is what cargo skips; folding
+                        // nothing is the faithful answer, and no refusal applies.
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound && include.optional => {}
+                        // A REQUIRED include that is absent is not an observation of nothing:
+                        // cargo refuses the build, so the lane refuses the key. The check runs
+                        // HERE, at the parent that named the include, because collect's own
+                        // absent-arm means "no config file was discovered" - a different fact.
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            let _ = e;
+                            return Err(format!(
+                                "CargoConfigUnreadable: {label} requires include {} at {}                              and it is absent; only optional includes may be missing",
+                                include.path,
+                                candidate.display()
+                            ));
+                        }
+                        _ => {
+                            collect_discovered_cargo_config(
+                                &candidate,
+                                &include_label,
+                                seen,
+                                folds,
+                            )?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        },
+    }
+}
+
+/// One top-level `include` entry as cargo's schema models it: a path plus `optional` (default
+/// false). Shapes outside this model — a non-string scalar, an unknown key in the detailed
+/// table, a table-valued `include` — are typed refusals, never a silent pass.
+struct CargoConfigInclude {
+    path: String,
+    optional: bool,
+}
+
+/// The top-level `include` entries of ONE ALREADY-PARSED config, as cargo's schema models them:
+/// a path plus `optional` (default false). Shapes outside this model — a non-string scalar, an
+/// unknown key in the detailed table, a table-valued `include` — are typed refusals, never a
+/// silent pass. The parse itself is upstream and singular: `collect_discovered_cargo_config`
+/// parses each admitted file exactly once (refusing `CargoConfigUnparseable` there), and this
+/// scan and the root-binding walk both consume that one table - a quoted `"include"` key equals
+/// the bare one, and the value may be a scalar string, an array of strings, or an array of
+/// detailed tables, none of which a text scan sees reliably.
+fn cargo_config_top_level_includes(
+    table: &toml::Table,
+    label: &str,
+) -> Result<Vec<CargoConfigInclude>, String> {
+    let Some(value) = table.get("include") else {
+        return Ok(Vec::new());
+    };
+    let mut includes = Vec::new();
+    let mut push_include = |path: String, optional: bool| {
+        includes.push(CargoConfigInclude { path, optional });
+    };
+    match value {
+        toml::Value::String(raw) => push_include(raw.clone(), false),
+        toml::Value::Array(items) => {
+            for item in items {
+                match item {
+                    toml::Value::String(raw) => push_include(raw.clone(), false),
+                    toml::Value::Table(fields) => {
+                        let mut path: Option<&String> = None;
+                        let mut optional = false;
+                        for (key, field) in fields {
+                            match (key.as_str(), field) {
+                                ("path", toml::Value::String(raw)) => path = Some(raw),
+                                ("optional", toml::Value::Boolean(flag)) => optional = *flag,
+                                (other, _) => {
+                                    return Err(format!(
+                                        "CargoConfigIncludeUnmodelled: {label} carries include                                          table key {other}; this lane models only path and                                          optional and refuses anything else"
+                                    ))
+                                }
+                            }
+                        }
+                        let Some(path) = path else {
+                            return Err(format!(
+                                "CargoConfigIncludeUnmodelled: {label} carries an include table                                  without a string path"
+                            ));
+                        };
+                        push_include(path.clone(), optional);
+                    }
+                    other => {
+                        return Err(format!(
+                            "CargoConfigIncludeUnmodelled: {label} carries an include array                              entry of shape {other:?}"
+                        ))
+                    }
+                }
+            }
+        }
+        other => {
+            return Err(format!(
+                "CargoConfigIncludeUnmodelled: {label} carries an include of shape {other:?}"
+            ))
+        }
+    }
+    Ok(includes)
+}
+
+pub(crate) fn probe_toolchain_identity_at(build_location: &Path) -> Result<String, String> {
+    let compiler = resolve_probe_compiler()?;
+    probe_compiler_identity(&compiler, build_location)
+}
+
+/// The toolchain identity observed where the native lane's build runs: the caller names the
+/// directory the build will run from, so a toolchain routed per working directory (a rustup shim's
+/// directory pin) is described exactly as the build sees it. The directory must exist; the lane
+/// creates it before minting the key.
+pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<String, String> {
+    probe_toolchain_identity_at(build_location)
+}
+
+/// THE TOOLCHAIN AXIS of a native product's key: the compiler that judges the emitted text AND the
+/// cargo that drives it. The build spawns the resolved `cargo` (`probe_cargo_command_bound`), so an
+/// axis naming only rustc could serve a product built by a cargo that judged no part of this run.
+/// The producer axis stays the rustc identity alone (`probe_toolchain_identity_for_key`), which is
+/// what the restricted route and the cross-lane control fold on.
+pub(crate) fn toolchain_axis_for_key(build_location: &Path) -> Result<String, String> {
+    let rustc_identity = probe_toolchain_identity_at(build_location)?;
+    toolchain_axis_from_cargo(
+        &probe_resolved_cargo_binary(),
+        build_location,
+        &rustc_identity,
     )
 }
 
-/// The toolchain axis of a native product's key, asked BEFORE any crate exists: the bound
-/// compiler's keyed `--version --verbose` identity, resolved by the same `resolve_probe_compiler`
-/// the build is bound to, so the key and the build cannot name different compilers. The crate
-/// directory the build probes from is not yet written at key time, so the probe runs from the
-/// current directory; a toolchain pinned per directory by the crate itself would not be seen here,
-/// and the emitted crate carries no such pin (`write_probe_crate` writes none).
-pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
-    let compiler = resolve_probe_compiler()?;
-    let cwd = std::env::current_dir().map_err(|e| format!("RustcIdentityUnreadable: cwd: {e}"))?;
-    probe_compiler_identity(&compiler, &cwd)
+/// The same axis from an ALREADY-OBSERVED rustc identity: `derive_key_for_closure` observes rustc
+/// ONCE and feeds that single observation to both the producer axis and this one, so one
+/// derivation spawns the compiler probe exactly once.
+pub(crate) fn toolchain_axis_for_key_observed(
+    build_location: &Path,
+    rustc_identity: &str,
+) -> Result<String, String> {
+    toolchain_axis_from_cargo(
+        &probe_resolved_cargo_binary(),
+        build_location,
+        rustc_identity,
+    )
+}
+
+fn toolchain_axis_from_cargo(
+    cargo: &str,
+    build_location: &Path,
+    rustc_identity: &str,
+) -> Result<String, String> {
+    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
+    Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
+}
+
+/// The same axis with the cargo binary named by the caller: production reaches it only through
+/// `toolchain_axis_for_key`, which resolves the cargo exactly as `probe_cargo_command_bound` does;
+/// controls pass a stub path to measure the fold without mutating the environment.
+pub(crate) fn toolchain_axis_for_key_with_cargo(
+    cargo: &str,
+    build_location: &Path,
+) -> Result<String, String> {
+    let rustc_identity = probe_toolchain_identity_at(build_location)?;
+    toolchain_axis_from_cargo(cargo, build_location, &rustc_identity)
+}
+
+/// THE RESOLVED CARGO'S OWN IDENTITY: its `--version --verbose`, read from the same binary
+/// `probe_cargo_command_bound` spawns. A different cargo can resolve, lay out and codegen the
+/// same crate differently, so an identity naming only rustc is incomplete. Its failure is a
+/// typed refusal -- the key may not be minted over a cargo this run could not name.
+fn probe_cargo_identity(cargo: &str, build_location: &Path) -> Result<String, String> {
+    let output = std::process::Command::new(cargo)
+        .arg("--version")
+        .arg("--verbose")
+        .current_dir(build_location)
+        .output()
+        .map_err(|e| format!("CargoIdentityUnreadable: {cargo} --version --verbose: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "CargoIdentityUnreadable: {cargo} --version --verbose exited {}",
+            output.status
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let identity = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
+    if identity.is_empty() {
+        return Err(format!(
+            "CargoIdentityUnreadable: {cargo} --version --verbose printed nothing"
+        ));
+    }
+    Ok(identity)
+}
+
+/// THE CARGO THE BUILD RUNS, ONCE: the binary `probe_cargo_command_bound` spawns -- `$CARGO` when
+/// set, else `cargo` on `PATH`. The toolchain axis names this same resolution, so the key and the
+/// spawn cannot name different cargos.
+pub(crate) fn probe_resolved_cargo_binary() -> String {
+    std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string())
 }
 
 /// THESE ARE LOCAL-ONLY EVIDENCE AND ARE LABELLED AS SUCH. The Rust suite was removed from CI on
@@ -2631,68 +3549,6 @@ mod tests {
         assert_eq!(invocation.rustc_identity, "rustc 1.93.0; host: x");
     }
 
-    /// RED CONTROLS: conflicting AMBIENT values on every channel are planted in this
-    /// process's environment and the spawn's table must override each one. Without the
-    /// binding, cargo would have read the planted values and the receipt would have stayed
-    /// falsely unchanged. The planted values are removed again so sibling tests are not
-    /// steered (the harness runs this crate's tests single-threaded, `.cargo/config.toml`).
-    #[test]
-    fn planted_ambient_flags_compiler_and_wrappers_cannot_reach_the_probe_build() {
-        let planted = [
-            (CARGO_ENCODED_RUSTFLAGS_ENV, "-C\x1fopt-level=0"),
-            ("RUSTFLAGS", "-C opt-level=0"),
-            (RUSTC_ENV, "/planted/other-rustc"),
-            ("CARGO_BUILD_RUSTC", "/planted/config-rustc"),
-            (RUSTC_WRAPPER_ENV, "/planted/wrapper"),
-            ("CARGO_BUILD_RUSTC_WRAPPER", "/planted/config-wrapper"),
-            (RUSTC_WORKSPACE_WRAPPER_ENV, "/planted/workspace-wrapper"),
-        ];
-        for (name, value) in planted {
-            std::env::set_var(name, value);
-        }
-        let compiler = Path::new("/toolchain/bin/rustc");
-        let (command, invocation) = probe_cargo_command_bound(
-            Path::new("/tmp/probe-crate"),
-            Path::new("/tmp/workspace"),
-            compiler,
-            "rustc 1.93.0",
-        );
-        let resolved_named = resolve_probe_compiler();
-        for (name, _) in planted {
-            std::env::remove_var(name);
-        }
-        assert_eq!(
-            env_of(&command, CARGO_ENCODED_RUSTFLAGS_ENV),
-            Some(Some(WARNING_DENIAL_ENCODED_RUSTFLAGS.to_string())),
-            "a planted encoded flag is overridden on the spawn"
-        );
-        assert_eq!(
-            env_of(&command, "RUSTFLAGS"),
-            Some(Some(WARNING_DENIAL_RUSTFLAGS.to_string()))
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_ENV),
-            Some(Some(compiler.display().to_string())),
-            "a planted RUSTC is overridden by the bound executable"
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_WRAPPER_ENV),
-            Some(Some(String::new()))
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_WORKSPACE_WRAPPER_ENV),
-            Some(Some(String::new()))
-        );
-        assert_eq!(invocation.rustflags, WARNING_DENIAL_RUSTFLAGS);
-        // A planted RUSTC that is not a file is a typed refusal from the resolver, never a
-        // bare name handed on to cargo.
-        let refusal = resolved_named.expect_err("a RUSTC naming no file must refuse");
-        assert!(
-            refusal.starts_with("ProbeCompilerUnresolved"),
-            "typed refusal, got: {refusal}"
-        );
-    }
-
     /// THE RUN-36799651259 SHAPE: cargo's transport lines are not `compiler-message` records, and
     /// a registry dependency's warning is not the emitted crate's, so neither counts; a rustc
     /// warning on the emitted crate does, and an unreadable record refuses rather than vanishing.
@@ -2795,18 +3651,30 @@ mod tests {
         assert!(cargo_verdict_summary(&fetch).starts_with("DependencyFetchFailed class=Infra"));
     }
 
-    // The native product key's build-configuration axis reads the SAME flags and rustflags the build
-    // command is made from: every flag the spawn runs appears in the axis, so changing the argv
-    // changes the key and a hit cannot serve a build made under other flags.
+    // The native product key's build-configuration axis reads the SAME flags and rustflags the
+    // build command is made from: every flag the spawn runs appears in the axis, so changing the
+    // argv changes the key and a hit cannot serve a build made under other flags. The probe root
+    // is a PRIVATE EXISTING directory: the axis canonicalizes it (cargo discovers config from
+    // the build directory's physical ancestors), so it must be a location that exists.
     #[test]
     fn the_native_product_key_names_exactly_the_flags_the_build_runs() {
+        let probe_root = std::env::temp_dir().join(format!(
+            "probe_flags_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&probe_root).expect("private probe root");
         let (_, invocation) = probe_cargo_command_bound(
-            Path::new("/tmp/probe-crate"),
-            Path::new("/tmp/t"),
+            &probe_root,
+            &probe_root.join("t"),
             Path::new("/toolchain/bin/rustc"),
             "rustc",
         );
-        let axis = probe_build_configuration_for_key();
+        let axis = probe_build_configuration_for_key(&probe_root)
+            .expect("probe the build-configuration axis");
         let flags: Vec<String> = invocation
             .argv
             .iter()
@@ -2818,6 +3686,884 @@ mod tests {
         assert!(axis.starts_with(&flags.join(" ")));
         assert!(axis.contains(&invocation.rustflags));
         assert!(axis.contains(WARNING_DENIAL_ENCODED_RUSTFLAGS));
+        let _ = std::fs::remove_dir_all(&probe_root);
+    }
+
+    // ROUND-3 CONTROL (review P2 scope): cargo reads every CARGO_* variable as a config
+    // override, so an inherited one would move the product bytes without moving the key. The
+    // bound spawn removes the whole namespace except the variables the lane itself binds or
+    // folds; the fetch copies the spawn's environment, so it carries the same removals.
+    #[test]
+    fn the_probe_spawn_carries_no_ambient_cargo_config_overrides() {
+        // THE CONTROL DRIVES THE PRODUCTION REMOVAL LOOP DIRECTLY: the planted names are
+        // passed in, not written into the harness process, so nothing leaks to sibling tests
+        // and the loop under test is the one the spawn runs.
+        let mut command = std::process::Command::new("true");
+        bind_probe_cargo_removals(
+            &mut command,
+            [
+                std::ffi::OsString::from("CARGO_PROFILE_RELEASE_OPT_LEVEL"),
+                std::ffi::OsString::from("CARGO_BUILD_RUSTFLAGS"),
+                std::ffi::OsString::from("CARGO_HOME"),
+                std::ffi::OsString::from("PATH"),
+            ],
+        );
+        let mut removals: Vec<String> = Vec::new();
+        for (key, value) in command.get_envs() {
+            if value.is_none() {
+                removals.push(key.to_string_lossy().into_owned());
+            }
+        }
+        assert!(
+            removals
+                .iter()
+                .any(|k| k == "CARGO_PROFILE_RELEASE_OPT_LEVEL"),
+            "an ambient config override must be removed, not inherited: {removals:?}"
+        );
+        assert!(
+            removals.iter().any(|k| k == "CARGO_BUILD_RUSTFLAGS"),
+            "an ambient rustflags override must be removed: {removals:?}"
+        );
+        assert!(
+            !removals.iter().any(|k| k == "CARGO_HOME"),
+            "the home whose config the digest folds stays bound: {removals:?}"
+        );
+        assert!(
+            !removals.iter().any(|k| k == "PATH"),
+            "the loop touches no non-CARGO variable: {removals:?}"
+        );
+        let (spawn, _) = probe_cargo_command_bound(
+            Path::new("/tmp/probe-crate"),
+            Path::new("/tmp/t"),
+            Path::new("/toolchain/bin/rustc"),
+            "rustc",
+        );
+        let sets: Vec<String> = spawn
+            .get_envs()
+            .filter_map(|(key, value)| value.as_ref().map(|_| key.to_string_lossy().into_owned()))
+            .collect();
+        assert!(
+            sets.iter().any(|k| k == "CARGO_TARGET_DIR")
+                && sets.iter().any(|k| k == CARGO_ENCODED_RUSTFLAGS_ENV),
+            "the lane's own bindings are set, not merely kept: {sets:?}"
+        );
+    }
+
+    fn build_probe_scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-ehc-scratch-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create probe scratch");
+        dir
+    }
+
+    // ROUND-3 CONTROL (review P1-2, fail-closed): cargo normalizes CARGO_HOME lexically; a
+    // `..` component means the home cargo reads is not the path the digest would fold, so the
+    // key refuses with a typed cause instead of minting over that disagreement.
+    #[test]
+    fn a_cargo_home_with_parent_components_refuses_the_key() {
+        let probe_root = build_probe_scratch("p32-cargohome");
+        let cause = probe_build_configuration_for_key_with(
+            &probe_root,
+            Some(Path::new("/base/missing/../home")),
+        )
+        .expect_err("a CARGO_HOME with a .. component must refuse the key");
+        assert!(
+            cause.contains("CargoHomePathUnnormalized"),
+            "the refusal must name the classification: {cause}"
+        );
+    }
+
+    // ROUND-4 CONTROLS (review P1, include detection): cargo's TOML accepts a QUOTED key and
+    // array values; the old text scan saw only the bare spelling and scalar shape, so a config
+    // with `"include" = ["profile.toml"]` was folded WITHOUT the included file's bytes - the
+    // one silent-mint shape this lane must not survive. These controls plant a real tree and
+    // demand that the folded digest MOVE when the included bytes move.
+    fn plant_cargo_config_scratch(name: &str, config: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = build_probe_scratch(name);
+        let cargo_dir = root.join(".cargo");
+        std::fs::create_dir_all(&cargo_dir).expect("create .cargo");
+        std::fs::write(cargo_dir.join("config.toml"), config).expect("write config");
+        for (path, body) in files {
+            // CARGO RESOLVES AN INCLUDE RELATIVE TO THE CONFIG FILE THAT NAMES IT, so the
+            // planted include sits beside the config, in .cargo/ - the same base the
+            // collector uses (the physical config's parent).
+            let target = cargo_dir.join(path);
+            std::fs::create_dir_all(target.parent().expect("parent")).expect("dirs");
+            std::fs::write(&target, body).expect("write include");
+        }
+        root
+    }
+
+    #[test]
+    fn a_quoted_key_array_include_changes_the_folded_digest() {
+        let root = plant_cargo_config_scratch(
+            "r4i-quoted",
+            "\"include\" = [\"prof.toml\"]",
+            &[("prof.toml", "opt-level = 1")],
+        );
+        let first = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("a resolvable include must mint, not refuse");
+        std::fs::write(root.join(".cargo").join("prof.toml"), "opt-level = 9")
+            .expect("move include bytes");
+        let second = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("the moved include must still mint");
+        assert_ne!(
+            first, second,
+            "a quoted-key array include's bytes must be folded: the digest moved never"
+        );
+    }
+
+    #[test]
+    fn a_scalar_include_changes_the_folded_digest() {
+        let root = plant_cargo_config_scratch(
+            "r4i-scalar",
+            "include = \"prof.toml\"",
+            &[("prof.toml", "[net]\nretry = 2")],
+        );
+        let first = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("a scalar include must mint");
+        std::fs::write(root.join(".cargo").join("prof.toml"), "[net]\nretry = 7")
+            .expect("move bytes");
+        let second = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("the moved scalar include must still mint");
+        assert_ne!(first, second, "the scalar include's bytes must be folded");
+    }
+
+    #[test]
+    fn a_glob_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch("r4-glob", "include = [\"*.toml\"]", &[]);
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a glob include must refuse");
+        assert!(
+            cause.contains("CargoConfigIncludeGlobUnsupported"),
+            "the refusal must name the glob decision: {cause}"
+        );
+    }
+
+    #[test]
+    fn a_non_toml_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch(
+            "r4-ext",
+            "include = [\"profiles.conf\"]",
+            &[("profiles.conf", "opt-level = 3")],
+        );
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a non-.toml include must refuse as unresolvable");
+        assert!(
+            cause.contains("CargoConfigIncludeExtUnsupported"),
+            "the refusal must name the extension rule: {cause}"
+        );
+    }
+
+    #[test]
+    fn an_unparseable_cargo_config_refuses_the_key() {
+        let root = plant_cargo_config_scratch("r4-parse", "this is not toml [[", &[]);
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("cargo fails the build on an unparseable config; so must the key");
+        assert!(
+            cause.contains("CargoConfigUnparseable"),
+            "the refusal must name the parse failure: {cause}"
+        );
+    }
+
+    #[test]
+    fn a_missing_required_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch("r4-missing", "include = [\"gone.toml\"]", &[]);
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a required include that is absent must refuse");
+        assert!(
+            cause.contains("CargoConfigUnreadable"),
+            "the refusal must name the unreadable include: {cause}"
+        );
+    }
+
+    #[test]
+    fn an_absent_optional_include_mints_and_a_chain_repeat_refuses_the_key() {
+        let root = plant_cargo_config_scratch(
+            "r4-opt",
+            "include = [{ path = \"gone.toml\", optional = true }]",
+            &[],
+        );
+        probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("an absent optional include is what cargo skips; the key must mint");
+        let cyc = plant_cargo_config_scratch(
+            "r4-cycle",
+            "include = [\"b.toml\"]",
+            &[("b.toml", "include = [\"config.toml\"]")],
+        );
+        let cause = probe_build_configuration_for_key_with_roots(&cyc, None)
+            .expect_err("a chain that re-enters a config file it already read must refuse the key");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("occurrence's include graph"),
+            "the refusal must name the chain repeat: {cause}"
+        );
+    }
+
+    // ROUND-7 CONTROLS (side-chat P1, unmodelled 1.93 include shapes REFUSE, not half-emulate;
+    // cargo stabilised config include in 1.94, beyond the pinned 1.93 - decision stated in the
+    // PR body). C1: a DFS chain re-enters a.toml's bytes through a symlink; pre-change code
+    // silently SKIPPED the repeat and minted one digest for two different effective configs.
+    #[test]
+    fn a_chain_that_repeats_a_file_through_a_symlink_refuses_the_key() {
+        let root = plant_cargo_config_scratch(
+            "r7-r1",
+            "include = [\"a.toml\"]",
+            &[
+                ("a.toml", "include = [\"b.toml\"]"),
+                ("b.toml", "include = [\"last.toml\"]"),
+            ],
+        );
+        std::os::unix::fs::symlink(
+            root.join(".cargo").join("a.toml"),
+            root.join(".cargo").join("last.toml"),
+        )
+        .expect("last.toml links back to a.toml");
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a chain that re-enters a.toml's bytes through last.toml must refuse");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("occurrence's include graph"),
+            "the refusal must name the chain repeat: {cause}"
+        );
+    }
+
+    // C2: a relative include under a symlinked config - cargo 1.93 gives no stable answer to
+    // whether it resolves at the discovered path or the destination, so the key refuses instead
+    // of betting on one. Both candidate targets are planted, so the pre-change code resolved
+    // cleanly and MINTED.
+    #[test]
+    fn a_relative_include_through_a_symlinked_config_refuses_the_key() {
+        let root = build_probe_scratch("r7-r2");
+        std::fs::create_dir_all(root.join(".cargo")).expect("cargo dir");
+        std::fs::create_dir_all(root.join("dest")).expect("dest");
+        std::fs::write(root.join("dest/real.toml"), "include = [\"rel.toml\"]").expect("real");
+        std::os::unix::fs::symlink(root.join("dest/real.toml"), root.join(".cargo/config.toml"))
+            .expect("config.toml links to dest/real.toml");
+        std::fs::write(root.join("dest/rel.toml"), "opt-level = 2").expect("dest rel");
+        std::fs::write(root.join(".cargo/rel.toml"), "opt-level = 5").expect("discovered rel");
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a relative include through a symlinked config must refuse");
+        assert!(
+            cause.contains("CargoConfigIncludeSymlinkUnsupported") && cause.contains("symlink"),
+            "the refusal must name the symlinked include: {cause}"
+        );
+    }
+
+    // C3: cargo selects ONE spelling per directory, the extensionless `config` winning; a
+    // malformed config.toml shadowed beside it is never opened, so it cannot refuse a valid
+    // build. Pre-change both spellings were folded, so the malformed twin refused the key.
+    #[test]
+    fn an_extensionless_config_shadows_a_malformed_config_toml() {
+        let root = plant_cargo_config_scratch("r7-sel", "[[ malformed", &[]);
+        std::fs::write(
+            root.join(".cargo/config"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .expect("config");
+        let shadowed = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("cargo reads only the extensionless config; the shadowed file is not an input");
+        let twin = plant_cargo_config_scratch("r7-sel-twin", "", &[]);
+        std::fs::write(
+            twin.join(".cargo/config"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .expect("twin config");
+        std::fs::remove_file(twin.join(".cargo/config.toml")).expect("drop twin config.toml");
+        let alone = probe_build_configuration_for_key_with_roots(&twin, None)
+            .expect("the extensionless config alone mints");
+        assert_eq!(
+            shadowed, alone,
+            "a file cargo never opens must not move the folded digest"
+        );
+    }
+
+    // ROUND-8 CONTROLS (side-chat P1). R8-1, the manager's counterexample: root sibling
+    // includes a.toml, b.toml, then an optional last.toml that is a symlink back to a.toml.
+    // cargo 1.94 re-applies a.toml at HIGHER precedence (the effective opt-level moves 3 -> 0)
+    // while the round-7 code - chain popped a.toml, the occurrence set skipped the reappearance
+    // - minted one digest for both trees. An occurrence-wide set refuses the reappearance; the
+    // absent optional include still mints, because an absent optional is what cargo skips.
+    #[test]
+    fn a_sibling_include_reached_again_through_an_optional_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch(
+            "r8-sib",
+            "include = [\"a.toml\", \"b.toml\", { path = \"last.toml\", optional = true }]",
+            &[
+                ("a.toml", "[profile.release]\nopt-level = 0\n"),
+                ("b.toml", "[profile.release]\nopt-level = 3\n"),
+            ],
+        );
+        probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("the optional last.toml absent is what cargo skips; the key must mint");
+        std::os::unix::fs::symlink(
+            root.join(".cargo").join("a.toml"),
+            root.join(".cargo").join("last.toml"),
+        )
+        .expect("last.toml links back to a.toml");
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a.toml reappearing later in the same include graph must not be skipped");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("occurrence's include graph"),
+            "the refusal must name the whole-graph repeat: {cause}"
+        );
+    }
+
+    // R8-2: cargo 1.93 selects by fs::metadata, which follows symlinks, so a dangling
+    // extensionless `config` symlink selects NOTHING - the config.toml beside it is read like
+    // any other file. Round-7 selected on symlink_metadata existence, took the dangling link,
+    // and the reader then folded nothing for its NotFound: a silently EMPTY fold over a config
+    // cargo really reads. The TOML's digest is pinned: selection equals the toml-alone mint.
+    #[test]
+    fn a_dangling_extensionless_config_does_not_shadow_the_toml() {
+        let scratch = build_probe_scratch("r8-dangle");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(
+            home.join("config.toml"),
+            "[profile.release]\nopt-level = 1\n",
+        )
+        .expect("home config.toml");
+        std::os::unix::fs::symlink(home.join("gone"), home.join("config"))
+            .expect("dangling extensionless symlink");
+        let with_dangle = probe_build_configuration_for_key_with_roots(&scratch, Some(&home))
+            .expect("cargo reads the toml despite the dangling link; the key must mint");
+        std::fs::remove_file(home.join("config")).expect("drop the dangling link");
+        let toml_alone = probe_build_configuration_for_key_with_roots(&scratch, Some(&home))
+            .expect("the toml alone mints");
+        assert_eq!(
+            with_dangle, toml_alone,
+            "a dangling config that cargo never selects must not move the folded digest"
+        );
+    }
+
+    // R8-3: a metadata failure that is not NotFound is NOT an observation of absence; the
+    // round-7 `.is_ok()` treatment folded EACCES into "no config here" and minted a key over a
+    // config tree this run could not read. The test process is non-root (uid 1000, verified),
+    // so a mode-000 directory yields EACCES, and selection must refuse.
+    #[test]
+    fn an_unreadable_config_directory_refuses_selection() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = build_probe_scratch("r8-eacces");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(home.join("config.toml"), "opt-level = 1").expect("config");
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+        let outcome = probe_build_configuration_for_key_with_roots(&scratch, Some(&home));
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).expect("restore");
+        let cause = outcome.expect_err("an unreadable config directory must refuse the key");
+        assert!(
+            cause.contains("CargoConfigUnreadable") && cause.contains("selection"),
+            "the refusal must name the unreadable selection candidate: {cause}"
+        );
+    }
+
+    // ROUND-9 CONTROL (side-chat P1, cargo's home skip): cargo's ancestor walk records every
+    // ancestor's `.cargo` directory and does not read the home config when that walk already
+    // met the home directory itself (rust-lang/cargo@083ac5135f96
+    // src/cargo/util/context/mod.rs L1670-1693). Identical configs in the met `.cargo`
+    // directory (base/.cargo, met from base/build) and in a separate CARGO_HOME directory
+    // give the build's cargo TWO paths-source roots - a relative `paths = { mycrate =
+    // "vendor/mycrate" }` resolves against its defining config's directory - while with the met home skipped there is
+    // ONE. Pre-change both scenarios folded two entries and minted one digest.
+    #[test]
+    fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
+        let scratch = build_probe_scratch("r9-home");
+        let build = scratch.join("build");
+        std::fs::create_dir_all(&build).expect("build dir");
+        let ancestor_cargo = scratch.join(".cargo");
+        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
+        std::fs::write(
+            ancestor_cargo.join("config"),
+            "paths = [\"vendor/mycrate\"]\n",
+        )
+        .expect("ancestor config");
+        let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
+            .expect("a home the ancestor walk met must mint");
+        let other_home = scratch.join("home");
+        std::fs::create_dir_all(&other_home).expect("home dir");
+        std::fs::write(other_home.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home config");
+        let separate = probe_build_configuration_for_key_with_roots(&build, Some(&other_home))
+            .expect("a separate home must mint");
+        assert_ne!(
+            met, separate,
+            "one override root and two override roots must not share a folded digest"
+        );
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    // ROUND-10 CONTROL (side-chat P1, the raw-string home comparison): cargo's `seen_dir`
+    // comparison is raw `PathBuf` equality (rust-lang/cargo@083ac5135f96
+    // src/cargo/util/context/mod.rs L1674-1691), so a home spelled as a SYMLINK to a met
+    // ancestor `.cargo` is not met and cargo loads its config a second time - arrays
+    // ACCUMULATE (the paths list gains a second entry) and cargo's override roots become
+    // {scratch/override from the ancestor spelling, scratch/override from the link spelling},
+    // two roots even though both name the same directory, because each relative value keeps
+    // its own defining directory (src/cargo/util/context/value.rs L105-112). With the plain
+    // met spelling the home is skipped and there is ONE discovery. The key must differ.
+    // The round-9 physical-directory skip minted one key for both spellings; this control
+    // kills that, and the pre-change fold (no skip at all) too.
+    #[test]
+    fn a_symlinked_home_of_a_met_ancestor_cargo_dir_mints_a_different_key() {
+        let scratch = build_probe_scratch("r10-hlink");
+        let build = scratch.join("build");
+        std::fs::create_dir_all(&build).expect("build dir");
+        let ancestor_cargo = scratch.join(".cargo");
+        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
+        std::fs::write(
+            ancestor_cargo.join("config"),
+            "paths = [\"vendor/mycrate\"]\n",
+        )
+        .expect("ancestor config");
+        let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
+            .expect("the plain-equal met home must mint");
+        let link_home = scratch.join("home-link");
+        std::os::unix::fs::symlink(&ancestor_cargo, &link_home).expect("home link");
+        let linked = probe_build_configuration_for_key_with_roots(&build, Some(&link_home))
+            .expect("the symlinked met home must mint");
+        assert_ne!(
+            met, linked,
+            "a symlinked home is a second discovery for cargo (two accumulating override \
+             roots), so it must not share the skipped-home key"
+        );
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    // ROUND-10 CONTROL (side-chat P1, the defining-root binding): two homes in DIFFERENT
+    // parent directories carrying byte-identical `paths = [\"vendor/mycrate\"]` give the build's
+    // cargo two DIFFERENT override roots - each relative entry resolves against its own
+    // defining config's root, the directory above `.cargo` (rust-lang/cargo@083ac5135f96
+    // src/cargo/util/context/value.rs L105-112; tests/testsuite/path.rs L1573) - so a digest
+    // that folded bare bytes at a fixed label could never tell the runs apart. It must.
+    #[test]
+    fn a_relative_paths_fold_under_distinct_homes_mint_different_keys() {
+        let scratch = build_probe_scratch("r10-bind");
+        let build = scratch.join("build");
+        std::fs::create_dir_all(&build).expect("build dir");
+        let home1 = scratch.join("home1/.cargo");
+        let home2 = scratch.join("home2/.cargo");
+        std::fs::create_dir_all(&home1).expect("home1 .cargo");
+        std::fs::create_dir_all(&home2).expect("home2 .cargo");
+        std::fs::write(home1.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home1 config");
+        std::fs::write(home2.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home2 config");
+        let first = probe_build_configuration_for_key_with_roots(&build, Some(&home1))
+            .expect("home1 mints");
+        let second = probe_build_configuration_for_key_with_roots(&build, Some(&home2))
+            .expect("home2 mints");
+        assert_ne!(
+            first, second,
+            "byte-identical relative `paths` under distinct defining roots must not share a \
+             digest"
+        );
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    // ROUND-10 CONTROL (manager over-keying guard): the repo tracks a root `.cargo/config.toml`
+    // with `[build] jobs`, `rustflags` and `[env]` entries on EVERY build's ancestor chain, so
+    // binding defining directories unconditionally would key byte-identical non-relative
+    // config apart per worktree and the shared store would never hit. Two worktree-shaped
+    // roots carrying identical config that defines NO relative-resolving key must mint ONE
+    // key: bytes plus position in the merge order, with no defining directory named.
+    #[test]
+    fn two_build_roots_under_distinct_parents_with_identical_non_relative_config_mint_the_same_key()
+    {
+        let scratch = build_probe_scratch("r10-parity");
+        let mut roots = Vec::new();
+        for name in ["worktree-a", "worktree-b"] {
+            let root = scratch.join(name);
+            let build = root.join("build");
+            std::fs::create_dir_all(build.join(".cargo")).expect("worktree .cargo");
+            std::fs::write(
+                build.join(".cargo/config.toml"),
+                "[build]\njobs = 4\n[env]\nRUST_TEST_THREADS = \"1\"\n",
+            )
+            .expect("worktree config");
+            std::fs::create_dir_all(&build).ok();
+            roots.push(build);
+        }
+        let a = probe_build_configuration_for_key_with_roots(&roots[0], None).expect("root a");
+        let b = probe_build_configuration_for_key_with_roots(&roots[1], None).expect("root b");
+        assert_eq!(
+            a, b,
+            "identical non-relative config under distinct parents must keep one digest"
+        );
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    // ROUND-5 CONTROL (side-chat P1, precedence): cargo merges every DISCOVERED file at its own
+    // precedence level and never deduplicates discoveries by physical file. Home says
+    // opt-level=0, an ancestor says opt-level=3, and the nearer config is a symlink to the home
+    // file - cargo's effective level moves 3 -> 0, so the folded digest must move too. A fold
+    // that shares its physical-file set across occurrences drops the nearer occurrence and
+    // mints one digest for both trees.
+    #[test]
+    fn a_symlinked_nearer_config_keeps_its_precedence_in_the_fold() {
+        let scratch = build_probe_scratch("r5-prec");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(
+            home.join("config.toml"),
+            "[profile.release]\nopt-level = 0\n",
+        )
+        .expect("home config");
+        std::fs::create_dir_all(scratch.join(".cargo")).expect("ancestor .cargo");
+        std::fs::write(
+            scratch.join(".cargo/config.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .expect("ancestor config");
+        let build = scratch.join("build");
+        std::fs::create_dir_all(build.join(".cargo")).expect("build .cargo");
+        std::os::unix::fs::symlink(home.join("config.toml"), build.join(".cargo/config.toml"))
+            .expect("nearer config symlinks to the home file");
+        let with_nearer = probe_build_configuration_for_key_with_roots(&build, Some(&home))
+            .expect("the nearer symlink is a discovered config; the key must mint");
+        std::fs::remove_file(build.join(".cargo/config.toml")).expect("remove nearer");
+        let without_nearer = probe_build_configuration_for_key_with_roots(&build, Some(&home))
+            .expect("the same tree without the nearer occurrence must mint");
+        assert_ne!(
+            with_nearer, without_nearer,
+            "the nearer occurrence changes cargo's effective config, so the fold must move"
+        );
+    }
+
+    // ROUND-14 CONTROLS (side-chat P1-1: the retired line-scan missed every position the TOML
+    // parser sees: rhs inline tables, decoded quoted/escaped keys, nesting depth; and cargo
+    // merges [env] nearest-first, so a relative declared by a farther file resolves a nearer
+    // file's value against the NEARER root). Each home sits at scratch/<name>/cargo-home so its
+    // bound definition root (the config's grandparent, cargo Definition::root) is
+    // scratch/<name> - distinct per home, as a real $CARGO_HOME layout is.
+    fn two_homes_same_bytes(tag: &str, config: &str) -> (String, String) {
+        let scratch = build_probe_scratch(tag);
+        let build = scratch.join("build");
+        std::fs::create_dir_all(&build).expect("build root");
+        let mut digests = Vec::new();
+        for name in ["home-a", "home-b"] {
+            let home = scratch.join(name).join("cargo-home");
+            std::fs::create_dir_all(&home).expect("home");
+            std::fs::write(home.join("config.toml"), config).expect("home config");
+            digests.push(
+                probe_build_configuration_for_key_with_roots(&build, Some(&home))
+                    .expect("identical bytes must mint a digest, not refuse"),
+            );
+        }
+        (digests.remove(0), digests.remove(0))
+    }
+
+    fn two_projects_shared_home(
+        tag: &str,
+        home_config: &str,
+        nearer_config: &str,
+    ) -> (String, String) {
+        let scratch = build_probe_scratch(tag);
+        let home = scratch.join("shared-home").join("cargo-home");
+        std::fs::create_dir_all(&home).expect("shared home");
+        std::fs::write(home.join("config.toml"), home_config).expect("home config");
+        let mut digests = Vec::new();
+        for name in ["proj-a", "proj-b"] {
+            let build = scratch.join(name).join("build");
+            std::fs::create_dir_all(build.join(".cargo")).expect("project .cargo");
+            std::fs::write(build.join(".cargo/config.toml"), nearer_config).expect("nearer config");
+            digests.push(
+                probe_build_configuration_for_key_with_roots(&build, Some(&home))
+                    .expect("byte-identical pair must mint, not refuse"),
+            );
+        }
+        (digests.remove(0), digests.remove(0))
+    }
+
+    #[test]
+    fn an_inline_env_relative_true_config_moves_the_fold_between_distinct_homes() {
+        // Cargo 1.93 resolves { value = "assets", relative = true } against the DEFINITION ROOT
+        // (cargo@083ac5135f96 src/cargo/util/context/schema.rs L492-L502), so byte-identical
+        // configs under two roots are different effective inputs; the retired line-scan minted
+        // them EQUAL (its view never saw `relative`, which sits in the rhs inline table).
+        let (a, b) = two_homes_same_bytes(
+            "r14-envrel",
+            "[env]\nASSET = { value = \"assets\", relative = true }\n",
+        );
+        assert_ne!(
+            a, b,
+            "a relative-resolving inline-table key must bind its file's definition root"
+        );
+    }
+
+    #[test]
+    fn an_inline_env_value_only_config_mints_once() {
+        let (a, b) =
+            two_homes_same_bytes("r14-envplain", "[env]\nASSET = { value = \"assets\" }\n");
+        assert_eq!(
+            a, b,
+            "no semantic key at any depth and no relative declaration: parity holds"
+        );
+    }
+
+    #[test]
+    fn a_second_home_with_inline_env_relative_false_moves_the_fold() {
+        // Pinned rule (stated over-approximation): the NAME fires whatever the value, so this
+        // separates - a cache miss, never a collision. Tightening to value-aware firing must
+        // flip this control deliberately, in the open.
+        let (a, b) = two_homes_same_bytes(
+            "r14-envfalse",
+            "[env]\nASSET = { value = \"assets\", relative = false }\n",
+        );
+        assert_ne!(
+            a, b,
+            "the pinned rule fires on the key name; see the note on CARGO_RELATIVE_SEMANTIC_KEYS"
+        );
+    }
+
+    #[test]
+    fn an_escaped_quoted_paths_key_changes_the_fold_between_distinct_homes() {
+        // The parser DECODES the escape to `paths`; the retired scanner trimmed quotes but never
+        // decoded, so it saw the literal back-u text and stayed silent.
+        let (a, b) = two_homes_same_bytes("r14-escape", "\"pat\\u0068s\" = [\"x\"]\n");
+        assert_ne!(
+            a, b,
+            "a decoded key segment equal to a semantic key must bind the definition root"
+        );
+    }
+
+    #[test]
+    fn a_nested_array_of_tables_paths_key_moves_the_fold_between_distinct_homes() {
+        // The only semantic segment sits in an [[array-of-tables]] header. The retired scanner
+        // happened to see these too (strip_prefix('[') + trim_start_matches('[') + split(']')),
+        // so this PINS scanner-parity while covering the depth the scan read positionally.
+        let (a, b) = two_homes_same_bytes("r14-aot", "[[build.paths]]\nfoo = 1\n");
+        assert_ne!(
+            a, b,
+            "depth is no refuge: the walk sees every decoded segment"
+        );
+    }
+
+    #[test]
+    fn a_relative_declaration_in_a_farther_config_binds_the_nearer_definition_root() {
+        // Cargo merges nearer configs first and the winning entry KEEPS THE DEFINITION OF THE
+        // TABLE IT MERGED INTO (cargo@083ac5135f96 util/context/mod.rs L1328, config_value.rs
+        // L177, schema.rs L475-L502): the nearer value "assets" resolves against the NEARER
+        // file's root once the shared home declares relative for ASSET. Two projects with
+        // byte-identical nearer configs sharing that home are different effective inputs;
+        // per-file-only binding (and the retired line-scan) bind only the shared home root and
+        // collide.
+        let (a, b) = two_projects_shared_home(
+            "r14-merge",
+            "[env]\nASSET = { value = \"base\", relative = true }\n",
+            "[env]\nASSET = { value = \"assets\" }\n",
+        );
+        assert_ne!(
+            a, b,
+            "a farther relative declaration must bind every occurrence defining the variable"
+        );
+    }
+
+    #[test]
+    fn an_env_merge_without_relative_keeps_two_projects_on_one_key() {
+        let (a, b) = two_projects_shared_home(
+            "r14-mergeparity",
+            "[env]\nASSET = { value = \"base\" }\n",
+            "[env]\nASSET = { value = \"assets\" }\n",
+        );
+        assert_eq!(
+            a, b,
+            "no relative declaration anywhere: ordinary env configs stay bare bytes"
+        );
+    }
+
+    #[test]
+    fn a_build_target_json_config_moves_the_fold_between_distinct_homes() {
+        // build.target names a custom JSON target FILE, resolved against the definition root
+        // (cargo@083ac5135f96 schema.rs L275-L297); the retired ten-segment list had no
+        // `target`, so it minted one digest for every root.
+        let (a, b) = two_homes_same_bytes("r14-targetjson", "[build]\ntarget = \"custom.json\"\n");
+        assert_ne!(
+            a, b,
+            "a custom JSON target path must bind its file's definition root"
+        );
+    }
+
+    #[test]
+    fn a_non_utf8_test_root_value_does_not_stop_the_walk() {
+        // Cargo reads __CARGO_TEST_ROOT as a UTF-8 String (cargo@083ac5135f96
+        // crates/cargo-util/src/paths.rs, PathAncestors::new: `env::var(..).ok()`), so a value
+        // that is not valid UTF-8 is UNSET for cargo and its ancestor walk reads configs ABOVE
+        // the named ancestor. A var_os read would stop there and fold two different parent
+        // configurations into one digest: a collision, not a miss.
+        //
+        // The stop value must reach the digester's environment WITHOUT mutating the whole test
+        // process (set_var in a multithreaded Unix program destroys an inherited value, and
+        // `__CARGO_TEST_ROOT` may be inherited legitimately). So the assertion runs in a CHILD
+        // of this test process - the same shape as
+        // `cli_run::peak_resident_inheritance_control_tests::peak_rss_vhwm_bytes_is_not_the_spawning_parents`
+        // - with the stop value passed by Command::env and the child re-spawned under
+        // --exact. The CHILD marker is read only by this test's two branches; the scratch path
+        // travels in SCRATCH_ENV, read only by the child branch; the child's reading line is
+        // read only by the parent's parser below, which fails if the child ran no assertion.
+        use std::os::unix::ffi::OsStringExt;
+        const CHILD: &str = "GUNBC_NONUTF8_TEST_ROOT_CHILD";
+        const SCRATCH_ENV: &str = "GUNBC_NONUTF8_TEST_ROOT_SCRATCH";
+        if std::env::var_os(CHILD).is_some() {
+            let scratch = std::path::PathBuf::from(
+                std::env::var_os(SCRATCH_ENV).expect("parent passes the scratch path"),
+            );
+            let anc = scratch.join(std::ffi::OsString::from_vec(b"anc-\xff".to_vec()));
+            let build = anc.join("proj").join("build");
+            let upper = scratch.join(".cargo").join("config.toml");
+            let home = scratch.join("home");
+            let mut digests = Vec::new();
+            for content in ["[build]\njobs = 3\n", "[build]\njobs = 7\n"] {
+                std::fs::write(&upper, content).expect("upper config");
+                digests.push(
+                    probe_build_configuration_for_key_with_roots(&build, Some(&home)).expect(
+                        "a non-UTF-8 stop value is cargo-unset: the walk must mint, not refuse",
+                    ),
+                );
+            }
+            // One value per whole line: a fold digest embeds build flags joined with spaces,
+            // so token-splitting would truncate both readings to the same first word.
+            println!("NONUTF8_ROOT_CONTROL d1 {}", digests[0]);
+            println!("NONUTF8_ROOT_CONTROL d2 {}", digests[1]);
+            return;
+        }
+        let scratch = build_probe_scratch("r15-testroot");
+        let anc = scratch.join(std::ffi::OsString::from_vec(b"anc-\xff".to_vec()));
+        let build = anc.join("proj").join("build");
+        std::fs::create_dir_all(&build).expect("build under bytes-named ancestor");
+        std::fs::create_dir_all(anc.join(".cargo")).expect("ancestor .cargo");
+        std::fs::write(anc.join(".cargo/config.toml"), "[build]\njobs = 2\n").expect("anc config");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(home.join("config.toml"), "[build]\njobs = 1\n").expect("home config");
+        let upper = scratch.join(".cargo");
+        std::fs::create_dir_all(&upper).expect("upper .cargo");
+        std::fs::write(upper.join("config.toml"), "[build]\njobs = 3\n")
+            .expect("upper config seed");
+        let stop = std::fs::canonicalize(&anc).expect("canonical ancestor keeps the 0xff byte");
+        let out = std::process::Command::new(std::env::current_exe().expect("test exe"))
+            .args([
+                "--exact",
+                "cli_run::emitted_closure_compile_host::tests::a_non_utf8_test_root_value_does_not_stop_the_walk",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .env(SCRATCH_ENV, scratch.as_os_str())
+            .env("__CARGO_TEST_ROOT", stop.as_os_str())
+            .output()
+            .expect("child process");
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(
+            out.status.success(),
+            "the assertion child did not succeed: {}stderr={}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let reading = |tag: &str| -> String {
+            // The child's harness prints `test <name> ... ` without a newline, so the reading
+            // can start mid-line: locate the marker anywhere in the line and take its rest.
+            let prefix = format!("NONUTF8_ROOT_CONTROL {tag} ");
+            text.lines()
+                .find_map(|l| l.find(&prefix).map(|at| &l[at + prefix.len()..]))
+                .filter(|v| !v.trim().is_empty())
+                .map(str::trim)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    panic!("child printed no {tag} reading, so it ran no assertion: {text}")
+                })
+        };
+        // THE SETUP MUST BE ABLE TO FAIL: both digests must exist as readings, and they must
+        // differ - equal digests are exactly the var_os collision this control discriminates.
+        let first = reading("d1");
+        let second = reading("d2");
+        assert_ne!(
+            first, second,
+            "two contents above the named ancestor are two effective inputs; var_os folds them to one key"
+        );
+    }
+
+    #[test]
+    fn a_root_with_a_non_utf8_byte_mints_a_distinct_digest_from_its_lossy_rendering() {
+        // The bound root is folded as its RAW BYTES IN HEX (OsStrExt::as_bytes), so no lossy
+        // Display rendering can collide two different roots: `home-<invalid>-x` and the
+        // replacement-character spelling it would render to are distinct effective inputs.
+        use std::os::unix::ffi::OsStringExt;
+        let scratch = build_probe_scratch("r14-lossless");
+        let build = scratch.join("build");
+        std::fs::create_dir_all(&build).expect("build root");
+        let odd_parent = scratch.join(std::ffi::OsString::from_vec(b"home-\xf0\x9f-x".to_vec()));
+        let lookalike_parent = scratch.join("home-\u{FFFD}-x");
+        let mut digests = Vec::new();
+        for parent in [&odd_parent, &lookalike_parent] {
+            let home = parent.join("cargo-home");
+            std::fs::create_dir_all(&home).expect("home under a bytes-named parent");
+            std::fs::write(home.join("config.toml"), "[build]\ntarget-dir = \"out\"\n")
+                .expect("home config");
+            digests.push(
+                probe_build_configuration_for_key_with_roots(&build, Some(&home))
+                    .expect("a non-UTF-8 root is still an observable input; it must mint"),
+            );
+        }
+        assert_ne!(
+            digests[0], digests[1],
+            "roots are bound by their raw bytes; a lossy rendering would collide them"
+        );
+    }
+
+    // ROUND-4 CONTROL (review P1, home normalization): cargo normalizes the home AFTER
+    // resolution, so the guard runs on the RESOLVED home whatever named it - here `HOME`,
+    // which the old fallback skipped entirely.
+    #[test]
+    fn a_home_with_parent_component_from_home_refuses_the_key() {
+        let loc = build_probe_scratch("r4h-home");
+        let cause = account_home_fallback(
+            None,
+            Some(std::ffi::OsStr::new("/base/missing/../home")),
+            &loc,
+            &AccountHome::Observed(PathBuf::from("/acct")),
+        )
+        .expect_err("HOME with a .. component must refuse the key");
+        assert!(
+            cause.contains("CargoHomePathUnnormalized") && cause.contains("HOME"),
+            "the refusal must name the source: {cause}"
+        );
+    }
+
+    #[test]
+    fn an_account_home_with_parent_component_refuses_the_key() {
+        let loc = build_probe_scratch("r4h-acct");
+        let cause = account_home_fallback(
+            None,
+            None,
+            &loc,
+            &AccountHome::Observed(PathBuf::from("/acct/x/../y")),
+        )
+        .expect_err("the passwd home with a .. component must refuse the key");
+        assert!(
+            cause.contains("CargoHomePathUnnormalized") && cause.contains("account passwd entry"),
+            "the refusal must name the source: {cause}"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-2, uid agreement): cargo's home fallback keys on the real uid;
+    // a process whose euid differs answers for a different account, which is ignorance.
+    #[test]
+    fn the_account_home_observation_refuses_a_diverging_euid() {
+        match account_home_observation(1000, 1001) {
+            AccountHome::Unobservable { detail, .. } => assert!(
+                detail.contains("differs from uid"),
+                "the refusal must name the divergence: {detail}"
+            ),
+            other => panic!("a diverging euid must refuse as ignorance, got {other:?}"),
+        }
     }
 
     // `probe_cargo_build_flags` is a declared mirror of `gunbc.repo.repo_self_emitted_build`
