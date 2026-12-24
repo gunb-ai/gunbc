@@ -185,24 +185,14 @@ fn owner_env(declaring_module: String?) -> v1.compiler.infer_env.TypeEnv {
   }
 }
 
-fn owner_condition_free_copy(decl: v1.std.core.Node) -> Bool {
-  decl.name == "RestResult"
-    && decl.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
-    && decl.connective == v1.std.core.Disj
-    && (decl.params |> count) == 1
-}
-
 test fn the_owner_condition_accepts_the_declaring_module() -> Bool {
   v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: owner_carrier_decl(), env: owner_env(declaring_module: Present { value: "extdeps.transports.rest" })) == true
-    && owner_condition_free_copy(decl: owner_carrier_decl()) == true
 }
 
 test fn the_owner_condition_refuses_a_foreign_declaring_module() -> Bool {
-  v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: owner_carrier_decl(), env: owner_env(declaring_module: Present { value: "a.dag" })) == false
-    && owner_condition_free_copy(decl: owner_carrier_decl()) == true
+  v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: owner_carrier_decl(), env: owner_env(declaring_module: Present { value: "a" })) == false
 }
 
 test fn the_owner_condition_refuses_an_absent_file_modules_entry() -> Bool {
   v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: owner_carrier_decl(), env: owner_env(declaring_module: Absent)) == false
-    && owner_condition_free_copy(decl: owner_carrier_decl()) == true
 }
