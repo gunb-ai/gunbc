@@ -1789,8 +1789,7 @@ mod closure_parse_once_controls {
 
     const REAL_ERROR_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument }\nfn broken(a: Argument) -> Bool {\n  no_such_function_anywhere(a)\n}\n";
 
-    const PARSE_ERROR_MEMBER: &str =
-        "module probe_arity_zero_import\nimport std.types {\n}\nfn answers() -> Int { 7 }\n";
+    const PARSE_ERROR_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument }\nfn broken(a: Argument) -> Bool {\n  argument_is_acyclic(a)\n";
 
     const CROSSING_MEMBER: &str = "module efr_member\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n";
 
