@@ -71,8 +71,44 @@ fn probe_auth_empty_input() -> std.process.ProcessExit {
   }
 }
 
-fn probe_auth_empty_input_env_holds_madeup_token() -> std.process.ProcessExit {
+fn probe_auth_empty_input_env_holds_borrowed_name() -> std.process.ProcessExit {
   match GateAuthEmptyInput.GetData(token: "") {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+fn probe_auth_resolved_input_sends() -> std.process.ProcessExit {
+  match GateAuthEmptyInput.GetData(token: "made-up-token-never-a-real-credential") {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+service GateAuthSource {
+  config {
+    endpoint: gate_base
+    auth: std.types.Bearer
+    auth_source: std.credentials.EnvVar { name: "GUNBC_MADEUP_TOKEN" }
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_source_env_absent() -> std.process.ProcessExit {
+  match GateAuthSource.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
+fn probe_auth_source_env_set() -> std.process.ProcessExit {
+  match GateAuthSource.GetData() {
     extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
     extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
   }
