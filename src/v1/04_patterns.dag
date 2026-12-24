@@ -17,6 +17,11 @@ fn generic_use_slot_bindings(scrut_node: v1.std.core.Node, decl: v1.std.core.Nod
   )
 }
 
+type SubjectDeclaration
+  = SubjectNoDeclarationRef
+  | SubjectDeclarationUnresolved
+  | SubjectDeclared { decl: v1.std.core.Node }
+
 type SettledArmApplication
   = SettledArmInstantiated { node: v1.std.core.Node }
   | SettledArmPlain
@@ -72,15 +77,19 @@ fn filled_alias_use_site(head_decl: v1.std.core.Node, alias_body: v1.std.core.No
   }
 }
 
-fn subject_declaration_node(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+fn subject_declaration(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> SubjectDeclaration {
   let subject_ref = if scrut_node.declaration != none {
     scrut_node.declaration
   } else {
     v1.compiler.infer_env.declaration_ref_of_type_node(rt: scrut_node, source_indices: env.source_indices, env: env)
   }
   match subject_ref {
-    Present { value: ref } => v1.compiler.infer_env.declaration_node_of_ref(d: ref, env: env)
-    Absent => none
+    Absent => SubjectNoDeclarationRef
+    Present { value: ref } =>
+      match v1.compiler.infer_env.declaration_node_of_ref(d: ref, env: env) {
+        Present { value: subject_decl } => SubjectDeclared { decl: subject_decl }
+        Absent => SubjectDeclarationUnresolved
+      }
   }
 }
 
@@ -127,9 +136,10 @@ fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_
           }
         }
       Absent =>
-        match subject_declaration_node(scrut_node: scrut_node, env: env) {
-          Absent => SettledArmPlain
-          Present { value: subject_decl } =>
+        match subject_declaration(scrut_node: scrut_node, env: env) {
+          SubjectNoDeclarationRef => SettledArmPlain
+          SubjectDeclarationUnresolved => SettledArmUndecided { type_name: type_name }
+          SubjectDeclared { decl: subject_decl } =>
             if v1.compiler.infer_env.type_declaration_has_implicit_self_leaf(decl: subject_decl) {
               SettledArmPlain
             } else {
