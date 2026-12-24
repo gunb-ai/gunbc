@@ -483,25 +483,21 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
             } else if field_binding_count == 0 {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
-              if scrut_node.connective == v1.std.core.Conj {
-                node_lookup_resolved(node: scrut_node)
+              let expanded_subject = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+              if expanded_subject.connective == v1.std.core.Conj {
+                node_lookup_resolved(node: expanded_subject)
               } else {
-              match settled_arm_application(scrut_node: scrut_node, env: env, fuel: 16) {
-                SettledArmInstantiated { node: instantiated } =>
-                  if instantiated.connective == v1.std.core.Conj {
-                    node_lookup_resolved(node: instantiated)
-                  } else {
+                match settled_arm_application(scrut_node: scrut_node, env: env, fuel: 16) {
+                  SettledArmInstantiated { node: instantiated } =>
+                    if instantiated.connective == v1.std.core.Conj {
+                      node_lookup_resolved(node: instantiated)
+                    } else {
+                      arm_instantiation_undecided_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+                    }
+                  SettledArmPlain => node_lookup_resolved(node: resolved)
+                  SettledArmUndecided { type_name: _ } =>
                     arm_instantiation_undecided_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
-                  }
-                SettledArmPlain =>
-                  if (resolved.params |> count) > 0 {
-                    arm_instantiation_undecided_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
-                  } else {
-                    node_lookup_resolved(node: resolved)
-                  }
-                SettledArmUndecided { type_name: _ } =>
-                  arm_instantiation_undecided_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
-              }
+                }
               }
             }
           Absent =>

@@ -1,0 +1,125 @@
+module gunbc.roadmap.roadmap_goals_style
+
+
+data goals_row_tracks: String = "minmax(16rem, 2.4fr) minmax(8rem, 1.4fr) 7.5rem repeat(6, 4.5rem) 4.5rem"
+
+fn goals_rule(selector: String, decls: std.types.List<gunbc.design.material.CssDecl>) -> gunbc.design.material.BuildRule {
+  gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: selector }, decls: decls }
+}
+
+fn goals_class(name: String) -> String {
+  join([".", name], "")
+}
+
+fn goals_grid_decls() -> std.types.List<gunbc.design.material.CssDecl> {
+  [
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "grid"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.GridTemplateColumns, value: goals_row_tracks),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_12)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_8, b: gunbc.design.scale.space_12)),
+  ]
+}
+
+fn goal_bar_segment_rule(key: String, fill: String) -> gunbc.design.material.BuildRule {
+  goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_bar_class), " .", gunbc.roadmap.roadmap_component.goal_bar_segment_prefix, key], ""), [
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: fill),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: "3px"),
+  ])
+}
+
+fn goals_ledger_rules() -> std.types.List<gunbc.design.material.BuildRule> {
+  [
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goals_ledger_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotSurface)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Overflow, value: "hidden"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MarginBottom, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_16)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_4, b: gunbc.design.scale.space_0)),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goals_ledger_class), " > h2"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_8, b: gunbc.design.scale.space_12)),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goals_lead_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_0, b: gunbc.design.scale.space_12)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MarginBottom, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_8)),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goals_head_class), concat(goals_grid_decls(), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontSize, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.text_12)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_4, b: gunbc.design.scale.space_12)),
+    ])),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_class), " > summary"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Cursor, value: "pointer"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.ListStyle, value: "none"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderTop, value: join(["1px solid ", gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotBorder)], "")),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_class), " > summary:hover"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotHover)),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_class), " > summary::-webkit-details-marker"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "none"),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goal_row_class), goals_grid_decls()),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_loose_class), " > summary"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_8, b: gunbc.design.scale.space_12)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_loose_class), " ", goals_class(name: gunbc.roadmap.roadmap_component.goal_class), " > summary"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_4, b: gunbc.design.scale.space_12)),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goal_name_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: "0"),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goal_bar_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: "1px"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Height, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_8)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.radius_999)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Overflow, value: "hidden"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotSubtle)),
+    ]),
+    goal_bar_segment_rule(key: "accepted", fill: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+    goal_bar_segment_rule(key: "working", fill: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotStatusAssigned)),
+    goal_bar_segment_rule(key: "ready", fill: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotStatusReady)),
+    goal_bar_segment_rule(key: "rest", fill: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotSubtle)),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goal_weeks_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "flex-end"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: "2px"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Height, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_16)),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_weeks_class), " i"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Width, value: "5px"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: "1px"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_weeks_class), " i:last-child"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotStatusAssigned)),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goal_num_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontVariantNumeric, value: "tabular-nums"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextAlign, value: "right"),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goal_zero_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+    ]),
+    goals_rule(goals_class(name: gunbc.roadmap.roadmap_component.goal_pieces_class), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Width, value: "100%"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderCollapse, value: "collapse"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontSize, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.text_13)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotHover)),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_pieces_class), " th, ", goals_class(name: gunbc.roadmap.roadmap_component.goal_pieces_class), " td"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextAlign, value: "left"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.VerticalAlign, value: "top"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_6, b: gunbc.design.scale.space_12)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderTop, value: join(["1px solid ", gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotBorder)], "")),
+    ]),
+    goals_rule(join([goals_class(name: gunbc.roadmap.roadmap_component.goal_pieces_class), " th"], ""), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontSize, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.text_12)),
+    ]),
+  ]
+}

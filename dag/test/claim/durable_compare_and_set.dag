@@ -2,34 +2,34 @@ module test.claim.durable_compare_and_set
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data witness_key: NonEmptyStr = "gunbc-owned-ci-fabric" as NonEmptyStr
+data witness_key: std.types.NonEmptyStr = "gunbc-owned-ci-fabric" as std.types.NonEmptyStr
 
-data occupied_at_seven: CasSlotObservation<NonEmptyStr> = CasObservedReadable {
+data occupied_at_seven: CasSlotObservation<std.types.NonEmptyStr> = CasObservedReadable {
   readable: CasReadablePresent { version: CasSlotVersion {
     generation: 7,
-    content: content_hash_of_value(value: "state-at-seven" as NonEmptyStr),
-    value: "state-at-seven" as NonEmptyStr,
+    content: content_hash_of_value(value: "state-at-seven" as std.types.NonEmptyStr),
+    value: "state-at-seven" as std.types.NonEmptyStr,
   } },
 }
 
-data occupied_at_nine: CasSlotObservation<NonEmptyStr> = CasObservedReadable {
+data occupied_at_nine: CasSlotObservation<std.types.NonEmptyStr> = CasObservedReadable {
   readable: CasReadablePresent { version: CasSlotVersion {
     generation: 9,
-    content: content_hash_of_value(value: "state-at-nine" as NonEmptyStr),
-    value: "state-at-nine" as NonEmptyStr,
+    content: content_hash_of_value(value: "state-at-nine" as std.types.NonEmptyStr),
+    value: "state-at-nine" as std.types.NonEmptyStr,
   } },
 }
 
-fn proposal(expected: CasExpectation) -> CasAttempt<NonEmptyStr> {
+fn proposal(expected: CasExpectation) -> CasAttempt<std.types.NonEmptyStr> {
   cas_attempt(
     key: witness_key,
     expected: expected,
-    proposed: "proposed-state" as NonEmptyStr,
-    proposed_content: content_hash_of_value(value: "proposed-state" as NonEmptyStr),
+    proposed: "proposed-state" as std.types.NonEmptyStr,
+    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
   )
 }
 
-fn committed_generation_of(outcome: CasOutcome<NonEmptyStr>) -> Int {
+fn committed_generation_of(outcome: CasOutcome<std.types.NonEmptyStr>) -> Int {
   match outcome {
     CasCommitted { committed: v } => cas_generation_count(g: v.generation)
     CasPreconditionFailed { expected: _, observed: _ } => 0
@@ -100,12 +100,12 @@ test fn the_loser_of_a_race_can_commit_against_the_generation_that_won() -> Bool
   winner_landed && loser_refused && retry_landed
 }
 
-fn occupied_at_seven_after_winner() -> CasSlotObservation<NonEmptyStr> {
+fn occupied_at_seven_after_winner() -> CasSlotObservation<std.types.NonEmptyStr> {
   CasObservedReadable {
     readable: CasReadablePresent { version: CasSlotVersion {
       generation: 8,
-      content: content_hash_of_value(value: "proposed-state" as NonEmptyStr),
-      value: "proposed-state" as NonEmptyStr,
+      content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+      value: "proposed-state" as std.types.NonEmptyStr,
     } },
   }
 }
@@ -113,15 +113,15 @@ fn occupied_at_seven_after_winner() -> CasSlotObservation<NonEmptyStr> {
 test fn an_unreadable_slot_is_a_store_refusal_not_a_lost_race() -> Bool {
   let malformed = cas_decide(
     attempt: proposal(expected: ExpectSlotAbsent),
-    observed: CasObservedUnreadable { cause: CasUnreadableMalformed { detail: "head is not parseable" as NonEmptyStr } },
+    observed: CasObservedUnreadable { cause: CasUnreadableMalformed { detail: "head is not parseable" as std.types.NonEmptyStr } },
   )
   let missing = cas_decide(
     attempt: proposal(expected: ExpectSlotAbsent),
-    observed: CasObservedUnreadable { cause: CasUnreadableContentMissing { referenced: content_hash_of_value(value: "absent-object" as NonEmptyStr) } },
+    observed: CasObservedUnreadable { cause: CasUnreadableContentMissing { referenced: content_hash_of_value(value: "absent-object" as std.types.NonEmptyStr) } },
   )
   let refused = cas_decide(
     attempt: proposal(expected: ExpectSlotAbsent),
-    observed: CasObservedUnreadable { cause: CasUnreadableReadRefused { detail: "store unreachable" as NonEmptyStr } },
+    observed: CasObservedUnreadable { cause: CasUnreadableReadRefused { detail: "store unreachable" as std.types.NonEmptyStr } },
   )
   let beyond = cas_decide(
     attempt: proposal(expected: ExpectSlotAbsent),
@@ -135,7 +135,7 @@ test fn an_unreadable_slot_is_a_store_refusal_not_a_lost_race() -> Bool {
       == "observation bound exceeded: 8"
 }
 
-fn is_store_refusal(outcome: CasOutcome<NonEmptyStr>) -> Bool {
+fn is_store_refusal(outcome: CasOutcome<std.types.NonEmptyStr>) -> Bool {
   match outcome {
     CasStoreRefused { cause: _ } => true
     CasCommitted { committed: _ } => false
@@ -149,31 +149,31 @@ test fn the_same_expectation_that_was_refused_when_unreadable_commits_when_absen
   ) == 1
 }
 
-fn attempt_for(key: NonEmptyStr) -> CasAttempt<NonEmptyStr> {
+fn attempt_for(key: std.types.NonEmptyStr) -> CasAttempt<std.types.NonEmptyStr> {
   cas_attempt(
     key: key,
     expected: ExpectSlotGeneration { generation: 7 },
-    proposed: "proposed-state" as NonEmptyStr,
-    proposed_content: content_hash_of_value(value: "proposed-state" as NonEmptyStr),
+    proposed: "proposed-state" as std.types.NonEmptyStr,
+    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
   )
 }
 
 test fn known_gap_attempt_key_unconsumed_red_here_means_the_gap_was_closed() -> Bool {
   let for_slot_a = cas_decide(
-    attempt: attempt_for(key: "slot-a" as NonEmptyStr),
+    attempt: attempt_for(key: "slot-a" as std.types.NonEmptyStr),
     observed: occupied_at_seven,
   )
   let for_slot_b = cas_decide(
-    attempt: attempt_for(key: "slot-b" as NonEmptyStr),
+    attempt: attempt_for(key: "slot-b" as std.types.NonEmptyStr),
     observed: occupied_at_seven,
   )
   committed_generation_of(outcome: for_slot_a) == 8
     && committed_generation_of(outcome: for_slot_b) == 8
 }
 
-fn occupied_at(g: CasGeneration) -> CasSlotObservation<NonEmptyStr> {
+fn occupied_at(g: CasGeneration) -> CasSlotObservation<std.types.NonEmptyStr> {
   CasObservedReadable { readable: CasReadablePresent { version: CasSlotVersion {
-    generation: g, content: content_hash_of_value(value: "state" as NonEmptyStr), value: "state" as NonEmptyStr,
+    generation: g, content: content_hash_of_value(value: "state" as std.types.NonEmptyStr), value: "state" as std.types.NonEmptyStr,
   } } }
 }
 

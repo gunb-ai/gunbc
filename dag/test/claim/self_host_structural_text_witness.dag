@@ -33,14 +33,8 @@ test data w_literal_at_kernel_string_boundary_still_emits_host_string: gunbc.ins
 test data w_literal_at_symbol_boundary_still_emits_host_string: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.symbol_literal_probe\nimport v2.std.node { Symbol }\nfn takes(identity: Symbol) -> Symbol { identity }\nfn probe() -> Symbol { takes(identity: \"x\") }\n")), "src/test_claim_symbol_literal_probe.rs", ["\"x\".to_string()"], ["vec![120]"])
 
-test fn w_nonliteral_kernel_string_at_text_return_boundary_refuses() -> Bool {
-  match compile_dag_diagnostic_census("module test.claim.text_nonliteral_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { concat(\"x\", \"y\") }\n") {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => {
-      let rs: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> = rows
-      rs |> any(r => r.blocking)
-    }
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
-  }
+test fn w_nonliteral_kernel_string_at_text_return_boundary_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_nonliteral_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { concat(\"x\", \"y\") }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())
 }
 
 test data w_emitted_text_module_realizes_ops_by_declared_bodies_not_host_strings: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
