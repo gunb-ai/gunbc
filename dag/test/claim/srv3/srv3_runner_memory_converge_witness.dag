@@ -41,7 +41,7 @@ test fn witness_srv3_committed_allocation_matches_authority() -> Bool {
 test fn witness_srv3_standup_converge_policy_includes_host() -> Bool {
   match srv3_host_converge_from_standup_policy() {
     std.optional.Present { value: host } => host.identity == gunbc.fleet.fleet_host_identity.operator_host_74c35a
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -58,9 +58,9 @@ test fn witness_srv3_memory_max_knob_grounds_authority() -> Bool {
                   && std.algebra.string_contains(s: glob, pattern: "srv3")
               _ => false
             }
-        std.upsert_decision.Absent => false
+        std.optional.Absent => false
       }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -83,9 +83,9 @@ test fn witness_srv3_memory_high_knob_grounds_authority() -> Bool {
                   && std.algebra.string_contains(s: glob, pattern: "srv3")
               _ => false
             }
-        std.upsert_decision.Absent => false
+        std.optional.Absent => false
       }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -98,7 +98,7 @@ test fn witness_srv3_memory_high_is_the_max_with_no_throttle_band() -> Bool {
 test fn witness_srv3_apply_mode_is_fresh_standup() -> Bool {
   match gunbc.fleet.fleet_enrollment.apply_mode_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     std.optional.Present { value: mode } => gunbc.fleet.fleet_enrollment.converge_apply_mode_label(m: mode) == "fresh_standup"
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -108,7 +108,7 @@ test fn witness_srv3_memory_knobs_precede_runner_width_widen() -> Bool {
       last_runner_slice_knob_name(knobs: host.knobs) == "runner_count"
         && fold(host.knobs, init: false, f: (acc, k) => acc || k.name == srv3_memory_max_knob_name())
         && fold(host.knobs, init: false, f: (acc, k) => acc || k.name == srv3_memory_high_knob_name())
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -133,7 +133,7 @@ test fn witness_readback_verdict_drifts_RED_when_live_mismatch() -> Bool {
   ) {
     std.optional.Present { value: std.upsert_decision.Drifted } => true
     std.optional.Present { value: gunbc.host.host_converge.VerdictConverged } => false
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
     std.optional.Present { value: gunbc.host.host_converge.VerdictAbsent } => false
   }
 }
