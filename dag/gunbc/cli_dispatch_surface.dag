@@ -170,7 +170,13 @@ fn gunbc_cli_about() -> String {
 }
 
 fn gunbc_cli_test_command() -> String {
-  "gunbc test"
+  concat(gunbc_cli_binary_name(), concat(" ", gunbc_cli_test_verb()))
+}
+
+fn gunbc_cli_test_verb() -> String {
+  fold(gunbc_cli_subcommands(), init: "", f: fn(acc, sub) {
+    if sub.variant == "Test" { sub.verb } else { acc }
+  })
 }
 
 fn gunbc_cli_version_identity(source_commit: std.types.CommitSha, source_dirty: Bool) -> CliVersionIdentity {

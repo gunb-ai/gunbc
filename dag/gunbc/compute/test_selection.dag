@@ -57,11 +57,21 @@ fn claim_pattern_refusal_reason(operand: String, cause: ClaimPatternRefusal) -> 
   match cause {
     ClaimPatternMalformed { cause: c } => extdeps.bazel.target_pattern.target_pattern_refusal_text(r: c)
     ClaimPatternOnNativeRoute { pattern } =>
-      join([extdeps.bazel.target_pattern.render_target_pattern(pattern: pattern), " is on `gunbc test`'s native route (", extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.native_route_universe.native_route_default_pattern()), "), which this route does not execute; it runs claims under ", extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.target_invocation.claim_route_universe())], "")
+      join([
+        extdeps.bazel.target_pattern.render_target_pattern(pattern: pattern),
+        " is on `",
+        gunbc.cli_dispatch_surface.gunbc_cli_test_command(),
+        "`'s native route (",
+        extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.native_route_universe.native_route_default_pattern()),
+        "), which this route does not execute; it runs claims under ",
+        extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.target_invocation.claim_route_universe()),
+      ], "")
     ClaimPatternOutsideClaimUniverse { pattern: _, module_form: _ } =>
       join([
         operand, " is outside the claim universe ", extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.target_invocation.claim_route_universe()),
-        ": a claim label is the declared module path and the test fn, as for `gunbc test` (gunbc.discovery_census claim_label), not the storage path",
+        ": a claim label is the declared module path and the test fn, as for `",
+        gunbc.cli_dispatch_surface.gunbc_cli_test_command(),
+        "` (gunbc.discovery_census claim_label), not the storage path",
       ], "")
   }
 }

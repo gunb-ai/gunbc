@@ -1,0 +1,22 @@
+module gunbc.integration_concern.the_remote_client_slot_bounds_only_the_cli_routes
+
+
+data the_remote_client_slot_bounds_only_the_cli_routes: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "the_remote_client_slot_bounds_only_the_cli_routes",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_test_cli"),
+    requirement: "the heavy remote client program is loaded only while a kernel worktree-and-clone slot is held, so one host's concurrent clients stay under GUNBC_REMOTE_CLIENT_SLOTS",
+    standing: gunbc.integration_concern.RequirementUnestablished { decided_by: "read at f5d62c3de67 by eager-wren-249: admit_remote_client has one call site, in try_remote_dag_operation, and that is the route both CLI verbs take" },
+  },
+  affected: std.algebra.FreeSemigroup { head: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.remote_client_slots", decl_name: "prepare_remote_client_program"), tail: [std.decl_ref.decl_ref(module_path: "gunbc.harness.harness_tool", decl_name: "harness_validate_worktree")] },
+  question: "Does the cap still hold on a host that runs the harness or a publication preparation beside the two CLI routes? Neither takes a slot before it loads the program.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "f5d62c3de67a7a0e673a027831e71e2b44539a0e" as std.types.CommitSha,
+      evidence: std.algebra.FreeSemigroup { head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.harness.harness_tool", decl_name: "harness_validate_worktree") }, tail: [] },
+      account: "harness_validate_worktree reaches remote_test_cli and remote_compile_cli directly, and the publication preparation reaches the program through prepare_remote_client_program; the slot admission sits in neither. Both are main's, unchanged by the branch that removed the dead client-command branch from remote_client_slots.rs.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}
