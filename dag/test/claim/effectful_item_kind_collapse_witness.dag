@@ -38,7 +38,7 @@ test data an_effectful_tail_self_call_is_lowered_to_a_loop: gunbc.instruments.mu
   eik_no_blocking_row(source: efr_tail_source)
 
 test data an_effectful_tail_self_call_emits_a_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_tail_source)), "src/efr_tail.rs", ["loop {", "continue;", "net: &"], [".await"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_tail_source)), "src/efr_tail.rs", ["Ok({ loop {", "continue;", "net: &"], [".await"])
 
 test data an_effectful_non_tail_self_call_is_refused_at_the_rust_emitter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   eik_exactly_one_blocking_row(source: efr_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized")
@@ -57,7 +57,7 @@ test data derived_effectful_tail_calls_share_the_loop_realization: gunbc.instrum
   eik_no_blocking_row(source: efr_derived_tail_source)
 
 test data the_derived_tail_self_call_emits_a_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_derived_tail_source)), "src/efr_derived_tail.rs", ["loop {", "continue;", "filesystem: &"], ["compile_error!"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_derived_tail_source)), "src/efr_derived_tail.rs", ["Ok({ loop {", "continue;", "filesystem: &"], ["compile_error!"])
 
 test data derived_effectful_non_tail_recursion_cannot_bypass_admission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   eik_exactly_one_blocking_row(source: efr_derived_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized")
