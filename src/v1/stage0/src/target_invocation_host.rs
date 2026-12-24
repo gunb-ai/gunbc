@@ -2473,6 +2473,31 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     }
     let boot2 = door2.finish();
     let boot1 = door1.finish();
+    let InterpretedServeBoot {
+        announcement,
+        statuses,
+        bodies,
+        identities,
+        receipt,
+        measurements,
+        reread_statuses,
+        reread_bodies,
+        reread_identities,
+    } = boot2;
+    let boot2 = InterpretedServeBoot {
+        announcement,
+        statuses,
+        bodies,
+        identities,
+        receipt,
+        measurements: measurements
+            .into_iter()
+            .filter(|row| !row.starts_with("ready_ms=") && !row.starts_with("vm_rss_kib="))
+            .collect(),
+        reread_statuses,
+        reread_bodies,
+        reread_identities,
+    };
     // THE DISPOSITION ROWS, AND NOTHING ELSE, SAY WHAT EACH CASE WAS. The reader writes a compared-subject
     // row from the host's own binding result (one `{template}|{path}` row per template, `{template}|` when no
     // subject of the right kind was served), so a case is reported as compared exactly when a path was bound
