@@ -1,0 +1,184 @@
+module test.claim.match_arm_binder_frame_replay_witness
+
+fn mabr_accepts(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  v2.test.claim.match_arm_binder_frame.mab_outcome_accepts(o: o)
+}
+
+fn mabr_refuses(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: Symbol) -> Bool {
+  v2.test.claim.match_arm_binder_frame.mab_outcome_refuses_with(o: o, reason: reason)
+}
+
+fn mabr_has_atom(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, id: Symbol) -> Bool {
+  v2.test.claim.match_arm_binder_frame.mab_has_atom(o: o, id: id)
+}
+
+test fn mabr_shadowing_binder_binds_the_arm() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_0())
+}
+
+test fn mabr_outer_test_code_name_still_refuses_without_a_binder() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_1(), reason: ^resolve_reason_test_code_referenced)
+}
+
+test fn mabr_fresh_binder_binds() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_2())
+}
+
+test fn mabr_unbound_name_in_arm_body_refuses() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_3(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_misspelled_tag_refuses() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_4(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_binder_does_not_leak_to_a_sibling_arm() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_5(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_nested_braced_and_shorthand_binders_bind() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_6())
+    && mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_7())
+    && mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_8())
+    && mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_9())
+}
+
+test fn mabr_unshadowed_binder_atom_survives() -> Bool {
+  mabr_has_atom(o: v2.test.claim.match_arm_binder_frame.mab_resolved_unshadowed_binder(), id: ^W)
+}
+
+test fn mabr_binder_spelling_a_where_alias_binds() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_where_alias_binder())
+    && mabr_has_atom(o: v2.test.claim.match_arm_binder_frame.mab_resolved_where_alias_binder(), id: ^W)
+}
+
+test fn mabr_binder_spelling_a_record_data_row_refuses() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_record_data_binder(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_binder_spelling_a_non_payload_declared_in_two_modules_binds() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_ambiguous_binder())
+    && mabr_has_atom(o: v2.test.claim.match_arm_binder_frame.mab_resolved_ambiguous_binder(), id: ^n)
+}
+
+test fn mabr_binder_spelling_a_variant_declared_in_two_modules_refuses() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_two_module_variant(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_where_alias_is_not_a_record() -> Bool {
+  match v2.test.claim.match_arm_binder_frame.mab_record_declarations_specimen() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: names, diagnostics: _ } =>
+      names == std.algebra.Cons { head: ^R, tail: std.algebra.Cons { head: ^U, tail: std.algebra.Empty } }
+  }
+}
+
+test fn mabr_binder_spelling_a_sibling_module_binds_the_arm() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_module_named_binder())
+    && mabr_has_atom(o: v2.test.claim.match_arm_binder_frame.mab_resolved_module_named_binder(), id: ^node)
+}
+
+test fn mabr_declared_constructor_in_a_pattern_stays_a_declaration_reference() -> Bool {
+  match v2.test.claim.match_arm_binder_frame.mab_resolved_declared_constructor() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^True }
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+test fn mabr_unimported_constructor_in_a_pattern_refuses_rather_than_binding() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_unimported_constructor(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_bare_atom_binder_binds_its_arm() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_bare_binder())
+    && mabr_has_atom(o: v2.test.claim.match_arm_binder_frame.mab_resolved_bare_binder(), id: ^other)
+}
+
+test fn mabr_bare_atom_binder_does_not_leak_to_a_sibling_arm() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_bare_binder_sibling(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_bare_atom_binder_does_not_leak_past_the_match() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_bare_binder_after_match(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_bare_nullary_variant_stays_a_declaration_reference() -> Bool {
+  match v2.test.claim.match_arm_binder_frame.mab_resolved_bare_nullary_variant() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^B }
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+test fn mabr_bare_lowercase_payload_stays_a_constructor() -> Bool {
+  match v2.test.claim.match_arm_binder_frame.mab_resolved_bare_lowercase_variant() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^on }
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+test fn mabr_absence_literal_pattern_refuses_rather_than_binding() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_bare_none(), reason: ^resolve_reason_unbound_symbol)
+    && mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_bare_null(), reason: ^resolve_reason_unbound_symbol)
+    && mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_field_null(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_unread_catch_all_binder_refuses() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_unread_catch_all(), reason: ^resolve_reason_catch_all_binder_unread)
+}
+
+test fn mabr_misspelled_nullary_in_the_last_arm_refuses() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_misspelled_last_nullary(), reason: ^resolve_reason_catch_all_binder_unread)
+}
+
+test fn mabr_unimported_bare_nullary_read_by_its_arm_refuses_rather_than_binding() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_unimported_bare_nullary_read(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_a_pattern_atom_naming_a_frame_value_refuses_naming_both_readings() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_constant_frame_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_a_field_pattern_atom_naming_a_frame_value_refuses_naming_both_readings() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_constant_frame_field_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_a_binder_spelled_like_a_module_function_still_binds() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_binder_spelled_like_a_function())
+    && mabr_has_atom(o: v2.test.claim.match_arm_binder_frame.mab_resolved_binder_spelled_like_a_function(), id: ^twice)
+}
+
+test fn mabr_a_module_constant_in_pattern_position_refuses_naming_both_readings() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_module_constant_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+    && mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_module_constant_read_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_a_bare_atom_arm_naming_a_nullary_tag_binds_the_tag() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_nullary_tag_arm())
+}
+
+test fn mabr_a_bare_atom_arm_naming_nothing_binds_a_binder_its_body_reads() -> Bool {
+  mabr_accepts(o: v2.test.claim.match_arm_binder_frame.mab_resolved_fresh_name_arm_body_reads_it())
+    && mabr_has_atom(o: v2.test.claim.match_arm_binder_frame.mab_resolved_fresh_name_arm_body_reads_it(), id: ^other)
+}
+
+test fn mabr_an_unread_catch_all_binder_refuses() -> Bool {
+  mabr_refuses(o: v2.test.claim.match_arm_binder_frame.mab_resolved_fresh_name_arm(), reason: ^resolve_reason_catch_all_binder_unread)
+}
