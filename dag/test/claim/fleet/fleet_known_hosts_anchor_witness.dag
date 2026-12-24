@@ -236,10 +236,10 @@ data unadmitted_mint_caller_source: String = "module probe_first_contact_unadmit
 
 data admitted_shape_calibration_source: String = "module probe_first_contact_calibration\nfn untouched() -> Int { 1 }\n"
 
-test fn the_wall_fires_for_an_unadmitted_caller() -> Bool {
-  test.claim.sole_constructor_completeness_audit_probe.violation_count(source: unadmitted_mint_caller_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+test fn the_wall_fires_for_an_unadmitted_caller() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unadmitted_mint_caller_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_calibration_module_compiles_without_the_refusal() -> Bool {
-  test.claim.sole_constructor_completeness_audit_probe.violation_count(source: admitted_shape_calibration_source, wanted: "ConstructorCallAdmissionRefused") == 0
+test fn the_calibration_module_compiles_without_the_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_shape_calibration_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

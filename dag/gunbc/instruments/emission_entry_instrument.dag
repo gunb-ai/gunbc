@@ -42,7 +42,7 @@ type EmissionSubjectRead
 type EmissionMeasurementSubject {
   scope: EmissionScope
   render_target: EmissionRenderTarget
-  source_revision: CommitSha
+  source_revision: std.types.CommitSha
   working_tree: WorkingTreeStanding
   compiler: extdeps.crypto.hash.Digest
   assembler: extdeps.crypto.hash.Digest
@@ -209,13 +209,13 @@ fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> extdeps.
     }
   )
   match content {
-    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as NonEmptyStr, reason: why }
+    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as std.types.NonEmptyStr, reason: why }
     ArtifactContentHeld { bytes: observed } => {
       let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: digest_path, content: observed)
       if !written.success {
-        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as NonEmptyStr, reason: written.error }
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as std.types.NonEmptyStr, reason: written.error }
       } else {
-        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as NonEmptyStr)
+        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as std.types.NonEmptyStr)
       }
     }
   }
@@ -377,7 +377,7 @@ fn measure_cargo_half(
           emitted_files: emitted_files
         }
       } else {
-        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as NonEmptyStr)
+        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as std.types.NonEmptyStr)
         if !listed_rust.success {
           EmissionCargoUnreached {
             subject: subject,
@@ -488,11 +488,11 @@ fn establish_subject(scope: EmissionScope, render_target: EmissionRenderTarget, 
     if !status.success {
       SubjectUnreadable { cause: "could not read the working-tree standing (git status --porcelain)" }
     } else {
-      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as NonEmptyStr) {
+      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as std.types.NonEmptyStr) {
         extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
           SubjectUnreadable { cause: concat(concat("could not digest the compiler at ", p as String), concat(": ", r)) }
         extdeps.tools.sha256sum.Sha256FileDigest { digest: compiler } =>
-          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as NonEmptyStr) {
+          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as std.types.NonEmptyStr) {
             extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
               SubjectUnreadable { cause: concat(concat("could not digest the assembler at ", p as String), concat(": ", r)) }
             extdeps.tools.sha256sum.Sha256FileDigest { digest: assembler } =>

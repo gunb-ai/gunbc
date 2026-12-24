@@ -12,7 +12,7 @@ fn good_observation() -> Sha512FileObservation {
   match std.content_hash.sha512_hex_digest(hex: valid_hex) {
     Present { value: d } => Sha512FileObserved { digest: d }
     Absent =>
-      Sha512FileObservationRefused { cause: "fixture hex failed the refinement" as NonEmptyStr }
+      Sha512FileObservationRefused { cause: "fixture hex failed the refinement" as std.types.NonEmptyStr }
   }
 }
 
@@ -98,7 +98,7 @@ test fn a_refused_digest_does_not_materialize() -> Bool {
   let outcome = gunbc.self_host_artifact_materialization.materialization_outcome_from_path(
     path: path_of(build_success: true, stdout: artifact_stream),
     observation: Sha512FileObservationRefused {
-      cause: "sha512sum DigestFile failed" as NonEmptyStr
+      cause: "sha512sum DigestFile failed" as std.types.NonEmptyStr
     }
   )
   match gunbc.self_host_artifact_materialization.artifact_identity_of(outcome: outcome) {

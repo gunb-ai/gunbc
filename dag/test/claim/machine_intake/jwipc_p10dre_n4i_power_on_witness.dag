@@ -1,0 +1,308 @@
+module test.claim.machine_intake.jwipc_p10dre_n4i_power_on_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn debug_led_net(number: std.nat.Nat) -> String? {
+  match std.list.first_where(extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_leds(), s => match s.meaning {
+    extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLed { number: n } => n == number
+    _ => false
+  }) {
+    std.optional.Present { value: s } => std.optional.Present { value: s.net as String }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn debug_led_is(number: std.nat.Nat, net: String) -> Bool {
+  match debug_led_net(number: number) {
+    std.optional.Present { value: n } => n == net
+    std.optional.Absent => false
+  }
+}
+
+test fn w_every_cpld_net_and_ball_is_listed_once() -> Bool {
+  let rows = extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_signals
+  (count(rows) > 0)
+    && (count(std.list.distinct_by_key(xs: rows, key: r => r.net as String)) == count(rows))
+    && (count(std.list.distinct_by_key(xs: rows, key: r => r.ball as String)) == count(rows))
+}
+
+test fn w_eight_debug_leds_are_driven_by_the_cpld() -> Bool {
+  let leds = extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_leds()
+  (count(leds) == 8)
+    && all(leds, s => s.direction == extdeps.boards.jwipc_p10dre_n4i_cpld.ProgrammableLogicOutput)
+    && debug_led_is(number: 1, net: "SYS_CPLD_DEBUG_LED1_N")
+    && debug_led_is(number: 8, net: "SYS_CPLD_DEBUG_LED8_N")
+}
+
+test fn w_this_unit_booted_on_one_processor() -> Bool {
+  let starts = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_selected_starts.starts
+  any(starts, s => gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.booted_on_one_processor(start: s))
+    && !all(starts, s => gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.booted_on_one_processor(start: s))
+}
+
+test fn w_only_the_recent_stop_logged_no_alarm() -> Bool {
+  match std.list.sole_where(xs: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_selected_starts.starts, keep: s => gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.stopped_without_an_alarm(start: s)) {
+    std.list.SoleMatchOne { value: s } => s.first_record == 503
+    std.list.SoleMatchNone => false
+    std.list.SoleMatchRepeated { occurrences: _ } => false
+  }
+}
+
+fn spans_of(tests: std.types.List<gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.PowerTest>) -> std.types.List<gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.PoweredSpan> {
+  fold(tests, init: [], f: fn(acc, t) { concat(acc, gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.powered_spans(changes: t.changes)) })
+}
+
+test fn w_every_tested_fit_lost_power_at_six_or_seven_seconds() -> Bool {
+  let tests = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_power_tests
+  let spans = spans_of(tests: tests)
+  (count(tests) == 5)
+    && all(tests, t => count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.spans_within(spans: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.powered_spans(changes: t.changes), least: 6, most: 7)) > 0)
+    && (count(spans) == 32)
+    && (count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.spans_within(spans: spans, least: 6, most: 7)) == 23)
+}
+
+test fn w_starts_that_reached_firmware_first_held_power_far_longer() -> Bool {
+  let healthy = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_starts_that_reached_firmware
+  (count(healthy) == 2) && all(healthy, c => {
+    let spans = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.powered_spans(changes: c)
+    (count(spans) == 1) && (count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.spans_within(spans: spans, least: 26, most: 27)) == 1)
+  })
+}
+
+test fn w_an_off_record_without_an_on_is_not_timed() -> Bool {
+  let spans = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.powered_spans(changes: [
+    gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.host_power_change(record: 1, second: 0, on: false),
+    gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.host_power_change(record: 2, second: 5, on: true),
+    gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.host_power_change(record: 3, second: 12, on: false),
+    gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.host_power_change(record: 4, second: 20, on: false),
+  ])
+  (count(spans) == 1) && all(spans, s => (s.from_record == 2) && (s.to_record == 3) && (s.seconds == 7))
+}
+
+test fn w_the_one_module_test_used_a_site_with_no_logged_fault() -> Bool {
+  any(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_power_tests, t => match t.fit {
+    gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.OneProcessorOneModule { module_site: m } => !gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.part_has_a_logged_fault(part: m)
+    _ => false
+  }) && gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.part_has_a_logged_fault(part: "CPU2_DIMMD1")
+}
+
+test fn w_accelerator_slots_exclude_the_one_that_logged_errors() -> Bool {
+  let both = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.x16_slots_without_a_logged_fault(fitted: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_processor_sockets)
+  let one = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.x16_slots_without_a_logged_fault(fitted: [extdeps.boards.jwipc_p10dre_n4i.Cpu1Socket])
+  (map(both, s => s.designator as String) == ["SLOT2", "SLOT6"])
+    && (map(one, s => s.designator as String) == ["SLOT2"])
+}
+
+test fn w_the_two_filmed_starts_agree() -> Bool {
+  let a = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start
+  let b = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_second_filmed_start
+  let late = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart {
+    video: b.video,
+    lamp_turns_green: b.lamp_turns_green,
+    debug_led_eight_lights: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.frame_bracket(last_without: 23100, first_with: 23133),
+    lamp_returns_to_amber: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.frame_bracket(last_without: 31000, first_with: 31033),
+    lit_before_green: b.lit_before_green,
+    changes: b.changes,
+  }
+  gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_starts_agree(a: a, b: b)
+    && gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.led_eight_lights_with_the_green_lamp(start: a)
+    && gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.led_eight_lights_with_the_green_lamp(start: b)
+    && !gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_starts_agree(a: a, b: late)
+    && !gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.led_eight_lights_with_the_green_lamp(start: late)
+}
+
+fn duration_is(bounds: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.ElapsedBounds?, least: std.nat.Nat, most: std.nat.Nat) -> Bool {
+  match bounds {
+    std.optional.Present { value: b } => (b.least == least) && (b.most == most)
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_lamp_is_green_for_about_six_and_a_half_seconds() -> Bool {
+  duration_is(bounds: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.green_duration(start: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start), least: 6600, most: 6666)
+    && duration_is(bounds: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.green_duration(start: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_second_filmed_start), least: 6600, most: 6666)
+}
+
+fn one_code_table(image: std.types.NonEmptyStr, coded_positions: std.types.List<std.nat.Nat>) -> extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable {
+  extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable {
+    image: image,
+    coded_positions: coded_positions,
+    codes: [extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCode { lit: [2, 4, 6], step: extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded }],
+    authority: extdeps.boards.jwipc_p10dre_n4i_cpld.extdeps_external_authority_anchor,
+  }
+}
+
+fn patterns_left(tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> Int {
+  count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.patterns_without_a_step(
+    start: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start,
+    image: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_installed_cpld.version,
+    tables: tables,
+  ))
+}
+
+test fn w_filmed_patterns_wait_for_a_table_of_the_installed_image() -> Bool {
+  (patterns_left(tables: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_tables) == 7)
+    && (patterns_left(tables: [one_code_table(image: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10.image, coded_positions: [1, 2, 3, 4, 5, 6])]) == 7)
+    && (patterns_left(tables: [one_code_table(image: "P10DRE08", coded_positions: [1, 2, 3, 4, 5, 6, 7])]) == 7)
+    && (patterns_left(tables: [one_code_table(image: "P10DRE08", coded_positions: [1, 2, 3, 4, 5, 6])]) == 6)
+}
+
+fn led_reading_has_a_step(lit: std.types.List<std.nat.Nat>) -> Bool {
+  match extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_step(
+    tables: [one_code_table(image: "P10DRE08", coded_positions: [1, 2, 3, 4, 5, 6])],
+    reading: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedReading { image: "P10DRE08", observed_positions: [1, 2, 3, 4, 5, 6], lit: lit },
+  ) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_malformed_led_reading_gets_no_step() -> Bool {
+  led_reading_has_a_step(lit: [6, 2, 4])
+    && !led_reading_has_a_step(lit: [2, 4, 4])
+    && !led_reading_has_a_step(lit: [2, 4, 6, 9])
+}
+
+fn filmed_starts() -> std.types.List<gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart> {
+  [gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start, gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_second_filmed_start]
+}
+
+test fn w_every_filmed_pattern_has_a_code_in_the_v10_image() -> Bool {
+  all(filmed_starts(), s => count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.patterns_without_a_step(
+    start: s,
+    image: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10.image,
+    tables: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_tables,
+  )) == 0)
+}
+
+fn fault_supply_is(start: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart, supply: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply) -> Bool {
+  match gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.supply_starting_at_the_fault(start: start, table: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10_debug_led_codes) {
+    std.optional.Present { value: s } => s == supply
+    std.optional.Absent => false
+  }
+}
+
+fn start_showing(patterns: std.types.List<std.types.List<std.nat.Nat>>) -> gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart {
+  let filmed = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_first_filmed_start
+  gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedStart {
+    video: filmed.video,
+    lamp_turns_green: filmed.lamp_turns_green,
+    debug_led_eight_lights: filmed.debug_led_eight_lights,
+    lamp_returns_to_amber: filmed.lamp_returns_to_amber,
+    lit_before_green: filmed.lit_before_green,
+    changes: map(patterns, p => gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FilmedPatternChange { lit: p, seen: filmed.lamp_turns_green }),
+  }
+}
+
+test fn w_both_filmed_starts_fault_while_vccin_is_starting() -> Bool {
+  let vccin = extdeps.boards.jwipc_p10dre_n4i_cpld.EveryFittedProcessor { supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin }
+  let vddq = extdeps.boards.jwipc_p10dre_n4i_cpld.EveryMemoryBank { rail: extdeps.boards.jwipc_p10dre_n4i_cpld.Vddq }
+  all(filmed_starts(), s => fault_supply_is(start: s, supply: vccin))
+    && fault_supply_is(start: start_showing(patterns: [[2, 3, 4], [1, 6], [1, 3, 5], [2, 4, 6]]), supply: vddq)
+    && !fault_supply_is(start: start_showing(patterns: [[2, 3, 4], [1, 6], [1, 3, 5], [1, 2, 3, 4, 5], [2, 3, 5], [1, 2, 3, 6]]), supply: vccin)
+}
+
+test fn w_the_vccin_step_lasted_as_long_as_the_steps_that_passed() -> Bool {
+  all(filmed_starts(), s => {
+    let vccin = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_dwell(start: s, lit: [2, 3, 5], next: [2, 4, 6])
+    gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.elapsed_bounds_overlap(a: vccin, b: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_dwell(start: s, lit: [1, 6], next: [1, 3, 5]))
+      && gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.elapsed_bounds_overlap(a: vccin, b: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_dwell(start: s, lit: [1, 3, 5], next: [1, 2, 3, 4, 5]))
+      && gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.elapsed_bounds_overlap(a: vccin, b: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_dwell(start: s, lit: [1, 2, 3, 4, 5], next: [2, 3, 5]))
+      && !gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.elapsed_bounds_overlap(a: vccin, b: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.filmed_dwell(start: s, lit: [2, 3, 4], next: [1, 6]))
+  })
+}
+
+test fn w_lamp_colors_mean_nothing_until_the_lamp_is_identified() -> Bool {
+  let phases = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_status_lamp_phases
+  let as_power = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.lamp_phases_without_a_state(lamp: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.StatusLampIdentified { indicator: extdeps.boards.jwipc_p10dre_n4i_cpld.PowerIndicator }, phases: phases)
+  (count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.lamp_phases_without_a_state(lamp: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_status_lamp, phases: phases)) == 3)
+    && (count(as_power) == 1)
+    && all(as_power, p => (p.color == extdeps.boards.jwipc_p10dre_n4i_cpld.Amber) && !(p.blink == extdeps.boards.jwipc_p10dre_n4i_cpld.LedSteady))
+}
+
+test fn w_both_v10_changes_are_absent_from_the_installed_image() -> Bool {
+  let v10 = extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10
+  let same = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.InstalledCpldImage { version: v10.image, built: "designed" }
+  (gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.image_changes_not_installed(installed: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_installed_cpld, image: v10) == [extdeps.boards.jwipc_p10dre_n4i_cpld.FastPowerCyclingRepaired, extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultNoLongerHoldsOffTheNextStart])
+    && (count(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.image_changes_not_installed(installed: same, image: v10)) == 0)
+}
+
+test fn w_the_bmc_certificate_names_the_catalog_family() -> Bool {
+  let other = gunbc.machine_intake.bmc_firmware_family_discriminator.WebCertificateObservation {
+    organization: "Example",
+    common_name: "bmc.example",
+    certificate_sha256: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_bmc_web_certificate.certificate_sha256,
+  }
+  match gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_bmc_family_standing() {
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: f } => f == extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog.bmc_firmware
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => false
+  } && match gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family_by_certificate(observation: other) {
+    gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyIndeterminate { basis: _ } => true
+    _ => false
+  }
+}
+
+test fn w_unit1_bmc_login_resets_to_the_family_factory_login() -> Bool {
+  match gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_bmc_login_reset_route() {
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetByJumper { jumper: j, login: l } =>
+      ((j.designator as String) == "JHDM")
+        && (j.setting == extdeps.boards.jwipc_p10dre_n4i.PinsTwoThree)
+        && match gunbc.bmc.bmc_implementation_dispatch.bmc_firmware_factory_login(family: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog.bmc_firmware) {
+          gunbc.bmc.bmc_implementation_dispatch.FactoryLoginPublished { login: f } => (f.username == l.username) && (f.published_password == l.published_password)
+          gunbc.bmc.bmc_implementation_dispatch.FactoryLoginPerUnit { username: _, password_form: _, authority: _ } => false
+        }
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetNotInRelease { running: _, added_in: _ } => false
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetJumperNotListed { effect: _ } => false
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetJumperRepeated { effect: _, occurrences: _ } => false
+  }
+}
+
+test fn w_bmc_login_reset_is_refused_before_the_release_that_added_it() -> Bool {
+  match extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_bmc_login_reset_route(running: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 7, patch: 9)) {
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetNotInRelease { running: _, added_in: a } => a.minor == 8
+    _ => false
+  }
+}
+
+test fn w_a_jumper_effect_listed_twice_is_not_answered_with_one() -> Bool {
+  match extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_jumper_for(effect: extdeps.boards.jwipc_p10dre_n4i.ManagementEngineForceUpdate) {
+    std.list.SoleMatchRepeated { occurrences: n } => n == 2
+    std.list.SoleMatchOne { value: _ } => false
+    std.list.SoleMatchNone => false
+  }
+}
+
+test fn w_meter_points_for_power_ok_and_processor_twelve_volts() -> Bool {
+  (extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_pins_carrying(connector: "JPWR3", signal: extdeps.boards.jwipc_p10dre_n4i.PowerOk) == [8])
+    && (extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_pins_carrying(connector: "JPWR1", signal: extdeps.boards.jwipc_p10dre_n4i.TwelveVolt) == [5, 6, 7, 8])
+    && (extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_pins_carrying(connector: "JPWR2", signal: extdeps.boards.jwipc_p10dre_n4i.PowerOk) == [])
+}
+
+fn board_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch? {
+  gunbc.fleet.board_function_admission.board_function_switch(catalog: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog, f: f)
+}
+
+fn switch_is_jumper(switch: extdeps.boards.types.BoardFunctionSwitch?, designator: String, off_position: String) -> Bool {
+  match switch {
+    std.optional.Present { value: extdeps.boards.types.JumperSwitch { designator: d, off_position: o, citation: _ } } => ((d as String) == designator) && ((o as String) == off_position)
+    _ => false
+  }
+}
+
+test fn w_board_switches_come_from_the_jumper_table() -> Bool {
+  switch_is_jumper(switch: board_switch(f: extdeps.boards.types.BmcManagementFunction), designator: "JPB1", off_position: "closed")
+    && switch_is_jumper(switch: board_switch(f: extdeps.boards.types.BmcGraphicsController), designator: "JPG1", off_position: "open")
+}
+
+test fn w_an_ethernet_port_this_board_never_stated_has_no_switch() -> Bool {
+  match board_switch(f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1 }) {
+    std.optional.Present { value: extdeps.boards.types.SwitchNotStated { coarser: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_owed_readings_carry_the_led_code_request() -> Bool {
+  let owed = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_owed_readings()
+  (count(owed) == 8) && any(owed, o => std.algebra.string_contains(s: o as String, pattern: "ask JWIPC support for the power sequence state"))
+}
