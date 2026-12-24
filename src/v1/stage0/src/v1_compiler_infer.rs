@@ -6170,6 +6170,28 @@ pub fn equality_resolved_declaration_structure(
     }
 }
 
+pub fn equality_referenced_declaration_is_marker(n: Rc<Node>, scope: Rc<InferScope>) -> bool {
+    {
+        let source_indices = scope.type_env.source_indices.clone();
+        match crate::v1_compiler_infer_env::carried_declaration_ref(
+            n,
+            source_indices.clone(),
+            scope.type_env.clone(),
+        ) {
+            Some(d) => match crate::v1_compiler_infer_env::declaration_node_of_ref(
+                d.clone(),
+                scope.type_env.clone(),
+            ) {
+                Some(owner) => {
+                    equality_declaration_is_marker(owner.clone(), source_indices.clone())
+                }
+                std::option::Option::None => false,
+            },
+            std::option::Option::None => false,
+        }
+    }
+}
+
 pub fn equality_argument_is_enclosing_type_parameter(n: Rc<Node>, scope: Rc<InferScope>) -> bool {
     name_is_enclosing_declared_type_parameter(
         crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), n),
@@ -6338,7 +6360,11 @@ if ((resolved.connective.clone() != Connective::NoConnective) || (type_reference
                                                     if equality_argument_is_enclosing_type_parameter(peeled.clone(), scope.clone()) {
                                                         true
                                                     } else {
-                                                        false
+                                                        if equality_referenced_declaration_is_marker(peeled.clone(), scope.clone()) {
+                                                            true
+                                                        } else {
+                                                            false
+                                                        }
                                                     }
                                                 }
                                             }
@@ -10072,6 +10098,66 @@ pub fn applied_type_arguments_conflict_scan(
     }
 }
 
+pub fn applied_type_argument_marker_conflict(
+    declared: Rc<Node>,
+    produced: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Option<bool> {
+    {
+        let env = scope.type_env.clone();
+        match crate::v1_compiler_infer_env::settled_type(
+            declared,
+            env.source_indices.clone(),
+            env.clone(),
+            16,
+        ) {
+            Some(d_settled) => match crate::v1_compiler_infer_env::settled_type(
+                produced,
+                env.source_indices.clone(),
+                env.clone(),
+                16,
+            ) {
+                Some(p_settled) => match crate::v1_compiler_infer_env::symbol_index_lookup(
+                    env.symbol_index.clone(),
+                    v1_rt::concat(
+                        v1_rt::concat(d_settled.head.module_path.clone(), ".".to_string()),
+                        d_settled.head.decl_name.clone(),
+                    ),
+                ) {
+                    Some(d_decl) => match crate::v1_compiler_infer_env::symbol_index_lookup(
+                        env.symbol_index.clone(),
+                        v1_rt::concat(
+                            v1_rt::concat(p_settled.head.module_path.clone(), ".".to_string()),
+                            p_settled.head.decl_name.clone(),
+                        ),
+                    ) {
+                        Some(p_decl) => {
+                            if (equality_declaration_is_marker(
+                                d_decl.clone(),
+                                env.source_indices.clone(),
+                            ) || equality_declaration_is_marker(
+                                p_decl.clone(),
+                                env.source_indices.clone(),
+                            )) {
+                                Some(!crate::std_decl_ref::declaration_ref_eq(
+                                    d_settled.head.clone(),
+                                    p_settled.head.clone(),
+                                ))
+                            } else {
+                                std::option::Option::None
+                            }
+                        }
+                        std::option::Option::None => std::option::Option::None,
+                    },
+                    std::option::Option::None => std::option::Option::None,
+                },
+                std::option::Option::None => std::option::Option::None,
+            },
+            std::option::Option::None => std::option::Option::None,
+        }
+    }
+}
+
 pub fn applied_type_argument_conflicts(
     declared_arg: Rc<Node>,
     produced_arg: Rc<Node>,
@@ -10097,19 +10183,27 @@ pub fn applied_type_argument_conflicts(
                     crate::v1_std_core::authored_name_at(source_indices.clone(), d.clone());
                 let p_name =
                     crate::v1_std_core::authored_name_at(source_indices.clone(), p.clone());
-                if ((applied_type_argument_identity_known(d_name.clone(), scope.clone()) == false)
-                    || (applied_type_argument_identity_known(p_name.clone(), scope.clone())
-                        == false))
-                {
-                    false
-                } else {
-                    (nominal_product_heads_agree(
-                        d.clone(),
-                        p.clone(),
-                        d_name.clone(),
-                        p_name.clone(),
-                        scope.clone(),
-                    ) == false)
+                match applied_type_argument_marker_conflict(d.clone(), p.clone(), scope.clone()) {
+                    Some(marker_conflict) => marker_conflict.clone(),
+                    std::option::Option::None => {
+                        if ((applied_type_argument_identity_known(d_name.clone(), scope.clone())
+                            == false)
+                            || (applied_type_argument_identity_known(
+                                p_name.clone(),
+                                scope.clone(),
+                            ) == false))
+                        {
+                            false
+                        } else {
+                            (nominal_product_heads_agree(
+                                d.clone(),
+                                p.clone(),
+                                d_name.clone(),
+                                p_name.clone(),
+                                scope.clone(),
+                            ) == false)
+                        }
+                    }
                 }
             }
         }
