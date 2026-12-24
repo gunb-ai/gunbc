@@ -63,7 +63,7 @@ fn redfish_system_inventory(
   }
 }
 
-fn redfish_power_consumed_total_watts(controls: std.types.List<extdeps.bmc.types.RedfishPowerControl>) -> Watt? {
+fn redfish_power_consumed_total_watts(controls: std.types.List<extdeps.bmc.types.RedfishPowerControl>) -> std.measure.Watt? {
   fold(
     controls,
     init: std.optional.Absent,
@@ -79,7 +79,7 @@ fn redfish_power_consumed_total_watts(controls: std.types.List<extdeps.bmc.types
   )
 }
 
-fn redfish_sensors_power_total_watts(sensors: std.types.List<extdeps.bmc.types.RedfishSensorReading>) -> Watt? {
+fn redfish_sensors_power_total_watts(sensors: std.types.List<extdeps.bmc.types.RedfishSensorReading>) -> std.measure.Watt? {
   fold(
     sensors,
     init: std.optional.Absent,
@@ -100,7 +100,7 @@ fn redfish_sensors_power_total_watts(sensors: std.types.List<extdeps.bmc.types.R
   )
 }
 
-fn bmc_telemetry_power_consumed_watts(snapshot: extdeps.bmc.types.BmcTelemetrySnapshot) -> Watt? {
+fn bmc_telemetry_power_consumed_watts(snapshot: extdeps.bmc.types.BmcTelemetrySnapshot) -> std.measure.Watt? {
   match snapshot.power {
     std.optional.Present { value: p } =>
       match redfish_power_consumed_total_watts(controls: p.controls) {
@@ -436,53 +436,53 @@ type RedfishAccountServiceLockoutServedVerdict
   | LockoutCounterResetAfterOutOfRangeSeconds { detail: std.types.NonEmptyStr }
   | LockoutDurationOutOfRangeSeconds { detail: std.types.NonEmptyStr }
 
+type RedfishAccountServiceLockoutRangeRejection
+  = ServedDurationOutOfRange { detail: std.types.NonEmptyStr }
+  | ServedCounterResetAfterOutOfRange { detail: std.types.NonEmptyStr }
+
+fn redfish_account_lockout_range_rejection(
+  account_lockout_duration: std.optional.Optional<RedfishAccountServicePropertyCount>,
+  account_lockout_counter_reset_after: std.optional.Optional<std.nat.Nat>,
+) -> std.optional.Optional<RedfishAccountServiceLockoutRangeRejection> {
+  match account_lockout_duration {
+    std.optional.Present { value: secs } =>
+      if !std.integer_interval.integer_extent_admits(extent: std.integer_interval.uint32_interval_spec, value: secs) {
+        std.optional.Present { value: ServedDurationOutOfRange { detail: std.host_text.concat_separated(fields: ["AccountLockoutDuration ", std.integer.int_to_decimal_string(value: secs), " is outside the served unsigned range"], separator: "") } }
+      } else {
+        redfish_account_lockout_reset_after_rejection(account_lockout_counter_reset_after: account_lockout_counter_reset_after)
+      }
+    std.optional.Absent => redfish_account_lockout_reset_after_rejection(account_lockout_counter_reset_after: account_lockout_counter_reset_after)
+  }
+}
+
+fn redfish_account_lockout_reset_after_rejection(
+  account_lockout_counter_reset_after: std.optional.Optional<std.nat.Nat>,
+) -> std.optional.Optional<RedfishAccountServiceLockoutRangeRejection> {
+  match account_lockout_counter_reset_after {
+    std.optional.Present { value: secs } =>
+      if !std.integer_interval.integer_extent_admits(extent: std.integer_interval.uint32_interval_spec, value: std.integer.nat_to_int(n: secs)) {
+        std.optional.Present { value: ServedCounterResetAfterOutOfRange { detail: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter ", std.nat.nat_to_decimal_string(value: secs), " is outside the served unsigned range"], separator: "") } }
+      } else {
+        std.optional.Absent {  }
+      }
+    std.optional.Absent => std.optional.Absent {  }
+  }
+}
+
 fn redfish_account_service_lockout_served(
   account_lockout_threshold: RedfishAccountServicePropertyCount,
   account_lockout_duration: std.optional.Optional<RedfishAccountServicePropertyCount>,
   account_lockout_counter_reset_after: std.optional.Optional<std.nat.Nat>,
   account_lockout_counter_reset_enabled: std.optional.Optional<Bool>,
 ) -> RedfishAccountServiceLockoutServedVerdict {
-  match account_lockout_duration {
-    std.optional.Present { value: secs } =>
-      if !std.integer_interval.integer_extent_admits(extent: std.integer_interval.uint32_interval_spec, value: secs) {
-        LockoutDurationOutOfRangeSeconds { detail: std.host_text.concat_separated(fields: ["AccountLockoutDuration ", std.integer.int_to_decimal_string(value: secs), " is outside the served unsigned range"], separator: "") }
-      } else {
-        redfish_account_lockout_reset_after_check(
-          account_lockout_threshold: account_lockout_threshold,
-          account_lockout_duration: account_lockout_duration,
-          account_lockout_counter_reset_after: account_lockout_counter_reset_after,
-          account_lockout_counter_reset_enabled: account_lockout_counter_reset_enabled,
-        )
-      }
-    std.optional.Absent => redfish_account_lockout_reset_after_check(
-      account_lockout_threshold: account_lockout_threshold,
-      account_lockout_duration: account_lockout_duration,
-      account_lockout_counter_reset_after: account_lockout_counter_reset_after,
-      account_lockout_counter_reset_enabled: account_lockout_counter_reset_enabled,
-    )
-  }
-}
-
-fn redfish_account_lockout_reset_after_check(
-  account_lockout_threshold: RedfishAccountServicePropertyCount,
-  account_lockout_duration: std.optional.Optional<RedfishAccountServicePropertyCount>,
-  account_lockout_counter_reset_after: std.optional.Optional<std.nat.Nat>,
-  account_lockout_counter_reset_enabled: std.optional.Optional<Bool>,
-) -> RedfishAccountServiceLockoutServedVerdict {
-  match account_lockout_counter_reset_after {
-    std.optional.Present { value: secs } =>
-      if std.integer_interval.integer_extent_admits(extent: std.integer_interval.uint32_interval_spec, value: std.integer.nat_to_int(n: secs)) {
-        LockoutParametersAccepted {
-          served: RedfishAccountServiceLockoutServed {
-            account_lockout_threshold: account_lockout_threshold,
-            account_lockout_duration: account_lockout_duration,
-            account_lockout_counter_reset_after: account_lockout_counter_reset_after,
-            account_lockout_counter_reset_enabled: account_lockout_counter_reset_enabled,
-          },
-        }
-      } else {
-        LockoutCounterResetAfterOutOfRangeSeconds { detail: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter ", std.nat.nat_to_decimal_string(value: secs), " is outside the served unsigned range"], separator: "") }
-      }
+  match redfish_account_lockout_range_rejection(
+    account_lockout_duration: account_lockout_duration,
+    account_lockout_counter_reset_after: account_lockout_counter_reset_after,
+  ) {
+    std.optional.Present { value: ServedDurationOutOfRange { detail: range_detail } } =>
+      LockoutDurationOutOfRangeSeconds { detail: range_detail }
+    std.optional.Present { value: ServedCounterResetAfterOutOfRange { detail: range_detail } } =>
+      LockoutCounterResetAfterOutOfRangeSeconds { detail: range_detail }
     std.optional.Absent => LockoutParametersAccepted {
       served: RedfishAccountServiceLockoutServed {
         account_lockout_threshold: account_lockout_threshold,
@@ -493,6 +493,7 @@ fn redfish_account_lockout_reset_after_check(
     }
   }
 }
+
 
 fn redfish_account_lockout_threshold_locks_after(served: RedfishAccountServiceLockoutServed) -> RedfishAccountLockoutThresholdReading {
   if served.account_lockout_threshold == 0 {
