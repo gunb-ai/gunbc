@@ -1,0 +1,597 @@
+module test.claim.kernel_value_at_a_declared_type_is_refused_witness
+
+fn owner_row1() -> String {
+  "module k.a\n\ntype Row { code: Int }\n"
+}
+
+fn owner_row2() -> String {
+  "module k.a\n\ntype Row { code: Int, d: Bool }\n"
+}
+
+fn owner_alias() -> String {
+  "module k.a\n\ntype MyBool = Bool\n"
+}
+
+fn owner_user_string() -> String {
+  "module k.a\n\ntype String { code: Int }\n"
+}
+
+fn owner_user_int() -> String {
+  "module k.a\n\ntype Int { code: Bool }\n"
+}
+
+fn owner_user_bool() -> String {
+  "module k.a\n\ntype Bool { code: Int }\n"
+}
+
+fn owner_user_optional() -> String {
+  "module k.a\n\ntype Optional { v: Int }\n"
+}
+
+fn owner_refine() -> String {
+  "module k.a\n\ntype EvenInt = Int where brand(\"even\")\n"
+}
+
+fn owner_callee() -> String {
+  "module k.a\n\ntype Row { code: Int }\nfn w(r: Row) -> Int { 1 }\nfn wi(r: Int) -> Int { 1 }\n"
+}
+
+fn owner_token() -> String {
+  "module k.a\n\ntype Token\n"
+}
+
+fn owner_opaque_string() -> String {
+  "module k.a\n\ntype String\n"
+}
+
+fn owner_carrier_named() -> String {
+  "module k.a\n\ntype List { code: Int }\n"
+}
+
+
+fn owner_alias_opaque() -> String {
+  "module k.a\n\ntype Token\ntype B = Token\n"
+}
+
+fn owner_wrap() -> String {
+  "module k.a\n\ntype Wrap { n: Int }\n"
+}
+
+
+fn m3_list(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: "module k.a\n\ntype Row { code: Int }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn m2_std(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype Bool\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn m2(owner: String, use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: owner),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: use)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn owner_pair() -> String {
+  "module k.a\n\ntype Pair<A, B> { a: A, b: B }\n"
+}
+
+fn owner_bool_named() -> String {
+  "module k.a\n\ntype Bool { v: Int }\n\ntype Row { code: Int }\n"
+}
+
+fn m_std_optional(owner: String, use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/optional.dag", content: "module std.optional\n\ntype Optional<T> = | None | Some { value: T }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: owner),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: use)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn owner_int_alias_chain() -> String {
+  "module k.a\n\ntype N1 = N2\ntype N2 = Int\n"
+}
+
+fn owner_map_named() -> String {
+  "module k.a\n\ntype Map { v: Int }\n\ntype Row { code: Int }\n"
+}
+
+fn kernel_subject(kind: String) -> String {
+  if kind == "Bool" { "Coproduct(Bool)" } else { "Primitive(" + kind + ")" }
+}
+
+fn refusal1(kind: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: kernel_subject(kind), count: 1)
+}
+
+fn arg_direct_row() -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'r'", count: 1)
+}
+
+fn refusal_arg(kind: String) -> std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow> {
+  [refusal1(kind), arg_direct_row()]
+}
+
+fn inhabit_row() -> std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow> {
+  [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'r'", count: 1)]
+}
+
+fn arg_direct_row_named(param: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter '" + param + "'", count: 1)
+}
+
+fn refusal_arg_named(kind: String, param: String) -> std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow> {
+  [refusal1(kind), arg_direct_row_named(param)]
+}
+
+fn unresolved_row(name: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "UnresolvedType", subject_name: name, count: 1)
+}
+
+fn inhabit_row_named(param: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter '" + param + "'", count: 1)
+}
+
+fn declared_return_row() -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "declared return", count: 1)
+}
+
+fn text_crossing_row(route: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TextCrossingHasNoImplicitRoute", subject_name: route, count: 1)
+}
+
+fn not_inhabited_row(subject: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: subject, count: 1)
+}
+
+fn container_row(elem: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedCensusRow {
+  gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Container(List," + elem + ")", count: 1)
+}
+
+test data arg_full_string_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row1(), use: "module k.z\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data arg_full_int_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row1(), use: "module k.z\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data arg_full_bool_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row1(), use: "module k.z\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"), rows: refusal_arg("Bool"))
+
+test data arg_import_string_at_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row1(), use: "module k.z\nimport k.a { Row }\nfn w(r: Row) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data arg_kernel_string_at_string_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row1(), use: "module k.z\nfn w(r: String) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"))
+
+test data arg_kernel_int_at_int_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row1(), use: "module k.z\nfn w(r: Int) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data ret_full_string_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn b(s: String) -> k.a.Row { s }\n"), rows: [refusal1("String")])
+
+test data ret_full_int_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn b(s: Int) -> k.a.Row { s }\n"), rows: [refusal1("Int")])
+
+test data ret_import_string_at_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nimport k.a { Row }\nfn b(s: String) -> Row { s }\n"), rows: [refusal1("String")])
+
+test data ret_kernel_string_at_string_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row2(), use: "module k.z\nfn b(s: String) -> String { s }\n"))
+
+test data field_full_bool_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\ntype H { r: k.a.Row }\nfn b(s: Bool) -> H { H { r: s } }\n"), rows: [refusal1("Bool")])
+
+test data field_import_bool_at_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nimport k.a { Row }\ntype H { r: Row }\nfn b(s: Bool) -> H { H { r: s } }\n"), rows: [refusal1("Bool")])
+
+test data field_kernel_bool_at_bool_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row2(), use: "module k.z\ntype H { r: Bool }\nfn b(s: Bool) -> H { H { r: s } }\n"))
+
+test data let_full_int_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn b(s: Int) -> Int { let q: k.a.Row = s\n q.code }\n"), rows: [refusal1("Int")])
+
+test data let_import_int_at_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nimport k.a { Row }\nfn b(s: Int) -> Int { let q: Row = s\n q.code }\n"), rows: [refusal1("Int")])
+
+test data let_kernel_int_at_int_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row2(), use: "module k.z\nfn b(s: Int) -> Int { let q: Int = s\n q }\n"))
+
+test data opt_declared_full_int_at_named_row_optional_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w(r: k.a.Row?) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: [refusal1("Int")])
+
+test data opt_value_full_int_optional_at_named_row_is_inhabited_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: Int?) -> Int { w(r: s) }\n"), rows: [refusal1(kind: "Int"), inhabit_row_named(param: "r")])
+
+test data opt_kernel_int_at_int_optional_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w(r: Int?) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data callee_full_string_at_named_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_callee(), use: "module k.z\nfn b(s: String) -> Int { k.a.w(r: s) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data callee_kernel_int_at_int_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_callee(), use: "module k.z\nfn b(s: Int) -> Int { k.a.wi(r: s) }\n"))
+
+test data name_match_string_full_at_user_named_string_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_string(), use: "module k.z\nfn w(r: k.a.String) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data name_match_string_import_at_user_named_string_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_string(), use: "module k.z\nimport k.a { String }\nfn w(r: String) -> Int { 1 }\nfn b() -> Int { w(r: \"abc\") }\n"), rows: refusal_arg("String"))
+
+test data name_match_string_user_value_at_named_string_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_user_string(), use: "module k.z\nfn w(r: k.a.String) -> Int { 1 }\nfn b() -> Int { w(r: k.a.String { code: 1 }) }\n"))
+
+test data name_match_kernel_string_at_string_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_user_string(), use: "module k.z\nfn w(r: String) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"))
+
+test data name_match_int_full_at_user_named_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_int(), use: "module k.z\nfn w(r: k.a.Int) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data name_match_int_import_at_user_named_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_int(), use: "module k.z\nimport k.a { Int }\nfn w(r: Int) -> Int { 1 }\nfn b() -> Int { w(r: 7) }\n"), rows: refusal_arg("Int"))
+
+test data name_match_int_user_value_at_named_int_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_user_int(), use: "module k.z\nfn w(r: k.a.Int) -> Int { 1 }\nfn b() -> Int { w(r: k.a.Int { code: true }) }\n"))
+
+test data name_match_kernel_int_at_int_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_user_int(), use: "module k.z\nfn w(r: Int) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data name_match_bool_full_at_user_named_bool_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_bool(), use: "module k.z\nfn w(r: k.a.Bool) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"), rows: refusal_arg("Bool"))
+
+test data name_match_bool_import_at_user_named_bool_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_bool(), use: "module k.z\nimport k.a { Bool }\nfn w(r: Bool) -> Int { 1 }\nfn b() -> Int { w(r: true) }\n"), rows: refusal_arg("Bool"))
+
+test data name_match_bool_user_value_at_named_bool_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_user_bool(), use: "module k.z\nfn w(r: k.a.Bool) -> Int { 1 }\nfn b() -> Int { w(r: k.a.Bool { code: 1 }) }\n"))
+
+test data name_match_kernel_bool_at_bool_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_user_bool(), use: "module k.z\nfn w(r: Bool) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"))
+
+test data name_match_optional_named_full_control_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_optional(), use: "module k.z\nfn w(r: k.a.Optional) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: inhabit_row())
+
+test data exc_alias_bool_at_kernel_grounded_alias_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_alias(), use: "module k.z\nfn w(r: k.a.MyBool) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"))
+
+test data exc_cast_int_at_bare_float_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row1(), use: "module k.z\nfn w(r: Float) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data exc_caret_symbol_at_string_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row1(), use: "module k.z\nfn w(r: String) -> Int { 1 }\nfn b() -> Int { w(r: ^caret_probe) }\n"))
+
+test data refinement_int_at_full_refined_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_refine(), use: "module k.z\nfn w(r: k.a.EvenInt) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data opaque_string_full_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nfn w(r: k.a.Token) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data opaque_string_import_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nimport k.a { Token }\nfn w(r: Token) -> Int { 1 }\nfn b() -> Int { w(r: \"abc\") }\n"), rows: refusal_arg("String"))
+
+test data opaque_int_full_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nfn w(r: k.a.Token) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data opaque_int_import_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nimport k.a { Token }\nfn w(r: Token) -> Int { 1 }\nfn b() -> Int { w(r: 5) }\n"), rows: refusal_arg("Int"))
+
+test data opaque_named_string_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_opaque_string(), use: "module k.z\nfn w(r: k.a.String) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data alias_of_opaque_string_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_alias_opaque(), use: "module k.z\nfn w(r: k.a.B) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data refine_other_base_string_at_refined_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_refine(), use: "module k.z\nfn w(r: k.a.EvenInt) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data carrier_named_user_list_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_carrier_named(), use: "module k.z\nfn w(r: k.a.List) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data wrap_one_field_record_int_full_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_wrap(), use: "module k.z\nfn w(r: k.a.Wrap) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data wrap_one_field_record_int_import_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_wrap(), use: "module k.z\nimport k.a { Wrap }\nfn w(r: Wrap) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data home_std_bool_arg_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\nfn w(r: std.types.Bool) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"))
+
+test data home_std_bool_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\nfn b(s: Bool) -> std.types.Bool { s }\n"))
+
+test data home_std_bool_field_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\ntype H { f: std.types.Bool }\nfn b(s: Bool) -> H { H { f: s } }\n"))
+
+test data home_std_bool_let_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\nfn b(s: Bool) -> Int { let q: std.types.Bool = s\n 0 }\n"))
+
+test data list_param_full_at_named_list_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(xs: std.types.List<Int>) -> Int { w(xs: xs) }\n"), rows: [inhabit_row_named(param: "xs")])
+
+test data list_param_right_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(xs: std.types.List<k.a.Row>) -> Int { w(xs: xs) }\n"))
+
+test data list_param_import_control_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nimport k.a { Row }\nfn w(xs: std.types.List<Row>) -> Int { 1 }\nfn b(xs: std.types.List<Int>) -> Int { w(xs: xs) }\n"), rows: [inhabit_row_named(param: "xs"), not_inhabited_row(subject: "generic type argument")])
+
+test data list_literal_one_full_at_named_list_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b() -> Int { w(xs: [1]) }\n"), rows: [not_inhabited_row(subject: "list element"), inhabit_row_named(param: "xs")])
+
+test data list_literal_one_right_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b() -> Int { w(xs: [k.a.Row { code: 1 }]) }\n"))
+
+test data list_literal_n_full_at_named_list_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(n: Int) -> Int { w(xs: [n]) }\n"), rows: [not_inhabited_row(subject: "list element"), inhabit_row_named(param: "xs")])
+
+test data list_literal_n_right_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(r: k.a.Row) -> Int { w(xs: [r]) }\n"))
+
+test data list_literal_import_control_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nimport k.a { Row }\nfn w(xs: std.types.List<Row>) -> Int { 1 }\nfn b() -> Int { w(xs: [1]) }\n"), rows: [not_inhabited_row(subject: "list element"), inhabit_row_named(param: "xs")])
+
+fn owner_alias_chain() -> String {
+  "module k.a\n\ntype Name = Name1\ntype Name1 = String\n"
+}
+
+fn owner_refinement_behind_alias() -> String {
+  "module k.a\n\ntype Even = Int where brand(\"even\")\ntype A = Even\n"
+}
+
+fn m_node(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "v2/std/node.dag", content: "module v2.std.node\n\ntype Symbol\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn m_nat(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/nat.dag", content: "module std.nat\n\ntype Nat = Zero | Succ { predecessor: Nat }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn m_uint8(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/constructors.dag", content: "module std.constructors\n\ntype Phantom\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/nat.dag", content: "module std.nat\n\ntype Nat = Zero | Succ { predecessor: Nat }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/machine_constraints.dag", content: "module std.machine_constraints\n\ntype WidthResolution = StaticWidthIndex | PointerWidth\n\ntype MachineWidth<bits: WidthResolution>\n\ntype Compose<Algebra, MachineConstraint> = std.constructors.Phantom\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/integer.dag", content: "module std.integer\n\ntype UInt = std.nat.Nat\n\ntype UInt8 = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<8>>\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+
+fn owner_box() -> String {
+  "module k.a\n\ntype Box<T> { v: T }\n"
+}
+
+fn owner_user_int_refined() -> String {
+  "module k.a\n\ntype Int { code: Bool }\ntype R = Int where brand(\"even\")\n"
+}
+
+fn owner_opaque_int() -> String {
+  "module k.a\n\ntype Int\n"
+}
+
+fn owner_opaque_kernel_named_string() -> String {
+  "module k.a\n\ntype String\n"
+}
+
+fn m_float(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/float.dag", content: "module std.float\n\ntype Float\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn m_std_bool_alias(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype Bool\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: "module k.a\n\nimport std.types { Bool }\n\ntype MyBool = Bool\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn m_free_monoid_char(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype Char\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/coercion.dag", content: "module std.coercion\n\nfn unicode_scalar_unfold(s: String) -> std.algebra.FreeMonoid<std.types.Char> { std.algebra.Empty }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+
+test data where_inline_int_at_int_where_argument_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w(r: Int where brand(\"even\")) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data where_inline_int_at_int_where_field_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row2(), use: "module k.z\ntype H { r: Int where brand(\"even\") }\nfn b(s: Int) -> H { H { r: s } }\n"))
+
+test data where_inline_string_at_int_where_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w(r: Int where brand(\"even\")) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data where_inline_string_at_int_where_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\ntype H { r: Int where brand(\"even\") }\nfn b(s: String) -> H { H { r: s } }\n"), rows: [refusal1("String")])
+
+test data where_named_refinement_int_at_even_int_field_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_refine(), use: "module k.z\ntype H { r: k.a.EvenInt }\nfn b(s: Int) -> H { H { r: s } }\n"))
+
+test data where_named_refinement_int_at_even_int_let_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_refine(), use: "module k.z\nfn b(s: Int) -> Int { let q: k.a.EvenInt = s\n s }\n"))
+
+test data where_named_refinement_int_at_even_int_return_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_refine(), use: "module k.z\nfn b(s: Int) -> k.a.EvenInt { s }\n"))
+
+test data refinement_behind_alias_int_at_a_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_refinement_behind_alias(), use: "module k.z\nfn b(s: Int) -> k.a.A { s }\n"))
+
+test data generic_int_at_type_parameter_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w<T>(r: T) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data generic_list_int_at_list_of_T_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w<T>(xs: std.types.List<T>) -> Int { 1 }\nfn b(xs: std.types.List<Int>) -> Int { w(xs: xs) }\n"))
+
+test data generic_list_int_bare_head_at_list_of_T_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w<T>(xs: List<T>) -> Int { 1 }\nfn b(xs: std.types.List<Int>) -> Int { w(xs: xs) }\n"))
+
+test data caret_symbol_at_named_symbol_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m_node(entry: "module k.z\nfn w(r: v2.std.node.Symbol) -> Int { 1 }\nfn b() -> Int { w(r: ^probe) }\n"))
+
+test data alias_two_steps_to_kernel_name_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_alias_chain(), use: "module k.z\nfn b(s: String) -> k.a.Name { s }\n"))
+
+test data int_at_int_optional_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn b(s: Int) -> Int? { s }\n"), rows: [declared_return_row()])
+
+test data int_at_std_nat_nat_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m_nat(entry: "module k.z\nfn b(s: Int) -> std.nat.Nat { s }\n"))
+
+test data int_at_uint8_through_compose_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m_uint8(entry: "module k.z\nfn b(s: Int) -> std.integer.UInt8 { s }\n"))
+
+test data int_at_list_of_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<Int>) -> Int { 1 }\nfn b(s: Int) -> Int { w(xs: s) }\n"), rows: refusal_arg_named(kind: "Int", param: "xs"))
+
+test data int_at_box_of_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_box(), use: "module k.z\nfn w(r: k.a.Box<Int>) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: [inhabit_row_named(param: "r")])
+
+test data optional_int_at_user_optional_row_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w(r: k.a.Row?) -> Int { 1 }\nfn b(s: Int?) -> Int { w(r: s) }\n"), rows: refusal_arg_named(kind: "Int", param: "r"))
+
+test data int_at_refinement_over_user_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_user_int_refined(), use: "module k.z\nfn w(r: k.a.R) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg_named(kind: "Int", param: "r"))
+
+test data int_at_opaque_user_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_opaque_int(), use: "module k.z\nfn w(r: k.a.Int) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg_named(kind: "Int", param: "r"))
+
+test data caret_at_user_named_string_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_opaque_kernel_named_string(), use: "module k.z\nfn w(r: k.a.String) -> Int { 1 }\nfn b() -> Int { w(r: ^probe) }\n"), rows: refusal_arg_named(kind: "String", param: "r"))
+
+test data int_at_undeclared_bare_name_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_row2(), use: "module k.z\nfn w(r: Nope) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: [unresolved_row(name: "Nope")])
+
+test data int_at_std_float_float_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m_float(entry: "module k.z\nfn w(r: std.float.Float) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data bool_at_alias_to_std_types_bool_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m_std_bool_alias(entry: "module k.z\nfn b(s: Bool) -> k.a.MyBool { s }\n"))
+
+test data string_at_free_monoid_of_char_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+    gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_free_monoid_char(entry: "module k.z\nfn b(s: String) -> std.algebra.FreeMonoid<std.types.Char> { s }\n"), rows: [text_crossing_row(route: "unicode_scalar_unfold")])
+
+test data string_at_free_monoid_of_char_through_the_unfold_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m_free_monoid_char(entry: "module k.z\nfn b(s: String) -> std.algebra.FreeMonoid<std.types.Char> { std.coercion.unicode_scalar_unfold(s: s) }\n"))
+
+test data list_int_value_at_list_of_int_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<Int>) -> Int { 1 }\nfn b(xs: std.types.List<Int>) -> Int { w(xs: xs) }\n"))
+
+
+fn owner_liblist(name: String) -> String {
+  "module " + name + "\n\ntype List<T> { it: T }\n"
+}
+
+fn m_liblist(library: String, library_path: String, entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype Char\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: library_path, content: owner_liblist(name: library)),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+test data kernel_list_int_at_lib_list_first_module_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+    gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_liblist(library: "k.aaa", library_path: "k/aaa.dag", entry: "module k.z\nfn w(xs: k.aaa.List<Int>) -> Int { 1 }\nfn b(xs: List<Int>) -> Int { w(xs: xs) }\n"), rows: [container_row(elem: "Int"), inhabit_row_named(param: "xs")])
+
+test data kernel_list_int_at_lib_list_last_module_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+    gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_liblist(library: "k.zz", library_path: "k/zz.dag", entry: "module k.z\nfn w(xs: k.zz.List<Int>) -> Int { 1 }\nfn b(xs: List<Int>) -> Int { w(xs: xs) }\n"), rows: [container_row(elem: "Int"), inhabit_row_named(param: "xs")])
+
+test data kernel_list_int_alias_at_lib_list_first_module_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+    gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_liblist(library: "k.aaa", library_path: "k/aaa.dag", entry: "module k.z\ntype Al = List<Int>\nfn w(xs: k.aaa.List<Int>) -> Int { 1 }\nfn b(xs: Al) -> Int { w(xs: xs) }\n"), rows: [container_row(elem: "Int"), inhabit_row_named(param: "xs")])
+
+test data kernel_list_int_alias_at_lib_list_last_module_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+    gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_liblist(library: "k.zz", library_path: "k/zz.dag", entry: "module k.z\ntype Al = List<Int>\nfn w(xs: k.zz.List<Int>) -> Int { 1 }\nfn b(xs: Al) -> Int { w(xs: xs) }\n"), rows: [container_row(elem: "Int"), inhabit_row_named(param: "xs")])
+
+test data string_at_uint8_through_compose_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+    gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_uint8(entry: "module k.z\nfn b(s: String) -> std.integer.UInt8 { s }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data string_at_kernel_int_argument_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nfn w(r: Int) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: [])
+
+test data int_at_kernel_string_argument_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m3_list(entry: "module k.z\nfn w(r: String) -> String { r }\nfn b(s: Int) -> String { w(r: s) }\n"), rows: [])
+
+test data int_at_foreign_box_as_return_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_box(), use: "module k.z\nfn b() -> k.a.Box<Int> { 1 }\n"), rows: [])
+
+test data int_at_foreign_box_as_let_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_box(), use: "module k.z\nfn b(s: Int) -> Int { let q: k.a.Box<Int> = s\n 1 }\n"), rows: [])
+
+test data int_at_foreign_box_as_field_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_box(), use: "module k.z\ntype H { b: k.a.Box<Int> }\nfn b(s: Int) -> H { H { b: s } }\n"), rows: [])
+
+test data string_at_foreign_pair_argument_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_pair(), use: "module k.z\nfn w(p: k.a.Pair<Int, Bool>) -> Int { 1 }\nfn b(s: String) -> Int { w(p: s) }\n"), rows: [])
+
+test data string_at_foreign_pair_field_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_pair(), use: "module k.z\ntype H { p: k.a.Pair<Int, Bool> }\nfn b(s: String) -> H { H { p: s } }\n"), rows: [])
+
+test data int_at_std_optional_written_full_argument_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_std_optional(owner: "module k.a\n\ntype Row { code: Int }\n", use: "module k.z\nfn w(r: std.optional.Optional<Int>) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: [])
+
+test data int_at_std_optional_written_full_field_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m_std_optional(owner: "module k.a\n\ntype Row { code: Int }\n", use: "module k.z\ntype H { o: std.optional.Optional<Int> }\nfn b(s: Int) -> H { H { o: s } }\n"), rows: [])
+
+test data bool_named_user_record_at_foreign_record_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_bool_named(), use: "module k.z\ntype Bool { v: Int }\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"), rows: [])
+
+test data int_at_alias_of_alias_of_int_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_int_alias_chain(), use: "module k.z\nfn b(s: Int) -> k.a.N1 { s }\n"))
+
+test data int_at_alias_of_alias_of_int_argument_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_int_alias_chain(), use: "module k.z\nfn w(r: k.a.N1) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data map_named_user_record_at_foreign_record_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_map_named(), use: "module k.z\ntype Map { v: Int }\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: Map) -> Int { w(r: s) }\n"), rows: [])
