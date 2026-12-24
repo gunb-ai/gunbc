@@ -1,0 +1,161 @@
+module gunbc.roadmap.piece_history
+
+
+fn field(doc: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldRead { value } => value
+    _ => extdeps.languages.json.emit.JsonNull
+  }
+}
+
+fn text(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  extdeps.languages.json.parse.json_string_value_or_empty(v: field(doc: doc, key: key))
+}
+
+fn number(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Int {
+  match extdeps.languages.json.parse.json_field_int(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldRead { value } => value
+    _ => 0 - 1
+  }
+}
+
+fn items(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
+  match field(doc: doc, key: key) {
+    extdeps.languages.json.emit.JsonArray { elements } => elements
+    _ => []
+  }
+}
+
+fn strings(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<String> {
+  match extdeps.languages.json.parse.json_field_string_list(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldRead { value } => value
+    _ => []
+  }
+}
+
+fn yes(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match field(doc: doc, key: key) {
+    extdeps.languages.json.emit.JsonBool { value } => value
+    _ => false
+  }
+}
+
+fn string_member(key: String, value: String) -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(key: key, value: extdeps.languages.json.emit.json_string(s: value))
+}
+
+fn list_member(key: String, values: std.types.List<String>) -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(key: key, value: extdeps.languages.json.emit.json_array(elements: map(values, v => extdeps.languages.json.emit.json_string(s: v))))
+}
+
+fn integer_member(key: String, n: Int) -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(key: key, value: extdeps.languages.json.emit.json_int(n: n))
+}
+
+fn criteria(p: gunbc.planning.piece.Piece) -> String {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: gunbc.roadmap.roadmap_status.piece_ticket(p: p)))) as String
+}
+
+fn approvals(p: gunbc.planning.piece.Piece) -> std.types.List<String> {
+  fold(p.checks, init: [], f: (acc, check) => match check {
+    gunbc.planning.piece.Approval { principal } => concat(acc, [gunbc.roadmap.roadmap_status.ticket_reference(ref: principal)])
+    gunbc.planning.piece.Tests { route: _, subject: _ } => acc
+  })
+}
+
+fn tests(p: gunbc.planning.piece.Piece) -> std.types.List<String> {
+  fold(p.checks, init: [], f: (acc, check) => match check {
+    gunbc.planning.piece.Approval { principal: _ } => acc
+    gunbc.planning.piece.Tests { route: _, subject: _ } => concat(acc, [gunbc.roadmap.roadmap_status.ticket_check(check: check)])
+  })
+}
+
+fn requirements(p: gunbc.planning.piece.Piece) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  [
+    string_member(key: "id", value: p.id as String),
+    string_member(key: "name", value: p.name),
+    string_member(key: "output", value: gunbc.roadmap.roadmap_status.ticket_outputs(t: gunbc.roadmap.roadmap_status.piece_ticket(p: p))),
+    list_member(key: "tests", values: tests(p: p)),
+    list_member(key: "approvals", values: approvals(p: p)),
+    string_member(key: "requirements_digest", value: criteria(p: p)),
+  ]
+}
+
+fn freeze(p: gunbc.planning.piece.Piece, main: String, backlog: Bool) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(requirements(p: p), [
+    string_member(key: "main", value: main),
+    extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: backlog)),
+  ]))
+}
+
+type History {
+  state: String
+  saved: extdeps.languages.json.emit.JsonValue
+  finish: extdeps.languages.json.emit.JsonValue
+  lease: extdeps.languages.json.emit.JsonValue
+  verdict: String
+  missing: std.types.List<String>
+  after_merge: Int
+}
+
+fn empty(state: String) -> History {
+  History { state: state, saved: extdeps.languages.json.emit.JsonNull, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull, verdict: "", missing: [], after_merge: 0 }
+}
+
+fn transition(h: History, action: String, body: extdeps.languages.json.emit.JsonValue) -> History {
+  if action == "piece_started" || action == "piece_backlog" {
+    History { state: "started", saved: body, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull, verdict: h.verdict, missing: h.missing, after_merge: h.after_merge }
+  } else if action == "piece_finished" {
+    History { state: "finished", saved: h.saved, finish: body, lease: extdeps.languages.json.emit.JsonNull, verdict: h.verdict, missing: [], after_merge: h.after_merge }
+  } else if action == "piece_judging" {
+    History { state: "judging", saved: h.saved, finish: h.finish, lease: body, verdict: h.verdict, missing: [], after_merge: h.after_merge }
+  } else if action == "piece_rejected" || action == "piece_cannot_tell" || action == "revoked" {
+    let waiting = action == "piece_cannot_tell"
+    History { state: if waiting { "cannot_tell" } else { "started" }, saved: h.saved, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull,
+      verdict: if waiting { "cannot_tell" } else if action == "revoked" { "revoked" } else { "reject" },
+      missing: strings(doc: body, key: "missing"), after_merge: if number(doc: h.finish, key: "last_merge") > h.after_merge { number(doc: h.finish, key: "last_merge") } else { h.after_merge } }
+  } else if action == "piece_spawn_failed" { empty(state: "open") }
+  else { h }
+}
+
+fn step(h: History, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> History {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => if h.state == "open" { empty(state: "started") } else { h }
+    gunbc.roadmap.roadmap_event_log.Released => empty(state: "open")
+    gunbc.roadmap.roadmap_event_log.Retired { reason: _ } => empty(state: "retired")
+    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } =>
+      History { state: "accepted", saved: h.saved, finish: h.finish, lease: extdeps.languages.json.emit.JsonNull, verdict: "accept", missing: [], after_merge: h.after_merge }
+    gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
+      transition(h: h, action: "revoked", body: extdeps.languages.json.emit.JsonNull)
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload } => match extdeps.languages.json.parse.parse_json_document(s: payload as String) {
+      extdeps.languages.json.parse.JsonDocumentParsed { value } => transition(h: h, action: action as String, body: value)
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => empty(state: "unreadable")
+    }
+    _ => h
+  }
+}
+
+fn history(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> History {
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: events) {
+    Absent => empty(state: "unreadable")
+    Present { value: chain } => {
+      let h = fold(chain, init: empty(state: "open"), f: (acc, e) => step(h: acc, kind: e.event.kind))
+      let standing = gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: events))
+      if standing == "accepted" || standing == "retired" { if standing == h.state { h } else { empty(state: standing) } }
+      else if h.state == "accepted" { empty(state: "unreadable") }
+      else if h.state == "open" && standing != "open" { empty(state: "started") }
+      else { h }
+    }
+  }
+}
+
+fn worker(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  let assignment = gunbc.roadmap.roadmap_event_log.roadmap_issue_assignment(envs: events)
+  match assignment.holder {
+    Absent => ""
+    Present { value: holder } => match holder {
+      gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref } => ref.subject as String
+      _ => gunbc.roadmap.roadmap_event_log.event_principal_label(p: holder)
+    }
+  }
+}

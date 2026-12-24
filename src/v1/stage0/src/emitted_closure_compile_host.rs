@@ -1597,11 +1597,7 @@ pub(crate) fn build_with_discriminating_red(
 }
 
 fn module_line_emit_filename(text: &str) -> Option<String> {
-    text.lines()
-        .find(|line| line.starts_with("module "))
-        .map(|line| {
-            rust_module_emit_filename(line.trim_start_matches("module ").trim().to_string())
-        })
+    crate::cli_run::extract_module_path_public(text).map(|module| rust_module_emit_filename(module))
 }
 
 /// The rust module basename an entry `.dag` file emits under, from its own `module` line.

@@ -55,7 +55,7 @@ type OnboardPortBinding {
 
 data host_onboard_port_bindings: std.types.List<OnboardPortBinding> = [
   OnboardPortBinding {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     mac: srv1_i210_mac,
     port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3,
     grounds: "the ALTRAD8UD-1L2T carries one Intel i210 and the manual puts it on LAN3 (section 1.6, item 5); srv1's kernel binds this MAC to igb at 0003:06:00.0 (srv1_nic_boot_readings, read 2026-10-25)" as std.types.NonEmptyStr,
@@ -68,7 +68,7 @@ data srv1_netplan_cloud_init_text: String = "network:\n  version: 2\n  ethernets
 data srv1_netplan_hand_text: String = "network:\n  version: 2\n  ethernets:\n    enP3p6s0:\n      dhcp4: true\n      dhcp4-overrides:\n        route-metric: 200\n"
 
 data srv1_primary_network_receipt_2026_10_25: HostPrimaryNetworkReceipt = HostPrimaryNetworkReceipt {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   observed_at: "2026-10-25T04:54:24Z" as std.types.NonEmptyStr,
   nics: [
     ObservedNic { mac: srv1_i210_mac, kernel_name: "enP3p6s0" as std.types.NonEmptyStr, pci_address: "0003:06:00.0" as std.types.NonEmptyStr, driver: DriverIgb, admin: extdeps.netplan.netplan.AdminUpConfigured, carrier: extdeps.netplan.netplan.CarrierPresent, negotiated: Present { value: link_speed_mbps(megabits: 1000) } },
@@ -138,7 +138,7 @@ type OperatorHandNetworkChange {
 }
 
 data srv1_hand_move_to_1g: OperatorHandNetworkChange = OperatorHandNetworkChange {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   performed_on: "2026-10-24" as std.types.NonEmptyStr,
   moved_from: "X550 port 1 (48:21:0b:81:c6:ea, enP3p3s0f1)" as std.types.NonEmptyStr,
   moved_to: "I210 (48:21:0b:81:c6:eb, enP3p6s0)" as std.types.NonEmptyStr,
@@ -159,7 +159,7 @@ data srv1_hand_move_to_1g: OperatorHandNetworkChange = OperatorHandNetworkChange
 }
 
 data srv2_hand_move_to_1g: OperatorHandNetworkChange = OperatorHandNetworkChange {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   performed_on: "2026-10-24" as std.types.NonEmptyStr,
   moved_from: "its 10G port" as std.types.NonEmptyStr,
   moved_to: "its I210 1G port" as std.types.NonEmptyStr,
@@ -277,7 +277,7 @@ fn pcie_bet_read_obligation(boots: std.types.List<NicBootReading>) -> std.types.
 fn srv1_x550_bets() -> std.types.List<UplinkFaultBet> {
   [
     UplinkFaultBet {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       nic: srv1_x550_port1_mac,
       layer: PcieLinkUnderLoad,
       claim: "the operator's inference: the X550 link drops while PCIe is busy" as std.types.NonEmptyStr,
@@ -285,7 +285,7 @@ fn srv1_x550_bets() -> std.types.List<UplinkFaultBet> {
       read_obligation: pcie_bet_read_obligation(boots: srv1_nic_boot_readings),
     },
     UplinkFaultBet {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       nic: srv1_x550_port1_mac,
       layer: PhysicalLayerCableOrFarEnd,
       claim: "the X550 port 1 link is limited by its cable, connector or far-end port: it negotiated 100 Mb/s on every read boot and never its 10000 Mb/s nameplate" as std.types.NonEmptyStr,

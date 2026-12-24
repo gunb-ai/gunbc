@@ -119,7 +119,6 @@ type CompilePipelineOptions {
   analyze_equality_key_census: Bool
   declaration_scope: v1.compiler.infer.DeclarationScope
   program_source_closure: List<String>
-  program_import_facts: List<v1.compiler.infer.ImportFact>
 }
 
 type TestReferenceOccurrence {
@@ -293,11 +292,11 @@ fn test_reference_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, sour
 }
 
 fn default_compile_pipeline_options() -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: v1.compiler.infer.EveryDeclaration, program_source_closure: [], program_import_facts: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: v1.compiler.infer.EveryDeclaration, program_source_closure: [] }
 }
 
 fn run_settle_compile_options(scope: v1.compiler.infer.DeclarationScope) -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [], program_import_facts: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [] }
 }
 
 fn run_complexity_analysis(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.complexity.ComplexityReport {
@@ -1062,7 +1061,7 @@ fn emittable_graph_from_graph(typed: v1.compiler.infer_items.ResolvedGraph) -> E
 }
 
 fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan) -> v1.compiler.emit_core_support.EmitResult {
-  emit_from_artifact_plan_with_partition_rows(emittable: emittable, artifact_plan: artifact_plan, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows())
+  emit_from_artifact_plan_with_partition_rows(emittable: emittable, artifact_plan: artifact_plan, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
 }
 
 fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.compiler.emit_core_support.EmitResult {
@@ -1392,7 +1391,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       let norm = v1.compiler.normalize.normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
-      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure, program_import_facts: options.program_import_facts)
+      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
       let typed = pass.graph
       let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics
@@ -1421,7 +1420,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         declarations: declarations,
         graph: typed,
         diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
-        provider_demands: pass.provider_demands,
+        provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.emit_rust.native_ingress_program_provider_demands(modules: typed.modules))),
         source_indices: source_indices,
         complexity: complexity,
         ownership: ownership,
@@ -1436,7 +1435,7 @@ fn emit_resolved_for_target(resolved: ResolvedPipelineResult, target: v1.compile
     resolved: resolved,
     target: target,
     selection: v1.compiler.artifact.RenderEveryModule,
-    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows(),
+    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
     output_form: v1.compiler.artifact.StandaloneAssembly
   )
 }
@@ -1446,7 +1445,7 @@ fn emit_resolved_for_target_in_output_form(resolved: ResolvedPipelineResult, tar
     resolved: resolved,
     target: target,
     selection: v1.compiler.artifact.RenderEveryModule,
-    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows(),
+    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
     output_form: output_form
   )
 }

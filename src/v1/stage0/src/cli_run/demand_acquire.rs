@@ -582,7 +582,6 @@ pub(crate) struct DemandAcquisition {
     /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
     /// recomputes each round's index through `build_demand_acquired_index`, so
     /// these always describe the index the round compiles against.
-    layout_edges: RefCell<Vec<(String, String)>>,
     layout_reference_edges: RefCell<Vec<(String, String)>>,
     layout_admitted: RefCell<std::collections::HashMap<String, String>>,
     /// The admission-ordered PATHS of the most recent acquisition round
@@ -614,7 +613,6 @@ impl DemandAcquisition {
             census_facts,
             reads: RefCell::default(),
             frontend: RefCell::default(),
-            layout_edges: RefCell::default(),
             layout_reference_edges: RefCell::default(),
             layout_admitted: RefCell::default(),
             layout_admitted_order: RefCell::default(),
@@ -713,7 +711,6 @@ impl DemandAcquisition {
             || close_over_layout(seeds, read, &mut self.frontend.borrow_mut()),
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
-        *self.layout_edges.borrow_mut() = closure.imports.clone();
         *self.layout_reference_edges.borrow_mut() = closure.reference_demands.clone();
         *self.layout_admitted.borrow_mut() = closure
             .admitted
@@ -867,37 +864,6 @@ impl DemandAcquisition {
         Ok(admitted.clone())
     }
 
-    /// THE PER-MODULE IMPORT FACTS, AS THE COMPILER SUPPLIES THEM
-    /// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
-    /// ImportFacts leaf, manager ruling msg_b694d053 option (ii)). This is the acquisition's OWN
-    /// per-file parsed-import capture -- `close_over_layout`'s `imports`, recorded while the loader
-    /// admitted this program, one (importer path, imported module name) edge per parsed `import`
-    /// declaration, first-seen order. It is not a second derivation and never a hand-copied list:
-    /// the rows exist exactly for the files the entry's demand acquired, which is why the registry
-    /// fold answers from emitted data instead of re-lowering every frontier file through the keyed
-    /// door (whose full reading refuses unmodeled bodies by design). An empty table means no
-    /// acquisition has run -- a refusal, never an empty list, exactly as `admitted_program_closure`.
-    pub(super) fn admitted_import_facts(
-        &self,
-    ) -> Result<Vec<Rc<crate::v1_compiler_infer::ImportFact>>, String> {
-        let edges = self.layout_edges.borrow();
-        if edges.is_empty() {
-            return Err(
-                "no layout acquisition has run, so no import facts can be handed forward"
-                    .to_string(),
-            );
-        }
-        Ok(edges
-            .iter()
-            .map(|(importer, target)| {
-                Rc::new(crate::v1_compiler_infer::ImportFact {
-                    importer: importer.clone(),
-                    target: target.clone(),
-                })
-            })
-            .collect())
-    }
-
     fn settle_with(
         &self,
         module: &str,
@@ -921,16 +887,12 @@ impl DemandAcquisition {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
                     program_source_closure: Rc::new(closure.into()),
-                    program_import_facts: Rc::new(
-                        self.admitted_import_facts().unwrap_or_default().into(),
-                    ),
                     ..(&**options).clone()
                 }),
                 Err(cause) => {
                     eprintln!("gunbc: running-program closure refused: {cause}");
                     Rc::new(CompilePipelineOptions {
                         program_source_closure: Rc::new(im::Vector::new()),
-                        program_import_facts: Rc::new(im::Vector::new()),
                         ..(&**options).clone()
                     })
                 }
