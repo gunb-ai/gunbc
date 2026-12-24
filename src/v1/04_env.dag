@@ -973,24 +973,14 @@ fn alias_body_from_item(item: v1.std.core.Node) -> v1.std.core.Node? {
   }
 }
 
-fn alias_names_itself(item_ref: std.decl_ref.DeclarationRef, item: v1.std.core.Node, rhs: v1.std.core.Node) -> Bool {
-  match rhs.declaration {
-    Present { value: d } =>
-      (d.module_path as String) == (item_ref.module_path as String) && (d.decl_name as String) == (item_ref.decl_name as String)
-    Absent => type_declaration_has_implicit_self_leaf(decl: item)
-  }
-}
-
 fn alias_body_of_reference(item_ref: std.decl_ref.DeclarationRef, env: TypeEnv) -> v1.std.core.Node? {
   if std.decl_ref.declaration_ref_is_type_parameter(ref: item_ref) { none }
   else {
     match verified_type_declaration(d: item_ref, env: env) {
       Absent => none
       Present { value: item } =>
-        match alias_body_from_item(item: item) {
-          Absent => none
-          Present { value: rhs } => if alias_names_itself(item_ref: item_ref, item: item, rhs: rhs) { none } else { Present { value: rhs } }
-        }
+        if type_declaration_has_implicit_self_leaf(decl: item) { none }
+        else { alias_body_from_item(item: item) }
     }
   }
 }
@@ -2204,11 +2194,6 @@ fn alias_rhs_as_written(pre: v1.std.core.Node) -> v1.std.core.Node? {
     Present { value: rhs } => if alias_rhs_written_shape_ok(pre: pre, rhs: rhs) { Present { value: rhs } } else { none }
     Absent => none
   }
-}
-
-fn transparent_alias_rhs(pre: v1.std.core.Node) -> v1.std.core.Node? {
-  if alias_declaration_is_nominal_opaque(pre: pre) { none }
-  else { alias_rhs_as_written(pre: pre) }
 }
 
 fn refinement_rhs_of_declaration(item_ref: std.decl_ref.DeclarationRef, env: TypeEnv) -> v1.std.core.Node? {
