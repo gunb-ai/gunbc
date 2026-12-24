@@ -16,15 +16,15 @@ fn workspace_acquisition_store(binding: gunbc.fabric.fabric_storage_client.Fabri
 }
 
 fn workspace_current_acquisition_invocation(plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> gunbc.systemd_unit_invocation_liveness.UnitRunIdentity?
-  uses fs: Filesystem
+  uses fs: std.resources.Filesystem
 {
   let reservation = gunbc.workspace_reservation_record.workspace_reservation_plan_reservation(plan: plan)
   let unit = gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: reservation.slot))
   let before = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
   let main = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.MainPID))
-  let own = std.resources.Filesystem.Read(path: "/proc/self/stat")
-  let boot = std.resources.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
-  let stat = std.resources.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
+  let own = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/proc/self/stat")
+  let boot = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
+  let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
   let after = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
   if !before.success || !main.success || !own.success || !boot.success || !stat.success || !after.success { none }
   else { match shell.Env.Get(name: "INVOCATION_ID" as std.types.NonEmptyStr).value {
@@ -156,12 +156,12 @@ type WorkspacePriorActorStanding
   | PriorActorUnobservable { reason: std.types.NonEmptyStr }
 
 fn workspace_slot_invocation_reading(plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> gunbc.systemd_unit_invocation_liveness.UnitInvocationObservation
-  uses fs: Filesystem
+  uses fs: std.resources.Filesystem
 {
   let unit = gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: gunbc.workspace_reservation_record.workspace_reservation_plan_reservation(plan: plan).slot))
   let observed = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
-  let boot = std.resources.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
-  let stat = std.resources.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
+  let boot = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
+  let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
   if !observed.success || !boot.success || !stat.success {
     gunbc.systemd_unit_invocation_liveness.UnitInvocationUnreadable { cause: "the slot unit's run is unreadable; the elected actor may still be running" as std.types.NonEmptyStr }
   } else {

@@ -46,7 +46,7 @@ type SiteRouterLanRead
   = SiteRouterLanReadTaken { wire: SiteRouterLanWire }
   | SiteRouterLanReadRefused { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
 
-fn read_site_router_lan(base: String, username: String, password: Secret) -> SiteRouterLanRead uses net: Network {
+fn read_site_router_lan(base: String, username: String, password: Secret) -> SiteRouterLanRead uses net: std.resources.Network {
   match extdeps.mikrotik.routeros.routeros.Rest.ListPools(base: base, username: username, password: password) {
     extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListPools", refusal: r }
     extdeps.transports.rest.RestAnswered { answer: pools } =>
@@ -176,7 +176,7 @@ fn lan_applied(r: extdeps.transports.rest.RestRefusal) -> SiteRouterLanApplied {
   SiteRouterLanChangeRefused { refusal: r }
 }
 
-fn apply_site_router_lan_change(base: String, username: String, password: Secret, change: SiteRouterLanChange) -> SiteRouterLanApplied uses net: Network {
+fn apply_site_router_lan_change(base: String, username: String, password: Secret, change: SiteRouterLanChange) -> SiteRouterLanApplied uses net: std.resources.Network {
   match change {
     AddLanAddress { address: a, interface: i } =>
       match extdeps.mikrotik.routeros.routeros.Rest.AddAddress(base: base, username: username, password: password, address: a as String, interface: i as String) {

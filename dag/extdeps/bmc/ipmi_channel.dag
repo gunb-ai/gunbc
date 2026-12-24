@@ -126,7 +126,7 @@ data ipmi_lan_bad_password_threshold_authority: extdeps.external_authority.Exter
 }
 
 type IpmiLanBadPasswordCount = Int where range(min: 0, max: 255)
-type IpmiLanLockoutSeconds = Int where range(min: 0, max: 655350)
+type IpmiLanLockoutSeconds = std.nat.Nat
 
 type IpmiLanBadPasswordThreshold sole_constructor {
   invalid_password_disable: Bool
@@ -144,17 +144,40 @@ type IpmiLanLockoutThresholdReading
   = IpmiLanUsersAreNotLockedOut { reason: std.types.NonEmptyStr }
   | IpmiLanLocksAfter { failed_attempts: IpmiLanBadPasswordCount }
 
+fn ipmi_lan_lockout_interval_upper_bound() -> std.nat.Nat {
+  655350
+}
+
+type IpmiLanBadPasswordThresholdServedVerdict
+  = IpmiLanBadPasswordThresholdAccepted { parameters: IpmiLanBadPasswordThreshold }
+  | IpmiLanLockoutIntervalOutOfRange { detail: std.types.NonEmptyStr }
+
+fn ipmi_lan_lockout_interval_is_served(secs: IpmiLanLockoutSeconds) -> Bool {
+  match std.nat.nat_compare(a: secs, b: ipmi_lan_lockout_interval_upper_bound()) {
+    std.algebra.Greater => false
+    _ => true
+  }
+}
+
 fn ipmi_lan_bad_password_threshold_served(
   invalid_password_disable: Bool,
   bad_password_threshold: IpmiLanBadPasswordCount,
   attempt_count_reset_secs: IpmiLanLockoutSeconds,
   user_lockout_interval_secs: IpmiLanLockoutSeconds,
-) -> IpmiLanBadPasswordThreshold {
-  IpmiLanBadPasswordThreshold {
-    invalid_password_disable: invalid_password_disable,
-    bad_password_threshold: bad_password_threshold,
-    attempt_count_reset_secs: attempt_count_reset_secs,
-    user_lockout_interval_secs: user_lockout_interval_secs,
+) -> IpmiLanBadPasswordThresholdServedVerdict {
+  if !ipmi_lan_lockout_interval_is_served(secs: attempt_count_reset_secs) {
+    IpmiLanLockoutIntervalOutOfRange { detail: std.host_text.concat_separated(fields: ["Attempt Count Reset Int. ", std.nat.nat_to_decimal_string(value: attempt_count_reset_secs), " is outside the served lockout interval range"], separator: "") }
+  } else if !ipmi_lan_lockout_interval_is_served(secs: user_lockout_interval_secs) {
+    IpmiLanLockoutIntervalOutOfRange { detail: std.host_text.concat_separated(fields: ["User Lockout Interval ", std.nat.nat_to_decimal_string(value: user_lockout_interval_secs), " is outside the served lockout interval range"], separator: "") }
+  } else {
+    IpmiLanBadPasswordThresholdAccepted {
+      parameters: IpmiLanBadPasswordThreshold {
+        invalid_password_disable: invalid_password_disable,
+        bad_password_threshold: bad_password_threshold,
+        attempt_count_reset_secs: attempt_count_reset_secs,
+        user_lockout_interval_secs: user_lockout_interval_secs,
+      },
+    }
   }
 }
 
