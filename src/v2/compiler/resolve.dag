@@ -4135,6 +4135,11 @@ fn resolve_child_edge(
       if ctx.under_module_root
         && v2.extdeps.languages.dag.dag_resolve_preserve_module_metadata_subtree(node: e.target) {
         ResolveWalkAccepted { value: e.target, diagnostics: v2.std.diagnostic.None, bindings: [], dependencies: [] }
+      } else if resolve_service_mock_arms_edge(e: e) {
+        resolve_node_walk(
+          ctx: resolve_ctx_with_reference_category(ctx: ctx, category: std.occurrence_identity.LexicalValueOccurrence),
+          n: e.target
+        )
       } else {
         resolve_node_walk(ctx: ctx, n: e.target)
       }
