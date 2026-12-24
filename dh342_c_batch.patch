@@ -1,0 +1,1763 @@
+diff --git a/dag/gunbc/cloudflare/r2_token_mint_run.dag b/dag/gunbc/cloudflare/r2_token_mint_run.dag
+index 41042f61634..135130b2729 100644
+--- a/dag/gunbc/cloudflare/r2_token_mint_run.dag
++++ b/dag/gunbc/cloudflare/r2_token_mint_run.dag
+@@ -584,8 +584,8 @@ fn store_minted_token(
+                   concat(cause as String, " -- disable that version rather than rewriting it")) as std.types.NonEmptyStr,
+                 custody: VersionLandedUnverified { version: version as std.types.NonEmptyStr },
+               }
+-            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: verified }, running: _ } =>
+-              R2CredentialStoredAt { version_resource: gunbc.secret_provision_actuator.verified_exact_ref(verified) as String }
++            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: product.superchip_assembly_qualification.verified }, running: _ } =>
++              R2CredentialStoredAt { version_resource: gunbc.secret_provision_actuator.verified_exact_ref(product.superchip_assembly_qualification.verified) as String }
+       }
+     }
+   }
+@@ -821,7 +821,7 @@ type R2MintReceiptDirStanding
+ 
+ fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStanding {
+   let dir = r2_mint_receipt_dir(scope: scope)
+-  let made = shell.Mkdir.Parents(path: dir as std.types.FilePath)
++  let made = extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath)
+   if made.success {
+     R2MintReceiptDirReady
+   } else {
+@@ -835,10 +835,10 @@ fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStan
+ }
+ 
+ fn r2_mint_receipt_scope_for_this_run() -> R2MintReceiptScope {
+-  match shell.Env.Get(name: r2_mint_receipt_run_id_env).value {
++  match extdeps.shell.shell.Env.Get(name: r2_mint_receipt_run_id_env).value {
+     std.optional.Absent => R2MintReceiptUnscoped
+     std.optional.Present { value: run_id } =>
+-      match shell.Env.Get(name: r2_mint_receipt_run_attempt_env).value {
++      match extdeps.shell.shell.Env.Get(name: r2_mint_receipt_run_attempt_env).value {
+         std.optional.Absent => R2MintReceiptUnscoped
+         std.optional.Present { value: run_attempt } =>
+           if std.algebra.trim(s: run_id) == "" || std.algebra.trim(s: run_attempt) == "" {
+@@ -942,8 +942,8 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: gunbc.clo
+             listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
+             intended_name: request.name,
+           ) {
+-            std.delivery.Uncertain { cause: unresolved } =>
+-              std.process.exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", unresolved as String))
++            std.delivery.Uncertain { cause: gunbc.primitive_egress.disposition.unresolved } =>
++              std.process.exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", gunbc.primitive_egress.disposition.unresolved as String))
+             std.delivery.ProvenNotSent { cause: not_sent } =>
+               std.process.exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", not_sent as String))
+             std.delivery.Answered { answer: settled } => match settled {
+diff --git a/dag/gunbc/fleet/fleet_host_key_enrollment.dag b/dag/gunbc/fleet/fleet_host_key_enrollment.dag
+index 225bddb4cc1..33a895bd5f2 100644
+--- a/dag/gunbc/fleet/fleet_host_key_enrollment.dag
++++ b/dag/gunbc/fleet/fleet_host_key_enrollment.dag
+@@ -82,7 +82,7 @@ data fleet_host_key_enroll_receipt_path: String = "target/fleet-host-key-enroll-
+ 
+ fn fleet_host_key_enroll_apply(home: String) -> String
+ {
+-  if length(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments) == 0 {
++  if std.algebra.length(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments) == 0 {
+     "enroll outcome=refused cause=registry-empty\n"
+   } else {
+     let fragment = join(map(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => concat(gunbc.fleet.fleet_host_keys.known_hosts_line(k: k), "\n")), "")
+@@ -171,7 +171,7 @@ type PinnedConfigDecision
+   | PinConfigNextContent { payload: String }
+ 
+ fn pinned_config_content(existing: String, endpoints: String, fragment_path: String) -> PinnedConfigDecision {
+-  if string_contains(s: existing, pattern: "gunbc-fleet-pin") {
++  if std.algebra.string_contains(s: existing, pattern: "gunbc-fleet-pin") {
+     PinConfigAlreadyPinned
+   } else {
+     PinConfigNextContent {
+@@ -211,14 +211,14 @@ fn pin_readback_block(staged: String) -> String {
+ 
+ fn fleet_host_key_enroll_wet() -> std.process.ProcessExit
+ {
+-  let home = match shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
++  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
+     Absent => ""
+     Present { value: raw } => std.algebra.trim(s: raw)
+   }
+   let receipt = fleet_host_key_enroll_apply(home: home)
+   let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_host_key_enroll_receipt_path, content: receipt)
+   if wr.success {
+-    if string_contains(s: receipt, pattern: "outcome=refused") {
++    if std.algebra.string_contains(s: receipt, pattern: "outcome=refused") {
+       std.process.exit_failure(reason: concat("fleet_host_key_enroll: apply refused — ", receipt))
+     } else {
+       std.process.ExitSuccess
+@@ -333,7 +333,7 @@ fn fleet_authorized_key_self_enroll_wet() -> std.process.ProcessExit
+   ], "")
+   let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_authorized_key_enroll_receipt_path, content: body)
+   if wr.success {
+-    if string_contains(s: outcome, pattern: "refused") || string_contains(s: outcome, pattern: "ABSENT-after-apply") {
++    if std.algebra.string_contains(s: outcome, pattern: "refused") || std.algebra.string_contains(s: outcome, pattern: "ABSENT-after-apply") {
+       std.process.exit_failure(reason: concat("fleet_authorized_key_self_enroll: ", body))
+     } else {
+       std.process.ExitSuccess
+diff --git a/dag/gunbc/fleet/fleet_probe_identity_observe.dag b/dag/gunbc/fleet/fleet_probe_identity_observe.dag
+index e9ae1fe8cd8..fd7b9b5b89f 100644
+--- a/dag/gunbc/fleet/fleet_probe_identity_observe.dag
++++ b/dag/gunbc/fleet/fleet_probe_identity_observe.dag
+@@ -18,7 +18,7 @@ fn observe_authorized_keys_line(home: String) -> String {
+   let path = concat(home, "/.ssh/authorized_keys")
+   match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.cat_command(path: path), transport: extdeps.exec.command.LocalExec) {
+     extdeps.shell.exec.ProcessOutputPresent { text: read_text } =>
+-    if string_contains(s: read_text, pattern: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key.material) {
++    if std.algebra.string_contains(s: read_text, pattern: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key.material) {
+       join(["authorized-keys home=", home, " outcome=fleet-key-present\n"], "")
+     } else {
+       join(["authorized-keys home=", home, " outcome=fleet-key-absent (file readable, key material not found)\n"], "")
+@@ -137,9 +137,9 @@ fn fleet_probe_identity_observe_receipt_body(auth_list_command: extdeps.exec.com
+   let passwd_probe = passwd_probe_for_user(user: user)
+   let passwd_home = passwd_home_observation(user: user, passwd: passwd_probe)
+   let ph = passwd_home_of(obs: passwd_home)
+-  let job_home = shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value
++  let job_home = extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value
+   let jh = match job_home { Absent => ""  Present { value: v } => std.algebra.trim(s: v) }
+-  let gcloud_present = shell.PosixCommandV.Check(command: "gcloud" as std.types.NonEmptyStr).exists
++  let gcloud_present = extdeps.shell.shell.PosixCommandV.Check(command: "gcloud" as std.types.NonEmptyStr).exists
+   join([
+     join(["observer user=", gunbc.command_runner.process_outcome_receipt_text(outcome: user), " passwd-home=", passwd_home_receipt_text(obs: passwd_home), " job-home=", env_var_receipt_text(v: job_home), "\n"], ""),
+     "local-host-note only the host this runner occupies is locally observable pre-auth; srv2-srv4 authorized_keys standing is PENDING-FIRST-AUTH (recorded, not assumed)\n",
+@@ -151,7 +151,7 @@ fn fleet_probe_identity_observe_receipt_body(auth_list_command: extdeps.exec.com
+     } else {
+       observe_text_line(label: "gcloud-auth-list", value: "gcloud-absent")
+     },
+-    observe_text_line(label: "adc-env", value: adc_env_value(v: shell.Env.Get(name: "GOOGLE_APPLICATION_CREDENTIALS" as std.types.NonEmptyStr).value)),
++    observe_text_line(label: "adc-env", value: adc_env_value(v: extdeps.shell.shell.Env.Get(name: "GOOGLE_APPLICATION_CREDENTIALS" as std.types.NonEmptyStr).value)),
+     observe_text_line(label: "adc-file-passwd-home", value: adc_file_observation_text(outcome: gunbc.command_runner.run_shell_command_capture(
+       command: extdeps.posix.test_utility.test_regular_file_command(path: concat(ph, "/.config/gcloud/application_default_credentials.json")),
+       transport: extdeps.exec.command.LocalExec,
+diff --git a/dag/gunbc/fleet/fleet_receipt_collector.dag b/dag/gunbc/fleet/fleet_receipt_collector.dag
+index db3e8881546..ab9777d9003 100644
+--- a/dag/gunbc/fleet/fleet_receipt_collector.dag
++++ b/dag/gunbc/fleet/fleet_receipt_collector.dag
+@@ -9,7 +9,7 @@ type CollectedHostReceipt
+ 
+ fn parse_converge_receipt_line(line: String) -> gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt? {
+   let tokens = split(s: std.algebra.trim(s: line), delimiter: " ")
+-  if length(tokens) == 5
++  if std.algebra.length(tokens) == 5
+     && match tokens.first() { Present { value: t } => t == "converge-receipt" Absent => false } {
+     match receipt_field(tokens: tokens, key: "host=") {
+       Present { value: host } =>
+@@ -47,7 +47,7 @@ fn parse_converge_receipt_line(line: String) -> gunbc.fleet.fleet_converge_cli.C
+ 
+ fn receipt_field(tokens: std.types.List<String>, key: String) -> String? {
+   fold(tokens, init: none, f: fn(acc, t) {
+-    if starts_with(s: t, prefix: key) {
++    if std.host_text.starts_with(s: t, prefix: key) {
+       Present { value: drop_prefix(s: t, prefix: key) }
+     } else {
+       acc
+@@ -63,7 +63,7 @@ fn receipt_field_or_empty(tokens: std.types.List<String>, key: String) -> String
+ }
+ 
+ fn drop_prefix(s: String, prefix: String) -> String {
+-  substring(s: s, start: prefix.length(), end: s.length())
++  std.host_text.substring(s: s, start: prefix.length(), end: s.length())
+ }
+ 
+ fn parse_converge_verdict_label(label: String) -> gunbc.host.host_converge.ConvergeVerdict? {
+@@ -171,14 +171,14 @@ fn collected_line(c: CollectedHostReceipt) -> String {
+ fn fleet_verdict_line(verdict: gunbc.fleet.fleet_convergence_verdict.FleetConvergenceVerdict) -> String {
+   match verdict {
+     gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: n } => concat("fleet-verdict converged hosts=", to_string(n))
+-    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: s } => concat("fleet-verdict not-converged standings=", to_string(length(s)))
++    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: s } => concat("fleet-verdict not-converged standings=", to_string(std.algebra.length(s)))
+   }
+ }
+ 
+ data fleet_collect_receipt_path: String = "target/fleet-converge-collect-receipt.txt"
+ 
+ fn collect_fleet_convergence_wet() -> std.process.ProcessExit {
+-  let home = match shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
++  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
+     Absent => ""
+     Present { value: raw } => std.algebra.trim(s: raw)
+   }
+diff --git a/dag/gunbc/host/host_reach_identity_probe.dag b/dag/gunbc/host/host_reach_identity_probe.dag
+index 2237516b749..45497ba4114 100644
+--- a/dag/gunbc/host/host_reach_identity_probe.dag
++++ b/dag/gunbc/host/host_reach_identity_probe.dag
+@@ -229,7 +229,7 @@ fn probe_host_reach_once(host: product.host_identity.HostIdentity, probed_at: St
+ }
+ 
+ fn probe_fleet_reach_wet() -> std.process.ProcessExit {
+-  let home = match shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
++  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
+     std.optional.Absent => ""
+     Present { value: raw } => std.algebra.trim(s: raw)
+   }
+diff --git a/dag/gunbc/host/network_install_store.dag b/dag/gunbc/host/network_install_store.dag
+index 172cfd80ff0..cf14c1fd12f 100644
+--- a/dag/gunbc/host/network_install_store.dag
++++ b/dag/gunbc/host/network_install_store.dag
+@@ -9,7 +9,7 @@ data network_install_store_subdirectory: std.types.NonEmptyStr = "network-instal
+ 
+ fn network_install_store_under(tree: gunbc.host_state_root.HostStateTree) -> NetworkInstallStore {
+   NetworkInstallStore {
+-    root: join([gunbc.host_state_root.host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as NonEmptyStr,
++    root: join([gunbc.host_state_root.host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as std.types.NonEmptyStr,
+   }
+ }
+ 
+@@ -29,13 +29,13 @@ fn network_install_store_journal_commit(store: NetworkInstallStore, completion:
+   match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
+     key: gunbc.host.network_install.network_install_journal_slot_key(host: completion.host, serial: completion.serial),
+     expected: std.durable_compare_and_set.ExpectSlotAbsent,
+-    proposed: join([completion.completed_at as String], "") as NonEmptyStr,
++    proposed: join([completion.completed_at as String], "") as std.types.NonEmptyStr,
+   ) {
+     gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+-    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
++    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: product.superchip_assembly_qualification.verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
+       root: store.root,
+       publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly,
+-      verified: verified,
++      verified: product.superchip_assembly_qualification.verified,
+     ) {
+       std.durable_compare_and_set.CasCommitted { committed: _ } => true
+       std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
+@@ -52,7 +52,7 @@ fn network_install_hold_reading(observed: std.durable_exclusive_hold.DurableHold
+   match observed {
+     std.durable_exclusive_hold.HoldSlotAbsent => gunbc.host.network_install.HoldFree
+     std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => gunbc.host.network_install.HoldFree
+-    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: owner } => gunbc.host.network_install.HoldHeldBy { owner: owner as NonEmptyStr }
++    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: owner } => gunbc.host.network_install.HoldHeldBy { owner: owner as std.types.NonEmptyStr }
+     std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
+     std.durable_exclusive_hold.HoldObservationUnavailable { cause: cause } => gunbc.host.network_install.HoldUnreadable { detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
+   }
+@@ -68,8 +68,8 @@ fn network_install_store_hold_acquire(
+   slot: std.types.NonEmptyStr,
+ ) -> gunbc.host.network_install.NetworkInstallHoldReading {
+   match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+-    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
+-    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as NonEmptyStr }
++    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => gunbc.host.network_install.HoldAcquired { fence: fence }
++    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as std.types.NonEmptyStr }
+     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold was taken by another acquirer first" }
+     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold store could not be read" }
+     gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
+@@ -119,7 +119,7 @@ fn network_install_store_hold_release(
+ }
+ 
+ fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
+-  join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as NonEmptyStr
++  join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as std.types.NonEmptyStr
+ }
+ 
+ type NetworkInstallEdgeFileStanding
+@@ -145,15 +145,15 @@ fn network_install_edge_file_standing(
+     EdgeFileNotAmongTheRun { subject: wanted } =>
+       if (r.file.subject as String) == (wanted as String) {
+         match r.outcome {
+-          gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as NonEmptyStr }
+-          gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as NonEmptyStr }
++          gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as std.types.NonEmptyStr }
++          gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as std.types.NonEmptyStr }
+           gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: step, reason: reason } => EdgeFileUnsettled {
+-            path: r.file.path as NonEmptyStr,
+-            reason: join([step as String, ": ", reason as String], "") as NonEmptyStr,
++            path: r.file.path as std.types.NonEmptyStr,
++            reason: join([step as String, ": ", reason as String], "") as std.types.NonEmptyStr,
+           }
+           gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: reason } => EdgeFileUnsettled {
+-            path: r.file.path as NonEmptyStr,
+-            reason: join(["not applied: ", reason as String], "") as NonEmptyStr,
++            path: r.file.path as std.types.NonEmptyStr,
++            reason: join(["not applied: ", reason as String], "") as std.types.NonEmptyStr,
+           }
+         }
+       } else {
+@@ -175,7 +175,7 @@ fn network_install_edge_install_admitted(
+ fn network_install_store_binding_stage(
+   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+-  decided_at: EpochMs,
++  decided_at: std.types.EpochMs,
+   client: std.types.NonEmptyStr,
+   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
+ ) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
+@@ -211,7 +211,7 @@ fn network_install_store_binding_stage(
+ fn network_install_store_binding_withdraw(
+   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+-  decided_at: EpochMs,
++  decided_at: std.types.EpochMs,
+   mac: extdeps.network.mac.Eui48Address,
+ ) -> Bool {
+   let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
+diff --git a/dag/gunbc/scm/object_table_json.dag b/dag/gunbc/scm/object_table_json.dag
+index d4ece5ea28c..39febf609e4 100644
+--- a/dag/gunbc/scm/object_table_json.dag
++++ b/dag/gunbc/scm/object_table_json.dag
+@@ -1033,12 +1033,12 @@ fn decode_corpus_manifest(acc: DecodeAcc, entry_values: std.types.List<extdeps.l
+               )
+             gunbc.scm.object_store.CorpusManifestObjectBuilt { object: object, reference: reference } =>
+               match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
+-                StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
++                gunbc.scm.object_store.StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
+                   decode_acc_refused(
+                     acc: acc,
+                     cause: ObjectTableObjectCollision { identity: i },
+                   )
+-                StoreAdmissionAdmitted { admission: next_admission } =>
++                gunbc.scm.object_store.StoreAdmissionAdmitted { admission: next_admission } =>
+                   DecodeAcc {
+                     admission: next_admission,
+                     positions: std.algebra.map_insert(
+@@ -1058,9 +1058,9 @@ fn decode_corpus_manifest(acc: DecodeAcc, entry_values: std.types.List<extdeps.l
+ fn decode_authored_source(acc: DecodeAcc, text: String) -> DecodeAcc {
+   let object = gunbc.scm.object_store.authored_source_object(text: text)
+   match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
+-    StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
++    gunbc.scm.object_store.StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
+       decode_acc_refused(acc: acc, cause: ObjectTableObjectCollision { identity: i })
+-    StoreAdmissionAdmitted { admission: next_admission } =>
++    gunbc.scm.object_store.StoreAdmissionAdmitted { admission: next_admission } =>
+       DecodeAcc {
+         admission: next_admission,
+         positions: std.algebra.map_insert(
+@@ -1146,9 +1146,9 @@ fn decode_object_members(acc: DecodeAcc, object_value: extdeps.languages.json.em
+                 Absent => {
+                   let object = gunbc.scm.object_store.derived_node_object(kind: kind, children: reverse(reversed_edges))
+                   match gunbc.scm.object_store.store_admission_admit(admission: acc.admission, object: object) {
+-                    StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
++                    gunbc.scm.object_store.StoreAdmissionCollision { identity: i, existing: _, incoming: _ } =>
+                       decode_acc_refused(acc: acc, cause: ObjectTableObjectCollision { identity: i })
+-                    StoreAdmissionAdmitted { admission: next_admission } =>
++                    gunbc.scm.object_store.StoreAdmissionAdmitted { admission: next_admission } =>
+                       DecodeAcc {
+                         admission: next_admission,
+                         positions: std.algebra.map_insert(
+@@ -1167,7 +1167,7 @@ fn decode_object_members(acc: DecodeAcc, object_value: extdeps.languages.json.em
+   }
+ }
+ 
+-type NodeDecodePositions = std.types.Map<String, SemanticNodeObjectRef>
++type NodeDecodePositions = std.types.Map<String, gunbc.scm.object_store.SemanticNodeObjectRef>
+ 
+ type NodeDecodeAcc {
+   store: gunbc.scm.object_store.ObjectStore
+diff --git a/dag/gunbc/workspace_allocation_metrics.dag b/dag/gunbc/workspace_allocation_metrics.dag
+index 1281ce4885f..6fc4f42a000 100644
+--- a/dag/gunbc/workspace_allocation_metrics.dag
++++ b/dag/gunbc/workspace_allocation_metrics.dag
+@@ -2,7 +2,7 @@ module gunbc.workspace_allocation_metrics
+ 
+ 
+ fn workspace_metric_property(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> extdeps.languages.json.emit.JsonValue {
+-  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
++  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
+   if !shown.success || std.algebra.trim(s: shown.value) == "" || std.algebra.trim(s: shown.value) == "[not set]" { extdeps.languages.json.emit.json_null() }
+   else { extdeps.languages.json.emit.json_string(s: std.algebra.trim(s: shown.value)) }
+ }
+diff --git a/dag/gunbc/workspace_allocation_wait.dag b/dag/gunbc/workspace_allocation_wait.dag
+index 653dcf6915b..77cc3c68aab 100644
+--- a/dag/gunbc/workspace_allocation_wait.dag
++++ b/dag/gunbc/workspace_allocation_wait.dag
+@@ -11,7 +11,7 @@ fn workspace_await_allocation(
+ ) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger {
+   match launch {
+     gunbc.runner.runner_microvm_lifecycle_realize.VmmStarted { unit: unit, receipt: _ } =>
+-      if !systemd.Systemctl.IsActive(unit: unit).active {
++      if !extdeps.systemd.systemctl.systemd.Systemctl.IsActive(unit: unit).active {
+         workspace_stop_desired(store: store, owner: owner, idempotency_key: idempotency_key, identity: identity,
+           reason: "Workspace VMM exited; cleanup required", trigger: gunbc.runner.runner_microvm_lifecycle.VmmExited { status: gunbc.runner.runner_microvm_lifecycle_realize.observe_unit_exit_status(unit: unit) })
+       } else {
+diff --git a/dag/product/printed_chassis/card_cooling_route.dag b/dag/product/printed_chassis/card_cooling_route.dag
+index 03bd8df3dc4..836582ada68 100644
+--- a/dag/product/printed_chassis/card_cooling_route.dag
++++ b/dag/product/printed_chassis/card_cooling_route.dag
+@@ -757,7 +757,7 @@ fn airflow_required_at_rises() -> std.types.List<String> {
+ }
+ 
+ fn bfb1012m_flow_context() -> String {
+-  let flow = delta_bfb1012m_rating.free_air_flow
++  let flow = extdeps.fans.delta.delta_bfb1012m_rating.free_air_flow
+   join(["the BFB1012M is rated at ", to_string(value: std.measure.millilitre_per_second_count(f: flow)), " mL/s free air -- ", free_air_cfm_text(flow: flow),
+         ", at zero static pressure and with the listing's standing (TranscribedUncited, not an instrument reading). Against the curve above it says whether a scroll of the size the chassis accepts could move the heat at all"], "")
+ }
+diff --git a/dag/product/printed_chassis/realization_contract.dag b/dag/product/printed_chassis/realization_contract.dag
+index 89ab76f50ef..94acb23e8bd 100644
+--- a/dag/product/printed_chassis/realization_contract.dag
++++ b/dag/product/printed_chassis/realization_contract.dag
+@@ -275,7 +275,7 @@ fn admitted_realization_geometry(a: AdmittedRealizationV0) -> product.printed_ch
+   a.specimen.geometry
+ }
+ 
+-fn admitted_realization_identity(a: AdmittedRealizationV0) -> CouponSpecimenIdentity {
++fn admitted_realization_identity(a: AdmittedRealizationV0) -> product.printed_chassis.coupon.CouponSpecimenIdentity {
+   a.specimen.identity
+ }
+ 
+diff --git a/dag/test/claim/ambient_binding_census_dumper.dag b/dag/test/claim/ambient_binding_census_dumper.dag
+index c9b0836344d..a896a69344b 100644
+--- a/dag/test/claim/ambient_binding_census_dumper.dag
++++ b/dag/test/claim/ambient_binding_census_dumper.dag
+@@ -171,7 +171,7 @@ test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool uses fs
+     + "kc" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.kernel_canonical_symbol_rows)) + "\n"
+     + "pa" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.primitive_authority_rows)) + "\n"
+     + "cr" + "\t" + std.coercion.unicode_scalar_fold(xs: to_string(reading.collection_roster_rows)) + "\n"
+-  let _dump = std.resources.Filesystem.Write(path: "/tmp/ambient_binding_census.tsv", content: std.coercion.unicode_scalar_fold(xs: header_node + body))
++  let _dump = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/ambient_binding_census.tsv", content: std.coercion.unicode_scalar_fold(xs: header_node + body))
+   reading.modules >= 100 &&
+     reading.resolved + reading.refused >= reading.modules - 1 &&
+     reading.resolved >= 100 &&
+diff --git a/dag/test/claim/ambient_binding_n7_list.dag b/dag/test/claim/ambient_binding_n7_list.dag
+index 8188c0e6ca2..b2d69237621 100644
+--- a/dag/test/claim/ambient_binding_n7_list.dag
++++ b/dag/test/claim/ambient_binding_n7_list.dag
+@@ -19,7 +19,7 @@ test fn the_demand_closure_list_prints() -> Bool uses fs: std.resources.Filesyst
+       let names = std.algebra.fold_list(xs: v2.compiler.source_root_eval.native_census_modules(ingest: v2.compiler.module_acquisition.census_acquisition_ingest(modules: modules, blocks: [])), empty: [], cons: fn(acc, e) { std.algebra.Cons { head: e.module, tail: acc } })
+       let ordered = std.algebra.list_reverse(xs: names)
+       let body = v2.std.text.string_join(fields: ordered, separator: "\n")
+-      let _dump = std.resources.Filesystem.Write(path: "/tmp/n7_module_list.tsv", content: std.coercion.unicode_scalar_fold(xs: body + "\n"))
++      let _dump = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/n7_module_list.tsv", content: std.coercion.unicode_scalar_fold(xs: body + "\n"))
+       std.algebra.length(xs: ordered) >= 100
+     v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => false
+   }
+diff --git a/dag/test/claim/build_cache_endpoint_path.dag b/dag/test/claim/build_cache_endpoint_path.dag
+index 11c403ce475..c8492a29fa4 100644
+--- a/dag/test/claim/build_cache_endpoint_path.dag
++++ b/dag/test/claim/build_cache_endpoint_path.dag
+@@ -1,24 +1,24 @@
+ module test.claim.build_cache_endpoint_path
+ 
+-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
++data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+ 
+-fn srv4_instance() -> BuildCacheInstance {
++fn srv4_instance() -> gunbc.build_cache.build_cache_instance.BuildCacheInstance {
+   ci_cache_instance(host: "srv4")
+ }
+ 
+-fn current() -> ObservationCurrency {
+-  ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr }
++fn current() -> gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency {
++  ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr }
+ }
+ 
+ fn live_owner() -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
+   gunbc.build_cache.build_cache_instance.ProcessIdentity {
+-    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr,
++    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr,
+     pid: 3975946,
+-    start_time: "79870020" as NonEmptyStr,
++    start_time: "79870020" as std.types.NonEmptyStr,
+   }
+ }
+ 
+-fn unlinks(observed: EndpointPathState, currency: ObservationCurrency) -> Bool {
++fn unlinks(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointPathState, currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency) -> Bool {
+   admission_yields_unlink(
+     admission: admit_stale_socket_unlink(
+       instance: srv4_instance(),
+@@ -28,9 +28,9 @@ fn unlinks(observed: EndpointPathState, currency: ObservationCurrency) -> Bool {
+   )
+ }
+ 
+-fn srv4_stale() -> EndpointPathState {
+-  EndpointStaleSocket {
+-    detail: "server.sock present, no listening entry in /proc/net/unix, no fd owner; sccache error log reads 'Address in use (os error 98)'" as NonEmptyStr,
++fn srv4_stale() -> gunbc.build_cache.build_cache_endpoint_path.EndpointPathState {
++  gunbc.build_cache.build_cache_endpoint_path.EndpointStaleSocket {
++    detail: "server.sock present, no listening entry in /proc/net/unix, no fd owner; sccache error log reads 'Address in use (os error 98)'" as std.types.NonEmptyStr,
+   }
+ }
+ 
+@@ -45,8 +45,8 @@ test fn witness_a_live_listener_is_never_unlinked() -> Bool {
+ }
+ 
+ test fn witness_a_non_socket_path_is_never_unlinked() -> Bool {
+-  let conflict = EndpointPathConflict {
+-    detail: "path exists and stat reports a regular file, not a socket" as NonEmptyStr,
++  let conflict = gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict {
++    detail: "path exists and stat reports a regular file, not a socket" as std.types.NonEmptyStr,
+   }
+   let refused = unlinks(observed: conflict, currency: current())
+   let naive = unconditional_unlink_sketch(observed: conflict)
+@@ -54,13 +54,13 @@ test fn witness_a_non_socket_path_is_never_unlinked() -> Bool {
+ }
+ 
+ test fn witness_an_absent_path_refuses_rather_than_no_ops() -> Bool {
+-  unlinks(observed: EndpointPathAbsent, currency: current()) == false
++  unlinks(observed: gunbc.build_cache.build_cache_endpoint_path.EndpointPathAbsent, currency: current()) == false
+ }
+ 
+ test fn witness_an_unreadable_path_does_not_default_to_stale() -> Bool {
+   unlinks(
+-    observed: EndpointPathObservationUnavailable {
+-      reason: EndpointPathUnreadable { detail: "permission denied reading /proc/net/unix" as NonEmptyStr },
++    observed: gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable {
++      reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: "permission denied reading /proc/net/unix" as std.types.NonEmptyStr },
+     },
+     currency: current(),
+   ) == false
+@@ -69,20 +69,20 @@ test fn witness_an_unreadable_path_does_not_default_to_stale() -> Bool {
+ test fn witness_a_stale_read_cannot_license_an_unlink() -> Bool {
+   let stale_read = unlinks(
+     observed: srv4_stale(),
+-    currency: ObservationStale { detail: "observation predates a reboot" as NonEmptyStr },
++    currency: ObservationStale { detail: "observation predates a reboot" as std.types.NonEmptyStr },
+   )
+   let unknown_currency = unlinks(
+     observed: srv4_stale(),
+-    currency: ObservationCurrencyUnknown { detail: "boot id could not be read" as NonEmptyStr },
++    currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrencyUnknown { detail: "boot id could not be read" as std.types.NonEmptyStr },
+   )
+   (stale_read == false) && (unknown_currency == false)
+ }
+ 
+ test fn witness_a_tcp_endpoint_has_no_stale_socket_state() -> Bool {
+-  let tcp = BuildCacheInstance {
++  let tcp = gunbc.build_cache.build_cache_instance.BuildCacheInstance {
+     identity: srv4_instance().identity,
+     implementation: srv4_instance().implementation,
+-    endpoint: SccacheServerTcpPort { port: 4226 },
++    endpoint: extdeps.cache.sccache.SccacheServerTcpPort { port: 4226 },
+     intended_unit: srv4_instance().intended_unit,
+     intended_principal: srv4_instance().intended_principal,
+     intended_storage: srv4_instance().intended_storage,
+@@ -101,7 +101,7 @@ test fn witness_a_tcp_endpoint_has_no_stale_socket_state() -> Bool {
+ test fn witness_the_unconditional_sketch_differs_where_it_is_destructive() -> Bool {
+   let states = [
+     gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: live_owner() },
+-    EndpointPathConflict { detail: "regular file" as NonEmptyStr },
++    gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict { detail: "regular file" as std.types.NonEmptyStr },
+   ]
+   states |> all(s => unconditional_unlink_sketch(observed: s) && (unlinks(observed: s, currency: current()) == false))
+ }
+diff --git a/dag/test/claim/cli_dispatch_surface.dag b/dag/test/claim/cli_dispatch_surface.dag
+index b80b49b5aba..c0c33adce57 100644
+--- a/dag/test/claim/cli_dispatch_surface.dag
++++ b/dag/test/claim/cli_dispatch_surface.dag
+@@ -1,38 +1,38 @@
+ module test.claim.cli_dispatch_surface
+ 
+ 
+-data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
++data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+ 
+-fn option_row(long: String, emission: CliSurfaceEmission) -> CliOptionRow {
+-  CliOptionRow {
++fn option_row(long: String, emission: gunbc.cli_dispatch_surface.CliSurfaceEmission) -> gunbc.cli_dispatch_surface.CliOptionRow {
++  gunbc.cli_dispatch_surface.CliOptionRow {
+     field: long,
+     long: long,
+-    value: CliTextValue { text_default: none },
+-    arity: CliRequired,
++    value: gunbc.cli_dispatch_surface.CliTextValue { text_default: none },
++    arity: gunbc.cli_dispatch_surface.CliRequired,
+     doc: [],
+     emission: emission
+   }
+ }
+ 
+-fn fixture_subcommands() -> List<CliSubcommandRow> {
++fn fixture_subcommands() -> List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
+   [
+-    CliSubcommandRow {
++    gunbc.cli_dispatch_surface.CliSubcommandRow {
+       verb: "alpha",
+       variant: "Alpha",
+       doc: [],
+       operands: [],
+-      options: [option_row(long: "kept", emission: CarriedByGeneratedDispatch), option_row(long: "missing", emission: AbsentFromShippedDispatch)],
++      options: [option_row(long: "kept", emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch), option_row(long: "missing", emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch)],
+       realization: CliRetainedHostKernel,
+-      emission: CarriedByGeneratedDispatch
++      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
+     },
+-    CliSubcommandRow {
++    gunbc.cli_dispatch_surface.CliSubcommandRow {
+       verb: "beta",
+       variant: "Beta",
+       doc: [],
+       operands: [],
+-      options: [option_row(long: "one", emission: AbsentFromShippedDispatch), option_row(long: "two", emission: AbsentFromShippedDispatch)],
++      options: [option_row(long: "one", emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch), option_row(long: "two", emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch)],
+       realization: CliRetainedHostKernel,
+-      emission: AbsentFromShippedDispatch
++      emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch
+     }
+   ]
+ }
+@@ -47,14 +47,14 @@ test fn gap_subsumes_options_under_an_absent_verb() -> Bool {
+ 
+ test fn gap_is_empty_when_every_row_is_emitted() -> Bool {
+   let all_present = [
+-    CliSubcommandRow {
++    gunbc.cli_dispatch_surface.CliSubcommandRow {
+       verb: "alpha",
+       variant: "Alpha",
+       doc: [],
+       operands: [],
+-      options: [option_row(long: "kept", emission: CarriedByGeneratedDispatch)],
++      options: [option_row(long: "kept", emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch)],
+       realization: CliRetainedHostKernel,
+-      emission: CarriedByGeneratedDispatch
++      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
+     }
+   ]
+   cli_shipped_dispatch_gap_of(subcommands: all_present) |> count == 0
+@@ -65,14 +65,14 @@ test fn generated_dispatch_executor_name_shifts_when_a_modeled_field_collides()
+   let collision = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 0)
+   let shifted = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 1)
+   let rows = [
+-    CliSubcommandRow {
++    gunbc.cli_dispatch_surface.CliSubcommandRow {
+       verb: "fixture",
+       variant: "Fixture",
+       doc: [],
+       operands: [],
+-      options: [option_row(long: collision, emission: CarriedByGeneratedDispatch)],
++      options: [option_row(long: collision, emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch)],
+       realization: CliRetainedHostKernel,
+-      emission: CarriedByGeneratedDispatch
++      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
+     }
+   ]
+   extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: gunbc.cli_dispatch_surface.dispatch_local_binding_names(rows: rows), prefix: prefix) == Present { value: shifted }
+@@ -95,16 +95,16 @@ test fn interpreter_first_returns_the_modeled_optional() -> Bool {
+ }
+ 
+ test fn bootstrap_successor_admission_is_closed_over_the_admitted_operations() -> Bool {
+-  let build = admitted_bootstrap_operation_declaration(identity: GunbcProductBuildBootstrapOperation {})
+-  let converge = admitted_bootstrap_operation_declaration(identity: GunbcFleetConvergeOperation {})
++  let build = admitted_bootstrap_operation_declaration(identity: gunbc.cli_dispatch_surface.GunbcProductBuildBootstrapOperation {})
++  let converge = admitted_bootstrap_operation_declaration(identity: gunbc.cli_dispatch_surface.GunbcFleetConvergeOperation {})
+   build == gunbc_build_operation_ref()
+-    && build.field == WholeDeclaration
++    && build.field == std.decl_ref.WholeDeclaration
+     && converge == gunbc_fleet_converge_operation_ref()
+-    && converge.field == WholeDeclaration
++    && converge.field == std.decl_ref.WholeDeclaration
+     && converge.module_path == "gunbc.fleet.fleet_converge_plan_cli"
+ }
+ 
+-fn bootstrap_binding_fields_are_row_fields(verb: String, binding: CliBootstrapDagOperationBinding) -> Bool {
++fn bootstrap_binding_fields_are_row_fields(verb: String, binding: gunbc.cli_dispatch_surface.CliBootstrapDagOperationBinding) -> Bool {
+   let rows = gunbc_cli_subcommands() |> filter(sub => sub.verb == verb)
+   (rows |> count) == 1
+     && (rows |> all(sub => {
+@@ -127,12 +127,12 @@ test fn the_converge_verb_invokes_a_bootstrap_dag_operation() -> Bool {
+   gunbc_cli_subcommands()
+     |> filter(sub => sub.verb == "converge")
+     |> all(sub => match sub.realization {
+-      CliInvokesBootstrapDagOperation { binding: b } => b.operation == GunbcFleetConvergeOperation {}
++      gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding: b } => b.operation == gunbc.cli_dispatch_surface.GunbcFleetConvergeOperation {}
+       CliInvokesBoundTargetProducer => false
+-      CliDelegatesToHostFn { symbol: _ } => false
++      gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol: _ } => false
+       CliRetainedHostKernel => false
+-      CliRefusesUnwired { successor: _ } => false
+-      CliKnownOperationNoRealization { operation: _ } => false
++      gunbc.cli_dispatch_surface.CliRefusesUnwired { successor: _ } => false
++      gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: _ } => false
+     })
+ }
+ 
+@@ -156,7 +156,7 @@ test fn live_long_spellings_are_distinct_within_a_verb() -> Bool {
+ }
+ 
+ test fn clean_version_identity_is_the_exact_commit() -> Bool {
+-  let commit = "0123456789abcdef0123456789abcdef01234567" as CommitSha
++  let commit = "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha
+   gunbc_cli_version_text(
+     identity: gunbc_cli_version_identity(source_commit: commit, source_dirty: false)
+   )
+@@ -164,32 +164,32 @@ test fn clean_version_identity_is_the_exact_commit() -> Bool {
+ }
+ 
+ test fn dirty_version_identity_cannot_impersonate_the_commit() -> Bool {
+-  let commit = "0123456789abcdef0123456789abcdef01234567" as CommitSha
++  let commit = "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha
+   gunbc_cli_version_text(
+     identity: gunbc_cli_version_identity(source_commit: commit, source_dirty: true)
+   )
+     == concat(commit, "-dirty")
+ }
+ 
+-fn fixture_subcommands_with_an_operand() -> List<CliSubcommandRow> {
++fn fixture_subcommands_with_an_operand() -> List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
+   [
+-    CliSubcommandRow {
++    gunbc.cli_dispatch_surface.CliSubcommandRow {
+       verb: "alpha",
+       variant: "Alpha",
+       doc: [],
+       operands: [
+-        CliOperandRow {
++        gunbc.cli_dispatch_surface.CliOperandRow {
+           field: "subject",
+           placeholder: "LABEL",
+-          value: CliAbsoluteLabelOperand {},
+-          arity: CliExactlyOneOperand {},
++          value: gunbc.cli_dispatch_surface.CliAbsoluteLabelOperand {},
++          arity: gunbc.cli_dispatch_surface.CliExactlyOneOperand {},
+           doc: [],
+-          emission: AbsentFromShippedDispatch
++          emission: gunbc.cli_dispatch_surface.AbsentFromShippedDispatch
+         }
+       ],
+-      options: [option_row(long: "kept", emission: CarriedByGeneratedDispatch)],
++      options: [option_row(long: "kept", emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch)],
+       realization: CliRetainedHostKernel,
+-      emission: CarriedByGeneratedDispatch
++      emission: gunbc.cli_dispatch_surface.CarriedByGeneratedDispatch
+     }
+   ]
+ }
+@@ -199,7 +199,7 @@ test fn gap_lists_an_unemitted_operand_under_a_present_verb() -> Bool {
+     == "alpha.LABEL"
+ }
+ 
+-fn test_verb_rows() -> List<CliSubcommandRow> {
++fn test_verb_rows() -> List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
+   gunbc_cli_subcommands() |> filter(sub => sub.verb == "test")
+ }
+ 
+@@ -208,25 +208,25 @@ test fn the_test_verb_declares_one_target_pattern_operand_and_no_options() -> Bo
+     ((sub.operands |> count) == 1)
+       && ((sub.options |> count) == 0)
+       && (sub.operands |> all(operand =>
+-           (operand.value == CliTargetPatternOperand {})
+-             && (operand.arity == CliExactlyOneOperand {})))
++           (operand.value == gunbc.cli_dispatch_surface.CliTargetPatternOperand {})
++             && (operand.arity == gunbc.cli_dispatch_surface.CliExactlyOneOperand {})))
+   ) && ((test_verb_rows() |> count) == 1)
+ }
+ 
+ test fn the_test_verb_names_no_host_function() -> Bool {
+   test_verb_rows() |> all(sub => match sub.realization {
+     CliInvokesBoundTargetProducer => true
+-    CliDelegatesToHostFn { symbol: _ } => false
++    gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol: _ } => false
+     CliRetainedHostKernel => false
+-    CliRefusesUnwired { successor: _ } => false
+-    CliInvokesBootstrapDagOperation { binding: _ } => false
+-    CliKnownOperationNoRealization { operation: _ } => false
++    gunbc.cli_dispatch_surface.CliRefusesUnwired { successor: _ } => false
++    gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding: _ } => false
++    gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: _ } => false
+   })
+ }
+ 
+ test fn a_known_operation_without_a_realization_refuses_as_such() -> Bool {
+   match cli_realization_missing_refusal(
+-    realization: CliKnownOperationNoRealization { operation: gunbc_build_operation_ref() },
++    realization: gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: gunbc_build_operation_ref() },
+   ) {
+     Present { value } => value == "known operation, no realization: gunbc.devboot.build.gunbc_build_cli_entry"
+     Absent => false
+diff --git a/dag/test/claim/cr1000a_dhcp_lease_naming.dag b/dag/test/claim/cr1000a_dhcp_lease_naming.dag
+index cedc3148e23..f1c02638bcb 100644
+--- a/dag/test/claim/cr1000a_dhcp_lease_naming.dag
++++ b/dag/test/claim/cr1000a_dhcp_lease_naming.dag
+@@ -1,65 +1,65 @@
+ module test.claim.cr1000a_dhcp_lease_naming
+ 
+ 
+-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
++data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+ 
+-data srv1_option12_host_name: HostName = HostName {
+-  name: DomainName { labels: ["srv1" as DnsLabel] },
+-  qualification: PartiallyQualified,
++data srv1_option12_host_name: extdeps.dns.domain_name.HostName = extdeps.dns.domain_name.HostName {
++  name: extdeps.dns.domain_name.DomainName { labels: ["srv1" as extdeps.dns.domain_name.DnsLabel] },
++  qualification: extdeps.dns.domain_name.PartiallyQualified,
+ }
+ 
+-data sample_dynamic_srv1_lease: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
+-  mac_address: mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 234),
+-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 185),
+-  lease: DynamicDhcpLease {
++data sample_dynamic_srv1_lease: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseRow = extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseRow {
++  mac_address: extdeps.network.mac.mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 198, octet6: 234),
++  ipv4_address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 185),
++  lease: extdeps.dhcp.v4.DynamicDhcpLease {
+     client_hostname: Present { value: srv1_option12_host_name },
+-    lease_time_remaining: dhcp_lease_remaining_from_cited_minutes(minutes: 120),
++    lease_time_remaining: extdeps.dhcp.v4.dhcp_lease_remaining_from_cited_minutes(minutes: 120),
+     status: extdeps.dhcp.v4.Active,
+   },
+ }
+ 
+-data sample_static_srv3_reservation: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
+-  mac_address: mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 197, octet6: 20),
+-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 192),
+-  lease: StaticDhcpReservation {
+-    reservation_label: "bmc-altrad8ud-1l2t-3" as NonEmptyStr,
++data sample_static_srv3_reservation: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseRow = extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseRow {
++  mac_address: extdeps.network.mac.mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 197, octet6: 20),
++  ipv4_address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 192),
++  lease: extdeps.dhcp.v4.StaticDhcpReservation {
++    reservation_label: "bmc-altrad8ud-1l2t-3" as std.types.NonEmptyStr,
+     status: extdeps.dhcp.v4.Active,
+   },
+ }
+ 
+ test fn cr1000a_catalog_grounds_verizon_cr1000a() -> Bool {
+-  cr1000a_catalog.model_number == "CR1000A"
+-    && cr1000a_catalog.manufacturer == verizon
++  extdeps.router.verizon_cr1000a.cr1000a_catalog.model_number == "CR1000A"
++    && extdeps.router.verizon_cr1000a.cr1000a_catalog.manufacturer == extdeps.vendor.verizon.verizon
+ }
+ 
+ test fn dhcp_lease_observation_discriminates_option_12_vs_reservation_label() -> Bool {
+   match sample_dynamic_srv1_lease.lease {
+-    DynamicDhcpLease { client_hostname: Present { value: h }, lease_time_remaining: remaining, status: Active } =>
++    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Present { value: h }, lease_time_remaining: remaining, status: extdeps.dhcp.v4.Active } =>
+       h == srv1_option12_host_name
+-        && dhcp_lease_remaining_cited_minutes(remaining: remaining) == 120
+-    StaticDhcpReservation { reservation_label: _, status: _ } => false
+-    DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: Active } => false
+-    DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: Inactive } => false
+-    DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: Expired } => false
+-    DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: Inactive } => false
+-    DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: Expired } => false
++        && extdeps.dhcp.v4.dhcp_lease_remaining_cited_minutes(remaining: remaining) == 120
++    extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: _ } => false
++    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: extdeps.dhcp.v4.Active } => false
++    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: extdeps.dhcp.v4.Inactive } => false
++    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Absent, lease_time_remaining: _, status: extdeps.dhcp.v4.Expired } => false
++    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: extdeps.dhcp.v4.Inactive } => false
++    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: Present { value: _ }, lease_time_remaining: _, status: extdeps.dhcp.v4.Expired } => false
+   }
+     && match sample_static_srv3_reservation.lease {
+-      StaticDhcpReservation { reservation_label: l, status: Active } =>
+-        l == ("bmc-altrad8ud-1l2t-3" as NonEmptyStr)
+-      DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => false
+-      StaticDhcpReservation { reservation_label: _, status: Inactive } => false
+-      StaticDhcpReservation { reservation_label: _, status: Expired } => false
++      extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: l, status: extdeps.dhcp.v4.Active } =>
++        l == ("bmc-altrad8ud-1l2t-3" as std.types.NonEmptyStr)
++      extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => false
++      extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: extdeps.dhcp.v4.Inactive } => false
++      extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: extdeps.dhcp.v4.Expired } => false
+     }
+ }
+ 
+ test fn dhcp_lease_observation_construction_excludes_misbound_name_kind() -> Bool {
+   match sample_dynamic_srv1_lease.lease {
+-    DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => true
+-    StaticDhcpReservation { reservation_label: _, status: _ } => false
++    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => true
++    extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: _ } => false
+   }
+     && match sample_static_srv3_reservation.lease {
+-      StaticDhcpReservation { reservation_label: _, status: _ } => true
+-      DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => false
++      extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: _ } => true
++      extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => false
+     }
+ }
+diff --git a/dag/test/claim/executor_privileged_operation_witness.dag b/dag/test/claim/executor_privileged_operation_witness.dag
+index 166e021b832..09ecc1ca0ec 100644
+--- a/dag/test/claim/executor_privileged_operation_witness.dag
++++ b/dag/test/claim/executor_privileged_operation_witness.dag
+@@ -27,23 +27,23 @@ test fn witness_srv3_sudoers_is_an_enrolled_generated_artifact() -> Bool {
+ }
+ 
+ test fn witness_rendered_header_names_the_hosts_own_artifact_path() -> Bool {
+-  string_contains(s: srv3_runner_host_sudoers(), pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], ""))
+-    && !string_contains(
++  std.algebra.string_contains(s: srv3_runner_host_sudoers(), pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], ""))
++    && !std.algebra.string_contains(
+       s: runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+       pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/"], ""),
+     )
+ }
+ 
+ test fn witness_sudoers_command_is_the_argv() -> Bool {
+-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
++  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
+   gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: op)
+     == join(map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op), w => w as String), " ")
+ }
+ 
+ test fn witness_run_as_is_root_not_all() -> Bool {
+-  string_contains(
++  std.algebra.string_contains(
+     s: gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(
+-      grantee: "ghrunner" as NonEmptyStr,
++      grantee: "ghrunner" as std.types.NonEmptyStr,
+       op: gunbc.executor_privileged_operation.SystemdDaemonReload,
+     ) as String,
+     pattern: "ALL=(root) NOPASSWD:",
+@@ -52,9 +52,9 @@ test fn witness_run_as_is_root_not_all() -> Bool {
+ 
+ test fn witness_rendered_grants_carry_no_wildcard() -> Bool {
+   let body = srv3_runner_host_sudoers()
+-  string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
+-    && !string_contains(s: body, pattern: "*")
+-    && !string_contains(s: body, pattern: "?")
++  std.algebra.string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
++    && !std.algebra.string_contains(s: body, pattern: "*")
++    && !std.algebra.string_contains(s: body, pattern: "?")
+ }
+ 
+ test fn witness_population_tracks_the_slot_roster() -> Bool {
+@@ -89,7 +89,7 @@ test fn witness_population_tracks_the_slot_roster() -> Bool {
+     && gunbc.runner.runner_host_grants.runner_slot_activation_operations(members: ci_members).length() == ci_slots * 3
+     && gunbc.runner.runner_host_grants.fabric_cell_privileged_operations(spec: fabric_spec).length() == fabric_expected
+     && allocation_store == 2
+-    && !string_contains(s: srv3_runner_host_sudoers(), pattern: "set-property")
++    && !std.algebra.string_contains(s: srv3_runner_host_sudoers(), pattern: "set-property")
+     && slots > 0
+     && ci_slots > 0
+     && fabric_slots > 0
+@@ -100,9 +100,9 @@ test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool
+   let cells = gunbc.runner.runner_host_grants.fabric_cell_host_slots(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: wt_srv1_deploy()))
+   let body = runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+   cells.length() > 0
+-    && string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
++    && std.algebra.string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
+     && all(cells, c =>
+-      string_contains(
++      std.algebra.string_contains(
+         s: body,
+         pattern: join(
+           [
+@@ -119,11 +119,11 @@ test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool
+           "",
+         ),
+       ))
+-    && string_contains(
++    && std.algebra.string_contains(
+       s: join(map(gunbc.fabric.fabric_cell_effect.fabric_cell_slice_desired_directives(), d => extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d)), "\n"),
+       pattern: extdeps.systemd.unit_file.systemd_slice_directive_line(directive: extdeps.systemd.unit_file.slice_cpu_quota_unbounded()),
+     )
+-    && !string_contains(s: srv3_runner_host_sudoers(), pattern: "CPUQuota")
++    && !std.algebra.string_contains(s: srv3_runner_host_sudoers(), pattern: "CPUQuota")
+ }
+ 
+ fn bound_covers(host: product.host_identity.HostIdentity, bound: Int) -> Bool {
+@@ -145,23 +145,23 @@ test fn witness_teardown_grant_bound_covers_every_committed_width_exactly() -> B
+     && any(dirs, d => (d as String) == "/opt/actions-runner/srv2-12")
+     && any(dirs, d => (d as String) == "/opt/actions-runner/srv2-64")
+     && !any(dirs, d => (d as String) == "/opt/actions-runner/srv2-65")
+-    && !any(dirs, d => string_contains(s: d as String, pattern: "*"))
++    && !any(dirs, d => std.algebra.string_contains(s: d as String, pattern: "*"))
+ }
+ 
+ test fn witness_shell_command_is_non_interactive() -> Bool {
+-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
++  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
+   let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
+-  string_contains(s: rendered, pattern: "'-n'")
++  std.algebra.string_contains(s: rendered, pattern: "'-n'")
+ }
+ 
+ test fn witness_shell_command_cites_absolute_sudo_path() -> Bool {
+-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
++  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
+   let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
+-  string_contains(s: rendered, pattern: "'/usr/bin/sudo'")
++  std.algebra.string_contains(s: rendered, pattern: "'/usr/bin/sudo'")
+ }
+ 
+ test fn witness_shell_command_differs_from_hand_spelled_prefix() -> Bool {
+-  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
++  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr }
+   let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
+   let old_form = join([
+     "sudo ",
+@@ -174,8 +174,8 @@ test fn witness_shell_command_differs_from_hand_spelled_prefix() -> Bool {
+ }
+ 
+ test fn witness_executed_command_is_the_granted_command() -> Bool {
+-  let slot = "/opt/actions-runner/srv3-09" as NonEmptyStr
+-  let job = "ghrunner" as NonEmptyStr
++  let slot = "/opt/actions-runner/srv3-09" as std.types.NonEmptyStr
++  let job = "ghrunner" as std.types.NonEmptyStr
+   let executed = gunbc.runner.runner_slot_provision.gunbc_runner_slot_privileged_commands(slot_dir: slot, job_user: job, mode: gunbc.executor_privileged_operation.executor_managed_directory_mode)
+   let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: slot }
+   let argv = gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op)
+@@ -186,7 +186,7 @@ test fn witness_executed_command_is_the_granted_command() -> Bool {
+ }
+ 
+ test fn witness_grant_population_covers_the_provisioned_slot() -> Bool {
+-  string_contains(
++  std.algebra.string_contains(
+     s: srv3_runner_host_sudoers(),
+     pattern: "/usr/bin/rm -rf /opt/actions-runner/srv3-09",
+   )
+diff --git a/dag/test/claim/host/approval_broker_dark_install_witness.dag b/dag/test/claim/host/approval_broker_dark_install_witness.dag
+index 0884df4f9f5..65f3826bbfe 100644
+--- a/dag/test/claim/host/approval_broker_dark_install_witness.dag
++++ b/dag/test/claim/host/approval_broker_dark_install_witness.dag
+@@ -3,7 +3,7 @@ module test.claim.host.approval_broker_dark_install_witness
+ 
+ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+ 
+-fn rev() -> ReleaseRevisionBinding {
++fn rev() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+   gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }
+ }
+ 
+@@ -37,7 +37,7 @@ test fn the_unit_legs_never_name_the_roadmap_unit() -> Bool {
+     gunbc.live_deploy.emit.BrokerUnitBound{url: url} => {
+       let legs = gunbc.host.host_effect_realize.dark_unit_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), broker_base_url: url)
+       let broker = gunbc.live_deploy.spec.gunbc_approval_broker_unit_name
+-      let roadmap = gunbc.live_deploy.desired.deployment_spec_srv1().service.unit_name as NonEmptyStr
++      let roadmap = gunbc.live_deploy.desired.deployment_spec_srv1().service.unit_name as std.types.NonEmptyStr
+       let enable_broker = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_enable_argv(unit: broker)) }
+       let restart_broker = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepRestart, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_restart_argv(unit: broker)) }
+       let enable_roadmap = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_enable_argv(unit: roadmap)) }
+@@ -153,7 +153,7 @@ test fn a_present_sidecar_binary_reaches_the_first_sidecar_leg() -> Bool {
+ 
+ test fn a_non_local_transport_refuses_the_sidecar_readback() -> Bool {
+   match gunbc.host.host_effect_realize.dark_sidecar_readback_not_local() {
+-    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == DarkStepSidecarReadback
++    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == gunbc.host.host_effect_realize.DarkStepSidecarReadback
+     gunbc.host.host_effect_realize.DarkInstallConverged { broker_tree_digest: _ } => false
+   }
+ }
+@@ -250,7 +250,7 @@ test fn a_census_row_with_an_uncovered_writer_refuses_the_install() -> Bool {
+     entries: gunbc.managed_directory.EntriesUnmanaged,
+   }
+   match gunbc.host.host_effect_realize.dark_state_directories_admit(directories: [gunbc.auth.approval_assertion_counter.approval_assertion_counter_directory(), bad]) {
+-    gunbc.host.host_effect_realize.DarkFailed { step: s, reason: r } => s == gunbc.host.host_effect_realize.DarkStepDeviceStore && string_contains(s: r, pattern: "outsider")
++    gunbc.host.host_effect_realize.DarkFailed { step: s, reason: r } => s == gunbc.host.host_effect_realize.DarkStepDeviceStore && std.algebra.string_contains(s: r, pattern: "outsider")
+     gunbc.host.host_effect_realize.DarkOk => false
+   }
+ }
+diff --git a/dag/test/claim/host/host_build_cache_provision_real_execution_witness.dag b/dag/test/claim/host/host_build_cache_provision_real_execution_witness.dag
+index d50370268de..ec576c0be21 100644
+--- a/dag/test/claim/host/host_build_cache_provision_real_execution_witness.dag
++++ b/dag/test/claim/host/host_build_cache_provision_real_execution_witness.dag
+@@ -21,7 +21,7 @@ fn write_fake_sccache(dir_path: String, exit_code: String) -> Bool {
+     content: concat("#!/bin/sh\nexit ", concat(exit_code, "\n")),
+   )
+   let cmd = fake_sccache_chmod_command(path: path)
+-  let chmod = shell.Exec.RunArgv(program: cmd.program.invocation as String, arguments: cmd.arguments)
++  let chmod = extdeps.shell.exec.shell.Exec.RunArgv(program: cmd.program.invocation as String, arguments: cmd.arguments)
+   wrote.success && chmod.exit_code == 0
+ }
+ 
+@@ -43,8 +43,8 @@ test fn provision_read_back_failure_not_converged_by_real_execution() -> Bool {
+         && o.exit_code != 0
+         && match gunbc.host.host_effect_realize.provision_build_cache_reconcile_shell_observed(observed: o) {
+           std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
+-            string_contains(s: why, pattern: "fail-closed")
+-              && string_contains(s: why, pattern: "EnsureBuildCacheInstance")
++            std.algebra.string_contains(s: why, pattern: "fail-closed")
++              && std.algebra.string_contains(s: why, pattern: "EnsureBuildCacheInstance")
+           std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+         }
+         && build_cache_read_back_refuses_the_failing_host(capture: o)
+@@ -62,19 +62,19 @@ fn build_cache_read_back_refuses_the_failing_host(capture: gunbc.host.host_effec
+     }),
+     placement: (gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: "sccache-server.service" as std.types.NonEmptyStr }),
+   ) {
+-    DaemonStatsOk { stats_line: _, placement: _ } => false
+-    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+-    DaemonUnresponsive { detail: d } => build_cache_detail_names_the_failed_read_back(
++    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: _, placement: _ } => false
++    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
++    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: d } => build_cache_detail_names_the_failed_read_back(
+       detail: d as String,
+       exit_code: capture.exit_code,
+     )
+     DaemonAbsent => false
+-    DaemonPathShadowed { resolved: _, expected: _ } => false
+-    DaemonUnsupervised { unit: _, unit_state: _ } => false
++    gunbc.build_cache.build_cache_provision_verdict.DaemonPathShadowed { resolved: _, expected: _ } => false
++    gunbc.build_cache.build_cache_provision_verdict.DaemonUnsupervised { unit: _, unit_state: _ } => false
+   }
+ }
+ 
+ fn build_cache_detail_names_the_failed_read_back(detail: String, exit_code: Int) -> Bool {
+-  string_contains(s: detail, pattern: "the build-cache ensure exited ")
+-    && string_contains(s: detail, pattern: to_string(exit_code))
++  std.algebra.string_contains(s: detail, pattern: "the build-cache ensure exited ")
++    && std.algebra.string_contains(s: detail, pattern: to_string(exit_code))
+ }
+diff --git a/dag/test/claim/plans/fleet_hardware_fact_consumption_witness.dag b/dag/test/claim/plans/fleet_hardware_fact_consumption_witness.dag
+index 406e2af72cc..cc48d64880c 100644
+--- a/dag/test/claim/plans/fleet_hardware_fact_consumption_witness.dag
++++ b/dag/test/claim/plans/fleet_hardware_fact_consumption_witness.dag
+@@ -22,20 +22,20 @@ test fn rows_owned_elsewhere_point_at_a_plan() -> Bool {
+ }
+ 
+ fn cell_says_the_pair_is_read(cell_text: String) -> Bool {
+-  string_contains(s: cell_text, pattern: "peer access refused in both directions")
+-    && string_contains(s: cell_text, pattern: "pair readings complete")
+-    && string_contains(s: cell_text, pattern: "every row first-hand")
+-    && string_contains(s: cell_text, pattern: "ACS redirecting")
+-    && string_contains(s: cell_text, pattern: "SMMU translating")
+-    && string_contains(s: cell_text, pattern: "explanations stand as hypothesis or bet")
++  std.algebra.string_contains(s: cell_text, pattern: "peer access refused in both directions")
++    && std.algebra.string_contains(s: cell_text, pattern: "pair readings complete")
++    && std.algebra.string_contains(s: cell_text, pattern: "every row first-hand")
++    && std.algebra.string_contains(s: cell_text, pattern: "ACS redirecting")
++    && std.algebra.string_contains(s: cell_text, pattern: "SMMU translating")
++    && std.algebra.string_contains(s: cell_text, pattern: "explanations stand as hypothesis or bet")
+ }
+ 
+ fn cell_says_the_cap_rests_on_the_default(cell_text: String) -> Bool {
+-  string_contains(s: cell_text, pattern: "boot unit installed, its lines can fail it")
+-    && string_contains(s: cell_text, pattern: "cap sits below the card's own read default")
+-    && string_contains(s: cell_text, pattern: "Max-Q rests on its own default")
+-    && string_contains(s: cell_text, pattern: "journal's from-watts matches the read default")
+-    && string_contains(s: cell_text, pattern: "gunbc's unit not installed")
++  std.algebra.string_contains(s: cell_text, pattern: "boot unit installed, its lines can fail it")
++    && std.algebra.string_contains(s: cell_text, pattern: "cap sits below the card's own read default")
++    && std.algebra.string_contains(s: cell_text, pattern: "Max-Q rests on its own default")
++    && std.algebra.string_contains(s: cell_text, pattern: "journal's from-watts matches the read default")
++    && std.algebra.string_contains(s: cell_text, pattern: "gunbc's unit not installed")
+ }
+ 
+ fn row_for(consumer_name: std.types.NonEmptyStr) -> Bool {
+@@ -43,7 +43,7 @@ fn row_for(consumer_name: std.types.NonEmptyStr) -> Bool {
+ }
+ 
+ test fn the_topology_rows_evidence_is_the_joins_answer() -> Bool {
+-  row_for("topology and benchmark applicability" as NonEmptyStr)
++  row_for("topology and benchmark applicability" as std.types.NonEmptyStr)
+     && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "topology and benchmark applicability")
+       .all(r => cell_says_the_pair_is_read(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r)))
+     && gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+@@ -55,7 +55,7 @@ test fn the_topology_rows_evidence_is_the_joins_answer() -> Bool {
+ }
+ 
+ test fn the_cap_rows_evidence_compares_against_the_read_default() -> Bool {
+-  row_for("GPU power-cap realization" as NonEmptyStr)
++  row_for("GPU power-cap realization" as std.types.NonEmptyStr)
+     && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "GPU power-cap realization")
+       .all(r => cell_says_the_cap_rests_on_the_default(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r)))
+     && gunbc.plans.fleet_hardware_fact_consumption.cap_below_default_phrase() == "cap sits below the card's own read default"
+diff --git a/dag/test/claim/roadmap/workspace_allocation_write_seam_wet_witness.dag b/dag/test/claim/roadmap/workspace_allocation_write_seam_wet_witness.dag
+index 82aeeae9824..e727035f210 100644
+--- a/dag/test/claim/roadmap/workspace_allocation_write_seam_wet_witness.dag
++++ b/dag/test/claim/roadmap/workspace_allocation_write_seam_wet_witness.dag
+@@ -2,7 +2,7 @@ module test.claim.roadmap.workspace_allocation_write_seam_wet_witness
+ 
+ 
+ test fn seam_admitted_create_and_release_land_in_the_store() -> Bool {
+-  let scenario = test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_write_seam.XXXXXX" as NonEmptyStr)
++  let scenario = test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_write_seam.XXXXXX" as std.types.NonEmptyStr)
+   let passed = match scenario {
+     test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+     test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: scenario_instance, root: _ } => match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: scenario_instance) {
+diff --git a/dag/test/claim/runner/runner_microvm_host_ready_witness.dag b/dag/test/claim/runner/runner_microvm_host_ready_witness.dag
+index bd9ee72c4ca..d21283cfdc3 100644
+--- a/dag/test/claim/runner/runner_microvm_host_ready_witness.dag
++++ b/dag/test/claim/runner/runner_microvm_host_ready_witness.dag
+@@ -25,11 +25,11 @@ data witness_login: std.types.NonEmptyStr = "ghrunner"
+ 
+ data witness_host: std.types.NonEmptyStr = "srv1"
+ 
+-data witness_enrolled: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolment = gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolled { login: "ghrunner" as NonEmptyStr, group: "kvm" as NonEmptyStr }
++data witness_enrolled: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolment = gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolled { login: "ghrunner" as std.types.NonEmptyStr, group: "kvm" as std.types.NonEmptyStr }
+ 
+-data witness_not_enrolled: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolment = gunbc.runner.runner_microvm_host_ready.KvmGroupNotEnrolled { login: "ghrunner" as NonEmptyStr, group: "kvm" as NonEmptyStr }
++data witness_not_enrolled: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolment = gunbc.runner.runner_microvm_host_ready.KvmGroupNotEnrolled { login: "ghrunner" as std.types.NonEmptyStr, group: "kvm" as std.types.NonEmptyStr }
+ 
+-data witness_delegated: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegation = gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegated { group: "kvm" as NonEmptyStr }
++data witness_delegated: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegation = gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegated { group: "kvm" as std.types.NonEmptyStr }
+ 
+ fn witness_standing(kvm: gunbc.runner.runner_microvm_host_ready.KvmDeviceStanding, group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolment, binary: gunbc.runner.runner_microvm_host_ready.FirecrackerBinaryStanding) -> gunbc.runner.runner_microvm_host_ready.FirecrackerHostStanding {
+   gunbc.runner.runner_microvm_host_ready.FirecrackerHostStanding { kvm: kvm, kvm_group: group, kvm_delegation: witness_delegated, binary: binary, footprint_instruments: witness_instruments }
+@@ -48,8 +48,8 @@ test fn readiness_needs_a_reachable_kvm_device_and_the_modeled_version() -> Bool
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: no_kvm, expected_login: witness_login)
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: unwritable, expected_login: witness_login)
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: absent, expected_login: witness_login)
+-    && string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unwritable), pattern: "kvm-group=not-enrolled")
+-    && string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: ready), pattern: "standing=ready")
++    && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unwritable), pattern: "kvm-group=not-enrolled")
++    && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: ready), pattern: "standing=ready")
+ }
+ 
+ test fn enrolment_carries_a_host_whose_converging_process_cannot_yet_open_the_device() -> Bool {
+@@ -59,25 +59,25 @@ test fn enrolment_carries_a_host_whose_converging_process_cannot_yet_open_the_de
+   gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: mid_converge, expected_login: witness_login)
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: ungranted, expected_login: witness_login)
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: no_device, expected_login: witness_login)
+-    && string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: mid_converge), pattern: "effective for executor incarnations started AFTER this line")
++    && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: mid_converge), pattern: "effective for executor incarnations started AFTER this line")
+ }
+ 
+ test fn an_unreadable_membership_neither_carries_nor_reads_as_a_missing_grant() -> Bool {
+   let unreadable = witness_standing(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable,
+-    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolmentUnreadable { login: "ghrunner" as NonEmptyStr, cause: "id -nG exited 1: no such user" },
++    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolmentUnreadable { login: "ghrunner" as std.types.NonEmptyStr, cause: "id -nG exited 1: no such user" },
+     binary: witness_installed,
+   )
+   !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: unreadable, expected_login: witness_login)
+-    && string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unreadable), pattern: "kvm-group=unreadable")
+-    && !string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unreadable), pattern: "kvm-group=not-enrolled")
++    && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unreadable), pattern: "kvm-group=unreadable")
++    && !std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unreadable), pattern: "kvm-group=not-enrolled")
+ }
+ 
+ test fn a_writable_device_does_not_carry_a_login_the_database_no_longer_enrols() -> Bool {
+   let writable_not_enrolled = witness_standing(kvm: gunbc.runner.runner_microvm_host_ready.KvmDeviceWritable, group: witness_not_enrolled, binary: witness_installed)
+   let writable_unreadable = witness_standing(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDeviceWritable,
+-    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolmentUnreadable { login: "ghrunner" as NonEmptyStr, cause: "id -nG exited 1: name service unavailable" },
++    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolmentUnreadable { login: "ghrunner" as std.types.NonEmptyStr, cause: "id -nG exited 1: name service unavailable" },
+     binary: witness_installed,
+   )
+   !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: writable_not_enrolled, expected_login: witness_login)
+@@ -91,12 +91,12 @@ test fn enrolment_does_not_carry_a_device_this_host_does_not_delegate_to_that_gr
+   let wrong_group = witness_standing_with_delegation(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable,
+     group: witness_enrolled,
+-    delegation: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegationContradicted { expected_group: "kvm" as NonEmptyStr, observed_group: "root" as NonEmptyStr, group_writable: true },
++    delegation: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegationContradicted { expected_group: "kvm" as std.types.NonEmptyStr, observed_group: "root" as std.types.NonEmptyStr, group_writable: true },
+   )
+   let no_group_write = witness_standing_with_delegation(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable,
+     group: witness_enrolled,
+-    delegation: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegationContradicted { expected_group: "kvm" as NonEmptyStr, observed_group: "kvm" as NonEmptyStr, group_writable: false },
++    delegation: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegationContradicted { expected_group: "kvm" as std.types.NonEmptyStr, observed_group: "kvm" as std.types.NonEmptyStr, group_writable: false },
+   )
+   let unreadable = witness_standing_with_delegation(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable,
+@@ -107,9 +107,9 @@ test fn enrolment_does_not_carry_a_device_this_host_does_not_delegate_to_that_gr
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: wrong_group, expected_login: witness_login)
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: no_group_write, expected_login: witness_login)
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: unreadable, expected_login: witness_login)
+-    && string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: wrong_group), pattern: "owned by group root")
+-    && string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: no_group_write), pattern: "NOT group-writable")
+-    && string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unreadable), pattern: "kvm-delegation=unreadable")
++    && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: wrong_group), pattern: "owned by group root")
++    && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: no_group_write), pattern: "NOT group-writable")
++    && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: unreadable), pattern: "kvm-delegation=unreadable")
+ }
+ 
+ test fn a_host_that_is_not_the_dispatched_one_refuses_and_names_both() -> Bool {
+@@ -117,11 +117,11 @@ test fn a_host_that_is_not_the_dispatched_one_refuses_and_names_both() -> Bool {
+     gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } =>
+       (match c {
+         gunbc.runner.runner_microvm_host_ready.HostBindingRefused { cause: _ } =>
+-          string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "srv1")
+-            && string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "srv3")
++          std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "srv1")
++            && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "srv3")
+         _ => false
+       })
+-        && string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "NOTHING has been fetched, installed or written")
++        && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "NOTHING has been fetched, installed or written")
+     gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: _, host: _ } => false
+   }
+ }
+@@ -168,18 +168,18 @@ test fn readiness_checks_the_carried_login_and_group_rather_than_their_shape() -
+   let good = witness_standing(kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable, group: witness_enrolled, binary: witness_installed)
+   let other_login = witness_standing(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable,
+-    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolled { login: "someone-else" as NonEmptyStr, group: "kvm" as NonEmptyStr },
++    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolled { login: "someone-else" as std.types.NonEmptyStr, group: "kvm" as std.types.NonEmptyStr },
+     binary: witness_installed,
+   )
+   let other_enrolled_group = witness_standing(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable,
+-    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolled { login: "ghrunner" as NonEmptyStr, group: "libvirt" as NonEmptyStr },
++    group: gunbc.runner.runner_microvm_host_ready.KvmGroupEnrolled { login: "ghrunner" as std.types.NonEmptyStr, group: "libvirt" as std.types.NonEmptyStr },
+     binary: witness_installed,
+   )
+   let other_delegated_group = witness_standing_with_delegation(
+     kvm: gunbc.runner.runner_microvm_host_ready.KvmDevicePresentNotWritable,
+     group: witness_enrolled,
+-    delegation: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegated { group: "libvirt" as NonEmptyStr },
++    delegation: gunbc.runner.runner_microvm_host_ready.KvmDeviceDelegated { group: "libvirt" as std.types.NonEmptyStr },
+   )
+   gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: good, expected_login: witness_login)
+     && !gunbc.runner.runner_microvm_host_ready.firecracker_host_ready(standing: other_login, expected_login: witness_login)
+@@ -197,10 +197,10 @@ test fn the_in_process_predicate_refuses_exactly_where_the_converge_predicate_ca
+ }
+ 
+ test fn the_group_readback_matches_a_whole_name_and_not_a_prefix() -> Bool {
+-  gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "ghrunner docker kvm\n", group: "kvm" as NonEmptyStr)
+-    && gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "kvm", group: "kvm" as NonEmptyStr)
+-    && !gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "ghrunner kvm-admin libvirt\n", group: "kvm" as NonEmptyStr)
+-    && !gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "", group: "kvm" as NonEmptyStr)
++  gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "ghrunner docker kvm\n", group: "kvm" as std.types.NonEmptyStr)
++    && gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "kvm", group: "kvm" as std.types.NonEmptyStr)
++    && !gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "ghrunner kvm-admin libvirt\n", group: "kvm" as std.types.NonEmptyStr)
++    && !gunbc.runner.runner_microvm_host_ready.group_names_contain(output: "", group: "kvm" as std.types.NonEmptyStr)
+ }
+ 
+ test fn a_binary_answering_another_version_is_a_mismatch() -> Bool {
+@@ -226,20 +226,20 @@ test fn the_install_fetches_then_verifies_then_extracts_and_never_passes_the_dig
+   let install = gunbc.runner.runner_microvm_host_ready.firecracker_install_commands(root: root, rel: extdeps.virtualization.firecracker.firecracker_release_aarch64, scratch: "/home/x/s")
+   map(fetch, c => c.program.invocation as String) == ["/usr/bin/mkdir", "/usr/bin/mkdir", "curl"]
+     && map(install, c => c.program.invocation as String) == ["tar", "cp"]
+-    && !any(concat(fetch, install), c => any(c.arguments, a => string_contains(s: a, pattern: extdeps.virtualization.firecracker.firecracker_release_aarch64_tarball_sha256 as String)))
++    && !any(concat(fetch, install), c => any(c.arguments, a => std.algebra.string_contains(s: a, pattern: extdeps.virtualization.firecracker.firecracker_release_aarch64_tarball_sha256 as String)))
+     && gunbc.runner.runner_microvm_host_ready.firecracker_installed_binary(root: root, rel: extdeps.virtualization.firecracker.firecracker_release_aarch64) == "/home/x/.local/share/gunbc-firecracker/v1.16.1-aarch64/firecracker"
+-    && starts_with(s: root, prefix: "/home/x/")
++    && std.host_text.starts_with(s: root, prefix: "/home/x/")
+ }
+ 
+ test fn the_kvm_grant_appends_one_group_to_the_executor_and_nothing_else() -> Bool {
+-  let op = gunbc.executor_privileged_operation.EnsureSupplementaryGroupMembership { login: "gunbc-ci" as NonEmptyStr, group: "kvm" as NonEmptyStr }
++  let op = gunbc.executor_privileged_operation.EnsureSupplementaryGroupMembership { login: "gunbc-ci" as std.types.NonEmptyStr, group: "kvm" as std.types.NonEmptyStr }
+   map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op), w => w as String) == ["/usr/sbin/usermod", "-aG", "kvm", "gunbc-ci"]
+-    && (gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(grantee: "gunbc-ci" as NonEmptyStr, op: op) as String) == "gunbc-ci ALL=(root) NOPASSWD: /usr/sbin/usermod -aG kvm gunbc-ci"
++    && (gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(grantee: "gunbc-ci" as std.types.NonEmptyStr, op: op) as String) == "gunbc-ci ALL=(root) NOPASSWD: /usr/sbin/usermod -aG kvm gunbc-ci"
+ }
+ 
+ test fn every_runner_host_deploy_grants_the_executor_kvm_membership() -> Bool {
+   all(gunbc.runner.runner_host_deploy.fleet_runner_host_deploys, d =>
+-    length(filter(gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d), op =>
++    std.algebra.length(filter(gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d), op =>
+       match op {
+         gunbc.executor_privileged_operation.EnsureSupplementaryGroupMembership { login: l, group: g } => (l as String) == (d.job_user as String) && (g as String) == "kvm"
+         _ => false
+@@ -313,9 +313,9 @@ test fn the_standing_text_reports_the_instruments() -> Bool {
+     },
+   }
+   let text = gunbc.runner.runner_microvm_host_ready.firecracker_host_standing_text(host: witness_host, expected_login: witness_login, s: equipped)
+-  string_contains(s: text, pattern: "gnu-time-max-rss=present")
+-    && string_contains(s: text, pattern: "cgroup-memory-peak=absent")
+-    && string_contains(s: text, pattern: "systemd-memory-peak=unreadable(")
++  std.algebra.string_contains(s: text, pattern: "gnu-time-max-rss=present")
++    && std.algebra.string_contains(s: text, pattern: "cgroup-memory-peak=absent")
++    && std.algebra.string_contains(s: text, pattern: "systemd-memory-peak=unreadable(")
+ }
+ 
+ test fn an_empty_name_from_either_side_refuses_through_the_rule() -> Bool {
+@@ -325,8 +325,8 @@ test fn an_empty_name_from_either_side_refuses_through_the_rule() -> Bool {
+     gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } =>
+       match c {
+         gunbc.runner.runner_microvm_host_ready.HostNameUnresolved { cause: _ } =>
+-          string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "named nothing")
+-            && string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "caller selected")
++          std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "named nothing")
++            && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "caller selected")
+         _ => false
+       }
+     gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: _, host: _ } => false
+@@ -335,8 +335,8 @@ test fn an_empty_name_from_either_side_refuses_through_the_rule() -> Bool {
+       gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } =>
+         match c {
+           gunbc.runner.runner_microvm_host_ready.HostNameUnresolved { cause: _ } =>
+-            string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "named nothing")
+-              && string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "own answer")
++            std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "named nothing")
++              && std.algebra.string_contains(s: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c), pattern: "own answer")
+           _ => false
+         }
+       gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: _, host: _ } => false
+diff --git a/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag b/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
+index 1998d28f232..db42316f416 100644
+--- a/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
++++ b/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
+@@ -58,7 +58,7 @@ test fn w_account_gate_carries_the_three_measured_validation_rules() -> Bool {
+     extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => false
+     extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
+     extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: rs } =>
+-      length(rs) == 3
++      std.algebra.length(rs) == 3
+       && fold(rs, init: true, f: (acc, r) => acc && account_rule_holds(r: r))
+       && rule_kind_count(rs: rs, kind: "required") == 1
+       && rule_kind_count(rs: rs, kind: "minimum") == 1
+@@ -96,7 +96,7 @@ test fn w_exactly_one_screen_in_the_prefix_accepts_a_legal_agreement() -> Bool {
+ test fn w_settings_screen_submits_exactly_language_and_timezone() -> Bool {
+   match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings.effect {
+     extdeps.systems.nvidia_dgx_spark_setup.SubmitsSelections { fields: f } =>
+-      length(f) == 2
++      std.algebra.length(f) == 2
+         && fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+         && fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeTimeZone)
+         && !fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeAnalytics)
+@@ -145,7 +145,7 @@ test fn w_both_runs_halted_awaiting_operator_authority_at_distinct_routes() -> B
+       gunbc.spark.oobe_screen_observation.WalkReachedFlowCompletion => false
+       gunbc.spark.oobe_screen_observation.WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/account"
+     }
+-    && length(gunbc.spark.oobe_screen_observation.oobe_observation_runs) == 2
++    && std.algebra.length(gunbc.spark.oobe_screen_observation.oobe_observation_runs) == 2
+ }
+ 
+ test fn w_only_the_forwarded_run_names_a_proxy_locus() -> Bool {
+@@ -337,7 +337,7 @@ test fn w_coverage_follows_the_screens_presented_subjects() -> Bool {
+ fn entry_field_matches(
+   c: extdeps.systems.nvidia_dgx_spark_setup.OobeControl,
+   field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName,
+-  placeholder: PlaceholderText,
++  placeholder: extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText,
+   secret: Bool,
+ ) -> Bool {
+   match c {
+@@ -357,7 +357,7 @@ fn entry_field_matches(
+   }
+ }
+ 
+-fn account_binds_entry_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: PlaceholderText, secret: Bool) -> Bool {
++fn account_binds_entry_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: Bool) -> Bool {
+   fold(
+     extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.controls,
+     init: false,
+@@ -453,5 +453,5 @@ test fn w_a_verified_interface_across_sittings_is_refused_not_assembled() -> Boo
+ }
+ 
+ test fn w_the_union_still_reports_every_screen_ever_observed() -> Bool {
+-  length(gunbc.spark.oobe_screen_observation.observed_screens_across_runs()) == 4
++  std.algebra.length(gunbc.spark.oobe_screen_observation.observed_screens_across_runs()) == 4
+ }
+diff --git a/dag/test/claim/workflow_dispatch_input_witness.dag b/dag/test/claim/workflow_dispatch_input_witness.dag
+index 2e56b09f89f..2e028044c2d 100644
+--- a/dag/test/claim/workflow_dispatch_input_witness.dag
++++ b/dag/test/claim/workflow_dispatch_input_witness.dag
+@@ -85,7 +85,7 @@ fn mode_input_has_choice_options(v: extdeps.languages.yaml.types.YamlValue, expe
+                   fold(fields, init: false, f: fn(has_opts, field) {
+                     has_opts || (field.key == "options" && match field.value {
+                       extdeps.languages.yaml.types.YamlSequence { elements: opts } =>
+-                        length(opts) == length(expected)
++                        std.algebra.length(opts) == std.algebra.length(expected)
+                           && all(expected, m => any(opts, o => match o { extdeps.languages.yaml.types.YamlString { value } => value == m  _ => false }))
+                       extdeps.languages.yaml.types.YamlNull => false
+                       extdeps.languages.yaml.types.YamlBool { value: _ } => false
+@@ -148,7 +148,7 @@ fn fleet_converge_job_roster_extra(edges: List<gunbc.fleet.fleet_converge_workfl
+ }
+ 
+ fn fleet_converge_job_roster_duplicated(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>) -> List<String> {
+-  filter(map(edges, e => e.id as String), id => length(filter(edges, e => (e.id as String) == id)) > 1)
++  filter(map(edges, e => e.id as String), id => std.algebra.length(filter(edges, e => (e.id as String) == id)) > 1)
+ }
+ 
+ fn fleet_converge_jobs_without_a_release_pack() -> List<String> {
+@@ -182,7 +182,7 @@ test fn fleet_converge_workflow_has_build_job_needs_release_bins() -> Bool {
+ 
+ test fn fleet_converge_job_roster_red_names_a_job_with_no_rostered_mode() -> Bool {
+   let edges = concat(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_edges,
+-    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "orphan-job" as NonEmptyStr, needs: [gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String] }])
++    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "orphan-job" as std.types.NonEmptyStr, needs: [gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String] }])
+   !fleet_converge_job_edges_hold(edges: edges, expected: fleet_converge_expected_job_ids())
+     && fleet_converge_job_roster_extra(edges: edges, expected: fleet_converge_expected_job_ids()) == ["orphan-job"]
+ }
+@@ -195,7 +195,7 @@ test fn fleet_converge_job_roster_red_names_a_rostered_mode_job_with_no_edge() -
+ 
+ test fn fleet_converge_job_roster_red_names_a_duplicated_edge_row() -> Bool {
+   let edges = concat(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_edges,
+-    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "namecheap-observe" as NonEmptyStr, needs: [] }])
++    [gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge { id: "namecheap-observe" as std.types.NonEmptyStr, needs: [] }])
+   !fleet_converge_job_edges_hold(edges: edges, expected: fleet_converge_expected_job_ids())
+     && fleet_converge_job_roster_duplicated(edges: edges) == ["namecheap-observe", "namecheap-observe"]
+ }
+@@ -205,7 +205,7 @@ test fn fleet_converge_in_job_pair_jobs_build_the_pair_and_wait_on_nothing() ->
+     && all(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_edges, e => if any(gunbc.fleet.fleet_converge_workflow.fleet_converge_in_job_compiler_pair_jobs, j => j == (e.id as String)) { fleet_converge_pair_job_needs_hold(e: e, expected: fleet_converge_expected_job_ids()) } else { true })
+     && match gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_pair_build_step() {
+       extdeps.github.actions.RunStep { name: _, id: i, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+-        !string_contains(s: r, pattern: "--bin claim_executor") && string_contains(s: r, pattern: "--bin gunbc")
++        !std.algebra.string_contains(s: r, pattern: "--bin claim_executor") && std.algebra.string_contains(s: r, pattern: "--bin gunbc")
+       extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+     }
+ }
+@@ -240,8 +240,8 @@ fn expected_fleet_converge_yml_content() -> String {
+ 
+ test fn fleet_converge_workflow_has_no_heal_revalidation_paste_through() -> Bool {
+   let yml = expected_fleet_converge_yml_content()
+-  !string_contains(s: yml, pattern: "expected_healed_sha")
+-    && !string_contains(s: yml, pattern: "secrets.GUNBC_ORG_ADMIN_TOKEN")
++  !std.algebra.string_contains(s: yml, pattern: "expected_healed_sha")
++    && !std.algebra.string_contains(s: yml, pattern: "secrets.GUNBC_ORG_ADMIN_TOKEN")
+ }
+ 
+ test fn fleet_converge_apply_step_binds_plan_hash_to_env_not_shell_literal() -> Bool {
+@@ -249,15 +249,15 @@ test fn fleet_converge_apply_step_binds_plan_hash_to_env_not_shell_literal() ->
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_plan_apply_ci_step.gunbc_ci_fleet_converge_apply_invoke()) {
+     std.optional.Absent => false
+     std.optional.Present { value: s } =>
+-      string_contains(
++      std.algebra.string_contains(
+       s: yml,
+       pattern: "EXPECTED_HASH: $\{\{ github.event.inputs.plan_artifact_hash \}\}",
+     )
+-      && !string_contains(
++      && !std.algebra.string_contains(
+         s: yml,
+         pattern: "EXPECTED=\"$\{\{ github.event.inputs.plan_artifact_hash \}\}\"",
+       )
+-      && string_contains(s: s, pattern: "$\{EXPECTED_HASH:-\}")
++      && std.algebra.string_contains(s: s, pattern: "$\{EXPECTED_HASH:-\}")
+   }
+ }
+ 
+@@ -265,46 +265,46 @@ test fn fleet_converge_spark_bootstrap_mode_reuses_the_grant_prelude_and_names_i
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.spark.spark_ci_step.gunbc_ci_spark_bootstrap_invoke()) {
+     std.optional.Absent => false
+     std.optional.Present { value: invoke } =>
+-      string_contains(s: invoke, pattern: "--entry dag/gunbc/spark/managed_access_apply.dag --function spark_managed_access_bootstrap_ci_wet")
+-        && string_contains(s: invoke, pattern: "GUNBC_SPARK_BOOTSTRAP_CREDENTIAL_FILE")
+-        && string_contains(s: invoke, pattern: "SparkAdministratorCredentialHostUnrostered")
+-        && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_spark_bootstrap_step_if, pattern: "mode == 'spark_bootstrap'")
++      std.algebra.string_contains(s: invoke, pattern: "--entry dag/gunbc/spark/managed_access_apply.dag --function spark_managed_access_bootstrap_ci_wet")
++        && std.algebra.string_contains(s: invoke, pattern: "GUNBC_SPARK_BOOTSTRAP_CREDENTIAL_FILE")
++        && std.algebra.string_contains(s: invoke, pattern: "SparkAdministratorCredentialHostUnrostered")
++        && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_spark_bootstrap_step_if, pattern: "mode == 'spark_bootstrap'")
+   }
+ }
+ 
+ test fn fleet_converge_spark_serving_apply_prints_the_receipt_its_entry_writes() -> Bool {
+   let invoke = gunbc.spark.spark_ci_step.gunbc_ci_spark_serving_apply_invoke()
+-  string_contains(s: invoke, pattern: "DGX Spark serving path retired")
+-    && string_contains(s: invoke, pattern: "exit 1")
+-    && !string_contains(s: invoke, pattern: "pair_serving_apply")
++  std.algebra.string_contains(s: invoke, pattern: "DGX Spark serving path retired")
++    && std.algebra.string_contains(s: invoke, pattern: "exit 1")
++    && !std.algebra.string_contains(s: invoke, pattern: "pair_serving_apply")
+ }
+ 
+ test fn the_dark_install_step_invokes_the_runner_principal_fold() -> Bool {
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.auth.approval_ci_step.gunbc_ci_approval_broker_dark_install_invoke()) {
+     std.optional.Absent => false
+     std.optional.Present { value: invoke } =>
+-      string_contains(s: invoke, pattern: "--entry dag/gunbc/live_deploy/apply.dag --function approval_broker_dark_install_wet")
+-        && !string_contains(s: invoke, pattern: "apply_dispatch")
++      std.algebra.string_contains(s: invoke, pattern: "--entry dag/gunbc/live_deploy/apply.dag --function approval_broker_dark_install_wet")
++        && !std.algebra.string_contains(s: invoke, pattern: "apply_dispatch")
+   }
+ }
+ 
+ test fn the_dark_install_job_guards_on_its_own_dispatch_mode() -> Bool {
+-  string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(ApprovalBrokerDarkInstall)))
+-    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.mode == 'approval_broker_dark_install'")
+-    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.host == 'srv1'")
++  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall)))
++    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.mode == 'approval_broker_dark_install'")
++    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.host == 'srv1'")
+ }
+ 
+ test fn fleet_converge_org_actions_mode_binds_secret_and_modeled_entry_holds() -> Bool {
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.org_actions_inspection_ci_step.gunbc_ci_org_actions_inspect_invoke()) {
+     std.optional.Absent => false
+     std.optional.Present { value: invoke } =>
+-      string_contains(s: invoke, pattern: "--entry dag/gunbc/fleet/org_actions_inspection.dag --function org_actions_inspect_wet")
+-        && string_contains(s: invoke, pattern: "app/installations/104134109/access_tokens")
+-        && string_contains(s: invoke, pattern: "secrets/ci-github-app-private-key/")
+-        && string_contains(s: invoke, pattern: "openssl dgst -sha256 -sign")
+-        && string_contains(s: invoke, pattern: "OrgAdminInstallationTokenRefused")
+-        && string_contains(s: invoke, pattern: "OrgAdminAppKeyUnreadable")
+-        && !string_contains(s: invoke, pattern: "curl -sSf -H @\"$HDR_FILE\" \"https://secretmanager")
++      std.algebra.string_contains(s: invoke, pattern: "--entry dag/gunbc/fleet/org_actions_inspection.dag --function org_actions_inspect_wet")
++        && std.algebra.string_contains(s: invoke, pattern: "app/installations/104134109/access_tokens")
++        && std.algebra.string_contains(s: invoke, pattern: "secrets/ci-github-app-private-key/")
++        && std.algebra.string_contains(s: invoke, pattern: "openssl dgst -sha256 -sign")
++        && std.algebra.string_contains(s: invoke, pattern: "OrgAdminInstallationTokenRefused")
++        && std.algebra.string_contains(s: invoke, pattern: "OrgAdminAppKeyUnreadable")
++        && !std.algebra.string_contains(s: invoke, pattern: "curl -sSf -H @\"$HDR_FILE\" \"https://secretmanager")
+   }
+ }
+ 
+@@ -347,10 +347,10 @@ test fn the_reset_observer_dispatch_admission_step_carries_its_gate_entry_and_in
+                 std.optional.Absent => false
+               })
+           && (match v2.std.diagnostic.outcome_accepted_value(v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: gunbc.host.host_fleet_run_step.gunbc_ci_host_reset_dispatch_admission_target)) {
+-                std.optional.Present { value: entry_path } => string_contains(s: r, pattern: entry_path)
++                std.optional.Present { value: entry_path } => std.algebra.string_contains(s: r, pattern: entry_path)
+                 std.optional.Absent => false
+               })
+-          && string_contains(s: r, pattern: gunbc.host.host_fleet_run_step.gunbc_ci_host_reset_dispatch_admission_target.declaration.decl_name as String)
++          && std.algebra.string_contains(s: r, pattern: gunbc.host.host_fleet_run_step.gunbc_ci_host_reset_dispatch_admission_target.declaration.decl_name as String)
+           && step_env_binds(env: e, key: gunbc.host.host_reset_return_run.host_reset_dispatch_mode_env as String, input: "${{ github.event.inputs.mode }}")
+           && step_env_binds(env: e, key: gunbc.host.host_reset_return.host_reset_observer_label_env as String, input: "${{ github.event.inputs.reset_observer }}")
+       extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+@@ -384,10 +384,10 @@ fn step_env_binds(env: List<extdeps.languages.yaml.types.YamlKeyValue>?, key: St
+ }
+ 
+ test fn the_reset_job_shares_the_mutation_domain_of_its_subject() -> Bool {
+-  string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-")
+-    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "github.event.inputs.reset_observer")
+-    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_map_json(), pattern: "mtcollins1")
+-    && !string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-${{ github.event.inputs.reset_observer")
++  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-")
++    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "github.event.inputs.reset_observer")
++    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_map_json(), pattern: "mtcollins1")
++    && !std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-${{ github.event.inputs.reset_observer")
+ }
+ 
+ test fn a_reset_subject_map_escapes_a_label_that_would_break_the_json() -> Bool {
+@@ -398,8 +398,8 @@ test fn a_reset_subject_map_escapes_a_label_that_would_break_the_json() -> Bool
+     gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: _ } => ""
+     gunbc.host.host_reset_return.DispatchAssignment { pairings: ps } => gunbc.fleet.fleet_converge_workflow.reset_subject_map_json(pairings: ps)
+   }
+-  string_contains(s: rendered, pattern: "\\\"")
+-    && !string_contains(s: rendered, pattern: "\"srv\"1\"")
++  std.algebra.string_contains(s: rendered, pattern: "\\\"")
++    && !std.algebra.string_contains(s: rendered, pattern: "\"srv\"1\"")
+ }
+ 
+ test fn the_password_session_tool_mode_is_on_the_roster_with_distinct_wires() -> Bool {
+@@ -416,7 +416,7 @@ test fn the_browser_toolchain_mode_is_on_the_roster_with_distinct_wires() -> Boo
+ 
+ test fn the_gpu_container_toolchain_mode_is_on_the_roster_with_distinct_wires() -> Bool {
+   let wires = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
+-  any(wires, w => w == gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: RunnerGpuContainerToolchainConverge))
++  any(wires, w => w == gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.RunnerGpuContainerToolchainConverge))
+     && std.algebra.unique(xs: wires, eq: (a, b) => a == b)
+ }
+ 
+@@ -433,22 +433,22 @@ test fn empty_spark_roster_does_not_emit_an_empty_choice_or_spark_dispatch_modes
+ }
+ 
+ test fn a_step_condition_is_the_wire_value_of_the_mode_it_selects() -> Bool {
+-  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(DashboardDeploy)) == "github.event.inputs.mode == 'dashboard_deploy'"
+-    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan) != gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(DashboardDeploy))
++  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy)) == "github.event.inputs.mode == 'dashboard_deploy'"
++    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan) != gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy))
+ }
+ 
+ test fn srv1_root_mutation_jobs_name_the_protected_environment() -> Bool {
+   let env = gunbc.fleet.fleet_converge_workflow.fleet_converge_srv1_root_mutation_environment as String
+-  string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.mode == 'dashboard_deploy'")
+-    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.host == 'srv1'")
+-    && !string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.ref")
++  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.mode == 'dashboard_deploy'")
++    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.host == 'srv1'")
++    && !std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.ref")
+     && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
+     && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
+     && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
+ }
+ 
+ test fn dashboard_deploy_selects_live_deploy_scope_while_the_plan_modes_do() -> Bool {
+-  let deploy_live = match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(DashboardDeploy)) {
++  let deploy_live = match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy)) {
+     std.optional.Absent => false
+     std.optional.Present { value: s } => match s {
+       gunbc.fleet.fleet_converge_scope.LiveDeploy => true
+@@ -529,7 +529,7 @@ fn microvm_network_step_env_text() -> String {
+ 
+ test fn the_microvm_network_step_binds_the_dispatched_host_into_its_environment() -> Bool {
+   let env = microvm_network_step_env_text()
+-  string_contains(s: env, pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
++  std.algebra.string_contains(s: env, pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
+     && step_id_of(step_o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_network_observe_step()) == "microvm_network_observe"
+ }
+ 
+@@ -549,21 +549,21 @@ test fn the_fabric_writer_identity_receipt_upload_survives_a_failed_observation(
+ test fn the_approval_keyring_converge_prelude_carries_the_shared_total_bound() -> Bool {
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.auth.approval_ci_step.gunbc_ci_approval_keyring_converge_invoke()) {
+     std.optional.Absent => false
+-    std.optional.Present { value: s } => string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
++    std.optional.Present { value: s } => std.algebra.string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
+   }
+ }
+ 
+ test fn the_mtcollins1_boot_prelude_carries_the_shared_total_bound() -> Bool {
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.machine_intake.mtcollins1_boot_step.gunbc_ci_mtcollins1_boot_invoke()) {
+     std.optional.Absent => false
+-    std.optional.Present { value: s } => string_contains(s: s, pattern: join(["'--max-time' '", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time)), "'"], ""))
++    std.optional.Present { value: s } => std.algebra.string_contains(s: s, pattern: join(["'--max-time' '", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time)), "'"], ""))
+   }
+ }
+ 
+ test fn the_mtcollins1_fan_observe_prelude_carries_the_shared_total_bound() -> Bool {
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_mtcollins1_fan_observe_invoke()) {
+     std.optional.Absent => false
+-    std.optional.Present { value: s } => string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
++    std.optional.Present { value: s } => std.algebra.string_contains(s: s, pattern: join(["--max-time ", to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))], ""))
+   }
+ }
+ 
+@@ -580,10 +580,10 @@ test fn workspace_commissioning_plan_is_bound_and_uploaded() -> Bool {
+         _ => false
+       })
+         && step_id_text(step: step) == "workspace_commissioning_plan"
+-        && string_contains(s: step_run_text(step: step), pattern: "--function fleet_converge_workspace_commissioning_plan_wet")
+-        && string_contains(s: step_env_text(step: step), pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
+-        && string_contains(s: step_env_text(step: step), pattern: "RLM_EXPECTED_REVISION=$\{\{ github.event.inputs.expected_revision \}\}")
+-        && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_any_plan_step_if, pattern: "workspace_commissioning_plan")
++        && std.algebra.string_contains(s: step_run_text(step: step), pattern: "--function fleet_converge_workspace_commissioning_plan_wet")
++        && std.algebra.string_contains(s: step_env_text(step: step), pattern: "FLEET_CONVERGE_EXPECTED_HOST=$\{\{ github.event.inputs.host \}\}")
++        && std.algebra.string_contains(s: step_env_text(step: step), pattern: "RLM_EXPECTED_REVISION=$\{\{ github.event.inputs.expected_revision \}\}")
++        && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_any_plan_step_if, pattern: "workspace_commissioning_plan")
+         && match step {
+           extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: std.optional.Present { value: bound } } =>
+             bound == gunbc.fleet.fleet_workflow_steps.gunbc_ci_fleet_converge_plan_step_timeout_minutes
+@@ -610,13 +610,13 @@ test fn the_host_021171_versions_read_step_is_the_model_projection() -> Bool {
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.auth.auth_ci_step.gunbc_ci_bmc_secret_versions_read_invoke()) {
+     std.optional.Absent => false
+     std.optional.Present { value: invoke } =>
+-      string_contains(s: invoke, pattern: "bmc_secret_versions_receipt.dag")
+-        && string_contains(s: invoke, pattern: "bmc_secret_versions_read_wet")
+-        && !string_contains(s: invoke, pattern: "gcp-iam-converge-auth-header")
+-        && !string_contains(s: invoke, pattern: "approval-submission-mac-key")
+-        && !string_contains(s: invoke, pattern: "GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE")
+-        && string_contains(s: yml, pattern: join(["path: ${{ runner.temp }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
+-        && !string_contains(s: yml, pattern: join(["path: ${{ env.RUNNER_TEMP }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
++      std.algebra.string_contains(s: invoke, pattern: "bmc_secret_versions_receipt.dag")
++        && std.algebra.string_contains(s: invoke, pattern: "bmc_secret_versions_read_wet")
++        && !std.algebra.string_contains(s: invoke, pattern: "gcp-iam-converge-auth-header")
++        && !std.algebra.string_contains(s: invoke, pattern: "approval-submission-mac-key")
++        && !std.algebra.string_contains(s: invoke, pattern: "GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE")
++        && std.algebra.string_contains(s: yml, pattern: join(["path: ${{ runner.temp }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
++        && !std.algebra.string_contains(s: yml, pattern: join(["path: ${{ env.RUNNER_TEMP }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""))
+   }
+ }
+ 
+@@ -647,7 +647,7 @@ test fn the_host_021171_read_consumes_only_its_own_mint() -> Bool {
+       _ => false
+     }
+   }
+-    && string_contains(s: yml, pattern: join(["steps.", gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], ""))
++    && std.algebra.string_contains(s: yml, pattern: join(["steps.", gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], ""))
+     && (fold(split(s: yml, delimiter: join(["steps.", gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], "")), init: 0, f: fn(acc, _part) { acc + 1 }) - 1) == 1
+ }
+ 
+@@ -655,22 +655,22 @@ test fn the_host_021171_read_runs_without_any_approval_gate() -> Bool {
+   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_request_job()) {
+     std.optional.Absent => false
+     std.optional.Present { value: request } =>
+-      match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_converge_job_on(host: "srv1" as NonEmptyStr)) {
++      match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_converge_job_on(host: "srv1" as std.types.NonEmptyStr)) {
+         std.optional.Absent => false
+         std.optional.Present { value: converge } =>
+           match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step()) {
+             std.optional.Absent => false
+             std.optional.Present { value: read } =>
+               let ids = join(map(request.steps, s => step_id_text(step: s)), ",")
+-              string_contains(s: ids, pattern: (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String) + "," + (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step_id as String) + ",," + "gcp_iam_bootstrap_request")
++              std.algebra.string_contains(s: ids, pattern: (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_wif_step_id as String) + "," + (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step_id as String) + ",," + "gcp_iam_bootstrap_request")
+               && !any(xs: converge.steps, where: st => step_id_text(step: st) == (gunbc.fleet.fleet_converge_workflow.fleet_converge_bmc_secret_versions_read_step_id as String))
+               && match request.if_condition {
+-                   std.optional.Present { value: jif } => string_contains(s: jif, pattern: "gcp_iam_converge") && !string_contains(s: jif, pattern: "approved")
++                   std.optional.Present { value: jif } => std.algebra.string_contains(s: jif, pattern: "gcp_iam_converge") && !std.algebra.string_contains(s: jif, pattern: "approved")
+                    std.optional.Absent => false
+                  }
+               && match read {
+                    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: std.optional.Present { value: ric }, continue_on_error: _, timeout_minutes: _ } =>
+-                     string_contains(s: ric, pattern: "gcp_iam_converge") && !string_contains(s: ric, pattern: "approved")
++                     std.algebra.string_contains(s: ric, pattern: "gcp_iam_converge") && !std.algebra.string_contains(s: ric, pattern: "approved")
+                    _ => false
+                  }
+               && match request.environment {
+diff --git a/dag/test/manual/deployed_tree_local_arm_live_pairing.dag b/dag/test/manual/deployed_tree_local_arm_live_pairing.dag
+index feaf83453db..eb8d7559c48 100644
+--- a/dag/test/manual/deployed_tree_local_arm_live_pairing.dag
++++ b/dag/test/manual/deployed_tree_local_arm_live_pairing.dag
+@@ -66,7 +66,7 @@ fn live_pairing_local_route_and_index_ownership() -> std.process.ProcessExit {
+     return std.process.exit_failure(reason: join([pairing_label, " mktemp refused: ", outcome_refusal(outcome: dir_outcome)], ""))
+   }
+   let repo_dir = trim_stdout(outcome: dir_outcome)
+-  let wrote_one = std.resources.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "one\n")
++  let wrote_one = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "one\n")
+   if !wrote_one.success {
+     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
+     return std.process.exit_failure(reason: join([pairing_label, " could not stage hello.txt (revision one) in ", repo_dir], ""))
+@@ -97,7 +97,7 @@ fn live_pairing_local_route_and_index_ownership() -> std.process.ProcessExit {
+     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
+     return std.process.exit_failure(reason: join([pairing_label, " the production revision command did not answer revision one: ", outcome_stdout(outcome: rev_a_outcome)], ""))
+   }
+-  let wrote_two = std.resources.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "two\n")
++  let wrote_two = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "two\n")
+   if !wrote_two.success {
+     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
+     return std.process.exit_failure(reason: join([pairing_label, " could not restage hello.txt (revision two) in ", repo_dir], ""))
+@@ -257,7 +257,7 @@ fn live_pairing_local_route_and_index_ownership() -> std.process.ProcessExit {
+             ],
+             "",
+           )
+-          let _logged = std.resources.Filesystem.Write(path: "/tmp/gunbc-deployed-tree-live-pairing.log", content: report)
++          let _logged = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-deployed-tree-live-pairing.log", content: report)
+           return std.process.ExitSuccess
+         }
+       }
