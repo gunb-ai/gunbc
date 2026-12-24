@@ -1,0 +1,98 @@
+module test.claim.set_member_realization_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+/// `member` asked of a set, with the set arriving as a parameter so the subject needs no construction.
+data member_method_subject: String =
+  "module memberemit\n\nimport std.types { Bool, Set, String }\n\nfn has_ab(s: Set<String>) -> Bool {\n  s.member(\"ab\")\n}\n"
+
+/// The same test over the set the interpreter cannot hold: the element stays an Int in the emitted call.
+data member_int_subject: String =
+  "module memberint\n\nimport std.types { Bool, Set }\n\nfn has_three(s: Set<Int>) -> Bool {\n  s.member(3)\n}\n"
+
+/// The spelling that already had a realization, kept as the control on the two above: if the carrier or
+/// its argument order moves, this row moves with them and the member rows are not alone.
+data free_set_contains_subject: String =
+  "module setcontainsemits\n\nimport std.types { Bool, Set }\n\nfn has_ab(s: Set<String>) -> Bool {\n  set_contains(s, \"ab\")\n}\n"
+
+/// A receiver that carries its own `member`: the field is the answer, and the set carrier must not appear.
+data member_field_subject: String =
+  "module memberfieldown\n\nimport std.types { Bool, String }\n\ntype Chooses { member: fn(String) -> Bool }\n\nfn asks(c: Chooses, k: String) -> Bool {\n  c.member(k)\n}\n"
+
+/// The bare head whose bridge row this piece adds. `empty_map`, whose bridge row has always been there,
+/// is the control below, so a row that passes because nothing was emitted cannot look green.
+data empty_set_subject: String =
+  "module emptysetemit\n\nimport std.types { Set, String }\n\nfn nothing() -> Set<String> {\n  empty_set()\n}\n"
+
+data empty_map_subject: String =
+  "module emptymapemit\n\nimport std.algebra { empty_map }\nimport std.types { Int, Map, String }\n\nfn nothing() -> Map<String, Int> {\n  empty_map()\n}\n"
+
+fn subject_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)
+  )
+}
+
+fn emitted_call(
+  source: String,
+  emitted_file: String,
+  includes: std.types.List<String>,
+  excludes: std.types.List<String>
+) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    subject_fixture(source), emitted_file, includes, excludes
+  )
+}
+
+/// The whole call, not the carrier name: the receiver first and by reference, then the element. A row
+/// that only asked for "v1_rt::set_contains(" would hold with the two arguments swapped.
+test data member_method_emits_the_membership_carrier_with_receiver_then_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  emitted_call(member_method_subject, "src/memberemit.rs",
+    ["v1_rt::set_contains(&s", "\"ab\""],
+    ["v1_rt::set_contains(&\"ab\"", ".member(\"ab\")"])
+
+/// No conversion of the element on the way to the carrier: the emitted carrier is generic over the
+/// element type, so the Int stays an Int.
+test data member_on_a_set_of_int_emits_the_carrier_without_stringifying_the_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  emitted_call(member_int_subject, "src/memberint.rs",
+    ["v1_rt::set_contains(&s", "3)"],
+    ["set_contains(&s, \"3\"", "\"3\".to_string()", "to_string("])
+
+test data the_free_set_contains_spelling_emits_the_same_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  emitted_call(free_set_contains_subject, "src/setcontainsemits.rs",
+    ["v1_rt::set_contains(&s", "\"ab\""],
+    ["v1_rt::set_contains(&\"ab\""])
+
+/// The order in the emitter, as a row: `emit_typed_method_call` consults the receiver's own callable
+/// field before the algebra branch where the member case sits, so a record answering `member` for
+/// itself never reaches the set carrier.
+test data a_receiver_that_carries_its_own_member_field_is_not_sent_to_the_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  emitted_call(member_field_subject, "src/memberfieldown.rs",
+    [".member("],
+    ["v1_rt::set_contains("])
+
+/// The row this piece adds, keyed by the head's own identity: the carrier body was already committed
+/// (`rc_empty_set`), the bridge row was the missing member of the triple.
+test data empty_set_emits_the_carrier_its_bridge_row_names: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  emitted_call(empty_set_subject, "src/emptysetemit.rs",
+    ["v1_rt::rc_empty_set("],
+    ["v1_rt::rc_empty_map("])
+
+test data empty_map_still_emits_the_carrier_beside_it: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  emitted_call(empty_map_subject, "src/emptymapemit.rs",
+    ["v1_rt::rc_empty_map("],
+    ["v1_rt::rc_empty_set("])
+
+/// H5, read rather than edited: `length` written bare over host text already lowers to the string
+/// carrier, so this piece owes no emitter change for it and this row is what says so. The real file is
+/// the subject, read from the tree.
+test data http_semantics_emits_the_string_length_carrier_for_a_bare_length: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(
+        read_from: "dag/extdeps/ietf/http_semantics.dag"
+      )
+    ),
+    "src/extdeps/ietf/http_semantics.rs",
+    ["v1_rt::string_length(&"],
+    ["v1_rt::length(", "unrealized_primitive"])
