@@ -1,4 +1,5 @@
 // src/compiler_tests.rs
+// src/dry_run.rs
 // src/emitted_population.rs
 // src/extdeps_bazel_bazel.rs
 // src/extdeps_bazel_label.rs
@@ -7,6 +8,7 @@
 // src/extdeps_currency_currency.rs
 // src/extdeps_external_authority.rs
 // src/extdeps_filesystem_rust_realization.rs
+// src/extdeps_firmware_kernel_cmdline.rs
 // src/extdeps_ietf_http_semantics.rs
 // src/extdeps_languages_dag_emit.rs
 // src/extdeps_languages_dag_syntax.rs
@@ -26,6 +28,9 @@
 // src/extdeps_languages_rust_types.rs
 // src/extdeps_languages_string_literal.rs
 // src/extdeps_linux_cgroup_v2_memory.rs
+// src/extdeps_linux_kernel.rs
+// src/extdeps_linux_procfs.rs
+// src/extdeps_linux_psi.rs
 // src/extdeps_posix_clock_gettime.rs
 // src/extdeps_rust_cargo.rs
 // src/extdeps_rust_version.rs
@@ -43,6 +48,7 @@
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
 // src/gunbc_host_memory_policy.rs
+// src/gunbc_host_memory_stall_refusal.rs
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
@@ -107,6 +113,8 @@
 // src/std_occurrence_identity.rs
 // src/std_operator_realization.rs
 // src/std_optional.rs
+// src/std_os.rs
+// src/std_os_types.rs
 // src/std_primitive_projection.rs
 // src/std_reference_binding_observation.rs
 // src/std_render_repeat_string_bootstrap.rs
@@ -195,3 +203,4 @@
 // src/wt_a.rs
 // src/wt_b.rs
 // src/wt_common.rs
+// tests/extdeps_linux_procfs_test.rs

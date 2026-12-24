@@ -37,6 +37,17 @@ pub use v1_stage0_v1_infer::*;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod dry_run;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod extdeps_bazel_bazel;
 #[allow(
     unused_imports,
@@ -81,7 +92,51 @@ pub mod extdeps_filesystem_rust_realization;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod extdeps_firmware_kernel_cmdline;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod extdeps_languages_rust_derive_contracts;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod extdeps_linux_kernel;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod extdeps_linux_procfs;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod extdeps_linux_psi;
 #[allow(
     unused_imports,
     unused_variables,
@@ -181,6 +236,17 @@ pub mod gunbc_emitted_crate_workspace;
     clippy::all
 )]
 pub mod gunbc_host_memory_policy;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_host_memory_stall_refusal;
 #[allow(
     unused_imports,
     unused_variables,
@@ -401,6 +467,28 @@ pub mod std_occurrence_binding_candidates;
     clippy::all
 )]
 pub mod std_occurrence_binding_resolve;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod std_os;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod std_os_types;
 #[allow(
     unused_imports,
     unused_variables,
