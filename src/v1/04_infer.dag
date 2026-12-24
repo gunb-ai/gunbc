@@ -2536,6 +2536,20 @@ fn kernel_kernel_formal_is_mismatch(
   else { true }
 }
 
+fn declaration_names_kernel_spelling(declaration: std.decl_ref.DeclarationRef, name: String) -> Bool {
+  match std.kernel_spelling.kernel_spelling_admission_optional(name: name) {
+    std.optional.Present { value: row } => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0
+    std.optional.Absent => false
+  }
+}
+
+fn declared_head_casts_from_kernel(declaration: std.decl_ref.DeclarationRef, actual_name: String) -> Bool {
+  match (std.kernel_spelling.kernel_spelling_rows |> filter(row => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0) |> first) {
+    std.optional.Present { value: row } => std.coercion.dag_can_cast(source_type: actual_name, target_type: row.spelling)
+    std.optional.Absent => false
+  }
+}
+
 fn kernel_value_declared_head_is_mismatch(
   declaration: std.decl_ref.DeclarationRef,
   formal: v1.std.core.Node,
@@ -2544,25 +2558,37 @@ fn kernel_value_declared_head_is_mismatch(
   type_env: v1.compiler.infer_env.TypeEnv,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  let is_home = match std.kernel_spelling.kernel_spelling_admission_optional(name: v1.std.core.qualified_last_segment(name: actual_name)) {
-    std.optional.Present { value: row } => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0
-    std.optional.Absent => false
-  }
-  if is_home { false }
+  let actual_last = v1.std.core.qualified_last_segment(name: actual_name)
+  if declaration_names_kernel_spelling(declaration: declaration, name: actual_last) { false }
+  else if declared_head_casts_from_kernel(declaration: declaration, actual_name: actual_last) { false }
   else if v1.compiler.infer_env.text_representations_cross(a: argument_text_representation(value: formal, type_env: type_env), b: argument_text_representation(value: actual, type_env: type_env)) { false }
   else {
-    match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
-      std.optional.Absent => true
-      std.optional.Present { value: settled } =>
-        match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: type_env) {
-          std.optional.Absent => true
-          std.optional.Present { value: decl } =>
-            let base = peel_where_refinement_base(ty: decl, type_env: type_env)
-            let base_name = v1.std.core.authored_name_at(source_indices: source_indices, node: base)
-            if std.types.is_kernel_type(name: base_name) {
-              v1.std.core.qualified_last_segment(name: base_name) != v1.std.core.qualified_last_segment(name: actual_name)
-            } else if (decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0 { true }
+    match v1.compiler.infer_env.refinement_rhs_of_declaration(item_ref: declaration, env: type_env) {
+      std.optional.Present { value: rhs } => {
+        let base = peel_where_refinement_base(ty: rhs, type_env: type_env)
+        let base_name = v1.std.core.authored_name_at(source_indices: source_indices, node: base)
+        match base.declaration {
+          std.optional.Present { value: bd } =>
+            if declaration_names_kernel_spelling(declaration: bd, name: actual_last) { false }
+            else if declared_head_casts_from_kernel(declaration: bd, actual_name: actual_last) { false }
             else { true }
+          std.optional.Absent => if std.types.is_kernel_type(name: base_name) && v1.std.core.qualified_last_segment(name: base_name) == actual_last { false } else { true }
+        }
+      }
+      std.optional.Absent =>
+        match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
+          std.optional.Present { value: settled } =>
+            if declaration_names_kernel_spelling(declaration: settled.head, name: actual_last) { false }
+            else if declared_head_casts_from_kernel(declaration: settled.head, actual_name: actual_last) { false }
+            else { true }
+          std.optional.Absent =>
+            match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: declaration, env: type_env) {
+              std.optional.Present { value: rhs } => {
+                let rhs_name = v1.std.core.authored_name_at(source_indices: source_indices, node: rhs)
+                if std.types.is_kernel_type(name: rhs_name) && v1.std.core.qualified_last_segment(name: rhs_name) == actual_last { false } else { true }
+              }
+              std.optional.Absent => true
+            }
         }
     }
   }
