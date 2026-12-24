@@ -161,10 +161,10 @@ fn acquisition_record_field(document: String, key: String) -> String? {
   fold(split(s: document, delimiter: "\n"), init: none, f: fn(found, line) {
     match found {
       Present { value: v } => Present { value: v }
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         if starts_with(line, prefix: concat(key, "=")) {
           match split(s: line, delimiter: "=") |> skip(n: 1) |> first {
-            std.upsert_decision.Absent => none
+            std.optional.Absent => none
             Present { value: v } => Present { value: std.algebra.trim(v) }
           }
         } else {
@@ -176,18 +176,18 @@ fn acquisition_record_field(document: String, key: String) -> String? {
 
 fn acquisition_record_from_document(path: String, content_document: String) -> AcquisitionRecordReading {
   match acquisition_record_field(document: content_document, key: "slug") {
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       AcquisitionRecordUnparseable { path: path, cause: "custody handoff names no slug" as std.types.NonEmptyStr }
     Present { value: slug } =>
       if slug == "" {
         AcquisitionRecordUnparseable { path: path, cause: "custody handoff slug is empty" as std.types.NonEmptyStr }
       } else {
         match acquisition_record_field(document: content_document, key: "app_id") {
-          std.upsert_decision.Absent =>
+          std.optional.Absent =>
             AcquisitionRecordUnparseable { path: path, cause: "custody handoff names no app_id" as std.types.NonEmptyStr }
           Present { value: raw_id } =>
             match parse_int(raw_id) {
-              std.upsert_decision.Absent =>
+              std.optional.Absent =>
                 AcquisitionRecordUnparseable {
                   path: path,
                   cause: concat("custody handoff app_id is not an integer: ", raw_id) as std.types.NonEmptyStr,
@@ -208,7 +208,7 @@ fn reconcile_acquisition_record(
   from_handoff: AcquisitionRecordReading?,
 ) -> AcquisitionRecordReading {
   match from_handoff {
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       AcquisitionRecordRead {
         record: declared,
         source: "gunbc.github_app_acquisition census_app_declared_adoption" as std.types.NonEmptyStr,
@@ -469,7 +469,7 @@ fn permission_agreement(
         PermissionAxisWeaker { axis: a, declared: d, observed: o }
       PermissionsAgree =>
         match extdeps.github.app.observed_access_for(perms: observed, axis: p.name) {
-          std.upsert_decision.Absent => PermissionAxisMissing { axis: p.name }
+          std.optional.Absent => PermissionAxisMissing { axis: p.name }
           Present { value: held } =>
             if extdeps.github.app.permission_access_at_least(held: held, requested: p.access) {
               PermissionsAgree
@@ -655,7 +655,7 @@ fn census_app_not_acquired_classification(
       }
     gunbc.ensure.EnsureMayApply =>
       match code {
-        std.upsert_decision.Absent =>
+        std.optional.Absent =>
           std.upsert_decision.UpsertClassification {
             verdict: std.upsert_decision.Absent,
             decision: std.upsert_decision.Refuse {
@@ -902,9 +902,9 @@ fn first_unmet_permission(
   fold(required, init: none, f: fn(found, p) {
     match found {
       Present { value: v } => Present { value: v }
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         match extdeps.github.app.observed_access_for(perms: observed, axis: p.name) {
-          std.upsert_decision.Absent => Present { value: p }
+          std.optional.Absent => Present { value: p }
           Present { value: held } =>
             if extdeps.github.app.permission_access_at_least(held: held, requested: p.access) { none } else { Present { value: p } }
         }
@@ -939,7 +939,7 @@ fn admit_census_installation(
           let of_app = filter(all, i => i.app_id.value == subject.app_id.value)
           let on_account = filter(of_app, i => i.account.login == (subject.expected_account as String))
           match first(on_account) {
-            std.upsert_decision.Absent =>
+            std.optional.Absent =>
               InstallationNotEstablished {
                 reason: join([
                   "census App ", slug as String,
@@ -980,7 +980,7 @@ fn admit_census_installation(
                         ", which the census manifest declares; the account holder must approve the App's requested permissions on that installation",
                       ], "") as std.types.NonEmptyStr
                     }
-                  std.upsert_decision.Absent =>
+                  std.optional.Absent =>
                     InstallationAdmissible { installation: i, subject: subject }
                 }
               }

@@ -22,6 +22,27 @@ data jwipc_support_download_authority: extdeps.external_authority.ExternalAuthor
   }
 }
 
+data jwipc_p10dre_n4i_manual_copy_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "drive.google.com/file/d/1Yd35kmkROTvyjldMUFqvrBODPMesbOWU/view"
+  }
+}
+
+data jwipc_p10dre_n4i_mixed_port_spec_copy_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "drive.google.com/file/d/1XokY00_jOAo5v4y0jrhToxT2SVOA3n6o/view"
+  }
+}
+
+data jwipc_p10dre_n4i_gigabit_port_spec_copy_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "drive.google.com/file/d/1Aoo2dzwOhhFhjZ-xwTRwBDPj7Sr9Ix7g/view"
+  }
+}
+
 data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
   subject: extdeps.external_authority.ExternalSubjectRef {
     declaration: std.decl_ref.DeclarationRef {
@@ -31,7 +52,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [jwipc_p10dre_n4i_spec_sheet_authority, jwipc_support_download_authority]
+  further_citations: [jwipc_p10dre_n4i_spec_sheet_authority, jwipc_support_download_authority, jwipc_p10dre_n4i_manual_copy_authority, jwipc_p10dre_n4i_mixed_port_spec_copy_authority, jwipc_p10dre_n4i_gigabit_port_spec_copy_authority]
 }
 
 data jwipc_p10dre_n4i_manual_held: extdeps.boards.types.HeldManualRevision = extdeps.boards.types.HeldManualRevision {
@@ -40,7 +61,46 @@ data jwipc_p10dre_n4i_manual_held: extdeps.boards.types.HeldManualRevision = ext
   published_label: "2020-08-11",
   page_count: 98,
   sha256_hex: std.optional.Present { value: "c6ebb48d8be8ba013bf34b3406c1f9b8818e5772fbd7fa31ba9c436c1796755e" },
-  authority: jwipc_support_download_authority,
+  authority: jwipc_p10dre_n4i_manual_copy_authority,
+}
+
+type P10dreLanController = IntelI210 | IntelI225
+
+type P10dreSpecSheet {
+  held: extdeps.boards.types.HeldManualRevision
+  third_and_fourth_lan: P10dreLanController
+}
+
+data jwipc_p10dre_n4i_spec_sheets: std.types.List<P10dreSpecSheet> = [
+  P10dreSpecSheet {
+    held: extdeps.boards.types.HeldManualRevision {
+      title: std.optional.Present { value: "P10DRE-N4I specification, two 1 GbE and two 2.5 GbE ports (Chinese)" },
+      version_label: "2x1G+2x2.5G",
+      published_label: "2023-07-03",
+      page_count: 2,
+      sha256_hex: std.optional.Present { value: "a38e0e0085ead1a5a1f16344dab6611bfc9b548f1a947dc29725eebd43c891b8" },
+      authority: jwipc_p10dre_n4i_mixed_port_spec_copy_authority,
+    },
+    third_and_fourth_lan: IntelI225,
+  },
+  P10dreSpecSheet {
+    held: extdeps.boards.types.HeldManualRevision {
+      title: std.optional.Present { value: "P10DRE-N4I specification, four 1 GbE ports (Chinese)" },
+      version_label: "4x1G",
+      published_label: "2024-10-12",
+      page_count: 2,
+      sha256_hex: std.optional.Present { value: "eb16c6c282016404406ebc2fd287d7f78ec774ad7538e6e9451c82f6a627b14b" },
+      authority: jwipc_p10dre_n4i_gigabit_port_spec_copy_authority,
+    },
+    third_and_fourth_lan: IntelI210,
+  },
+]
+
+fn jwipc_p10dre_n4i_spec_sheets_matching(third_lan: P10dreLanController?) -> std.types.List<P10dreSpecSheet> {
+  match third_lan {
+    std.optional.Absent => jwipc_p10dre_n4i_spec_sheets
+    std.optional.Present { value: c } => filter(jwipc_p10dre_n4i_spec_sheets, s => s.third_and_fourth_lan == c)
+  }
 }
 
 data jwipc_p10dre_n4i_board_authority: extdeps.board_authority.BoardAuthorityRef = extdeps.board_authority.BoardAuthorityRef {
@@ -56,7 +116,7 @@ data jwipc_p10dre_n4i_catalog: extdeps.boards.types.BaseboardCatalogRow = extdep
   model_label: "JWIPC P10DRE-N4I",
   vendor: extdeps.vendor.jwipc.jwipc,
   bmc_firmware: extdeps.bmc.endpoint.AmiMegaRac,
-  onboard_ethernet_ports: extdeps.boards.types.PortRowsNotRead { obligation: "the manual (p.2) states two i210 1 GbE and two i225 2.5 GbE ports, the spec sheet states four 1 GbE ports, and neither pairs LAN1 to LAN4 with a controller or a disable switch: read the controllers in band on a held board" },
+  onboard_ethernet_ports: extdeps.boards.types.PortRowsNotRead { obligation: "JWIPC publishes two versions: LAN1 and LAN2 are i210 on both, and LAN3 and LAN4 are i225 on the 2023 spec sheet and i210 on the 2024 one. Neither sheet states a disable switch: read LAN3's controller on a held board and find its switch" },
 }
 
 data jwipc_p10dre_n4i_bmc_chip: extdeps.bmc.aspeed_ast2500.AspeedAst2500CatalogRow = extdeps.bmc.aspeed_ast2500.aspeed_ast2500_catalog
