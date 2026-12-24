@@ -275,7 +275,7 @@ fn failure_kind_of(line: String) -> ConsoleFailureLine? {
   if gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_error_line(line: line) || gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_err_code_line(line: line) { std.optional.Present { value: FirmwareErrorStatementLine } }
   else if std.algebra.string_contains(s: line, pattern: extdeps.bootloader.grub.grub_failed_default_and_fallback as String) || starts_with(s: line, prefix: extdeps.bootloader.grub.grub_error_prefix as String) { std.optional.Present { value: GrubFailureLine } }
   else if std.algebra.string_contains(s: line, pattern: extdeps.linux.efi_stub.linux_efi_stub_initrd_load_failed_prefix as String) { std.optional.Present { value: InitrdLoadFailureLine } }
-  else if std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_prefix as String) &&  std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker&&  std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker !std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker as String) { std.optional.Present { value: KernelPanicLine } }
+  else if std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_prefix as String) && !std.algebra.string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker as String) { std.optional.Present { value: KernelPanicLine } }
   else if std.algebra.string_contains(s: line, pattern: extdeps.linux.module_decompress.linux_module_zstd_decompress_failed_stem as String) { std.optional.Present { value: ModuleDecompressionRefusalLine } }
   else { none }
 }
