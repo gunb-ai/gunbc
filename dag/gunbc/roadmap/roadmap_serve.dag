@@ -1666,71 +1666,6 @@ fn interpreted_serve_probe_staged_instance(instance_root: String) -> gunbc.roadm
   gunbc.roadmap.roadmap_dashboard_instance.interpreted_serve_probe_dashboard_instance(instance_root: instance_root)
 }
 
-fn interpreted_serve_probe_staged_surfaces() -> std.types.List<gunbc.roadmap.roadmap_served_observation.ServedObservationSurface> {
-  [
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.DailyPage, status: 200, body: "gunbc interpreted-serve parity probe staged daily page rendered at 2026-12-07T00:00:00Z from source interpreted-serve-parity-probe under release interpreted-serve-parity-probe; acceptance log interpreted-serve-parity-probe\n" },
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.AttemptsJson, status: 200, body: "gunbc interpreted-serve parity probe staged attempts json\n" },
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.WorkflowJson, status: 200, body: "gunbc interpreted-serve parity probe staged workflow json\n" },
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.IssueQueryRows, status: 200, body: "gunbc interpreted-serve parity probe staged issue query rows\n" },
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.SessionsJson, status: 200, body: "gunbc interpreted-serve parity probe staged sessions json\n" },
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.StandingsJson, status: 200, body: "gunbc interpreted-serve parity probe staged standings json\n" },
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.ProjectionJson, status: 200, body: "gunbc interpreted-serve parity probe staged projection json\n" },
-    gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.ClaimBalanceJson, status: 200, body: "gunbc interpreted-serve parity probe staged claim balance json\n" },
-  ]
-}
-
-data interpreted_serve_probe_scratch_template: String = "/tmp/interpreted-serve-parity-probe.XXXXXX"
-
-fn interpreted_serve_probe_mint_root() -> String {
-  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_mint_scratch(template: interpreted_serve_probe_scratch_template as std.types.NonEmptyStr) {
-    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMinted { scratch: scratch } => scratch.path
-    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: detail, arm: _arm } => concat("refused: ", detail)
-  }
-}
-
-fn interpreted_serve_probe_scratch(instance_root: String) -> test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch {
-  test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch { path: instance_root, template: interpreted_serve_probe_scratch_template }
-}
-
-fn interpreted_serve_probe_stage_receipts(instance_root: String) -> String {
-  let instance = interpreted_serve_probe_staged_instance(instance_root: instance_root)
-  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: interpreted_serve_probe_scratch(instance_root: instance_root)) {
-    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } => join(["carrier-provision: ", step, ": ", detail, "\n"], "")
-    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: _instance, layout: layout, scratch: _scratch } =>
-      match gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_ensure(layout: layout) {
-        gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step: step, reason: reason } => join(["carrier-ensure: ", step, ": ", reason, "\n"], "")
-        gunbc.roadmap.roadmap_event_carrier.CarrierReady => {
-          let staged_at = gunbc.roadmap.roadmap_belt_actuate.belt_tick_observed_at()
-          if staged_at == gunbc.roadmap.roadmap_belt_actuate.belt_tick_clock_refusal_word {
-            join(["the probe clock could not be read to stamp the staged observation: ", staged_at, "\n"], "")
-          } else if !extdeps.shell.shell.Mkdir.NewOwnerOnly(path: concat(instance_root, "/receipts") as std.types.FilePath).success {
-            join(["could not create the staged receipts directory under ", instance_root, "\n"], "")
-          } else {
-          let snapshot = gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
-            observed_at: staged_at,
-            source: gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
-              source_head: "interpreted-serve-parity-probe",
-              release_identity: "interpreted-serve-parity-probe",
-              acceptance_log_head: "interpreted-serve-parity-probe",
-              acceptance_log_refusal: "",
-              release_record_standing: "unreadable",
-              release_record_source: "",
-              release_record_artifact: "",
-            },
-            surfaces: interpreted_serve_probe_staged_surfaces(),
-          }
-          match gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: snapshot) {
-            gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => "staged"
-            gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason: reason } => reason
-            gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason: reason } => reason
-            gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: reason } => reason
-          }
-          }
-        }
-      }
-  }
-}
-
 fn interpreted_serve_probe_listing_refused_phrase() -> String {
   " could not be listed; it read nothing: "
 }
@@ -1762,7 +1697,7 @@ fn roadmap_serve_handle_staged(
     serve_wire_response(r: serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "interpreted-serve-parity: this arm was booted without a staged instance root; it read nothing\n"))
   } else {
     let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: probe_instance_root as std.types.FilePath)
-    let observed = gunbc.filesystem_file_observe.filesystem_listing_observation(
+    let observed = extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: probe_instance_root,
       success: listed.success,
       entries: listed.entries,
