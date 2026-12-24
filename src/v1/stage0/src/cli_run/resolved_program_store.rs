@@ -459,7 +459,15 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
             Ok(m) if m.file_type().is_symlink() => {
                 let target = std::fs::read_link(&at)
                     .map_err(|e| format!("reading the link {}: {e}", at.display()))?;
-                Ok(format!("link:{}", hex(target.to_string_lossy().as_bytes())))
+                let place = match std::fs::canonicalize(&at) {
+                    Ok(place) => place.to_string_lossy().into_owned(),
+                    Err(_) => "unresolved".to_string(),
+                };
+                Ok(format!(
+                    "link:{}:{}",
+                    hex(target.to_string_lossy().as_bytes()),
+                    hex(place.as_bytes())
+                ))
             }
             Ok(m) if m.is_file() => {
                 let bytes =
@@ -496,7 +504,6 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
     }
 }
 
-/// What a directory fact observes now, for an acquisition to keep beside the fact it records.
 pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
     let at = workspace_root.join(path);
     super::demand_acquire::located_directory_identity(&at)
@@ -504,6 +511,7 @@ pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> Stri
         .into_owned()
 }
 
+/// What a directory fact observes now, for an acquisition to keep beside the fact it records.
 pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
     observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
 }
@@ -668,12 +676,6 @@ pub(super) fn observe_read_set(
                     .collect();
                 let read_observation = format!("sha256:{}", hex(read.as_bytes()));
                 if observation != read_observation {
-                    // A path the resolve read through a link is observed as its link, never as
-                    // bytes: `observe` reports `link:` for a symlink and the bytes live at the
-                    // referent. The record chain writes the referent's own content fact under the
-                    // referent's path, so the bytes this resolve read are accounted for there.
-                    // Accept only when that fact is recorded and observes exactly those bytes;
-                    // anything else is the tree moving under the resolve.
                     let accounted: Option<String> =
                         std::fs::canonicalize(workspace_root.join(path))
                             .ok()

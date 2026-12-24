@@ -546,14 +546,10 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
     if !anchored_roots.iter().any(|root| spelled.starts_with(root)) {
         return None;
     }
-    let dir = located_directory_identity(&written);
-    let root_identities: Vec<std::path::PathBuf> = source_roots
-        .iter()
-        .map(|root| normalize_spelling(&source_root_identity(root)))
-        .collect();
-    if root_identities.iter().any(|root| dir.starts_with(root)) {
+    if recorded_containment(source_roots, &written) {
         return None;
     }
+    let dir = located_directory_identity(&written);
     Some(format!(
         "the entry {entry_file} is spelled under a source root, but its directory is {}, which no \
          source root holds; a keyed read of that module refuses it",
@@ -562,8 +558,9 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
-    let rel = super::workspace_relative_entry_path(path);
-    let content = read_source_snapshot(Path::new(path), &rel)
+    let anchored = workspace_anchored(&workspace_root(), Path::new(path));
+    let rel = super::workspace_relative_entry_path(&anchored.to_string_lossy());
+    let content = read_source_snapshot(&anchored, &rel)
         .map_err(|e| EntryResolveRefusal::ResolveInfrastructure {
             message: format!("failed to read entry {path}: {e}"),
         })?
@@ -1403,9 +1400,9 @@ enum CustomRootPopulation {
     ClaimSources,
 }
 
-fn census_candidate_under_walked_root(walked_root: &str, rel: &str) -> bool {
+fn census_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
     let located = workspace_anchored(&workspace_root(), Path::new(rel));
-    located_directory_identity(&located).starts_with(source_root_identity(walked_root))
+    located_directory_identity(&located).starts_with(walked_identity)
 }
 
 fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
@@ -1451,13 +1448,14 @@ fn custom_root_census_walk(
         // whole-tree builder's own (`admit_source_root`).
         let anchored = super::admit_source_root(root)?;
         read_set_record("dir", &workspace_relative_repo_path(&anchored));
+        let walked_identity = source_root_identity(&anchored);
         let root_path = Path::new(&anchored);
         let mut files = Vec::new();
         super::collect_dag_files_result(root_path, &mut files)?;
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            if !census_candidate_under_walked_root(&anchored, &rel) {
+            if !census_candidate_under_walked_root(&walked_identity, &rel) {
                 continue;
             }
             let content = acquired
@@ -1690,21 +1688,28 @@ pub(super) fn read_derived_roster_module_under(
     })))
 }
 
-pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
+/// THE ONE COMPARISON, with the fact that carries its answer: does a selected root hold the
+/// directory this path lies in. Every route that asks the question records the answer, whichever
+/// way it comes out, so a decision nobody can read back is no decision and a moved directory
+/// reaches the store's key.
+fn recorded_containment(source_roots: &[String], located: &Path) -> bool {
     let ws = workspace_root();
-    let located = workspace_anchored(&ws, abs);
-    let located_dir = located_directory_identity(&located);
+    let located_dir = located_directory_identity(located);
     let held = source_roots
         .iter()
-        .any(|root| located_dir.starts_with(source_root_identity(root)));
+        .any(|root| located_dir.starts_with(normalize_spelling(&source_root_identity(root))));
     let rel = located
         .strip_prefix(&ws)
-        .unwrap_or(&located)
+        .unwrap_or(located)
         .to_string_lossy()
         .into_owned();
     let observation = located_dir.to_string_lossy().into_owned();
     read_set_record_chain_from("contain", &rel, None, Some(&observation));
     held
+}
+
+pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
+    recorded_containment(source_roots, &workspace_anchored(&workspace_root(), abs))
 }
 
 pub(crate) fn located_directory_identity(located: &Path) -> std::path::PathBuf {

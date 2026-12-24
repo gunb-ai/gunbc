@@ -722,16 +722,19 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
     // The root's own directory is renamed and the root becomes a link to it. The load is still
     // ACCEPTED: `source_root_identity` canonicalises, so the walked root's identity is that same
     // directory before and after and `census_candidate_under_walked_root` still admits the
-    // candidate -- refusing here would refuse a lawful read. But the CLOSURE moves. The provider
-    // went through `under_source_roots`, which records ("contain", spelled) observed at
-    // `containment_observation` -- the canonicalised parent -- and `closure_digest` hashes kind,
-    // observation and path of every fact while `manifest_holds` observes each one again. So
-    // `.../B` becoming `.../B-moved` is a changed closure fact: the manifest no longer holds, the
-    // lookup misses and the entry resolves afresh. Not stored -- an unneeded miss, the safe side,
-    // and nothing is served that the tree no longer justifies. But it is the SAME program: `
-    // LoadedProgram.subject` is `subject_digest_for_closure(&resolved.sources)`, a digest of the
-    // resolved sources and not of the read set, and the sources never moved. The fact that moved
-    // belongs to the store's key and manifest, not to the program.
+    // candidate -- refusing here would refuse a lawful read. But the LOOKUP misses, for two
+    // reasons at once, and either alone misses it. (1) The provider went through
+    // `under_source_roots`, which records ("contain", spelled) observed at
+    // `containment_observation` -- the canonicalised parent -- and `manifest_holds` observes every
+    // fact again, so `.../B` becoming `.../B-moved` is a changed fact. (2) `program_scope` hashes
+    // `canonical_under_workspace` of every selected root and the root's own spelling is `.../B`,
+    // whose identity is `.../B-moved` once the directory has been renamed: the scope moves, so the
+    // stored manifest is not even looked under, with or without the contain fact. Not stored -- an
+    // unneeded miss, the safe side, and nothing is served that the tree no longer justifies. But it
+    // is the SAME program: `LoadedProgram.subject` is `subject_digest_for_closure(
+    // &resolved.sources)`, a digest of the resolved sources and not of the read set, and the
+    // sources never moved. What moved belongs to the store's address and manifest, not to the
+    // program.
     let moved = tree.path().join("B-moved");
     std::fs::rename(&root_b, &moved).expect("the directory leaves");
     std::os::unix::fs::symlink(&moved, &root_b).expect("the directory itself becomes a link");
@@ -740,13 +743,202 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
         .expect("the root still names the file: its identity is the directory the link leads to");
     assert!(
         !stored(&after_move),
-        "the contain fact is observed at the canonical parent, which the rename moved, so the \
-         manifest no longer holds and the entry resolves afresh"
+        "the renamed root moves both the store's scope (program_scope hashes each selected root's \
+         canonical identity) and the provider's contain fact (observed at the canonical parent), so \
+         the lookup misses and the entry resolves afresh"
     );
     assert_eq!(
         again.subject, after_move.subject,
-        "the moved containment observation moves the store's key, not the program: the subject is \
+        "the moved root moves the store's address, not the program: the subject is \
          `subject_digest_for_closure` of the sources, and no source moved"
+    );
+}
+
+#[test]
+fn a_directory_link_replaced_in_the_path_a_file_link_walks_moves_the_store_s_answer() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_hopdir");
+    let tree = TempTree::create("hopdir");
+    let root_b = tree.path().join("B");
+    let d = tree.path().join("D");
+    let hop = d.join("hop");
+    let elsewhere = tree.path().join("elsewhere");
+    std::fs::create_dir_all(&root_b).expect("the root that names the file");
+    std::fs::create_dir_all(&hop).expect("the ordinary directory the link text walks through");
+    std::fs::create_dir_all(&elsewhere).expect("the directory the name becomes");
+    let provider = cust_name("hopdir");
+    std::fs::write(
+        d.join(format!("{provider}.dag")),
+        format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n"),
+    )
+    .expect("the file the text reaches while the name is an ordinary directory");
+    std::fs::write(
+        tree.path().join(format!("{provider}.dag")),
+        format!("module {provider}\n\nfn base() -> Int {{ 7 }}\n"),
+    )
+    .expect("the file the same text reaches once the name is a link");
+    std::os::unix::fs::symlink(format!("../D/hop/../{provider}.dag"), root_b.join("p.dag"))
+        .expect("the root names the file through a directory the text walks up out of");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(root_b.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let entry = || ProgramEntry::Path(&entry_rel);
+    let functions = ["a_holds".to_string()];
+
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(&first, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves: the root names the file and the text reaches a file");
+    assert!(!stored(&cold), "the first load resolves");
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(&second, entry(), &functions, Some(package.store.as_path()))
+        .expect("the store serves the unchanged tree");
+    assert!(
+        stored(&warm),
+        "an unchanged tree publishes and replays warm through the link and the directory it walks"
+    );
+    assert_eq!(
+        cold.subject, warm.subject,
+        "cold and warm name one answer for one tree"
+    );
+
+    // The name the link text walks through stops being an ordinary directory and becomes a link.
+    // The spelled link's own text is untouched, so an observation of the text alone records
+    // nothing about this: the file the read reaches is the other one, with other bytes. The
+    // resolved place is part of what the link fact observes, so the stored manifest no longer
+    // holds and the store serves nothing it did not read this tree for.
+    std::fs::remove_dir(&hop).expect("the ordinary directory leaves");
+    std::os::unix::fs::symlink(&elsewhere, &hop).expect("the same name becomes a link");
+    let third = EntrySession::per_entry(&all);
+    let after = load_with(&third, entry(), &functions, Some(package.store.as_path()))
+        .expect("the same spelling still reaches a file: only the walk through the name changed");
+    assert!(
+        !stored(&after),
+        "the file a link reaches is a fact of the record, so a program stored for the bytes behind \
+         the ordinary directory is not served once that directory becomes a link"
+    );
+    assert_ne!(
+        warm.subject, after.subject,
+        "the answer is the file the link text reaches now, not the one the warm load carried"
+    );
+}
+
+#[test]
+fn an_entry_directory_moved_out_of_its_root_and_replaced_by_a_link_refuses_warm_as_it_refuses_cold()
+{
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_entrymove");
+    let tree = TempTree::create("entrymove");
+    let module = package.module.clone();
+    package.write(
+        "a.dag",
+        format!("module {module}\n\ntest fn a_holds() -> Bool {{\n  true\n}}\n"),
+    );
+    let entry_rel = package.rel("a.dag");
+    let entry = || ProgramEntry::Path(&entry_rel);
+    let functions = ["a_holds".to_string()];
+
+    let first = EntrySession::per_entry(&roots);
+    let cold = load_with(&first, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves from inside its root");
+    assert!(!stored(&cold), "the first load resolves");
+    let second = EntrySession::per_entry(&roots);
+    let warm = load_with(&second, entry(), &functions, Some(package.store.as_path()))
+        .expect("the store serves the unchanged tree");
+    assert!(
+        stored(&warm),
+        "an unchanged tree publishes the entry and replays it warm"
+    );
+
+    // The entry's own directory leaves every root and a link stands in its place, so the spelling
+    // still opens the same bytes. The entry route decided, by the canonical directory, that no
+    // root held it and recorded nothing: a warm load never reaches that decision, and the entry's
+    // file fact is unchanged through the link, so the store serves what the cold route refuses.
+    // The route records its answer, so warm refuses as cold does.
+    let moved = tree.path().join("moved-entry");
+    std::fs::rename(&package.dir, &moved).expect("the entry's directory leaves its root");
+    std::os::unix::fs::symlink(&moved, &package.dir)
+        .expect("a link stands where the directory was");
+
+    let cold_store = tree.path().join("cold-store");
+    std::fs::create_dir_all(&cold_store).expect("a store with nothing in it");
+    let third = EntrySession::per_entry(&roots);
+    let refused_cold = load_with(&third, entry(), &functions, Some(cold_store.as_path()));
+    let cold_said = match refused_cold {
+        Err(refusal) => format!("{refusal:?}"),
+        Ok(loaded) => panic!(
+            "the cold route served an entry whose directory no root holds, where the warm route              must refuse it too (stored: {})",
+            stored(&loaded)
+        ),
+    };
+    assert!(
+        cold_said.contains("which no source root holds"),
+        "the cold refusal names the entry's directory and the roots: {cold_said}"
+    );
+
+    let fourth = EntrySession::per_entry(&roots);
+    match load_with(&fourth, entry(), &functions, Some(package.store.as_path())) {
+        Err(refusal) => {
+            let said = format!("{refusal:?}");
+            assert!(
+                said.contains("which no source root holds"),
+                "the warm refusal is the cold refusal, not a different complaint: {said}"
+            );
+        }
+        Ok(loaded) => panic!(
+            "the store served an entry whose directory no root holds, because the entry route \
+             decided by the canonical directory and recorded nothing: the same spelling is still \
+             openable, so the entry's own facts all still hold (stored: {})",
+            stored(&loaded)
+        ),
+    }
+}
+
+#[test]
+fn a_relative_entry_from_a_nested_directory_is_checked_and_opened_as_the_same_file() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_nestedcwd");
+    let module = package.module.clone();
+    package.write(
+        "a.dag",
+        format!("module {module}\n\ntest fn a_holds() -> Bool {{\n  true\n}}\n"),
+    );
+    let entry_rel = package.rel("a.dag");
+    let functions = ["a_holds".to_string()];
+
+    let at_home = EntrySession::per_entry(&roots);
+    let home = load_with(&at_home, ProgramEntry::Path(&entry_rel), &functions, None)
+        .expect("the workspace-relative spelling resolves from the workspace");
+
+    // The same spelling, from a directory inside the workspace. The route that decides where the
+    // entry lies anchors it at the workspace; the open has to be that same anchored path, or the
+    // decision and the bytes come from two different files.
+    let prior = std::env::current_dir().expect("the working directory before the nested one");
+    std::env::set_current_dir(workspace_root().join("dag/test/claim"))
+        .expect("enter a nested directory");
+    let from_nested = load_with(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        None,
+    );
+    std::env::set_current_dir(&prior).expect("leave the nested directory");
+    let nested = from_nested.expect(
+        "the same workspace-relative spelling resolves from a nested directory: the entry is \
+         checked, opened and recorded under one anchored path",
+    );
+    assert_eq!(
+        home.subject, nested.subject,
+        "one file, one answer, whichever directory the command was handed it from"
     );
 }
 
