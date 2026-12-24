@@ -1,0 +1,11 @@
+module k.z
+
+type Coh = Ret { retained: Int } | Inc { retained: Int } | Abs { cause: String }
+fn i(x: Int) -> Bool { true }
+fn coh(records: std.types.List<k.a.Rec>) -> Coh {
+  match records |> first {
+    std.optional.Absent => Abs { cause: "none" }
+    std.optional.Present { value: one } =>
+      if any(records, r => r.retained != one.retained) { Inc { retained: one.run } } else { Ret { retained: one.run } }
+  }
+}
