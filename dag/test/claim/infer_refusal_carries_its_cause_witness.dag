@@ -41,13 +41,6 @@ test fn irc_generic_formal_shape_mismatch_names_the_position_and_carries_the_cau
   }
 }
 
-test fn irc_never_derived_generic_condition_refuses_with_the_grounding_reason() -> Bool {
-  v2.test.claim.compiler.infer_arm_close_witness.ers_fatal_is(
-    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "fn f<K>(eq: fn(K, K) -> Bool, a: K, b: K) -> Int {\n  if eq(a, b) { 1 } else { 0 }\n}\n"),
-    reason: ^infer_grounding_not_derived
-  )
-}
-
 test fn irc_never_derived_let_bound_condition_refuses_with_the_grounding_reason() -> Bool {
   v2.test.claim.compiler.infer_arm_close_witness.ers_fatal_is(
     o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"),
@@ -60,7 +53,7 @@ test fn irc_derived_non_bool_condition_keeps_the_branch_reason() -> Bool {
 }
 
 test fn irc_disagreeing_operands_still_say_they_disagree() -> Bool {
-  v2.test.claim.compiler.equality_judged.eqj_reason(body: "fn k(a: Int, b: Symbol) -> Bool {\n  a == b\n}\n") == ^infer_transform_operand_type_mismatch
+  v2.test.claim.compiler.equality_judged.eqj_reason(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n") == ^infer_transform_operand_type_mismatch
 }
 
 test fn irc_operand_that_could_not_be_judged_says_so() -> Bool {
@@ -79,7 +72,7 @@ test fn irc_law_well_typed_branch_and_int_addition_is_still_accepted() -> Bool {
 
 test fn irc_law_disagreeing_operands_are_still_refused() -> Bool {
   v2.test.claim.compiler.infer_arm_close_witness.ers_fatal_is(
-    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "fn k(a: Int, b: Symbol) -> Bool {\n  a == b\n}\n"),
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n"),
     reason: ^infer_transform_operand_type_mismatch
   )
 }

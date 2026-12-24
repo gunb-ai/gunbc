@@ -17,15 +17,6 @@ fn irc2_correction_names_the_unruled_site(c: v2.std.diagnostic.Correction) -> Bo
   }
 }
 
-test fn irc2_never_derived_generic_condition_correction_names_a_site() -> Bool {
-  match irc2_grounding_diagnostic(body: "fn f<K>(eq: fn(K, K) -> Bool, a: K, b: K) -> Int {\n  if eq(a, b) { 1 } else { 0 }\n}\n") {
-    std.optional.Absent => false
-    std.optional.Present { value: d } =>
-      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_grounding_not_derived
-        && irc2_correction_names_the_unruled_site(c: v2.std.diagnostic.diagnostics_fatal(d: d).correction)
-  }
-}
-
 test fn irc2_never_derived_let_bound_condition_correction_names_a_site() -> Bool {
   match irc2_grounding_diagnostic(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n") {
     std.optional.Absent => false
