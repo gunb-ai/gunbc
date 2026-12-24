@@ -685,7 +685,7 @@ pub(super) fn observe_read_set(
                                     .any(|(fact_kind, fact_path)| {
                                         fact_kind == "file" && fact_path == &at
                                     })
-                                    .then(|| observe(workspace_root, "file", &at).ok())
+                                    .then(|| observe(workspace_root, "file", path).ok())
                                     .flatten()
                             });
                     if accounted.as_deref() != Some(read_observation.as_str()) {
