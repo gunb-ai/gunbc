@@ -55,6 +55,28 @@ fn wrong_field_refused(fixture: gunbc.instruments.multi_module_compile_fixture.R
   gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: concat(one_blocking.checks, names_the_field.checks))
 }
 
+fn set_element_wrong_refused(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let two_blocking = gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 2,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+  let names_the_element_clash = gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains("set_contains incompatible set element types"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: concat(two_blocking.checks, names_the_element_clash.checks))
+}
+
 data arow_source: String = "module probe_pkg.arow\n\ntype Row { a: Int }"
 
 data zrow_source: String = "module probe_pkg.zrow\n\ntype Row { a: Int }"
@@ -106,6 +128,14 @@ data ppk_cross_arow_wrong_source: String = "module probe_pkg.puser\n\nfn t(m: st
 data ppk_cross_zrow_right_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.zrow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
 data ppk_cross_zrow_wrong_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.zrow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_set_element_int_source: String = "module test.probe.ppk.set_element_int\n\nfn t(s: std.types.Set<Int>?) -> Bool {\n  match s {\n    std.optional.Present { value: xs } => set_contains(xs, 1)\n    std.optional.Absent => false\n  }\n}"
+
+data ppk_set_element_string_source: String = "module test.probe.ppk.set_element_string\n\nfn t(s: std.types.Set<Int>?) -> Bool {\n  match s {\n    std.optional.Present { value: xs } => set_contains(xs, \"x\")\n    std.optional.Absent => false\n  }\n}"
+
+data ppk_rows_alias_right_source: String = "module test.probe.ppk.rows_alias_right\n\ntype Row { a: Int }\n\ntype Rows<T> = std.types.List<T>\n\nfn t(rs: Rows<Row>?) -> Int {\n  match rs {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (acc, e) => acc + e.a)\n    std.optional.Absent => 0\n  }\n}"
+
+data ppk_rows_alias_wrong_source: String = "module test.probe.ppk.rows_alias_wrong\n\ntype Row { a: Int }\n\ntype Rows<T> = std.types.List<T>\n\nfn t(rs: Rows<Row>?) -> Int {\n  match rs {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (acc, e) => acc + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+
 
 test data ppk_map_of_list_full_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   right_field_accepted(single_module(ppk_ppk_n_right_source))
@@ -178,3 +208,15 @@ test data ppk_cross_zrow_right_field_accepted: gunbc.instruments.multi_module_co
 
 test data ppk_cross_zrow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   wrong_field_refused(with_declaring_module(decl_path: "probe_pkg/zrow.dag", decl_source: zrow_source, user_source: ppk_cross_zrow_wrong_source))
+
+test data ppk_set_through_present_element_int_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  right_field_accepted(single_module(ppk_set_element_int_source))
+
+test data ppk_set_through_present_element_string_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  set_element_wrong_refused(single_module(ppk_set_element_string_source))
+
+test data ppk_alias_list_through_present_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  right_field_accepted(single_module(ppk_rows_alias_right_source))
+
+test data ppk_alias_list_through_present_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  wrong_field_refused(single_module(ppk_rows_alias_wrong_source))
