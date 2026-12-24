@@ -88,7 +88,6 @@ type Stage0AssemblyOwnershipRefusalCause
   = ModuleOwnedByNoSurface { module_basename: String }
   | ModuleOwnedByTwoSurfaces { module_basename: String, surfaces: std.types.List<String> }
   | ModuleOwnedByTwoPartitionPackages { module_basename: String, packages: std.types.List<String> }
-  | ModuleOwnerMissingFromPartition { module_basename: String }
   | RetainedModuleHasNoRetentionRow { module_basename: String }
   | WetModuleRegisteredTwice { module_basename: String, routes: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute> }
 
@@ -164,66 +163,64 @@ fn stage0_resolve_executable_module_owner(
     wet_lib_rows: wet_lib_rows
   )
   let wet_route = stage0_wet_route_for_basename(module_basename: module_basename, wet_lib_rows: wet_lib_rows)
-  if std.algebra.length(xs: partition_packages) > 1 {
-    Stage0AssemblyOwnerRefused {
-      cause: ModuleOwnedByTwoPartitionPackages {
-        module_basename: module_basename,
-        packages: partition_packages
+  match partition_owner {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages } =>
+      Stage0AssemblyOwnerRefused {
+        cause: ModuleOwnedByTwoPartitionPackages {
+          module_basename: ambiguous_module,
+          packages: owner_packages
+        }
       }
-    }
-  } else if std.algebra.length(xs: surfaces) == 0 {
-    Stage0AssemblyOwnerRefused {
-      cause: ModuleOwnedByNoSurface { module_basename: module_basename }
-    }
-  } else if std.algebra.length(xs: surfaces) > 1 {
-    Stage0AssemblyOwnerRefused {
-      cause: ModuleOwnedByTwoSurfaces {
-        module_basename: module_basename,
-        surfaces: surfaces
-      }
-    }
-  } else if std.algebra.length(xs: partition_packages) == 1 {
-    match partition_owner {
-      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: package_name } =>
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: package_name } =>
+      if std.algebra.length(xs: surfaces) > 1 {
+        Stage0AssemblyOwnerRefused {
+          cause: ModuleOwnedByTwoSurfaces {
+            module_basename: module_basename,
+            surfaces: surfaces
+          }
+        }
+      } else {
         Stage0AssemblyOwnerResolved {
           owner: EmittedPartitionOwner {
             module_basename: module_basename,
             package_name: package_name
           }
         }
-      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages } =>
+      }
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } =>
+      if std.algebra.length(xs: surfaces) == 0 {
         Stage0AssemblyOwnerRefused {
-          cause: ModuleOwnedByTwoPartitionPackages {
-            module_basename: ambiguous_module,
-            packages: owner_packages
-          }
+          cause: ModuleOwnedByNoSurface { module_basename: module_basename }
         }
-      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
+      } else if std.algebra.length(xs: surfaces) > 1 {
         Stage0AssemblyOwnerRefused {
-          cause: ModuleOwnerMissingFromPartition { module_basename: missing_module }
-        }
-    }
-  } else {
-    match wet_route {
-      WetRouteUnique { route: route } =>
-        Stage0AssemblyOwnerResolved {
-          owner: WetActuatorLibModuleOwner {
+          cause: ModuleOwnedByTwoSurfaces {
             module_basename: module_basename,
-            host_package: stage0_host_shell_package_name,
-            declaration_route: route
+            surfaces: surfaces
           }
         }
-      WetRouteDuplicate { module_basename: dup, routes: routes } =>
-        Stage0AssemblyOwnerRefused {
-          cause: WetModuleRegisteredTwice { module_basename: dup, routes: routes }
+      } else {
+        match wet_route {
+          WetRouteUnique { route: route } =>
+            Stage0AssemblyOwnerResolved {
+              owner: WetActuatorLibModuleOwner {
+                module_basename: module_basename,
+                host_package: stage0_host_shell_package_name,
+                declaration_route: route
+              }
+            }
+          WetRouteDuplicate { module_basename: dup, routes: routes } =>
+            Stage0AssemblyOwnerRefused {
+              cause: WetModuleRegisteredTwice { module_basename: dup, routes: routes }
+            }
+          WetRouteAbsent => stage0_resolve_non_wet_module_owner(
+            module_basename: module_basename,
+            retained_pub_mod_basenames: retained_pub_mod_basenames,
+            roster_by_path: roster_by_path,
+            emitted_module_basenames: emitted_module_basenames
+          )
         }
-      WetRouteAbsent => stage0_resolve_non_wet_module_owner(
-        module_basename: module_basename,
-        retained_pub_mod_basenames: retained_pub_mod_basenames,
-        roster_by_path: roster_by_path,
-        emitted_module_basenames: emitted_module_basenames
-      )
-    }
+      }
   }
 }
 

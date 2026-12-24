@@ -22112,26 +22112,32 @@ type EmitLibRsOutcome
 type EmitLibRsAdmission
   = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
   | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
+
 fn admit_lib_rs_module_owners(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
   let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
   if has_compiler_tests {
     let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
     let owners = file_derived_names |> map(module_basename => gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs))
-    owners |> fold(init: EmitLibRsAdmissionAdmitted { shell_names: [] }, f: fn(acc, owner) {
-      match acc {
-        EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
-          EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }
-        EmitLibRsAdmissionAdmitted { shell_names: shell_names } =>
-          match owner {
-            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } =>
-              EmitLibRsAdmissionAdmitted { shell_names: shell_names }
-            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: module_basename } =>
-              EmitLibRsAdmissionAdmitted { shell_names: shell_names |> concat([module_basename]) }
-            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
-              EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }
-          }
+    let refused = owners |> flat_map(owner =>
+      match owner {
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
+          [EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }]
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => []
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => []
       }
-    })
+    )
+    match std.algebra.list_head(xs: refused) {
+      Present { value: refusal } => refusal
+      Absent => EmitLibRsAdmissionAdmitted {
+        shell_names: owners |> flat_map(owner =>
+          match owner {
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: module_basename } => [module_basename]
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => []
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => []
+          }
+        )
+      }
+    }
   } else {
     EmitLibRsAdmissionAdmitted { shell_names: file_derived_names }
   }

@@ -47,9 +47,10 @@ use v1_compiler::v1_compiler_emit_rust::{
 };
 use v1_compiler::v1_compiler_stage0_crates::{
     partition_crate_boundary_emit_outcome_over, stage0_crate_boundary_emit_refusal_message,
-    stage0_emit_shell_module_reexports_outcome, Stage0CrateBoundaryEmitOutcome,
-    Stage0CrateBoundaryEmitRefusalCause, Stage0EmitShellReexportsOutcome,
-    Stage0ModuleOwnerRefusalCause,
+    stage0_direct_render_admission, stage0_emit_shell_module_reexports_outcome,
+    stage0_map_module_owner_refusal_to_boundary, Stage0CrateBoundaryEmitOutcome,
+    Stage0CrateBoundaryEmitRefusalCause, Stage0DirectRenderAdmission,
+    Stage0EmitShellReexportsOutcome, Stage0ModuleOwnerRefusalCause,
 };
 
 fn row(
@@ -378,5 +379,42 @@ fn crate_boundary_refuses_a_directly_rendered_ambiguously_claimed_layered_core_m
             }
         },
         other => panic!("ambiguous layered-core boundary emit must be Refused, got {other:?}"),
+    }
+}
+
+/// A module owned ALONE by another package is refused with its own cause:
+/// the relation answered exactly one owner, so "claimed by several" was a
+/// false message for this refusal. The boundary message names the module,
+/// the asking package and the owning package.
+/// OWED: this executes after the stage0 mirror regeneration (heal) emits
+/// Stage0ModuleOwnedByAnotherPackage into v1_compiler_stage0_crates; until
+/// then the mirror predates the cause and the test cannot link.
+#[test]
+fn direct_render_refuses_a_module_owned_by_another_package() {
+    let admission = stage0_direct_render_admission(
+        Rc::new(vec!["probe_module".to_string()]),
+        "beta".to_string(),
+        single_owner_rows(),
+    );
+    match &*admission {
+        Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused { cause } => match &**cause {
+            Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnedByAnotherPackage {
+                module_basename,
+                asked,
+                owner,
+            } => {
+                assert_eq!(module_basename, "probe_module");
+                assert_eq!(asked, "beta", "the refusal names the asking package");
+                assert_eq!(owner, "alpha", "the refusal names the true owner");
+                let message = stage0_crate_boundary_emit_refusal_message(
+                    stage0_map_module_owner_refusal_to_boundary(cause.clone()),
+                );
+                assert!(message.contains("probe_module"), "{message}");
+                assert!(message.contains("alpha"), "{message}");
+                assert!(message.contains("beta"), "{message}");
+            }
+            other => panic!("expected Stage0ModuleOwnedByAnotherPackage, got {other:?}"),
+        },
+        other => panic!("direct render by another package must be refused, got {other:?}"),
     }
 }

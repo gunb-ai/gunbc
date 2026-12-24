@@ -80,7 +80,7 @@ fn stage0_generated_partition_rows_to_owner_inputs(rows: std.types.List<gunbc.st
   rows |> map(row => stage0_generated_partition_row_to_owner_input(row: row))
 }
 
-fn stage0_emitted_module_owner(module_basename: String, host_shell_modules: std.types.List<String>, packages: Stage0EmittedTreePackages, owner_inputs: std.types.List<Stage0PartitionOwnerRow>) -> Stage0EmittedModuleOwner {
+fn stage0_emitted_module_owner(module_basename: String, host_shell_modules: std.types.List<String>, host_shell_package_name: String, owner_inputs: std.types.List<Stage0PartitionOwnerRow>) -> Stage0EmittedModuleOwner {
   match stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs) {
     Stage0PartitionModuleOwnerOwned { package_name: package_name } =>
       Stage0EmittedModuleOwned { package_name: package_name }
@@ -88,7 +88,7 @@ fn stage0_emitted_module_owner(module_basename: String, host_shell_modules: std.
       Stage0EmittedModuleOwnedByTwoPackages { module_basename: module_basename, packages: packages }
     Stage0PartitionModuleOwnerMissing { module_basename: module_basename } =>
       if host_shell_modules |> any(m => m == module_basename) {
-        Stage0EmittedModuleOwned { package_name: packages.host_shell_package_name }
+        Stage0EmittedModuleOwned { package_name: host_shell_package_name }
       } else {
         Stage0EmittedModuleNotCovered
       }
@@ -135,9 +135,9 @@ fn stage0_emitted_edge_target_basename(edge: gunbc.rust_emitted_edge.EmittedEdge
   }
 }
 
-fn stage0_emitted_edge_uncovered(edge: gunbc.rust_emitted_edge.EmittedEdge, host_shell_modules: std.types.List<String>, packages: Stage0EmittedTreePackages, owner_inputs: std.types.List<Stage0PartitionOwnerRow>) -> std.types.List<Stage0EmittedEdgeUncovered> {
+fn stage0_emitted_edge_uncovered(edge: gunbc.rust_emitted_edge.EmittedEdge, host_shell_modules: std.types.List<String>, host_shell_package_name: String, owner_inputs: std.types.List<Stage0PartitionOwnerRow>) -> std.types.List<Stage0EmittedEdgeUncovered> {
   concat([edge.from], stage0_emitted_edge_target_basename(edge: edge)) |> flat_map(m =>
-    match stage0_emitted_module_owner(module_basename: m, host_shell_modules: host_shell_modules, packages: packages, owner_inputs: owner_inputs) {
+    match stage0_emitted_module_owner(module_basename: m, host_shell_modules: host_shell_modules, host_shell_package_name: host_shell_package_name, owner_inputs: owner_inputs) {
       Stage0EmittedModuleOwned { package_name: _ } => []
       Stage0EmittedModuleOwnedByTwoPackages { module_basename: _, packages: _ } => []
       Stage0EmittedModuleNotCovered => [Stage0EmittedEdgeUncovered { module: m, edge_from: edge.from, provenance: edge.provenance }]
@@ -145,13 +145,13 @@ fn stage0_emitted_edge_uncovered(edge: gunbc.rust_emitted_edge.EmittedEdge, host
   )
 }
 
-fn stage0_emitted_edge_crossing(edge: gunbc.rust_emitted_edge.EmittedEdge, host_shell_modules: std.types.List<String>, packages: Stage0EmittedTreePackages, owner_inputs: std.types.List<Stage0PartitionOwnerRow>, reach: std.types.List<Stage0PackageReach>) -> std.types.List<Stage0EmittedEdgeCrossing> {
+fn stage0_emitted_edge_crossing(edge: gunbc.rust_emitted_edge.EmittedEdge, host_shell_modules: std.types.List<String>, host_shell_package_name: String, owner_inputs: std.types.List<Stage0PartitionOwnerRow>, reach: std.types.List<Stage0PackageReach>) -> std.types.List<Stage0EmittedEdgeCrossing> {
   stage0_emitted_edge_target_basename(edge: edge) |> flat_map(target =>
-    match stage0_emitted_module_owner(module_basename: edge.from, host_shell_modules: host_shell_modules, packages: packages, owner_inputs: owner_inputs) {
+    match stage0_emitted_module_owner(module_basename: edge.from, host_shell_modules: host_shell_modules, host_shell_package_name: host_shell_package_name, owner_inputs: owner_inputs) {
       Stage0EmittedModuleNotCovered => []
       Stage0EmittedModuleOwnedByTwoPackages { module_basename: _, packages: _ } => []
       Stage0EmittedModuleOwned { package_name: from_package } =>
-        match stage0_emitted_module_owner(module_basename: target, host_shell_modules: host_shell_modules, packages: packages, owner_inputs: owner_inputs) {
+        match stage0_emitted_module_owner(module_basename: target, host_shell_modules: host_shell_modules, host_shell_package_name: host_shell_package_name, owner_inputs: owner_inputs) {
           Stage0EmittedModuleNotCovered => []
           Stage0EmittedModuleOwnedByTwoPackages { module_basename: _, packages: _ } => []
           Stage0EmittedModuleOwned { package_name: to_package } =>
@@ -195,9 +195,9 @@ fn stage0_emitted_edge_admission(edges: std.types.List<gunbc.rust_emitted_edge.E
   )
   let owner_inputs = stage0_generated_partition_rows_to_owner_inputs(rows: packages.rows)
   let ambiguous = edges |> flat_map(edge => stage0_emitted_edge_partition_ambiguous(edge: edge, owner_inputs: owner_inputs))
-  let uncovered = edges |> flat_map(edge => stage0_emitted_edge_uncovered(edge: edge, host_shell_modules: host_shell_modules, packages: packages, owner_inputs: owner_inputs))
+  let uncovered = edges |> flat_map(edge => stage0_emitted_edge_uncovered(edge: edge, host_shell_modules: host_shell_modules, host_shell_package_name: packages.host_shell_package_name, owner_inputs: owner_inputs))
   let reach = stage0_package_reach_table(packages: packages)
-  let crossings = edges |> flat_map(edge => stage0_emitted_edge_crossing(edge: edge, host_shell_modules: host_shell_modules, packages: packages, owner_inputs: owner_inputs, reach: reach))
+  let crossings = edges |> flat_map(edge => stage0_emitted_edge_crossing(edge: edge, host_shell_modules: host_shell_modules, host_shell_package_name: packages.host_shell_package_name, owner_inputs: owner_inputs, reach: reach))
   if ambiguous |> count > 0 {
     Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous }
   } else if uncovered |> count > 0 {
