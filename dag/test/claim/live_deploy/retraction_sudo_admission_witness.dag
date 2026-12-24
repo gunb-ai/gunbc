@@ -1,0 +1,302 @@
+module test.claim.live_deploy.retraction_sudo_admission_witness
+
+test fn witness_sudo_grant_list_per_command_admits_representative_operand() -> Bool {
+  let claim = "sudo_grant_list_per_command_admits_representative_operand"
+  if !test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_setup(claim: claim) {
+    false
+  } else if !test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_sudo_stub(claim: claim, pol: test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_sudoers_policy()) {
+    false
+  } else {
+    let ln_ok = test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_stub_exit(
+      claim: claim,
+      args: w_sudo_ask_args(probe: w_lease_adopt_ln_probe()),
+      wanted: 0,
+    )
+    let mkdir_ok = test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_stub_exit(
+      claim: claim,
+      args: w_sudo_ask_args(probe: w_lease_adopt_mkdir_probe()),
+      wanted: 0,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    let ln_prod_admits = w_grant_prod_reconcile(
+      claim: claim,
+      probe: w_lease_adopt_ln_probe(),
+    )
+    let mkdir_prod_admits = w_grant_prod_reconcile(
+      claim: claim,
+      probe: w_lease_adopt_mkdir_probe(),
+    )
+    ln_ok && mkdir_ok
+      && ln_prod_admits && mkdir_prod_admits
+      && std.algebra.string_contains(s: listed, pattern: "LIST-OK /usr/bin/ln")
+      && std.algebra.string_contains(s: listed, pattern: "LIST-OK /usr/bin/mkdir")
+      && std.algebra.string_contains(s: listed, pattern: "-ll /usr/bin/ln -T -- ")
+      && std.algebra.string_contains(s: listed, pattern: "-ll /usr/bin/mkdir -- ")
+  }
+}
+
+test fn witness_sudo_grant_list_version_shape_refused_and_exit_code_is_authority() -> Bool {
+  let claim = "sudo_grant_list_version_shape_refused_and_exit_code_is_authority"
+  if !test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_setup(claim: claim) {
+    false
+  } else if !test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_sudo_stub(claim: claim, pol: test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_sudoers_policy()) {
+    false
+  } else {
+    let refused = test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-ll", "/usr/bin/ln", "--version"],
+      wanted: 1,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    let ln_query = extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: w_sudo_query_argv(probe: w_lease_adopt_ln_probe()) }
+    let denied_by_exit = match test.claim.live_deploy.release_pair_activation_exec_witness.w_sudo_decision(
+      query: ln_query,
+      outcome: test.claim.live_deploy.release_pair_activation_exec_witness.w_sudo_ran(exit_code: 1, stdout: "user ALL=(root) NOPASSWD: /usr/bin/ln", stderr: "sudo: a password is required"),
+    ) {
+      SudoDecisionDenied { reason: why } => std.algebra.string_contains(s: why, pattern: "password is required")
+      _ => false
+    }
+    let text_never_admits = match test.claim.live_deploy.release_pair_activation_exec_witness.w_sudo_decision(
+      query: ln_query,
+      outcome: test.claim.live_deploy.release_pair_activation_exec_witness.w_sudo_ran(exit_code: 0, stdout: "refusing nobody: text carries no authority", stderr: ""),
+    ) {
+      SudoDecisionUnobserved { cause: _ } => true
+      SudoDecisionAdmits => false
+      _ => false
+    }
+    let empty_never_admits = match test.claim.live_deploy.release_pair_activation_exec_witness.w_sudo_decision(
+      query: ln_query,
+      outcome: test.claim.live_deploy.release_pair_activation_exec_witness.w_sudo_ran(exit_code: 0, stdout: "", stderr: ""),
+    ) {
+      SudoDecisionUnobserved { cause: _ } => true
+      SudoDecisionAdmits => false
+      _ => false
+    }
+    refused && std.algebra.string_contains(s: listed, pattern: "LIST-REFUSED /usr/bin/ln")
+      && denied_by_exit && text_never_admits && empty_never_admits
+  }
+}
+
+test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool {
+  let claim = "sudo_rendered_rule_authorizes_traversal_guard_refuses"
+  if !test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_setup(claim: claim) {
+    false
+  } else if !test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_sudo_stub(claim: claim, pol: test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_sudoers_policy()) {
+    false
+  } else {
+    let traversal_lock = "/opt/gunbc/.gunbc-deployment-execution.grant-shape-probe/.g/../../evil.lock"
+    let traversal_stage = concat(traversal_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "x/../y"))
+    let rule_refuses = test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-ll", "/usr/bin/mkdir", "--", traversal_stage],
+      wanted: 1,
+    )
+    let guard = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+      stage_dir: traversal_stage,
+      stage_file: concat(traversal_stage, "row"),
+      row_src: test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_row_src(token: "traversal"),
+      lock_path: traversal_lock,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    let prod_not_admits = w_grant_prod_not_admits(
+      claim: claim,
+      probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+        command_path: "/usr/bin/mkdir" as std.types.NonEmptyStr,
+        list_argv: concat("-- ", traversal_stage),
+      },
+    )
+    rule_refuses && prod_not_admits && std.algebra.string_contains(s: listed, pattern: "LIST-REFUSED /usr/bin/mkdir")
+      && match guard {
+        std.optional.Present { value: cause } => std.algebra.string_contains(s: cause as String, pattern: "outside the legal grammar")
+        std.optional.Absent => false
+      }
+  }
+}
+
+test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical() -> Bool {
+  let lock = gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
+  let stage_dir = gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_stage_dir_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
+  let stage_file = concat(stage_dir, "/row")
+  let row_src = test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_row_src(token: "guard-canonical")
+  let canonical_ok = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+    stage_dir: stage_dir,
+    stage_file: stage_file,
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+  let dotdot = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(lock, "/.g/../evil.stage.x"),
+    stage_file: concat(lock, "/.g/../evil.stage.x/row"),
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+  let foreign_prefix = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(lock, ".stage.ok"),
+    stage_file: concat(lock, ".stage.ok/row"),
+    row_src: "/etc/passwd",
+    lock_path: lock,
+  ) {
+    std.optional.Present { value: cause } => std.algebra.string_contains(s: cause as String, pattern: "pinned private staging prefix")
+    std.optional.Absent => false
+  }
+  let stage_escape = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+    stage_dir: "/var/tmp/evil.stage.x",
+    stage_file: "/var/tmp/evil.stage.x/row",
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    std.optional.Present { value: cause } => std.algebra.string_contains(s: cause as String, pattern: "lock path")
+    std.optional.Absent => false
+  }
+  canonical_ok && dotdot && foreign_prefix && stage_escape
+}
+
+test fn witness_operand_guard_and_sudoers_render_accept_and_refuse_identically() -> Bool {
+  let test.claim.live_deploy.release_pair_activation_exec_witness.base = gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root
+  let mkdir_word = gunbc.fleet.fleet_posix_accounts.fleet_sudoers_regex_token(
+    concat(gunbc.fleet.fleet_posix_accounts.fleet_lease_mkdir_args_prefix as String, gunbc.fleet.fleet_posix_accounts.fleet_lease_stage_dir_regex(base_root: test.claim.live_deploy.release_pair_activation_exec_witness.base)),
+  )
+  w_class_name_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, name: "grant-shape-probe")
+    && w_class_name_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, name: "-x")
+    && w_class_name_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, name: "")
+    && w_class_name_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, name: "emb.stage.ing")
+    && w_class_name_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, name: ".hidden")
+    && w_class_name_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, name: "x.lock.stage.y")
+    && w_class_stage_token_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, token: "grant-shape-probe")
+    && w_class_stage_token_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, token: "-x")
+    && w_class_stage_token_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, token: "")
+    && w_class_stage_token_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, token: "a.stage.b")
+    && w_class_stage_token_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: test.claim.live_deploy.release_pair_activation_exec_witness.base, mkdir_word: mkdir_word, token: ".z")
+}
+
+test fn witness_sudo_grant_list_whole_listing_never_admits() -> Bool {
+  let header = "User ghrunner may run the following commands on srv1:"
+  let full_rule_never_admits = w_whole_listing_never_admits(concat(header, "\n    Sudoers entry:\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n    /usr/bin/ln -T -- /opt/gunbc/row /opt/gunbc/lock"))
+  let bare_path_never_admits = w_whole_listing_never_admits("/usr/bin/ln")
+  let unrelated_never_admits = w_whole_listing_never_admits(concat(header, "\n    Sudoers entry:\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n    /usr/bin/mkdir -- /opt/gunbc/x"))
+  let runas_all_never_admits = w_whole_listing_never_admits(concat(header, "\n    Sudoers entry:\n    RunAsUsers: ALL\n    Options: !authenticate\n    Commands:\n    ALL"))
+  let exact_argv_entry_admits = match test.claim.live_deploy.release_pair_activation_exec_witness.w_whole_listing_decision(concat(header, "\n    Sudoers entry:\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n    /usr/bin/ln")) {
+    SudoDecisionAdmits => true
+    _ => false
+  }
+  full_rule_never_admits && bare_path_never_admits && unrelated_never_admits && runas_all_never_admits && exact_argv_entry_admits
+}
+
+test fn witness_sudo_grant_list_per_command_localshell_absent_sudo_fails_closed() -> Bool {
+  let presence = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_text(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(
+    program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      "if [ -x /usr/bin/sudo ]; then printf PRESENT; else printf ABSENT; fi",
+    ],
+  ))
+  if std.algebra.string_contains(s: presence, pattern: "PRESENT") {
+    false
+  } else {
+    match gunbc.host.host_effect_realize.realize_sudo_nopasswd_grant_list_probe_on_host(
+    probe: w_lease_adopt_ln_probe(),
+    transport: gunbc.host.host_effect.LocalShell,
+    intent: gunbc.host.host_effect.HostEffectIntent {
+      target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
+      effect: extdeps.sudo.nopasswd_execute_probe_check_op.gunbc.host.host_effect.SudoNopasswdGrantListProbe { probe: w_lease_adopt_ln_probe() },
+      evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+      transport: gunbc.host.host_effect.LocalShell,
+      privilege_denial: none,
+    },
+  ) {
+    NotConverged { reason: why, applied: _ } =>
+      std.algebra.string_contains(s: why, pattern: "sudo was not run")
+        && std.algebra.string_contains(s: why, pattern: "never Admit")
+    Converged { evidence: _, applied: _ } => false
+  }
+  }
+}
+
+fn w_sudo_ask_args(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
+  std.algebra.list_map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(probe: probe).skip(n: 1), f: w => w as String)
+}
+
+fn w_sudo_query_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
+  std.algebra.list_map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe), f: w => w as String)
+}
+
+fn w_grant_prod_reconcile(claim: String, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> Bool {
+  let program = test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_stub_path(claim: claim))
+  let version = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_version(program: program)
+  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_admits(
+    program: program,
+    version: version,
+    command_path: probe.command_path,
+    list_argv: probe.list_argv,
+  ) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn w_grant_prod_not_admits(claim: String, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> Bool {
+  let program = test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_stub_path(claim: claim))
+  let version = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_version(program: program)
+  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_admits(
+    program: program,
+    version: version,
+    command_path: probe.command_path,
+    list_argv: probe.list_argv,
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: why } => (why as String) != ""
+  }
+}
+
+fn w_class_name_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: std.types.NonEmptyStr, mkdir_word: String, name: String) -> Bool {
+  let lock = concat(
+    concat(test.claim.live_deploy.release_pair_activation_exec_witness.base as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String),
+    concat(name, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String),
+  )
+  let stage_dir = concat(lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "grant-shape-probe"))
+  test.claim.live_deploy.release_pair_activation_exec_witness.w_class_guard_admits(stage_dir: stage_dir, stage_file: concat(stage_dir, "/row"), lock_path: lock)
+    == test.claim.live_deploy.release_pair_activation_exec_witness.w_class_render_admits(path: stage_dir, pattern_word: mkdir_word)
+}
+
+fn w_class_stage_token_agrees(test.claim.live_deploy.release_pair_activation_exec_witness.base: std.types.NonEmptyStr, mkdir_word: String, token: String) -> Bool {
+  let lock = concat(
+    concat(test.claim.live_deploy.release_pair_activation_exec_witness.base as String, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String),
+    concat("grant-shape-probe", gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String),
+  )
+  let stage_dir = concat(lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, token))
+  test.claim.live_deploy.release_pair_activation_exec_witness.w_class_guard_admits(stage_dir: stage_dir, stage_file: concat(stage_dir, "/row"), lock_path: lock)
+    == test.claim.live_deploy.release_pair_activation_exec_witness.w_class_render_admits(path: stage_dir, pattern_word: mkdir_word)
+}
+
+fn w_lease_adopt_ln_probe() -> extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+  extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/ln" as std.types.NonEmptyStr,
+    list_argv: gunbc.fleet.fleet_posix_accounts.fleet_lease_ln_grant_probe_list_argv(),
+  }
+}
+
+fn w_lease_adopt_mkdir_probe() -> extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+  extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/mkdir" as std.types.NonEmptyStr,
+    list_argv: gunbc.fleet.fleet_posix_accounts.fleet_lease_mkdir_grant_probe_list_argv(),
+  }
+}
+
+fn w_lease_adopt_stub_stdout(claim: String) -> String {
+  test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_text(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "sh"), arguments: ["-c", "cat -- \"$1\"", "sh", test.claim.live_deploy.release_pair_activation_exec_witness.w_lease_adopt_stub_list_log(claim: claim)]))
+}
+
+fn w_whole_listing_never_admits(stdout: String) -> Bool {
+  match test.claim.live_deploy.release_pair_activation_exec_witness.w_whole_listing_decision(stdout: stdout) {
+    SudoDecisionAdmits => false
+    SudoDecisionNeedsPassword => false
+    _ => true
+  }
+}
+
