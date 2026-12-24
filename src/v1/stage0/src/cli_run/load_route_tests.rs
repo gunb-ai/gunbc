@@ -875,7 +875,8 @@ fn an_entry_directory_moved_out_of_its_root_and_replaced_by_a_link_refuses_warm_
     let cold_said = match refused_cold {
         Err(refusal) => format!("{refusal:?}"),
         Ok(loaded) => panic!(
-            "the cold route served an entry whose directory no root holds, where the warm route              must refuse it too (stored: {})",
+            "the cold route served an entry whose directory no root holds, where the warm route \
+             must refuse it too (stored: {})",
             stored(&loaded)
         ),
     };
