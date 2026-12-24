@@ -2280,6 +2280,11 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                         let _ = std::fs::write(&minted, "planted: a file where the probe staged root was\n");
                         staged_root_planted = true;
                     }
+                    // RED CONTROL (node://demand-serve-program-image, red r5-root-missing) -- NEVER MERGE.
+                    // The staged instance root is gone before either arm boots. Every served document and
+                    // the readiness probe must refuse naming this arm's probe staged instance root -- an arm
+                    // reads nothing outside what the model staged, and a door with nothing staged says so.
+                    let _ = std::fs::remove_dir_all(&minted);
                 }
                 Some(reason) => {
                     let _ = std::fs::remove_dir_all(&stage_dir);
