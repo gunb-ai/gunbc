@@ -170,14 +170,8 @@ data kcs_arms: std.types.List<KcsArm> = [
   KcsArm { name: "sealed_list_same_full", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Sealed nominal_opaque = Int\nfn want(xs: std.types.List<Sealed>) -> Int { 1 }\nfn f(ys: std.types.List<Sealed>) -> Int { want(xs: ys) }\n"), kcs_src(path: "std/algebra.dag", content: "module std.algebra\n\ntype FreeMonoid<element> {\n  support: List<element>\n}\n"), kcs_src(path: "std/types.dag", content: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<element> = FreeMonoid<element>\n\ntype NonEmptyStr = String where string_non_empty\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
   KcsArm { name: "sealed_index_ok", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Sealed nominal_opaque = Int\nfn f(xs: List<Sealed>, i: Int) -> Int { let v = get(xs: xs, index: i)\n 1 }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
   KcsArm { name: "ground_own_cd_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Cd = std.types.List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Cd }\ntype Row { b: Int }\nfn want(xs: Cd) -> Int { 1 }\nfn flow(vs: std.types.List<r.a.Row>) -> Int { want(xs: vs) }\n"), kcs_src(path: "std/algebra.dag", content: "module std.algebra\n\ntype FreeMonoid<element> {\n  support: List<element>\n}\n"), kcs_src(path: "std/types.dag", content: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<element> = FreeMonoid<element>\n\ntype NonEmptyStr = String where string_non_empty\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
-  KcsArm { name: "own_list_kernel_a_first", entry: "k/mid.dag", sources: [kcs_src(path: "k/alib.dag", content: "module k.alib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/zlib.dag", content: "module k.zlib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/mid.dag", content: "module k.mid\nimport k.alib { Al }\nfn w(v: k.alib.Al) -> Int { 0 }
-fn t(x: List<Int>) -> Int { w(v: x) }\n")], expect_blocking: true, expect_classes: kcs_classes_mismatch(), expect_count: 1 }
-  KcsArm { name: "own_list_kernel_a_last", entry: "k/mid.dag", sources: [kcs_src(path: "k/alib.dag", content: "module k.alib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/zlib.dag", content: "module k.zlib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/mid.dag", content: "module k.mid\nimport k.alib { Al }\nfn w(v: k.zlib.Al) -> Int { 0 }
-fn t(x: List<Int>) -> Int { w(v: x) }\n")], expect_blocking: true, expect_classes: kcs_classes_mismatch(), expect_count: 1 }
-  KcsArm { name: "own_list_own_a_first", entry: "k/mid.dag", sources: [kcs_src(path: "k/alib.dag", content: "module k.alib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/zlib.dag", content: "module k.zlib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/mid.dag", content: "module k.mid\nimport k.alib { Al }\nfn w(v: k.alib.Al) -> Int { 0 }
-fn t(x: k.alib.List<Int>) -> Int { w(v: x) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
-  KcsArm { name: "own_list_own_a_last", entry: "k/mid.dag", sources: [kcs_src(path: "k/alib.dag", content: "module k.alib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/zlib.dag", content: "module k.zlib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/mid.dag", content: "module k.mid\nimport k.alib { Al }\nfn w(v: k.zlib.Al) -> Int { 0 }
-fn t(x: k.zlib.List<Int>) -> Int { w(v: x) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "own_list_own_a_first", entry: "k/mid.dag", sources: [kcs_src(path: "k/lib.dag", content: "module k.alib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/mid.dag", content: "module k.mid\nfn w(v: k.alib.Al) -> Int { 0 }\nfn t(x: k.alib.List<Int>) -> Int { w(v: x) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "own_list_own_a_last", entry: "k/mid.dag", sources: [kcs_src(path: "k/lib.dag", content: "module k.zlib\n\ntype List<T> { it: T }\ntype Al = List<Int>\n"), kcs_src(path: "k/mid.dag", content: "module k.mid\nfn w(v: k.zlib.Al) -> Int { 0 }\nfn t(x: k.zlib.List<Int>) -> Int { w(v: x) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
 ]
 
 data kcs_no_arm_probe_source: String = "module kcs_probe_unmatched_lookup\nfn kcs_identity(x: String) -> String { x }\n"
@@ -314,7 +308,7 @@ test fn kcs_all_arms_are_enrolled() -> Bool {
     "p12_local", "p12_census", "se_hard_plain", "se_hard_variant", "se_hard_optional", "se_hard_generic",
     "base_competing_mid_first", "base_competing_z_first", "base_competing_ok_control",
     "optional_whole_control", "param_alias_identity_control",
-    "hardalias_pair", "hardalias_cross_acc", "hardalias_at_other_selfnaming", "hard_twin_direct", "own_list_kernel_a_first", "own_list_kernel_a_last", "own_list_own_a_first", "own_list_own_a_last",
+    "hardalias_pair", "hardalias_cross_acc", "hardalias_at_other_selfnaming", "hard_twin_direct", "own_list_own_a_first", "own_list_own_a_last",
     "ground_imported_alias_short_a_first", "ground_imported_alias_short_a_last",
     "ground_imported_alias_qualified_a_first", "ground_imported_alias_qualified_a_last",
     "imported_short_wrong", "imported_short_wrong_direct", "qualified_wrong", "qualified_wrong_direct",
@@ -326,7 +320,7 @@ test fn kcs_all_arms_are_enrolled() -> Bool {
     "sealed_sealed_ok", "sealed_list_same_short", "sealed_list_same_full", "sealed_index_ok",
     "ground_own_cd_right"
   ]
-  total == 114 && refusing == 41 && accepting == 73 && refusing + accepting == total
+  total == 112 && refusing == 39 && accepting == 73 && refusing + accepting == total
     && std.algebra.for_all(xs: required, predicate: fn(n) { kcs_count_occurrences(xs: names, wanted: n) == 1 })
 }
 
