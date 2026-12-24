@@ -28,16 +28,27 @@ fn irc_suggested_carries(d: v2.std.diagnostic.NonEmptyDiagnostics, label: v2.std
   }
 }
 
-fn irc_gfi_not_a_list_fatal() -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
-  irc_infer_fatal(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: v2.test.claim.compiler.generic_formal_instantiation.gfi_not_a_list))
+data irc_unseeded_formal_src: String = "module p\n\nimport std.types { List }\n\nfn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Int) -> Int {\n  r(a)\n}\n"
+
+fn irc_fmi_fatal(src: String) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  irc_infer_fatal(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: src))
 }
 
-test fn irc_generic_formal_shape_mismatch_names_the_position_and_carries_the_cause() -> Bool {
-  match irc_gfi_not_a_list_fatal() {
+test fn irc_unseeded_generic_formal_names_the_position_and_carries_the_shape_mismatch() -> Bool {
+  match irc_fmi_fatal(src: irc_unseeded_formal_src) {
     std.optional.Absent => false
     std.optional.Present { value: d } =>
       v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit
         && irc_suggested_carries(d: d, label: ^infer_generic_formal_shape_mismatch)
+  }
+}
+
+test fn irc_seeded_generic_formal_keeps_the_no_candidate_cause() -> Bool {
+  match irc_fmi_fatal(src: v2.test.claim.compiler.generic_formal_instantiation.gfi_not_a_list) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit
+        && irc_suggested_carries(d: d, label: ^find_witness_reason_no_candidate)
   }
 }
 
