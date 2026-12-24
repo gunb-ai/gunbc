@@ -209,24 +209,21 @@ fn heal_slice_identity_is_sha256(token: String) -> Bool {
   }
 }
 
-fn heal_slice_field(line: String, index: Int) -> std.optional.Optional<String> {
-  std.algebra.list_at_optional(xs: split(s: line, delimiter: " "), index: index)
-}
-
 fn heal_slice_read_step(acc: HealSliceReading, line: String) -> HealSliceReading {
   match acc {
     HealSliceRefused { cause: kept } => HealSliceRefused { cause: kept }
-    HealSliceRead { checkout: ck, carried: cc } =>
-      if std.algebra.length(xs: split(s: line, delimiter: " ")) != 2 {
+    HealSliceRead { checkout: ck, carried: cc } => {
+      let fields = split(s: line, delimiter: " ")
+      if std.algebra.length(xs: fields) != 2 {
         HealSliceRefused { cause: concat(heal_slice_line_shape_cause, line) }
       } else {
-        match heal_slice_field(line: line, index: 1) {
+        match std.algebra.list_at_optional(xs: fields, index: 1) {
           std.optional.Absent => HealSliceRefused { cause: concat(heal_slice_line_shape_cause, line) }
           std.optional.Present { value: identity } =>
             if !heal_slice_identity_is_sha256(token: identity) {
               HealSliceRefused { cause: concat(heal_slice_identity_unreadable_cause, line) }
             } else {
-              match heal_slice_field(line: line, index: 0) {
+              match std.algebra.list_at_optional(xs: fields, index: 0) {
                 std.optional.Absent => HealSliceRefused { cause: concat(heal_slice_line_shape_cause, line) }
                 std.optional.Present { value: label } =>
                   if label == heal_build_slice_checkout_label {
@@ -246,6 +243,7 @@ fn heal_slice_read_step(acc: HealSliceReading, line: String) -> HealSliceReading
             }
         }
       }
+    }
   }
 }
 
