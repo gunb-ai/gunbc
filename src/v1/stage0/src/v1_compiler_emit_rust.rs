@@ -113,6 +113,7 @@ pub use crate::v1_compiler_infer_types::resolved_type;
 pub use crate::v1_compiler_languages::ItemKeywords;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
+use crate::v1_std_core::CallAdmissionEvidence::*;
 use crate::v1_std_core::CallSemantics::*;
 use crate::v1_std_core::CallTargetIdentity::*;
 use crate::v1_std_core::CompilerDiagnostic::*;
@@ -127,10 +128,10 @@ use crate::v1_std_core::ParsedModuleItemKind::*;
 use crate::v1_std_core::StringPart::*;
 use crate::v1_std_core::VarBindingKind::*;
 pub use crate::v1_std_core::{
-    CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective, DeclarationMarker,
-    DeclaredCallableIdentity, ErrorNode, ExprData, FieldSummary, InferredNode, LeafOwner,
-    MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind, ResolvedCallFormal,
-    StringPart, TextFile, VarBindingKind,
+    CallAdmissionEvidence, CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective,
+    DeclarationMarker, DeclaredCallableIdentity, ErrorNode, ExprData, FieldSummary, InferredNode,
+    LeafOwner, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
+    ResolvedCallFormal, StringPart, TextFile, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -7427,6 +7428,377 @@ pub struct EmitRustContext {
     pub unlisted_type_names_by_module:
         Rc<HashMap<String, Rc<Vec<Rc<ReferenceDerivedNameOccurrence>>>>>,
     pub closure_source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+}
+
+pub fn admission_evidence_check_node(
+    n: Rc<Node>,
+    scope: Rc<InferScope>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    caller_identity: String,
+    module_name: String,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let child_diags = Rc::new({
+            let mut __result = Vec::new();
+            for c in n.children.clone().iter().cloned() {
+                __result.extend(
+                    (*admission_evidence_check_node(
+                        c.clone(),
+                        scope.clone(),
+                        registry.clone(),
+                        caller_identity.clone(),
+                        module_name.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        match (*n.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprCall {
+                call_semantics: cs, ..
+            } => {
+                let self_diag = match cs.clone().as_deref().cloned() {
+                    Some(crate::v1_std_core::CallSemantics::PlainCallSemantics {
+                        target: t,
+                        admission: a,
+                        ..
+                    }) => admission_evidence_breach(
+                        t.clone(),
+                        a.clone(),
+                        n.span.clone(),
+                        scope.clone(),
+                        registry.clone(),
+                        caller_identity.clone(),
+                        module_name.clone(),
+                    ),
+                    Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                        target: t,
+                        admission: a,
+                        ..
+                    }) => admission_evidence_breach(
+                        t.clone(),
+                        a.clone(),
+                        n.span.clone(),
+                        scope.clone(),
+                        registry.clone(),
+                        caller_identity.clone(),
+                        module_name.clone(),
+                    ),
+                    _ => Rc::new(vec![]),
+                };
+                v1_rt::concat(child_diags.clone(), self_diag.clone())
+            }
+            _ => child_diags.clone(),
+        }
+    })
+}
+
+pub fn admission_evidence_breach(
+    t: Rc<CallTargetIdentity>,
+    admission: Rc<CallAdmissionEvidence>,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    caller_identity: String,
+    module_name: String,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    match (*t.clone()).clone() {
+    crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall { owner_module_path: owner, decl_name: decl, .. } => match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+    owner_module_path: owner.clone(),
+    decl_name: decl.clone(),
+}))) {
+    Some(info) => if crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone()) {
+        match (*admission.clone()).clone() {
+    crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceEmissionInvariantBreached {
+    caller: caller_identity.clone(),
+    callee: v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), decl.clone()),
+    reason: "admission evidence is missing for an effectful callee at emission time".to_string(),
+    span: span.clone(),
+}), module_name.clone())]),
+    crate::v1_std_core::CallAdmissionEvidence::Admitted { bindings: bindings, .. } => {
+            let required_idents = Rc::new({ let mut __result = Vec::new(); for r in info.resource_requirements.clone().iter().cloned() { __result.push(crate::v1_compiler_infer::resource_declaration_identity(scope.clone(), r.resource.clone())); } __result });
+let bound_idents = Rc::new({ let mut __result = Vec::new(); for b in bindings.iter().cloned() { __result.push(b.resource_decl.clone()); } __result });
+let required_names = Rc::new({ let mut __result = Vec::new(); for r in info.resource_requirements.clone().iter().cloned() { __result.push(r.binding_name.clone()); } __result });
+let bound_names = Rc::new({ let mut __result = Vec::new(); for b in bindings.iter().cloned() { __result.push(b.binding_name.clone()); } __result });
+if (crate::v1_compiler_infer::admission_ordered_identities_match(required_idents, bound_idents) && crate::v1_compiler_infer::admission_string_lists_match(required_names, bound_names)) {
+                Rc::new(vec![])
+            } else {
+                Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceEmissionInvariantBreached {
+    caller: caller_identity.clone(),
+    callee: v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), decl.clone()),
+    reason: "admission evidence disagrees with the callee's declared resource requirements".to_string(),
+    span: span.clone(),
+}), module_name.clone())])
+            }
+},
+    crate::v1_std_core::CallAdmissionEvidence::Refused => Rc::new(vec![]),
+}
+    } else {
+        Rc::new(vec![])
+    },
+    std::option::Option::None => match (*admission.clone()).clone() {
+    crate::v1_std_core::CallAdmissionEvidence::Admitted { bindings: _, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceEmissionInvariantBreached {
+    caller: caller_identity.clone(),
+    callee: v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), decl.clone()),
+    reason: "the callee of an admitted call is absent from the analysed registry at emission time".to_string(),
+    span: span.clone(),
+}), module_name.clone())]),
+    _ => Rc::new(vec![]),
+},
+},
+    _ => Rc::new(vec![]),
+}
+}
+
+pub fn call_node_orphan_refused(n: Rc<Node>) -> bool {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match (*n.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprCall {
+                call_semantics: cs, ..
+            } => match cs.clone().as_deref().cloned() {
+                Some(crate::v1_std_core::CallSemantics::PlainCallSemantics {
+                    admission: ref __rc_admission,
+                    ..
+                }) if matches!(
+                    __rc_admission.as_ref(),
+                    crate::v1_std_core::CallAdmissionEvidence::Refused
+                ) =>
+                {
+                    let crate::v1_std_core::CallAdmissionEvidence::Refused =
+                        __rc_admission.as_ref()
+                    else {
+                        unreachable!()
+                    };
+                    true
+                }
+                Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                    admission: ref __rc_admission,
+                    ..
+                }) if matches!(
+                    __rc_admission.as_ref(),
+                    crate::v1_std_core::CallAdmissionEvidence::Refused
+                ) =>
+                {
+                    let crate::v1_std_core::CallAdmissionEvidence::Refused =
+                        __rc_admission.as_ref()
+                    else {
+                        unreachable!()
+                    };
+                    true
+                }
+                _ => {
+                    let mut __found = false;
+                    for c in n.children.clone().iter().cloned() {
+                        if call_node_orphan_refused(c.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                }
+            },
+            _ => {
+                let mut __found = false;
+                for c in n.children.clone().iter().cloned() {
+                    if call_node_orphan_refused(c.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }
+        }
+    })
+}
+
+pub fn has_orphan_refused_admission(typed: Rc<ResolvedGraph>) -> bool {
+    {
+        let mut __found = false;
+        for m in typed.modules.clone().iter().cloned() {
+            if {
+                let mut __found = false;
+                for item in m.items.clone().iter().cloned() {
+                    if (((call_node_orphan_refused(item.clone())
+                        || match item.body.clone() {
+                            Some(b) => call_node_orphan_refused(b.clone()),
+                            std::option::Option::None => false,
+                        })
+                        || {
+                            let mut __found = false;
+                            for p in item.params.clone().iter().cloned() {
+                                if call_node_orphan_refused(p.clone()) {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        })
+                        || {
+                            let mut __found = false;
+                            for p in item.properties.clone().iter().cloned() {
+                                if call_node_orphan_refused(p.clone()) {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        })
+                    {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
+pub fn admission_evidence_diagnostics(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<ErrorNode>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for m in typed.modules.clone().iter().cloned() {
+            __result.extend(
+                (*{
+                    let module_name = m.type_env.module_path.clone();
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for item in m.items.clone().iter().cloned() {
+                            __result.extend(
+                                (*{
+                                    let decl_name = crate::v1_std_core::authored_name_at(
+                                        m.type_env.source_indices.clone(),
+                                        item.clone(),
+                                    );
+                                    let caller_identity = crate::v1_std_core::callable_identity(
+                                        Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+                                            owner_module_path: module_name.clone(),
+                                            decl_name: decl_name.clone(),
+                                        }),
+                                    );
+                                    let scope =
+                                        crate::v1_compiler_infer::call_admission_ad_hoc_scope(
+                                            m.clone(),
+                                            typed.item_registry.clone(),
+                                            decl_name.clone(),
+                                        );
+                                    let param_diags = Rc::new({
+                                        let mut __result = Vec::new();
+                                        for p in item.params.clone().iter().cloned() {
+                                            __result.extend(
+                                                (*admission_evidence_check_node(
+                                                    p.clone(),
+                                                    scope.clone(),
+                                                    typed.item_registry.clone(),
+                                                    caller_identity.clone(),
+                                                    module_name.clone(),
+                                                ))
+                                                .iter()
+                                                .cloned(),
+                                            );
+                                        }
+                                        __result
+                                    });
+                                    let prop_diags = Rc::new({
+                                        let mut __result = Vec::new();
+                                        for p in item.properties.clone().iter().cloned() {
+                                            __result.extend(
+                                                (*admission_evidence_check_node(
+                                                    p.clone(),
+                                                    scope.clone(),
+                                                    typed.item_registry.clone(),
+                                                    caller_identity.clone(),
+                                                    module_name.clone(),
+                                                ))
+                                                .iter()
+                                                .cloned(),
+                                            );
+                                        }
+                                        __result
+                                    });
+                                    let body_diags = match item.body.clone() {
+                                        Some(b) => admission_evidence_check_node(
+                                            b.clone(),
+                                            scope.clone(),
+                                            typed.item_registry.clone(),
+                                            caller_identity.clone(),
+                                            module_name.clone(),
+                                        ),
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    };
+                                    let annot_diags = match item.type_annotation.clone() {
+                                        Some(a) => admission_evidence_check_node(
+                                            a.clone(),
+                                            scope.clone(),
+                                            typed.item_registry.clone(),
+                                            caller_identity.clone(),
+                                            module_name.clone(),
+                                        ),
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    };
+                                    let transport_diags = match item.transport.clone() {
+                                        Some(tr) => admission_evidence_check_node(
+                                            tr.clone(),
+                                            scope.clone(),
+                                            typed.item_registry.clone(),
+                                            caller_identity.clone(),
+                                            module_name.clone(),
+                                        ),
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    };
+                                    let child_diags = Rc::new({
+                                        let mut __result = Vec::new();
+                                        for c in item.children.clone().iter().cloned() {
+                                            __result.extend(
+                                                (*admission_evidence_check_node(
+                                                    c.clone(),
+                                                    scope.clone(),
+                                                    typed.item_registry.clone(),
+                                                    caller_identity.clone(),
+                                                    module_name.clone(),
+                                                ))
+                                                .iter()
+                                                .cloned(),
+                                            );
+                                        }
+                                        __result
+                                    });
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        param_diags.clone(),
+                                                        prop_diags.clone(),
+                                                    ),
+                                                    body_diags.clone(),
+                                                ),
+                                                annot_diags.clone(),
+                                            ),
+                                            transport_diags.clone(),
+                                        ),
+                                        child_diags.clone(),
+                                    )
+                                })
+                                .iter()
+                                .cloned(),
+                            );
+                        }
+                        __result
+                    })
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
 }
 
 pub fn build_emit_rust_context(
@@ -33563,51 +33935,66 @@ pub fn emit_typed_call(
             }
             __result
         });
+        let admission_evidence = match call_semantics.clone().as_deref().cloned() {
+            Some(crate::v1_std_core::CallSemantics::PlainCallSemantics {
+                admission: a, ..
+            }) => a.clone(),
+            Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                admission: a,
+                ..
+            }) => a.clone(),
+            _ => Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
+        };
         let extra_args = match callee.clone() {
             Some(info) => {
                 let has_effects =
                     crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone());
                 if has_effects.clone() {
                     {
-                        let established =
-                            crate::v1_compiler_infer::caller_resource_requirements(scope.clone());
-                        let resource_args = Rc::new({
-                            let mut __result = Vec::new();
-                            for rr in info.resource_requirements.clone().iter().cloned() {
-                                __result.push(
-                                    match crate::v1_compiler_infer::established_resource_binding(
-                                        scope.clone(),
-                                        rr.clone(),
-                                        established.clone(),
-                                    ) {
-                                        Some(binding_name) => v1_rt::concat(
-                                            "&".to_string(),
-                                            crate::v1_compiler_emit::emit_ident(
-                                                binding_name.clone(),
-                                                RenderTarget::Rust,
-                                            ),
-                                        ),
-                                        std::option::Option::None => {
-                                            emit_rust_compile_error_expr(v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            "call to ".to_string(),
-                                                            func.clone(),
-                                                        ),
-                                                        " requires resource ".to_string(),
-                                                    ),
-                                                    rr.binding_name.clone(),
+                        let resource_args = match (*admission_evidence.clone()).clone() {
+                            crate::v1_std_core::CallAdmissionEvidence::Admitted {
+                                bindings: bindings,
+                                ..
+                            } => {
+                                if ((bindings.clone().len() as i64)
+                                    == (info.resource_requirements.clone().len() as i64))
+                                {
+                                    Rc::new({
+                                        let mut __result = Vec::new();
+                                        for b in bindings.iter().cloned() {
+                                            __result.push(v1_rt::concat(
+                                                "&".to_string(),
+                                                crate::v1_compiler_emit::emit_ident(
+                                                    b.binding_name.clone(),
+                                                    RenderTarget::Rust,
                                                 ),
-                                                " that the calling declaration does not establish"
-                                                    .to_string(),
-                                            ))
+                                            ));
                                         }
-                                    },
-                                );
+                                        __result
+                                    })
+                                } else {
+                                    Rc::new(vec![crate::v1_compiler_emit::emit_ident(
+                                        "admission_evidence_inconsistent_for_call_before_emission"
+                                            .to_string(),
+                                        RenderTarget::Rust,
+                                    )])
+                                }
                             }
-                            __result
-                        });
+                            crate::v1_std_core::CallAdmissionEvidence::NoAdmissionEvidence => {
+                                Rc::new(vec![crate::v1_compiler_emit::emit_ident(
+                                    "admission_evidence_missing_for_call_before_emission"
+                                        .to_string(),
+                                    RenderTarget::Rust,
+                                )])
+                            }
+                            crate::v1_std_core::CallAdmissionEvidence::Refused => {
+                                Rc::new(vec![crate::v1_compiler_emit::emit_ident(
+                                    "admission_refused_at_inference_must_not_reach_emission"
+                                        .to_string(),
+                                    RenderTarget::Rust,
+                                )])
+                            }
+                        };
                         let service_args = Rc::new({
                             let mut __result = Vec::new();
                             for sn in info.service_names.clone().iter().cloned() {
@@ -33822,66 +34209,53 @@ pub fn fill_default_args(
 ) -> Rc<Vec<Rc<Node>>> {
     match callee.clone() {
         Some(info) => {
-            let provided_names = Rc::new({
-                let mut __result = Vec::new();
-                for a in ordered.iter().cloned() {
-                    __result.push(
-                        match crate::v1_std_core::arg_name_at(
-                            a.clone(),
-                            scope.type_env.source_indices.clone(),
-                        ) {
-                            Some(n) => n.clone(),
-                            std::option::Option::None => "".to_string(),
-                        },
-                    );
-                }
-                __result
-            });
+            let params = callee_typed_params(info.clone(), emit_info);
+            let correspondence =
+                crate::v1_compiler_infer::build_call_argument_formal_correspondence(
+                    ordered.clone(),
+                    params.clone(),
+                    scope.type_env.source_indices.clone(),
+                );
             let missing_with_defaults = Rc::new({
                 let mut __result = Vec::new();
-                for p in callee_typed_params(info.clone(), emit_info).iter().cloned() {
-                    if {
-                        let is_provided = {
-                            let mut __found = false;
-                            for n in provided_names.iter().cloned() {
-                                if (n.clone()
-                                    == crate::v1_std_core::param_node_name_at(
-                                        p.clone(),
-                                        scope.type_env.source_indices.clone(),
-                                    ))
-                                {
-                                    __found = true;
-                                    break;
-                                }
-                            }
-                            __found
-                        };
-                        if is_provided.clone() {
-                            false
-                        } else {
-                            (crate::v1_std_core::param_node_default_value(p.clone())
-                                != std::option::Option::None)
-                        }
-                    } {
-                        __result.push(p);
+                for pair in Rc::new(
+                    params
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .cloned()
+                {
+                    if ((crate::v1_compiler_infer::call_argument_first_index_for_formal(
+                        correspondence.clone(),
+                        pair.0.clone(),
+                    ) == std::option::Option::None)
+                        && (crate::v1_std_core::param_node_default_value(pair.1.clone())
+                            != std::option::Option::None))
+                    {
+                        __result.push(pair);
                     }
                 }
                 __result
             });
             let default_args = Rc::new({
                 let mut __result = Vec::new();
-                for p in missing_with_defaults.iter().cloned() {
+                for pair in missing_with_defaults.iter().cloned() {
                     __result.push(crate::v1_std_core::make_arg_node(
                         Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                         Some(crate::v1_std_core::param_node_name_at(
-                            p.clone(),
+                            pair.1.clone(),
                             scope.type_env.source_indices.clone(),
                         )),
-                        crate::v1_std_core::param_node_default_value(p.clone())
+                        crate::v1_std_core::param_node_default_value(pair.1.clone())
                             .clone()
                             .unwrap(),
-                        p.span.clone(),
-                        p.span.clone(),
+                        pair.1.clone().span.clone(),
+                        pair.1.clone().span.clone(),
                     ));
                 }
                 __result

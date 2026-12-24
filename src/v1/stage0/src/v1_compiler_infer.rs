@@ -125,6 +125,7 @@ use crate::v1_compiler_type_head_exposure::TypeHeadView::*;
 pub use crate::v1_compiler_type_head_exposure::{TypeHeadExposure, TypeHeadView};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
+use crate::v1_std_core::CallAdmissionEvidence::*;
 use crate::v1_std_core::CallSemantics::*;
 use crate::v1_std_core::CallTargetIdentity::*;
 use crate::v1_std_core::CompilerDiagnostic::*;
@@ -142,12 +143,12 @@ use crate::v1_std_core::ServiceConfigField::*;
 use crate::v1_std_core::UnaryOpKind::*;
 use crate::v1_std_core::VarBindingKind::*;
 pub use crate::v1_std_core::{
-    arm_pattern, method_receiver, module_imports, module_node, CallSemantics, CallTargetIdentity,
-    CompilerDiagnostic, Connective, DeclRefCoords, DeclarationMarker, DeclaredCallableIdentity,
-    DeclaredFuncSig, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, FieldAccessStyle,
-    FieldSummary, FieldValueShape, InferredNode, InternTable, MatchPattern, MethodSemantics,
-    NewlineIndex, Node, ParsedModuleItemKind, ResolvedCallFormal, ResolvedFormal,
-    ServiceConfigField, UnaryOpKind, VarBindingKind,
+    arm_pattern, method_receiver, module_imports, module_node, CallAdmissionEvidence,
+    CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective, DeclRefCoords,
+    DeclarationMarker, DeclaredCallableIdentity, DeclaredFuncSig, ErrorNode, ExprData,
+    ExprErrorKind, FieldAccessSpine, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode,
+    InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
+    ResolvedCallFormal, ResolvedFormal, ServiceConfigField, UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -1925,6 +1926,1117 @@ pub fn caller_resource_requirements(scope: Rc<InferScope>) -> Rc<Vec<Rc<Resource
         Some(info) => info.resource_requirements.clone(),
         std::option::Option::None => Rc::new(vec![]),
     }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AdmissionResult {
+    pub node: Rc<crate::v1_std_core::Node>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AdmissionBindings {
+    pub bindings: Rc<Vec<Rc<crate::v1_std_core::EstablishedResourceBinding>>>,
+    pub missing: Rc<Vec<String>>,
+    pub admitted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AdmissionPick {
+    pub binding_name: String,
+    pub established: bool,
+    pub resource_decl: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
+}
+
+pub fn call_admission_ad_hoc_scope(
+    m: Rc<TypedModule>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    caller_decl_name: String,
+) -> Rc<InferScope> {
+    Rc::new(InferScope {
+        type_env: m.type_env.clone(),
+        func_env: m.func_env.clone(),
+        locals: v1_rt::rc_empty_map::<String, Rc<TypeBinding>>(),
+        body_locals: v1_rt::rc_empty_map::<String, bool>(),
+        match_bound_names: v1_rt::rc_empty_map::<String, bool>(),
+        module_name: m.type_env.module_path.clone(),
+        service_registry: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<OpEntry>>>>(),
+        item_registry: registry.clone(),
+        lambda_param_provenance: v1_rt::rc_empty_map::<String, Rc<SubValueRelation>>(),
+        caller_decl_name: caller_decl_name.clone(),
+        in_flight_lambda_param_names: Rc::new(vec![]),
+        enclosing_declared_type_param_names: Rc::new(vec![]),
+    })
+}
+
+pub fn call_admission_pick(
+    scope: Rc<InferScope>,
+    rr: Rc<ResourceRequirement>,
+    established: Rc<Vec<Rc<ResourceRequirement>>>,
+) -> Rc<AdmissionPick> {
+    match established_resource_binding(scope.clone(), rr.clone(), established) {
+        Some(b) => Rc::new(AdmissionPick {
+            binding_name: b.clone(),
+            established: true,
+            resource_decl: resource_declaration_identity(scope.clone(), rr.resource.clone()),
+        }),
+        std::option::Option::None => Rc::new(AdmissionPick {
+            binding_name: rr.binding_name.clone(),
+            established: false,
+            resource_decl: std::option::Option::None,
+        }),
+    }
+}
+
+pub fn admission_decl_eq(left: Rc<DeclarationRef>, right: Rc<DeclarationRef>) -> bool {
+    ((left.module_path.clone() == right.module_path.clone())
+        && (left.decl_name.clone() == right.decl_name.clone()))
+}
+
+pub fn admission_option_decl_eq(
+    left: Option<Rc<DeclarationRef>>,
+    right: Option<Rc<DeclarationRef>>,
+) -> bool {
+    match left.clone() {
+        std::option::Option::None => match right.clone() {
+            std::option::Option::None => true,
+            _ => false,
+        },
+        Some(l) => match right.clone() {
+            std::option::Option::None => false,
+            Some(r) => admission_decl_eq(l.clone(), r.clone()),
+        },
+    }
+}
+
+pub fn admission_ordered_identities_at(
+    required: Rc<Vec<Option<Rc<DeclarationRef>>>>,
+    bound: Rc<Vec<Option<Rc<DeclarationRef>>>>,
+    index: i64,
+    total: i64,
+) -> bool {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match (index.clone() == total.clone()) {
+            true => true,
+            false => match v1_rt::list_get_optional(&required, index.clone()) {
+                std::option::Option::None => {
+                    match v1_rt::list_get_optional(&bound, index.clone()) {
+                        std::option::Option::None => admission_ordered_identities_at(
+                            required.clone(),
+                            bound.clone(),
+                            v1_rt::int_add(index.clone(), 1),
+                            total.clone(),
+                        ),
+                        _ => false,
+                    }
+                }
+                Some(l) => match v1_rt::list_get_optional(&bound, index.clone()) {
+                    std::option::Option::None => false,
+                    Some(r) => {
+                        (admission_option_decl_eq(l.clone(), r.clone())
+                            && admission_ordered_identities_at(
+                                required.clone(),
+                                bound.clone(),
+                                v1_rt::int_add(index.clone(), 1),
+                                total.clone(),
+                            ))
+                    }
+                },
+            },
+        }
+    })
+}
+
+pub fn admission_ordered_identities_match(
+    required: Rc<Vec<Option<Rc<DeclarationRef>>>>,
+    bound: Rc<Vec<Option<Rc<DeclarationRef>>>>,
+) -> bool {
+    {
+        let required_count = (required.clone().len() as i64);
+        let bound_count = (bound.clone().len() as i64);
+        match (required_count.clone() == bound_count.clone()) {
+            true => admission_ordered_identities_at(
+                required.clone(),
+                bound.clone(),
+                0,
+                required_count.clone(),
+            ),
+            false => false,
+        }
+    }
+}
+
+pub fn admission_string_lists_at(
+    mut __tco_loop_required: Rc<Vec<String>>,
+    mut __tco_loop_bound: Rc<Vec<String>>,
+    mut __tco_loop_index: i64,
+    mut __tco_loop_total: i64,
+) -> bool {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut required = __tco_loop_required;
+            #[allow(unused_mut)]
+            let mut bound = __tco_loop_bound;
+            #[allow(unused_mut)]
+            let mut index = __tco_loop_index;
+            #[allow(unused_mut)]
+            let mut total = __tco_loop_total;
+            match (index.clone() == total.clone()) {
+                true => {
+                    break true;
+                }
+                false => {
+                    match (v1_rt::list_get_optional(&required, index.clone())
+                        == v1_rt::list_get_optional(&bound, index.clone()))
+                    {
+                        true => {
+                            let __tco_0 = required;
+                            let __tco_1 = bound;
+                            let __tco_2 = v1_rt::int_add(index, 1);
+                            let __tco_3 = total;
+                            __tco_loop_required = __tco_0;
+                            __tco_loop_bound = __tco_1;
+                            __tco_loop_index = __tco_2;
+                            __tco_loop_total = __tco_3;
+                            continue;
+                        }
+                        false => {
+                            break false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn admission_string_lists_match(required: Rc<Vec<String>>, bound: Rc<Vec<String>>) -> bool {
+    {
+        let required_count = (required.clone().len() as i64);
+        let bound_count = (bound.clone().len() as i64);
+        match (required_count.clone() == bound_count.clone()) {
+            true => admission_string_lists_at(
+                required.clone(),
+                bound.clone(),
+                0,
+                required_count.clone(),
+            ),
+            false => false,
+        }
+    }
+}
+
+pub fn call_admission_bindings(
+    scope: Rc<InferScope>,
+    callee_info: Rc<ItemInfo>,
+    established: Rc<Vec<Rc<ResourceRequirement>>>,
+) -> Rc<AdmissionBindings> {
+    {
+        let picks = Rc::new({
+            let mut __result = Vec::new();
+            for rr in callee_info.resource_requirements.clone().iter().cloned() {
+                __result.push(call_admission_pick(
+                    scope.clone(),
+                    rr.clone(),
+                    established.clone(),
+                ));
+            }
+            __result
+        });
+        let ok = Rc::new({
+            let mut __result = Vec::new();
+            for p in Rc::new({
+                let mut __result = Vec::new();
+                for p in picks.iter().cloned() {
+                    if p.established.clone() {
+                        __result.push(p);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(Rc::new(crate::v1_std_core::EstablishedResourceBinding {
+                    binding_name: p.binding_name.clone(),
+                    resource_decl: p.resource_decl.clone(),
+                }));
+            }
+            __result
+        });
+        let missing = Rc::new({
+            let mut __result = Vec::new();
+            for p in Rc::new({
+                let mut __result = Vec::new();
+                for p in picks.iter().cloned() {
+                    if !p.established.clone() {
+                        __result.push(p);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(p.binding_name.clone());
+            }
+            __result
+        });
+        let required_idents = Rc::new({
+            let mut __result = Vec::new();
+            for r in callee_info.resource_requirements.clone().iter().cloned() {
+                __result.push(
+                    call_admission_pick(scope.clone(), r.clone(), established.clone())
+                        .resource_decl
+                        .clone(),
+                );
+            }
+            __result
+        });
+        let bound_idents = Rc::new({
+            let mut __result = Vec::new();
+            for b in ok.iter().cloned() {
+                __result.push(b.resource_decl.clone());
+            }
+            __result
+        });
+        let admitted = admission_ordered_identities_match(required_idents, bound_idents);
+        Rc::new(AdmissionBindings {
+            bindings: ok.clone(),
+            missing: missing.clone(),
+            admitted: admitted.clone(),
+        })
+    }
+}
+
+pub fn admission_rebuild_node(
+    n: Rc<Node>,
+    children: Rc<Vec<Rc<Node>>>,
+    params: Rc<Vec<Rc<Node>>>,
+    properties: Rc<Vec<Rc<Node>>>,
+    body: Option<Rc<Node>>,
+    type_annotation: Option<Rc<Node>>,
+    transport: Option<Rc<Node>>,
+    expr_data: Rc<ExprData>,
+) -> Rc<Node> {
+    Rc::new(crate::v1_std_core::Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: children.clone(),
+        connective: n.connective.clone(),
+        params: params.clone(),
+        inferred: n.inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: body.clone(),
+        transport: transport.clone(),
+        properties: properties.clone(),
+        type_annotation: type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: n.declaration.clone(),
+        expr_data: expr_data.clone(),
+    })
+}
+
+pub fn callee_defaults_would_be_filled(
+    callee_name: String,
+    args: Rc<Vec<Rc<Node>>>,
+    scope: Rc<InferScope>,
+) -> bool {
+    match crate::v1_compiler_infer_env::symbol_index_lookup(
+        scope.type_env.symbol_index.clone(),
+        callee_name,
+    ) {
+        Some(d) => {
+            let correspondence = build_call_argument_formal_correspondence(
+                args,
+                d.params.clone(),
+                scope.type_env.source_indices.clone(),
+            );
+            {
+                let mut __found = false;
+                for pair in Rc::new(
+                    d.params
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .cloned()
+                {
+                    if ((call_argument_first_index_for_formal(
+                        correspondence.clone(),
+                        pair.0.clone(),
+                    ) == std::option::Option::None)
+                        && (crate::v1_std_core::param_node_default_value(pair.1.clone())
+                            != std::option::Option::None))
+                    {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }
+        }
+        std::option::Option::None => true,
+    }
+}
+
+pub fn call_admission_judge(
+    target: Rc<CallTargetIdentity>,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    caller_identity: String,
+    args: Rc<Vec<Rc<Node>>>,
+) -> Rc<AdmissionJudgement> {
+    match (*target.clone()).clone() {
+    crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall { owner_module_path: owner, decl_name: decl, .. } => {
+        let callee_name = v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), decl.clone());
+match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+    owner_module_path: owner.clone(),
+    decl_name: decl.clone(),
+}))) {
+    std::option::Option::None => Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: callee_name.clone(),
+    reason: "the callee declaration is absent from the analyzed registry, so its effectfulness cannot be proven".to_string(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+}),
+    Some(callee_info) => if crate::v1_compiler_infer_items::item_is_effectful_callee(callee_info.clone()) {
+            if callee_defaults_would_be_filled(callee_name.clone(), args, scope.clone()) {
+                Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: callee_name.clone(),
+    reason: "the effectful callee declares default arguments; they would be rendered into the calling scope, where its resource bindings are not the ones admitted here".to_string(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+})
+            } else {
+                match v1_rt::map_get(&registry, caller_identity.clone()) {
+    std::option::Option::None => Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: callee_name.clone(),
+    reason: "the calling declaration is absent from the analyzed registry, so it establishes no bindings".to_string(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+}),
+    Some(caller_info) => {
+                    let judged = call_admission_bindings(scope.clone(), callee_info.clone(), caller_info.resource_requirements.clone());
+if (((judged.missing.clone().len() as i64) > 0) || !judged.admitted.clone()) {
+                        {
+                            let first_missing = match judged.missing.clone().first().cloned() {
+    Some(b) => b.clone(),
+    std::option::Option::None => "".to_string(),
+};
+Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceNotEstablished {
+    caller: caller_identity.clone(),
+    callee: callee_name.clone(),
+    binding_name: first_missing.clone(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+})
+}
+                    } else {
+                        Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::Admitted {
+    bindings: judged.bindings.clone(),
+}),
+})
+                    }
+},
+}
+            }
+        } else {
+            Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::Admitted {
+    bindings: Rc::new(vec![]),
+}),
+})
+        },
+}
+},
+    crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { projected_from: std::option::Option::None, .. } => Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::Admitted {
+    bindings: Rc::new(vec![]),
+}),
+}),
+    crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { primitive_name: p, projected_from: Some(pid), .. } => match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(pid.clone())) {
+    Some(info) => if crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone()) {
+        Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: v1_rt::concat(v1_rt::concat(pid.owner_module_path.clone(), ".".to_string()), pid.decl_name.clone()),
+    reason: v1_rt::concat(v1_rt::concat("the runtime primitive ".to_string(), p.clone()), " projects a source declaration that requires resources; a projection would render it without any established binding".to_string()),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+})
+    } else {
+        Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::Admitted {
+    bindings: Rc::new(vec![]),
+}),
+})
+    },
+    std::option::Option::None => Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: v1_rt::concat(v1_rt::concat(pid.owner_module_path.clone(), ".".to_string()), pid.decl_name.clone()),
+    reason: "the projected declaration is absent from the analyzed registry; a projection may be admitted only when its purity is established, never by absence".to_string(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+}),
+},
+    crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: bound_name, .. } => if (v1_rt::map_get(&scope.locals.clone(), bound_name.clone()) != std::option::Option::None) {
+        Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
+})
+    } else {
+        {
+            let declared_identity = if ((crate::v1_std_core::module_path_segments(bound_name.clone()).len() as i64) > 1) {
+                bound_name.clone()
+            } else {
+                v1_rt::concat(v1_rt::concat(scope.module_name.clone(), ".".to_string()), bound_name.clone())
+            };
+let owner = crate::v1_compiler_infer_env::qualified_all_but_last(declared_identity.clone());
+let decl = match crate::v1_std_core::module_path_segments(declared_identity.clone()).last().cloned() {
+    Some(l) => l.clone(),
+    std::option::Option::None => declared_identity.clone(),
+};
+match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+    owner_module_path: owner.clone(),
+    decl_name: decl.clone(),
+}))) {
+    Some(info) => if crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone()) {
+                Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: declared_identity.clone(),
+    reason: "the bare-name callee requires resources; it is judged through the completed registry like every other call spelling".to_string(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+})
+            } else {
+                Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::Admitted {
+    bindings: Rc::new(vec![]),
+}),
+})
+            },
+    std::option::Option::None => match crate::v1_compiler_infer_env::symbol_index_lookup(scope.type_env.symbol_index.clone(), declared_identity.clone()) {
+    Some(_) => Rc::new(AdmissionJudgement {
+    refused: true,
+    admission: Rc::new(CallAdmissionEvidence::Refused),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: declared_identity.clone(),
+    reason: "the bare-name callee resolves in the census but is absent from the analyzed registry; absence is not a proof of purity".to_string(),
+    span: span.clone(),
+}), scope.module_name.clone())]),
+}),
+    std::option::Option::None => Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
+}),
+},
+}
+}
+    },
+    crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => Rc::new(AdmissionJudgement {
+    refused: false,
+    diagnostics: Rc::new(vec![]),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
+}),
+}
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AdmissionJudgement {
+    pub refused: bool,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+    pub admission: Rc<crate::v1_std_core::CallAdmissionEvidence>,
+}
+
+pub fn call_admission_visit(
+    n: Rc<Node>,
+    scope: Rc<InferScope>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    caller_identity: String,
+) -> Rc<AdmissionResult> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let visited_children = Rc::new({
+            let mut __result = Vec::new();
+            for c in n.children.clone().iter().cloned() {
+                __result.push(call_admission_visit(
+                    c.clone(),
+                    scope.clone(),
+                    registry.clone(),
+                    caller_identity.clone(),
+                ));
+            }
+            __result
+        });
+        let children = Rc::new({
+            let mut __result = Vec::new();
+            for r in visited_children.iter().cloned() {
+                __result.push(r.node.clone());
+            }
+            __result
+        });
+        let child_diags = Rc::new({
+            let mut __result = Vec::new();
+            for r in visited_children.iter().cloned() {
+                __result.extend((*r.diagnostics.clone()).iter().cloned());
+            }
+            __result
+        });
+        match (*n.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprCall {
+                call_semantics: cs,
+                descent_evidence: de,
+                ..
+            } => match cs.clone().as_deref().cloned() {
+                Some(crate::v1_std_core::CallSemantics::PlainCallSemantics {
+                    target: t, ..
+                }) => {
+                    let judged = call_admission_judge(
+                        t.clone(),
+                        n.span.clone(),
+                        scope.clone(),
+                        registry.clone(),
+                        caller_identity.clone(),
+                        n.children.clone(),
+                    );
+                    if judged.refused.clone() {
+                        Rc::new(AdmissionResult {
+                            node: admission_rebuild_node(
+                                n.clone(),
+                                children.clone(),
+                                n.params.clone(),
+                                n.properties.clone(),
+                                n.body.clone(),
+                                n.type_annotation.clone(),
+                                n.transport.clone(),
+                                Rc::new(ExprData::ExprCall {
+                                    call_semantics: Some(Rc::new(
+                                        CallSemantics::PlainCallSemantics {
+                                            target: t.clone(),
+                                            admission: Rc::new(CallAdmissionEvidence::Refused),
+                                        },
+                                    )),
+                                    descent_evidence: de.clone(),
+                                }),
+                            ),
+                            diagnostics: v1_rt::concat(
+                                child_diags.clone(),
+                                judged.diagnostics.clone(),
+                            ),
+                        })
+                    } else {
+                        Rc::new(AdmissionResult {
+                            node: admission_rebuild_node(
+                                n.clone(),
+                                children.clone(),
+                                n.params.clone(),
+                                n.properties.clone(),
+                                n.body.clone(),
+                                n.type_annotation.clone(),
+                                n.transport.clone(),
+                                Rc::new(ExprData::ExprCall {
+                                    call_semantics: Some(Rc::new(
+                                        CallSemantics::PlainCallSemantics {
+                                            target: t.clone(),
+                                            admission: judged.admission.clone(),
+                                        },
+                                    )),
+                                    descent_evidence: de.clone(),
+                                }),
+                            ),
+                            diagnostics: child_diags.clone(),
+                        })
+                    }
+                }
+                Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                    target: t,
+                    application_plan: plan,
+                    ..
+                }) => {
+                    let judged = call_admission_judge(
+                        t.clone(),
+                        n.span.clone(),
+                        scope.clone(),
+                        registry.clone(),
+                        caller_identity.clone(),
+                        n.children.clone(),
+                    );
+                    if judged.refused.clone() {
+                        Rc::new(AdmissionResult {
+                            node: admission_rebuild_node(
+                                n.clone(),
+                                children.clone(),
+                                n.params.clone(),
+                                n.properties.clone(),
+                                n.body.clone(),
+                                n.type_annotation.clone(),
+                                n.transport.clone(),
+                                Rc::new(ExprData::ExprCall {
+                                    call_semantics: Some(Rc::new(
+                                        CallSemantics::ResolvedDirectCallSemantics {
+                                            target: t.clone(),
+                                            application_plan: plan.clone(),
+                                            admission: Rc::new(CallAdmissionEvidence::Refused),
+                                        },
+                                    )),
+                                    descent_evidence: de.clone(),
+                                }),
+                            ),
+                            diagnostics: v1_rt::concat(
+                                child_diags.clone(),
+                                judged.diagnostics.clone(),
+                            ),
+                        })
+                    } else {
+                        Rc::new(AdmissionResult {
+                            node: admission_rebuild_node(
+                                n.clone(),
+                                children.clone(),
+                                n.params.clone(),
+                                n.properties.clone(),
+                                n.body.clone(),
+                                n.type_annotation.clone(),
+                                n.transport.clone(),
+                                Rc::new(ExprData::ExprCall {
+                                    call_semantics: Some(Rc::new(
+                                        CallSemantics::ResolvedDirectCallSemantics {
+                                            target: t.clone(),
+                                            application_plan: plan.clone(),
+                                            admission: judged.admission.clone(),
+                                        },
+                                    )),
+                                    descent_evidence: de.clone(),
+                                }),
+                            ),
+                            diagnostics: child_diags.clone(),
+                        })
+                    }
+                }
+                _ => Rc::new(AdmissionResult {
+                    node: admission_rebuild_node(
+                        n.clone(),
+                        children.clone(),
+                        n.params.clone(),
+                        n.properties.clone(),
+                        n.body.clone(),
+                        n.type_annotation.clone(),
+                        n.transport.clone(),
+                        n.expr_data.clone(),
+                    ),
+                    diagnostics: child_diags.clone(),
+                }),
+            },
+            crate::v1_std_core::ExprData::ExprVar {
+                binding_kind: Some(bk),
+                ..
+            } => {
+                if (bk.clone() == Rc::new(VarBindingKind::FunctionValueBinding)) {
+                    {
+                        let declared_identity =
+                            if ((crate::v1_std_core::module_path_segments(n.name.clone()).len()
+                                as i64)
+                                > 1)
+                            {
+                                n.name.clone()
+                            } else {
+                                v1_rt::concat(
+                                    v1_rt::concat(scope.module_name.clone(), ".".to_string()),
+                                    n.name.clone(),
+                                )
+                            };
+                        let owner = crate::v1_compiler_infer_env::qualified_all_but_last(
+                            declared_identity.clone(),
+                        );
+                        let decl = match crate::v1_std_core::module_path_segments(
+                            declared_identity.clone(),
+                        )
+                        .last()
+                        .cloned()
+                        {
+                            Some(l) => l.clone(),
+                            std::option::Option::None => declared_identity.clone(),
+                        };
+                        match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+    owner_module_path: owner.clone(),
+    decl_name: decl.clone(),
+}))) {
+    Some(info) => if crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone()) {
+                        Rc::new(AdmissionResult {
+    node: admission_rebuild_node(n.clone(), children.clone(), n.params.clone(), n.properties.clone(), n.body.clone(), n.type_annotation.clone(), n.transport.clone(), n.expr_data.clone()),
+    diagnostics: v1_rt::concat(child_diags.clone(), Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: declared_identity.clone(),
+    reason: "the referenced declaration requires resources; projecting it as a function value would strip the obligations that calls to it must admit".to_string(),
+    span: n.span.clone(),
+}), scope.module_name.clone())])),
+})
+                    } else {
+                        Rc::new(AdmissionResult {
+    node: admission_rebuild_node(n.clone(), children.clone(), n.params.clone(), n.properties.clone(), n.body.clone(), n.type_annotation.clone(), n.transport.clone(), n.expr_data.clone()),
+    diagnostics: child_diags.clone(),
+})
+                    },
+    std::option::Option::None => match crate::v1_compiler_infer_env::symbol_index_lookup(scope.type_env.symbol_index.clone(), declared_identity.clone()) {
+    Some(_) => Rc::new(AdmissionResult {
+    node: admission_rebuild_node(n.clone(), children.clone(), n.params.clone(), n.properties.clone(), n.body.clone(), n.type_annotation.clone(), n.transport.clone(), n.expr_data.clone()),
+    diagnostics: v1_rt::concat(child_diags.clone(), Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: caller_identity.clone(),
+    callee: declared_identity.clone(),
+    reason: "the projected declaration is absent from the analyzed registry; a function value may be admitted only when its purity is established, never by absence".to_string(),
+    span: n.span.clone(),
+}), scope.module_name.clone())])),
+}),
+    std::option::Option::None => Rc::new(AdmissionResult {
+    node: admission_rebuild_node(n.clone(), children.clone(), n.params.clone(), n.properties.clone(), n.body.clone(), n.type_annotation.clone(), n.transport.clone(), n.expr_data.clone()),
+    diagnostics: child_diags.clone(),
+}),
+},
+}
+                    }
+                } else {
+                    Rc::new(AdmissionResult {
+                        node: admission_rebuild_node(
+                            n.clone(),
+                            children.clone(),
+                            n.params.clone(),
+                            n.properties.clone(),
+                            n.body.clone(),
+                            n.type_annotation.clone(),
+                            n.transport.clone(),
+                            n.expr_data.clone(),
+                        ),
+                        diagnostics: child_diags.clone(),
+                    })
+                }
+            }
+            _ => Rc::new(AdmissionResult {
+                node: admission_rebuild_node(
+                    n.clone(),
+                    children.clone(),
+                    n.params.clone(),
+                    n.properties.clone(),
+                    n.body.clone(),
+                    n.type_annotation.clone(),
+                    n.transport.clone(),
+                    n.expr_data.clone(),
+                ),
+                diagnostics: child_diags.clone(),
+            }),
+        }
+    })
+}
+
+pub fn call_admission_visit_optional(
+    n: Option<Rc<Node>>,
+    scope: Rc<InferScope>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    caller_identity: String,
+) -> Rc<OptionalAdmissionResult> {
+    match n.clone() {
+        Some(b) => {
+            let r = call_admission_visit(b.clone(), scope, registry, caller_identity);
+            Rc::new(OptionalAdmissionResult {
+                node: Some(r.node.clone()),
+                diagnostics: r.diagnostics.clone(),
+            })
+        }
+        std::option::Option::None => Rc::new(OptionalAdmissionResult {
+            node: std::option::Option::None,
+            diagnostics: Rc::new(vec![]),
+        }),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OptionalAdmissionResult {
+    pub node: Option<Rc<crate::v1_std_core::Node>>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+}
+
+pub fn call_admission_visit_item(
+    item: Rc<Node>,
+    scope: Rc<InferScope>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    caller_identity: String,
+) -> Rc<AdmissionResult> {
+    {
+        let visited_params = Rc::new({
+            let mut __result = Vec::new();
+            for p in item.params.clone().iter().cloned() {
+                __result.push(call_admission_visit(
+                    p.clone(),
+                    scope.clone(),
+                    registry.clone(),
+                    caller_identity.clone(),
+                ));
+            }
+            __result
+        });
+        let visited_props = Rc::new({
+            let mut __result = Vec::new();
+            for p in item.properties.clone().iter().cloned() {
+                __result.push(call_admission_visit(
+                    p.clone(),
+                    scope.clone(),
+                    registry.clone(),
+                    caller_identity.clone(),
+                ));
+            }
+            __result
+        });
+        let visited_children = Rc::new({
+            let mut __result = Vec::new();
+            for c in item.children.clone().iter().cloned() {
+                __result.push(call_admission_visit(
+                    c.clone(),
+                    scope.clone(),
+                    registry.clone(),
+                    caller_identity.clone(),
+                ));
+            }
+            __result
+        });
+        let body_r = call_admission_visit_optional(
+            item.body.clone(),
+            scope.clone(),
+            registry.clone(),
+            caller_identity.clone(),
+        );
+        let annot_r = call_admission_visit_optional(
+            item.type_annotation.clone(),
+            scope.clone(),
+            registry.clone(),
+            caller_identity.clone(),
+        );
+        let transport_r = call_admission_visit_optional(
+            item.transport.clone(),
+            scope.clone(),
+            registry.clone(),
+            caller_identity.clone(),
+        );
+        let rewritten = admission_rebuild_node(
+            item.clone(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for r in visited_children.iter().cloned() {
+                    __result.push(r.node.clone());
+                }
+                __result
+            }),
+            Rc::new({
+                let mut __result = Vec::new();
+                for r in visited_params.iter().cloned() {
+                    __result.push(r.node.clone());
+                }
+                __result
+            }),
+            Rc::new({
+                let mut __result = Vec::new();
+                for r in visited_props.iter().cloned() {
+                    __result.push(r.node.clone());
+                }
+                __result
+            }),
+            body_r.node.clone(),
+            annot_r.node.clone(),
+            transport_r.node.clone(),
+            item.expr_data.clone(),
+        );
+        Rc::new(AdmissionResult {
+            node: rewritten.clone(),
+            diagnostics: v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                Rc::new({
+                                    let mut __result = Vec::new();
+                                    for r in visited_params.iter().cloned() {
+                                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                                    }
+                                    __result
+                                }),
+                                Rc::new({
+                                    let mut __result = Vec::new();
+                                    for r in visited_props.iter().cloned() {
+                                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                                    }
+                                    __result
+                                }),
+                            ),
+                            Rc::new({
+                                let mut __result = Vec::new();
+                                for r in visited_children.iter().cloned() {
+                                    __result.extend((*r.diagnostics.clone()).iter().cloned());
+                                }
+                                __result
+                            }),
+                        ),
+                        body_r.diagnostics.clone(),
+                    ),
+                    annot_r.diagnostics.clone(),
+                ),
+                transport_r.diagnostics.clone(),
+            ),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ModuleAdmission {
+    pub module: Rc<crate::v1_compiler_infer_items::TypedModule>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+}
+
+pub fn call_admission_pass_modules(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<CallAdmissionPassResult> {
+    {
+        let per_module = Rc::new({
+            let mut __result = Vec::new();
+            for m in modules.iter().cloned() {
+                __result.push({
+                    let per_item = Rc::new({
+                        let mut __result = Vec::new();
+                        for item in m.items.clone().iter().cloned() {
+                            __result.push({
+                                let decl_name = crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    item.clone(),
+                                );
+                                let caller_identity = crate::v1_std_core::callable_identity(
+                                    Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+                                        owner_module_path: m.type_env.module_path.clone(),
+                                        decl_name: decl_name.clone(),
+                                    }),
+                                );
+                                let scope = call_admission_ad_hoc_scope(
+                                    m.clone(),
+                                    registry.clone(),
+                                    decl_name.clone(),
+                                );
+                                call_admission_visit_item(
+                                    item.clone(),
+                                    scope.clone(),
+                                    registry.clone(),
+                                    caller_identity.clone(),
+                                )
+                            });
+                        }
+                        __result
+                    });
+                    let items = Rc::new({
+                        let mut __result = Vec::new();
+                        for r in per_item.iter().cloned() {
+                            __result.push(r.node.clone());
+                        }
+                        __result
+                    });
+                    let diags = Rc::new({
+                        let mut __result = Vec::new();
+                        for r in per_item.iter().cloned() {
+                            __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        }
+                        __result
+                    });
+                    Rc::new(ModuleAdmission {
+                        module: rewritten_typed_module(m.clone(), items.clone()),
+                        diagnostics: diags.clone(),
+                    })
+                });
+            }
+            __result
+        });
+        Rc::new(CallAdmissionPassResult {
+            modules: Rc::new({
+                let mut __result = Vec::new();
+                for p in per_module.iter().cloned() {
+                    __result.push(p.module.clone());
+                }
+                __result
+            }),
+            diagnostics: Rc::new({
+                let mut __result = Vec::new();
+                for p in per_module.iter().cloned() {
+                    __result.extend((*p.diagnostics.clone()).iter().cloned());
+                }
+                __result
+            }),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CallAdmissionPassResult {
+    pub modules: Rc<Vec<Rc<crate::v1_compiler_infer_items::TypedModule>>>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+}
+
+pub fn rewritten_typed_module(m: Rc<TypedModule>, items: Rc<Vec<Rc<Node>>>) -> Rc<TypedModule> {
+    Rc::new(crate::v1_compiler_infer_items::TypedModule {
+        progress: m.progress.clone(),
+        module: m.module.clone(),
+        items: items.clone(),
+        type_env: m.type_env.clone(),
+        type_env_cache: m.type_env_cache.clone(),
+        interface: m.interface.clone(),
+        func_env: m.func_env.clone(),
+        item_registry: m.item_registry.clone(),
+        occurrence_transport: m.occurrence_transport.clone(),
+    })
 }
 
 pub fn constructor_reference_admission_for_outcome(
@@ -16213,6 +17325,9 @@ pub fn host_text_crossing_admitted(
                                                         decl_name: identity.decl_name.clone(),
                                                     },
                                                 ),
+                                                admission: Rc::new(
+                                                    CallAdmissionEvidence::NoAdmissionEvidence,
+                                                ),
                                             },
                                         )),
                                         descent_evidence: std::option::Option::None,
@@ -16989,17 +18104,77 @@ pub fn qualified_function_value_type(
     decl: Rc<Node>,
     declared: Rc<Node>,
     expected: Option<Rc<Node>>,
-) -> Rc<Node> {
+    scope: Rc<InferScope>,
+    ref_identity: String,
+) -> Option<Rc<Node>> {
     match decl.module_item_kind.clone() {
         crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => {
-            if (((decl.params.clone().len() as i64) == 0) && !expected_type_is_arrow(expected)) {
-                declared.clone()
-            } else {
-                resolved_callable_type(decl.params.clone(), declared.clone())
+            let owner_module =
+                crate::v1_compiler_infer_env::qualified_all_but_last(ref_identity.clone());
+            let decl_name = match crate::v1_std_core::module_path_segments(ref_identity.clone())
+                .last()
+                .cloned()
+            {
+                Some(l) => l.clone(),
+                std::option::Option::None => ref_identity.clone(),
+            };
+            match v1_rt::map_get(
+                &scope.item_registry.clone(),
+                crate::v1_std_core::callable_identity(Rc::new(
+                    crate::v1_std_core::DeclaredCallableIdentity {
+                        owner_module_path: owner_module.clone(),
+                        decl_name: decl_name.clone(),
+                    },
+                )),
+            ) {
+                Some(info) => {
+                    if crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone()) {
+                        std::option::Option::None
+                    } else {
+                        if (((decl.params.clone().len() as i64) == 0)
+                            && !expected_type_is_arrow(expected.clone()))
+                        {
+                            Some(declared.clone())
+                        } else {
+                            Some(resolved_callable_type(
+                                decl.params.clone(),
+                                declared.clone(),
+                            ))
+                        }
+                    }
+                }
+                std::option::Option::None => {
+                    if (((decl.params.clone().len() as i64) == 0)
+                        && !expected_type_is_arrow(expected.clone()))
+                    {
+                        Some(declared.clone())
+                    } else {
+                        Some(resolved_callable_type(
+                            decl.params.clone(),
+                            declared.clone(),
+                        ))
+                    }
+                }
             }
         }
-        _ => declared.clone(),
+        _ => Some(declared.clone()),
     }
+}
+
+pub fn resource_bearing_function_value_refusal(
+    ref_identity: String,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+) -> Rc<InferResult> {
+    Rc::new(InferResult {
+    typed: crate::v1_std_core::make_expr_error_node(Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic), ExprErrorKind::SemanticExprError, v1_rt::concat(v1_rt::concat("resource-bearing function value '".to_string(), ref_identity.clone()), "' cannot be projected".to_string()), span.clone()),
+    emissions: infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::CallerResourceAdmissionRefused {
+    caller: scope.module_name.clone(),
+    callee: ref_identity.clone(),
+    reason: "the referenced declaration requires resources; projecting it as a function value would strip the obligations that calls to it must admit".to_string(),
+    span: span.clone(),
+}), scope.module_name.clone())])),
+})
 }
 
 pub fn projected_variable(
@@ -17079,14 +18254,27 @@ pub fn qualified_or_service_projection(
                             v1_rt::rc_empty_map::<String, bool>(),
                             false,
                         );
-                        let value_type =
-                            qualified_function_value_type(decl.clone(), declared, expected);
-                        Some(projected_variable(
-                            texpr.clone(),
+                        match qualified_function_value_type(
+                            decl.clone(),
+                            declared,
+                            expected,
+                            scope.clone(),
                             spine.dotted.clone(),
-                            Rc::new(VarBindingKind::FunctionValueBinding),
-                            value_type,
-                        ))
+                        ) {
+                            Some(value_type) => Some(projected_variable(
+                                texpr.clone(),
+                                spine.dotted.clone(),
+                                Rc::new(VarBindingKind::FunctionValueBinding),
+                                value_type.clone(),
+                            )),
+                            std::option::Option::None => {
+                                Some(resource_bearing_function_value_refusal(
+                                    spine.dotted.clone(),
+                                    texpr.span.clone(),
+                                    scope.clone(),
+                                ))
+                            }
+                        }
                     }
                 }
             }
@@ -18154,6 +19342,7 @@ ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clon
     true => ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_declaration_call_target(fsig_declared.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), Rc::new(vec![]), Some(Rc::new(InferredNode::Resolved {
@@ -18744,6 +19933,7 @@ Rc::new(ArgGenericFoldState {
     call_semantics: Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
     application_plan: call_application_plan.clone(),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -18999,6 +20189,7 @@ Rc::new(InferResult {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
 }),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -19018,6 +20209,7 @@ match bare_m.clone() {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
 }),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -19032,6 +20224,7 @@ match bare_m.clone() {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
 }),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::CompilerError {
@@ -19051,6 +20244,7 @@ match bare_m.clone() {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
 }),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -19065,6 +20259,7 @@ match bare_m.clone() {
     primitive_name: "empty_map".to_string(),
     projected_from: std::option::Option::None,
 }),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::CompilerError {
@@ -19099,6 +20294,7 @@ Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -19115,6 +20311,7 @@ match bare_s.clone() {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -19126,6 +20323,7 @@ match bare_s.clone() {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::CompilerError {
@@ -19142,6 +20340,7 @@ match bare_s.clone() {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -19153,6 +20352,7 @@ match bare_s.clone() {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::CompilerError {
@@ -19192,6 +20392,7 @@ let call_semantics = if (func_name.clone() == "lookup".to_string()) {
                                         } else {
                                             Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 }))
                                         };
 Rc::new(InferResult {
@@ -19236,6 +20437,7 @@ Rc::new(InferResult {
                                                 } else {
                                                     Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })
                                                 }),
     descent_evidence: std::option::Option::None,
@@ -19297,6 +20499,7 @@ Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
+    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
@@ -19353,6 +20556,7 @@ Rc::new(InferResult {
                             Rc::new(ExprData::ExprCall {
                                 call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
                                     target: Rc::new(CallTargetIdentity::CallableTargetUndetermined),
+                                    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
                                 })),
                                 descent_evidence: std::option::Option::None,
                             }),
@@ -20529,6 +21733,7 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                                     owner_module_path: eq_fn.module_path.clone(),
                                     decl_name: eq_fn.decl_name.clone(),
                                 }),
+                                admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
                             })),
                             descent_evidence: std::option::Option::None,
                         }),
@@ -42800,6 +44005,7 @@ pub fn nullary_redirect_call(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node>
                                         owner_module_path: scope.module_name.clone(),
                                         decl_name: synthesized_name.clone(),
                                     }),
+                                    admission: Rc::new(CallAdmissionEvidence::NoAdmissionEvidence),
                                 })),
                                 descent_evidence: std::option::Option::None,
                             }),
@@ -46673,11 +47879,15 @@ pub fn reconcile_scoped(
             program_import_facts,
         );
         let typed = pass.graph.clone();
+        let admitted = call_admission_pass_modules(
+            typed.modules.clone(),
+            typed.item_registry.clone(),
+            source_indices.clone(),
+        );
         let index_seed = v1_rt::rc_empty_map::<String, Rc<TypedModule>>();
-        let index = typed.modules.clone().iter().cloned().fold(
+        let index = admitted.modules.clone().iter().cloned().fold(
             index_seed.clone(),
-            |acc: Rc<HashMap<String, Rc<TypedModule>>>,
-             m: Rc<crate::v1_compiler_infer_items::TypedModule>| {
+            |acc: Rc<HashMap<String, Rc<TypedModule>>>, m: Rc<TypedModule>| {
                 v1_rt::rc_map_insert(
                     acc,
                     crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone()),
@@ -46686,7 +47896,7 @@ pub fn reconcile_scoped(
             },
         );
         let modules = rewire_type_env_parent_links(
-            typed.modules.clone(),
+            admitted.modules.clone(),
             index.clone(),
             source_indices.clone(),
         );
@@ -46700,7 +47910,7 @@ pub fn reconcile_scoped(
                     crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(
                         typed.item_registry.clone(),
                     ),
-                diagnostics: typed.diagnostics.clone(),
+                diagnostics: v1_rt::concat(typed.diagnostics.clone(), admitted.diagnostics.clone()),
             }),
             provider_demands: pass.provider_demands.clone(),
         })

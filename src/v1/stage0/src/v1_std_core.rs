@@ -2,6 +2,7 @@
 // Source module: v1.std.core
 
 use self::AdmitCallersEntry::*;
+use self::CallAdmissionEvidence::*;
 use self::CallSemantics::*;
 use self::CallTargetIdentity::*;
 use self::Cardinality::*;
@@ -306,14 +307,43 @@ impl LeafOwner {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EstablishedResourceBinding {
+    pub binding_name: String,
+    pub resource_decl: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CallAdmissionEvidence {
+    NoAdmissionEvidence,
+    Refused,
+    Admitted {
+        bindings: Rc<Vec<Rc<EstablishedResourceBinding>>>,
+    },
+}
+impl CallAdmissionEvidence {
+    pub fn bindings(&self) -> Rc<Vec<Rc<EstablishedResourceBinding>>> {
+        match self {
+            CallAdmissionEvidence::NoAdmissionEvidence => panic!("no bindings on unit variant"),
+            CallAdmissionEvidence::Refused => panic!("no bindings on unit variant"),
+            CallAdmissionEvidence::Admitted {
+                bindings: __val, ..
+            } => __val.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CallSemantics {
     PlainCallSemantics {
         target: Rc<CallTargetIdentity>,
+        admission: Rc<CallAdmissionEvidence>,
     },
     ResolvedDirectCallSemantics {
         target: Rc<CallTargetIdentity>,
         application_plan: Rc<Vec<Rc<ResolvedCallFormal>>>,
+        admission: Rc<CallAdmissionEvidence>,
     },
     LookupCallSemantics {
         target: Rc<CallTargetIdentity>,
@@ -340,7 +370,7 @@ pub fn callable_identity(id: Rc<DeclaredCallableIdentity>) -> String {
 
 pub fn call_semantics_target(cs: Option<Rc<CallSemantics>>) -> Rc<CallTargetIdentity> {
     match cs.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target: target, .. }) => {
+        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target, .. }) => {
             target.clone()
         }
         Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics { target, .. }) => {
@@ -667,6 +697,18 @@ pub enum CompilerDiagnostic {
         caller: String,
         callee: String,
         binding_name: String,
+        span: Rc<crate::std_types::SourceSpan>,
+    },
+    CallerResourceAdmissionRefused {
+        caller: String,
+        callee: String,
+        reason: String,
+        span: Rc<crate::std_types::SourceSpan>,
+    },
+    CallerResourceEmissionInvariantBreached {
+        caller: String,
+        callee: String,
+        reason: String,
         span: Rc<crate::std_types::SourceSpan>,
     },
     PresentArmScrutineeTypeUnresolved {
@@ -1117,6 +1159,13 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         crate::v1_std_core::CompilerDiagnostic::CallerResourceNotEstablished {
             span: s, ..
         } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallerResourceAdmissionRefused {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallerResourceEmissionInvariantBreached {
+            span: s,
+            ..
+        } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved {
             span: s,
             ..
@@ -1311,6 +1360,8 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::MissingField { field: f, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("missing required field '".to_string(), f.clone()), "' in literal of type '".to_string()), t.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { construct: c, first_operand: a, second_operand: b, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two sibling operands of '".to_string(), c.clone()), "' each reach a declared effect ('".to_string()), a.clone()), "' and '".to_string()), b.clone()), "'), and nothing in the model orders them: sibling position is not a sequencing authority, and two realizations of this program may run them in opposite orders. Bind them with let, in the order this program needs, before constructing '".to_string()), c.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::CallerResourceNotEstablished { caller: k, callee: c, binding_name: b, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the effectful call to '".to_string(), c.clone()), "' requires the resource binding '".to_string()), b.clone()), "' of the calling declaration '".to_string()), k.clone()), "', and that declaration does not establish it: a resource is realized by the declaration that establishes it, so this call would hand the callee a binding with no realization in this caller. Establish the resource on '".to_string()), k.clone()), "', or route the call through a declaration that establishes it".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CallerResourceAdmissionRefused { caller: k, callee: c, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the effectful call to '".to_string(), c.clone()), "' from '".to_string()), k.clone()), "' cannot be admitted: ".to_string()), r.clone()),
+    crate::v1_std_core::CompilerDiagnostic::CallerResourceEmissionInvariantBreached { caller: k, callee: c, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("internal invariant breached before Rust emission: the call to '".to_string(), c.clone()), "' from '".to_string()), k.clone()), "' reached emission because ".to_string()), r.clone()),
     crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { pattern: p, .. } => v1_rt::concat(v1_rt::concat("a '".to_string(), p.clone()), "' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::NonExhaustiveMatch { missing: ms, .. } => v1_rt::concat("non-exhaustive match: missing variant(s) ".to_string(), ms.clone().join(&", ".to_string())),
     crate::v1_std_core::CompilerDiagnostic::CircularDependency { modules: ms, .. } => v1_rt::concat("circular dependency detected: ".to_string(), ms.clone().join(&" -> ".to_string())),
@@ -1515,6 +1566,14 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::CallerResourceNotEstablished { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    crate::v1_std_core::CompilerDiagnostic::CallerResourceAdmissionRefused { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    crate::v1_std_core::CompilerDiagnostic::CallerResourceEmissionInvariantBreached { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),

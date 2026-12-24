@@ -1700,7 +1700,7 @@ pub fn serialize_call_semantics(
     key_to_id: Rc<HashMap<String, String>>,
 ) -> String {
     match value.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target: target, .. }) => {
+        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target, .. }) => {
             v1_rt::concat(
                 v1_rt::concat(
                     "{\"kind\": \"PlainCallSemantics\", \"target\": ".to_string(),
@@ -3036,6 +3036,14 @@ pub fn emit_from_artifact_plan_with_partition_rows(
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<EmitResult> {
     {
+        if crate::v1_compiler_emit_rust::has_orphan_refused_admission(emittable.graph()) {
+            return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
+    files: Rc::new(vec![]),
+    diagnostics: Rc::new(vec![compile_bundle_error("refused call-admission evidence reached emission: a refused call must be stopped by its blocking diagnostic before any file is produced".to_string())]),
+    emitted_edges: Rc::new(vec![]),
+    rust_crates: Rc::new(vec![]),
+});
+        }
         if ((artifact_plan.artifacts.clone().len() as i64) == 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
@@ -3651,6 +3659,8 @@ pub fn compile_frontend_with_options(
                         declarations.value_refs.clone(),
                         source_indices.clone(),
                     );
+                let admission_evidence_diags =
+                    crate::v1_compiler_emit_rust::admission_evidence_diagnostics(typed.clone());
                 let _ = v1_rt::trace_mark("compile.analyses.done".to_string());
                 Rc::new(ResolvedPipelineResult {
                     declarations: Some(declarations.clone()),
@@ -3658,12 +3668,15 @@ pub fn compile_frontend_with_options(
                     diagnostics: v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
-                                v1_rt::concat(frontend.diagnostics.clone(), norm_diags.clone()),
-                                all_diags.clone(),
+                                v1_rt::concat(
+                                    v1_rt::concat(frontend.diagnostics.clone(), norm_diags.clone()),
+                                    all_diags.clone(),
+                                ),
+                                test_reference_diags.clone(),
                             ),
-                            test_reference_diags.clone(),
+                            ambiguous_leaf_diags.clone(),
                         ),
-                        ambiguous_leaf_diags.clone(),
+                        admission_evidence_diags.clone(),
                     ),
                     provider_demands: pass.provider_demands.clone(),
                     source_indices: source_indices.clone(),
