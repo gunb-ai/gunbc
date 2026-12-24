@@ -40,19 +40,43 @@ fn arrow_body_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
   }
 }
 
-fn shell_base_accepted(coerced: v2.std.node.Node) -> Bool {
-  match v2.compiler.translate.translate_coerced_shell_base(coerced: coerced, target: host_model()) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+fn same_node(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool {
+  v2.std.node.content_hash(n: a) == v2.std.node.content_hash(n: b)
+}
+
+fn realization_catalog_target_model() -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    bundle: v2.extdeps.languages.typescript.ts_target_atom_realization_target_model_node(),
+    lex: base.lex,
+    binding_spellings: base.binding_spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row,
+    produced_decl_support: base.produced_decl_support,
+    primitive_realizations: base.primitive_realizations
   }
 }
 
 test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
-  shell_base_accepted(coerced: probe_node())
+  match v2.compiler.translate.translate_coerced_shell_base(
+    coerced: probe_node(),
+    target: realization_catalog_target_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => same_node(a: emitted, b: probe_node())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
-  shell_base_accepted(coerced: v2.std.logic.bool_node())
+  match v2.compiler.translate.translate_coerced_shell_base(
+    coerced: v2.std.logic.bool_node(),
+    target: realization_catalog_target_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+      !same_node(a: emitted, b: v2.std.logic.bool_node())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn an_arrow_with_a_body_child_carries_a_body() -> Bool {
