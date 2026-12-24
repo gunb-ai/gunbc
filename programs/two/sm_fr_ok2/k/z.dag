@@ -1,0 +1,14 @@
+module k.z
+
+fn txt(s: String) -> Bool { true }
+fn oth(o: k.lib.Other) -> Bool { true }
+fn art(a: k.lib.Art) -> Bool { true }
+fn find(steps: std.types.List<k.lib.Step>, kind: k.lib.Kind) -> std.optional.Optional<k.lib.Art> {
+  match steps |> first {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: st } => match st {
+      k.lib.ArtifactStep { step: a } => if art(a: a) { std.optional.Present { value: a } } else { find(steps: steps |> skip(1), kind: kind) }
+      k.lib.Dependency { step: _ } => find(steps: steps |> skip(1), kind: kind)
+    }
+  }
+}

@@ -1,0 +1,24 @@
+diff --git a/dag/gunbc/live_deploy/member_observe.dag b/dag/gunbc/live_deploy/member_observe.dag
+index 75d24c49485..8b4c1aec46c 100644
+--- a/dag/gunbc/live_deploy/member_observe.dag
++++ b/dag/gunbc/live_deploy/member_observe.dag
+@@ -540,14 +540,11 @@ fn deployment_step_for_upsert_kind(spec: gunbc.live_deploy.spec.DeploymentSpec,
+ }
+ 
+ fn find_step_for_upsert_kind(steps: std.types.List<gunbc.live_deploy.spec.DeploymentStep>, kind: gunbc.live_deploy.spec.UpsertArtifactKind) -> std.optional.Optional<gunbc.live_deploy.spec.DeploymentArtifactStep> {
+-  match steps {
+-    std.algebra.Empty => std.optional.Absent
+-    std.algebra.Cons { head: st, tail: rest } => match st {
+-      gunbc.live_deploy.spec.ArtifactStep { step: art } =>
+-        if art.kind == (gunbc.live_deploy.spec.UpsertOwned { kind: kind }) { std.optional.Present { value: art } } else { find_step_for_upsert_kind(steps: rest, kind: kind) }
+-      gunbc.live_deploy.spec.Dependency { step: _ } => find_step_for_upsert_kind(steps: rest, kind: kind)
+-    }
+-  }
++  steps |> flat_map(st => match st {
++    gunbc.live_deploy.spec.ArtifactStep { step: art } =>
++      if art.kind == (gunbc.live_deploy.spec.UpsertOwned { kind: kind }) { [art] } else { [] }
++    gunbc.live_deploy.spec.Dependency { step: _ } => []
++  }) |> first
+ }
+ 
+ fn deployment_instance_row(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.optional.Optional<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {

@@ -1,0 +1,11 @@
+module k.a
+
+fn txt(s: String) -> Bool { true }
+fn oth(o: k.zz.Other) -> Bool { true }
+fn art(a: k.zz.Art) -> Bool { true }
+fn find(steps: std.types.List<k.zz.Step>, kind: k.zz.Kind) -> std.optional.Optional<k.zz.Art> {
+  steps |> flat_map(st => match st {
+    k.zz.ArtifactStep { step: a } => if a.kind == (k.zz.UpsertOwned { kind: kind }) { [a] } else { [] }
+    k.zz.Dependency { step: _ } => []
+  }) |> first
+}
