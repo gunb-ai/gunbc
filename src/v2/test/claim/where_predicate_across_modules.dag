@@ -69,6 +69,27 @@ fn wpb_outcome_refuses_other_than(o: v2.std.diagnostic.Outcome<v2.compiler.resol
   }
 }
 
+fn wpb_outcome_admits(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn wpb_outcome_refuses_without(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) != reason
+  }
+}
+
+fn wpb_outcome_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
+  }
+}
+
 fn wpb_outcome_fatal_reason_name(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> String {
   match o {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "accepted"
