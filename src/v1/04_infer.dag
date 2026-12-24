@@ -14173,7 +14173,6 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
 type AcquisitionRead
   = ReadDeclaration { owner: String, member: String }
   | ReadServiceAt { file: String, service: String?, position: Int }
-  | ReadContractModule { home: String }
   | ReadBinding { spelling: String }
 
 fn acquisition_type_matches(module_node: v1.std.core.Node, site: v1.std.core.Node, home: String, leaf: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
@@ -14292,7 +14291,11 @@ fn acquisition_contract_read(item: v1.std.core.Node, source_indices: Map<String,
   }
 }
 
-fn acquisition_interpreter_services(items: List<v1.std.core.Node>, callees: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+type AcquisitionModuleRead
+  = ReadInterpreterService { owner: String, service: String }
+  | ReadContractModule { home: String }
+
+fn acquisition_module_reads(owner: String, items: List<v1.std.core.Node>, callees: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionModuleRead> {
   flat_map(runtime_key_readers, reader => match reader {
     InterpreterService { owner: m, service: s, trigger: trigger } => {
       let reached = match trigger {
@@ -14300,17 +14303,18 @@ fn acquisition_interpreter_services(items: List<v1.std.core.Node>, callees: List
         FixtureTimeRead => any(items, item => item.module_item_kind == v1.std.core.ModuleItemService)
         AuthSourceRead => any(items, item => item.module_item_kind == v1.std.core.ModuleItemService && v1.std.core.service_config_auth_source(n: item, source_indices: source_indices) != none)
       }
-      if reached { [ReadDeclaration { owner: m, member: s }] } else { [] }
+      if reached { [ReadInterpreterService { owner: m, service: s }] } else { [] }
     }
+    WireContractShape { name: _ } =>
+      if any(items, item => item.connective == v1.std.core.Disj) { [ReadContractModule { home: concat(owner, "_contracts") }] }
+      else { [] }
     _ => []
   })
 }
 
 fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, module_node: v1.std.core.Node, free_positions: List<Int>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
   flat_map(runtime_key_readers, reader => match reader {
-    WireContractShape { name: _ } =>
-      if item.connective == v1.std.core.Disj { [ReadContractModule { home: concat(owner, "_contracts") }] }
-      else { acquisition_contract_read(item: item, source_indices: source_indices) }
+    WireContractShape { name: _ } => acquisition_contract_read(item: item, source_indices: source_indices)
     DeclaredKeyRow { name: _, reader_module: m, row_name: n } =>
       if owner == m && item.name == n && item.module_item_kind == v1.std.core.ModuleItemDataValue {
         runtime_key_declared_row_keys(row: item) |> map(key => ReadBinding { spelling: key })

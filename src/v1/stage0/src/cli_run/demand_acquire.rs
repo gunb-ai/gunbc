@@ -1515,19 +1515,27 @@ fn demanded_module_names(
     };
     let holds = |name: &str| !matches!(read(name), Ok(None));
     let si = Rc::new(im::hashmap! {parsed.lines.file.clone() => parsed.lines.clone()});
-    for read in v1_compiler_infer::acquisition_interpreter_services(
+    for read in v1_compiler_infer::acquisition_module_reads(
+        self_module.to_owned(),
         tree.children.clone(),
         Rc::new(refs.positions.callees.iter().cloned().collect()),
         si.clone(),
     )
     .iter()
     {
-        if let v1_compiler_infer::AcquisitionRead::ReadDeclaration { owner, member } = read.as_ref()
-        {
-            let target = names.entry(owner.clone()).or_default();
-            target.interpreter = true;
-            target.whole = whole;
-            target.members.insert(member.clone());
+        use v1_compiler_infer::AcquisitionModuleRead::*;
+        match read.as_ref() {
+            ReadInterpreterService { owner, service } => {
+                let target = names.entry(owner.clone()).or_default();
+                target.interpreter = true;
+                target.whole = whole;
+                target.members.insert(service.clone());
+            }
+            ReadContractModule { home } => {
+                if holds(home) {
+                    names.entry(home.clone()).or_default().whole = whole;
+                }
+            }
         }
     }
     if whole {
@@ -1614,11 +1622,6 @@ fn demanded_module_names(
                         .or_default()
                         .members
                         .insert(member.clone());
-                }
-                ReadContractModule { home } => {
-                    if holds(home) {
-                        names.entry(home.clone()).or_default();
-                    }
                 }
                 ReadServiceAt {
                     file,
@@ -3839,56 +3842,124 @@ fn main() -> Bool {{
         assert!(paths.contains("dag/extdeps/cloud/gcp/secret_manager.dag"));
     }
 
+    fn assert_full_acquires_selection(session: &DemandAcquisition, entry: &str, names: &[&str]) {
+        let (owner, source) = super::read_entry(entry).unwrap();
+        let roots = super::DeclarationRoots::from([(
+            owner.clone(),
+            names.iter().map(|name| name.to_string()).collect(),
+        )]);
+        let acquire = |selection| {
+            super::close_over_layout(
+                vec![(owner.clone(), source.clone())],
+                &|name| session.read(name),
+                &mut session.frontend.borrow_mut(),
+                selection,
+            )
+            .unwrap()
+        };
+        let selected = acquire(Some(&roots));
+        let full = acquire(None);
+        for (path, parsed) in selected.syntax.iter() {
+            let whole = full
+                .syntax
+                .get(path)
+                .unwrap_or_else(|| panic!("{names:?} alone acquired {path}"))
+                .tree()
+                .unwrap();
+            for item in parsed.tree().unwrap().children.iter() {
+                assert!(
+                    whole
+                        .children
+                        .iter()
+                        .any(|n| n.span == item.span && n.name == item.name),
+                    "{names:?} alone acquired {path} {} at {}",
+                    item.name,
+                    item.span.start
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_sidecar_policy_belongs_to_the_declaring_module() {
+        use crate::cli_run::{
+            enter_loaded_program, load_program, EntrySession, LoadRoute, ProgramEntry,
+        };
         use crate::v1_interpreter::{evaluate_entry, ExecutionMode};
-        let (dir, root, entry) = qualified_fixture(
+        let mut differences = vec![];
+        for (case, extra) in [
+            ("plain", "fn other() -> Bool { true }"),
+            (
+                "shadow",
+                concat!(
+                "type CoproductWireContract { unrelated: Int }\n",
+                "fn other() -> CoproductWireContract { CoproductWireContract { unrelated: 2 } }"
+            ),
+            ),
+            ("conflict", "fn other() -> qp.z.Event { qp.z.Left }"),
+        ] {
+            let (dir, root, entry) = qualified_fixture(
             "a",
-            r#"type Event = Arrived { count: Int } | Gone
-fn main() -> Event { Arrived { count: 1 } }
-fn other() -> qp.z.Event { qp.z.Left }
-"#,
+            &format!("type Event = Arrived {{ count: Int }} | Gone\nfn main() -> Event {{ Arrived {{ count: 1 }} }}\n{extra}\n"),
         );
-        fs::write(
-            dir.join("qp/z.dag"),
-            "module qp.z\ntype Event = Sent { count: Int } | Left\n",
-        )
-        .unwrap();
-        fs::write(dir.join("qp/a_contracts.dag"),r#"module qp.a_contracts
+            if case == "conflict" {
+                fs::write(
+                    dir.join("qp/z.dag"),
+                    "module qp.z\ntype Event = Sent { count: Int } | Left\n",
+                )
+                .unwrap();
+            }
+            fs::write(dir.join("qp/a_contracts.dag"),r#"module qp.a_contracts
 import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
 data event_wire: CoproductWireContract = {
   coproduct: std.decl_ref.DeclarationRef { module_path: "qp.a", decl_name: "Event", field: std.decl_ref.WholeDeclaration }
   encoding: InternallyTaggedObject { tag_field: "event", naming: SnakeCase }
 }
 "#).unwrap();
-        let mut roots = governed_roots();
-        roots.push(root);
-        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
-        for names in [&["main"][..], &["main", "other"][..]] {
-            let r = session
-                .resolve_path(&entry, names)
-                .unwrap_or_else(|e| panic!("{names:?}: {}", e.message()));
-            let ctx = crate::cli_run::make_eval_context(
-                &r.graph,
-                r.source_indices,
-                ExecutionMode::Hermetic,
-            );
-            let value = evaluate_entry(&ctx, "qp.a.main", &[]).unwrap();
-            let wire = crate::cli_run::value_to_wire_json(&value, &ctx);
-            if names.len() == 1 {
-                assert_eq!(
-                    wire.unwrap(),
-                    serde_json::json!({"event":"arrived","count":1})
-                );
-            } else {
-                let error = wire.unwrap_err();
-                assert!(
-                    error.contains("a.dag") && error.contains("z.dag"),
-                    "{error}"
-                );
+            let mut roots = governed_roots();
+            roots.push(root);
+            let acquisition =
+                DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+            assert_full_acquires_selection(&acquisition, &entry, &["main"]);
+            assert_full_acquires_selection(&acquisition, &entry, &["main", "other"]);
+            let store = fixture_dir();
+            let session = EntrySession::shared(&acquisition);
+            for warm in [false, true] {
+                for names in [&["main"][..], &["main", "other"][..], &[][..]] {
+                    let r = load_program(
+                        &session,
+                        ProgramEntry::Path(&entry),
+                        &names
+                            .iter()
+                            .map(|name| name.to_string())
+                            .collect::<Vec<_>>(),
+                        Some(&store),
+                        &super::workspace_root(),
+                    )
+                    .unwrap_or_else(|e| panic!("{case} {names:?}: {e}"));
+                    assert_eq!(
+                        matches!(r.route, LoadRoute::Stored { .. }),
+                        warm,
+                        "{case} {names:?}"
+                    );
+                    let (_, ctx) = enter_loaded_program(r, &roots, ExecutionMode::Hermetic, None);
+                    let value = evaluate_entry(&ctx, "qp.a.main", &[]).unwrap();
+                    let wire = crate::cli_run::value_to_wire_json(&value, &ctx);
+                    let matches = if case == "conflict" && names.len() != 1 {
+                        wire.as_ref()
+                            .is_err_and(|error| error.contains("a.dag") && error.contains("z.dag"))
+                    } else {
+                        wire.as_ref() == Ok(&serde_json::json!({"event":"arrived","count":1}))
+                    };
+                    if !matches {
+                        differences.push(format!("{case} warm={warm} {names:?}: {wire:?}"));
+                    }
+                }
             }
+            fs::remove_dir_all(store).unwrap();
+            fs::remove_dir_all(dir).unwrap();
         }
-        fs::remove_dir_all(dir).unwrap();
+        assert!(differences.is_empty(), "{}", differences.join("\n"));
     }
 
     #[test]
@@ -4382,6 +4453,7 @@ fn write() -> Bool { Filesystem.Write().text == "" }
         let mut roots = governed_roots();
         roots.push(root);
         let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        assert_full_acquires_selection(&session, &entry, &["main", "refused"]);
         for requested in ["main", "refused"] {
             let answer = |names: &[&str]| {
                 let r = session
