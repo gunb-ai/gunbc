@@ -21,7 +21,7 @@ data empty_map_subject: String =
   "module emptymapemit\n\nimport std.algebra { empty_map }\nimport std.types { Int, Map, String }\n\nfn nothing() -> Map<String, Int> {\n  empty_map()\n}\n"
 
 data length_on_string_field_subject: String =
-  "module lengthfieldemit\n\nimport std.types { Bool, String }\n\ntype Header { value: String }\n\nfn is_non_empty(h: Header) -> Bool {\n  length(h.value) > 0\n}\n"
+  "module lengthfieldemit\n\nimport std.types { Bool, String }\n\ntype Header { value: String }\n\nfn is_non_empty(h: Header) -> Bool {\n  h.value.length() > 0\n}\n"
 test data member_method_emits_the_membership_carrier_with_receiver_then_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(member_method_subject)), "src/memberemit.rs", ["v1_rt::set_contains(&s", "\"ab\""], ["v1_rt::set_contains(&\"ab\"", ".member(\"ab\")"])
 
@@ -40,5 +40,5 @@ test data empty_set_emits_the_carrier_its_bridge_row_names: gunbc.instruments.mu
 test data empty_map_still_emits_the_carrier_beside_it: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(empty_map_subject)), "src/emptymapemit.rs", ["v1_rt::rc_empty_map("], ["v1_rt::rc_empty_set("])
 
-test data a_bare_length_on_a_string_field_still_emits_the_string_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_length_method_on_a_string_field_still_emits_the_string_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(length_on_string_field_subject)), "src/lengthfieldemit.rs", ["v1_rt::string_length(&"], ["v1_rt::length(", "unrealized_primitive"])
