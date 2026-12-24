@@ -90,6 +90,7 @@ fn partition_crate_dep_path(from_crate_dir: String, to_crate_dir: String) -> Str
 type Stage0ModuleOwnerRefusalCause
   = Stage0ModuleOwnerMissing { module_basename: String }
   | Stage0ModuleOwnerAmbiguous { module_basename: String, packages: List<String> }
+  | Stage0ModuleOwnedByAnotherPackage { module_basename: String, asked: String, owner: String }
 
 type Stage0DirectRenderAdmission
   = Stage0DirectRenderModulesAdmitted
@@ -136,6 +137,7 @@ type Stage0ReexportLinesOutcome
 type Stage0CrateBoundaryEmitRefusalCause
   = Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: String }
   | Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename: String, packages: List<String> }
+  | Stage0CrateBoundaryEmitModuleOwnerOwnedByAnother { module_basename: String, asked: String, owner: String }
   | Stage0CrateBoundaryEmitPackageCrateDirMissing { package_name: String }
   | Stage0CrateBoundaryEmitPackageIdentRefused { cause: gunbc.rust_crate_package_ident.PackageIdentRefusalCause }
   | Stage0CrateBoundaryEmitPackageIdentUnbound { package_name: String }
@@ -175,6 +177,8 @@ fn stage0_map_module_owner_refusal_to_boundary(
       Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: module_basename }
     Stage0ModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
       Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename: module_basename, packages: packages }
+    Stage0ModuleOwnedByAnotherPackage { module_basename: module_basename, asked: asked, owner: owner } =>
+      Stage0CrateBoundaryEmitModuleOwnerOwnedByAnother { module_basename: module_basename, asked: asked, owner: owner }
   }
 }
 
@@ -193,6 +197,15 @@ fn stage0_crate_boundary_emit_refusal_message(
         module_basename,
         " is claimed by several module-bearing partition packages: ",
         packages |> join(separator: ", ")
+      )
+    Stage0CrateBoundaryEmitModuleOwnerOwnedByAnother { module_basename: module_basename, asked: asked, owner: owner } =>
+      concat(
+        "stage0 partition emit refused: module ",
+        module_basename,
+        " is owned by package ",
+        owner,
+        ", not the asking package ",
+        asked
       )
     Stage0CrateBoundaryEmitPackageCrateDirMissing { package_name: package_name } =>
       concat(
@@ -499,17 +512,18 @@ fn stage0_direct_render_admission(
   package_name: String,
   rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
 ) -> Stage0DirectRenderAdmission {
+  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)
   modules
     |> fold(init: Stage0DirectRenderModulesAdmitted, f: fn(acc, module_basename) {
       match acc {
         Stage0DirectRenderModulesAdmitted =>
-          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)) {
+          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs) {
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
               if owner == package_name {
                 Stage0DirectRenderModulesAdmitted
               } else {
                 Stage0DirectRenderModuleRefused {
-                  cause: Stage0ModuleOwnerAmbiguous { module_basename: module_basename, packages: [package_name, owner] }
+                  cause: Stage0ModuleOwnedByAnotherPackage { module_basename: module_basename, asked: package_name, owner: owner }
                 }
               }
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
@@ -567,6 +581,7 @@ fn stage0_emit_shell_module_reexports_outcome(
   package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>,
   rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
 ) -> Stage0EmitShellReexportsOutcome {
+  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)
   modules
     |> fold(init: Stage0EmitShellReexportsOk { lines: [] }, f: fn(acc, module_basename) {
       match acc {
@@ -575,7 +590,7 @@ fn stage0_emit_shell_module_reexports_outcome(
         Stage0EmitShellReexportsIdentUnbound { package_name: missing } =>
           Stage0EmitShellReexportsIdentUnbound { package_name: missing }
         Stage0EmitShellReexportsOk { lines: lines } =>
-          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)) {
+          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs) {
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
               match gunbc.rust_crate_package_ident.package_ident_bound(bindings: package_idents, package_name: owner) {
                 Absent => Stage0EmitShellReexportsIdentUnbound { package_name: owner }

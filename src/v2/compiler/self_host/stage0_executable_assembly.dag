@@ -88,6 +88,7 @@ type Stage0AssemblyOwnershipRefusalCause
   = ModuleOwnedByNoSurface { module_basename: String }
   | ModuleOwnedByTwoSurfaces { module_basename: String, surfaces: std.types.List<String> }
   | ModuleOwnedByTwoPartitionPackages { module_basename: String, packages: std.types.List<String> }
+  | ModuleOwnerMissingFromPartition { module_basename: String }
   | RetainedModuleHasNoRetentionRow { module_basename: String }
   | WetModuleRegisteredTwice { module_basename: String, routes: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute> }
 
@@ -190,12 +191,17 @@ fn stage0_resolve_executable_module_owner(
             package_name: package_name
           }
         }
-      _ => Stage0AssemblyOwnerRefused {
-        cause: ModuleOwnedByTwoPartitionPackages {
-          module_basename: module_basename,
-          packages: partition_packages
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages } =>
+        Stage0AssemblyOwnerRefused {
+          cause: ModuleOwnedByTwoPartitionPackages {
+            module_basename: ambiguous_module,
+            packages: owner_packages
+          }
         }
-      }
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
+        Stage0AssemblyOwnerRefused {
+          cause: ModuleOwnerMissingFromPartition { module_basename: missing_module }
+        }
     }
   } else {
     match wet_route {
