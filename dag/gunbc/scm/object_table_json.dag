@@ -886,7 +886,7 @@ fn manifest_entry_refused(acc: ManifestEntryAcc, cause: ObjectTableDecodeRefusal
 fn manifest_entry_with(
   acc: ManifestEntryAcc,
   path: std.types.NonEmptyStr,
-  source: AuthoredSourceTarget
+  source: gunbc.scm.object_store.AuthoredSourceTarget
 ) -> ManifestEntryAcc {
   ManifestEntryAcc {
     entries: concat([gunbc.scm.object_store.CorpusManifestEntry { path: path, source: source }], acc.entries),
@@ -907,7 +907,7 @@ fn decode_manifest_source(
         refusal: Present { value: ObjectTableTargetReferenceRefused { cause: c } },
       }
     gunbc.scm.target_reference.TargetUncontained { digest: identity } =>
-      manifest_entry_with(acc: acc, path: path, source: AuthoredSourceTarget { locator: identity })
+      manifest_entry_with(acc: acc, path: path, source: gunbc.scm.object_store.AuthoredSourceTarget { locator: identity })
     gunbc.scm.target_reference.TargetContainedAt { reference: reference } =>
       match resolve_reference(positions: positions, reference: reference) {
         Present { value: gunbc.scm.object_store.AuthoredSourceRef(source) } =>
