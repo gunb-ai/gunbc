@@ -1,0 +1,209 @@
+module v2.compiler.builtin_call_demand
+
+// A bare call head that no binder, no own declaration and no import answers is answered
+// by an authority: the collection roster owns some heads, primitive authority owns every
+// head the roster does not own. Each authority names the declaration that carries the
+// head, so the module holding that declaration is owed, by reference, exactly the way a
+// list literal owes std.algebra (v2.compiler.generated_head_demand). This file asks the
+// two authorities that already exist; it keeps no list of head spellings of its own.
+// A head the roster owns is never asked of primitive authority: the roster's own row is
+// the answer, and when that row is not visible the refusal names the roster's declaration
+// (v2.compiler.resolve). Which declaration the roster names is the roster's business.
+
+type BuiltinDemand {
+  module: String
+  declaration: String
+}
+
+fn builtin_call_demands(
+  sites: std.types.List<v2.compiler.reference_site_collector.ScopedReferenceSite>,
+  root: v2.std.node.Node
+) -> std.types.List<BuiltinDemand> {
+  builtin_call_demands_over(
+    acc: [],
+    callees: builtin_callee_head_occurrences(root: root),
+    sites: sites
+  )
+}
+
+fn builtin_call_demands_over(
+  acc: std.types.List<BuiltinDemand>,
+  callees: std.types.Map<Int, Bool>,
+  sites: std.types.List<v2.compiler.reference_site_collector.ScopedReferenceSite>
+) -> std.types.List<BuiltinDemand> {
+  std.algebra.fold_list(xs: sites, empty: acc, cons: fn(walk, scoped) {
+    builtin_call_demand_add_site(acc: walk, callees: callees, scoped: scoped)
+  })
+}
+
+fn builtin_call_demand_add_site(
+  acc: std.types.List<BuiltinDemand>,
+  callees: std.types.Map<Int, Bool>,
+  scoped: v2.compiler.reference_site_collector.ScopedReferenceSite
+) -> std.types.List<BuiltinDemand> {
+  match scoped.site.spelling {
+    std.algebra.Cons { head: sym, tail: std.algebra.Empty } =>
+      if !builtin_head_is_lexically_unbound(head: scoped.head) {
+        acc
+      } else if !builtin_occurrence_is_callee(occurrence: scoped.occurrence, callees: callees) {
+        acc
+      } else if builtin_head_is_lexed_operator_or_keyword(sym: sym) {
+        acc
+      } else {
+        builtin_call_demand_add(acc: acc, demand: builtin_call_demand_of(head: sym))
+      }
+    _ => acc
+  }
+}
+
+// The collector answers "who binds this head?" for every site it walks. Only the
+// lexically unbound answer means an authority has to be asked: a parameter, a let, an
+// own declaration or an undecided import binds the head itself and owes nothing.
+fn builtin_head_is_lexically_unbound(head: v2.compiler.reference_site_collector.SiteHeadBinding) -> Bool {
+  match head {
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => true
+    v2.compiler.reference_site_collector.HeadBoundInFrame => false
+    v2.compiler.reference_site_collector.HeadBoundAtRootValue => false
+    v2.compiler.reference_site_collector.HeadBoundAtRootConstructor => false
+    v2.compiler.reference_site_collector.HeadBindingUndecided => false
+  }
+}
+
+fn builtin_head_is_lexed_operator_or_keyword(sym: v2.std.node.Symbol) -> Bool {
+  v2.extdeps.languages.dag.dag_lex_token_symbol(sym: sym) || v2.extdeps.languages.dag.dag_lex_keyword_symbol(sym: sym)
+}
+
+fn builtin_call_demand_add(acc: std.types.List<BuiltinDemand>, demand: BuiltinDemand) -> std.types.List<BuiltinDemand> {
+  match std.algebra.list_find_first(xs: acc, predicate: fn(held) { held.declaration == demand.declaration }) {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => std.algebra.list_snoc_item(xs: acc, item: demand)
+  }
+}
+
+// The ownership question, asked once, of the two authorities that already exist.
+fn builtin_call_demand_of(head: v2.std.node.Symbol) -> BuiltinDemand {
+  match v2.compiler.fold_lowering.collection_roster_row_optional(head: head) {
+    std.optional.Present { value: row } =>
+      BuiltinDemand {
+        module: row.row.module_path,
+        declaration: concat(row.row.module_path, ".", row.row.decl_name)
+      }
+    std.optional.Absent =>
+      BuiltinDemand {
+        module: v2.std.primitive_contract_ref.primitive_contract_module_path(),
+        declaration: concat(
+          v2.std.primitive_contract_ref.primitive_contract_module_path(),
+          ".",
+          v2.std.primitive_contract_ref.primitive_contract_declaration_name(head: head)
+        )
+      }
+  }
+}
+
+// Which sites stand in callee position. The collector marks a site with a ReferencePosition,
+// which has no callee variant, so callee-ness is read off the shape the resolver itself uses:
+// the first positional child of a Transform node is the operator child
+// (v2.compiler.resolve.resolve_transform_children, ordinal 0), which is where a call names
+// what it calls. A pipeline is not lowered yet when acquisition runs, so `x |> count` is still
+// an infix node here: its right operand is the callee, bare (`(tied |> count) > 0`) or already
+// a call node (`x |> count()`), and both are covered - the bare head by the infix rule below,
+// the call by the Transform rule.
+fn builtin_callee_head_occurrences(root: v2.std.node.Node) -> std.types.Map<Int, Bool> {
+  builtin_callee_head_occurrences_in_node(seen: std.algebra.empty_map(), node: root)
+}
+
+fn builtin_callee_head_occurrences_in_node(
+  seen: std.types.Map<Int, Bool>,
+  node: v2.std.node.Node
+) -> std.types.Map<Int, Bool> {
+  let with_self = match builtin_callee_node_optional(node: node) {
+    std.optional.Present { value: callee } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: callee.occurrence_id) {
+        std.optional.Present { value: id } => std.algebra.map_insert(m: seen, key: id.value, value: true)
+        std.optional.Absent => seen
+      }
+    std.optional.Absent => seen
+  }
+  std.algebra.fold_list(xs: node.children, empty: with_self, cons: fn(walk, edge) {
+    builtin_callee_head_occurrences_in_node(seen: walk, node: edge.target)
+  })
+}
+
+fn builtin_callee_node_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match builtin_call_callee_optional(node: node) {
+    std.optional.Present { value: callee } => std.optional.optional_present(value: callee)
+    std.optional.Absent => builtin_piped_bare_head_optional(node: node)
+  }
+}
+
+fn builtin_call_callee_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match node.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      match std.algebra.list_at_optional(xs: node.children, index: 0) {
+        std.optional.Present { value: edge } =>
+          match edge.label {
+            v2.std.node.Positional => std.optional.optional_present(value: edge.target)
+            v2.std.node.Authored { name: _ } => std.optional.optional_absent()
+            v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+          }
+        std.optional.Absent => std.optional.optional_absent()
+      }
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn builtin_piped_bare_head_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match builtin_authored_child_optional(node: node, name: ^grammar_infix_operator_node_projection) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: operator } =>
+      if !builtin_node_is_pipe_operator(node: operator) {
+        std.optional.optional_absent()
+      } else {
+        match builtin_authored_child_optional(node: node, name: ^grammar_infix_right_node_projection) {
+          std.optional.Absent => std.optional.optional_absent()
+          std.optional.Present { value: right } =>
+            match v2.std.grammar.node_atom_identity_optional(node: right) {
+              std.optional.Absent => std.optional.optional_absent()
+              std.optional.Present { value: _ } => std.optional.optional_present(value: right)
+            }
+        }
+      }
+  }
+}
+
+fn builtin_node_is_pipe_operator(node: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: id } => id == ^dag_token_pipe_gt
+    std.optional.Absent => false
+  }
+}
+
+fn builtin_authored_child_optional(
+  node: v2.std.node.Node,
+  name: v2.std.node.Symbol
+) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_find_first(xs: node.children, predicate: fn(edge) {
+    match edge.label {
+      v2.std.node.Authored { name: edge_name } => edge_name == name
+      v2.std.node.Positional => false
+      v2.std.node.StructuralLabel { label: _ } => false
+    }
+  }) {
+    std.optional.Present { value: edge } => std.optional.optional_present(value: edge.target)
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+fn builtin_occurrence_is_callee(
+  occurrence: std.occurrence_identity.NodeOccurrenceIdentity,
+  callees: std.types.Map<Int, Bool>
+) -> Bool {
+  match std.occurrence_identity.authored_occurrence_of(identity: occurrence) {
+    std.optional.Present { value: id } =>
+      match std.algebra.map_lookup(m: callees, key: id.value) {
+        std.optional.Present { value: held } => held
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}

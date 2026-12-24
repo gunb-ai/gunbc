@@ -12,6 +12,7 @@ type AcquisitionKind
   | AcquireImportedModule
   | AcquireImportedMember
   | AcquireQualifiedReference
+  | AcquireBuiltinCallDemand { module: String, declaration: String }
 
 type AcquisitionRequest {
   from_module: String
@@ -53,6 +54,7 @@ type AcquisitionRefusal
   | AcquisitionMemberSitesUnreadable { module: String, file: v2.compiler.source_authority.ModuleFileRef }
   | AcquisitionMemberIdentityDisagrees { module: String, file: v2.compiler.source_authority.ModuleFileRef, declared: String }
   | AcquisitionDerivedRosterRefused { module: String, refusal: DerivedRosterRefusal }
+  | AcquisitionBuiltinModuleMissing { module: String, declaration: String, asked_by_module: String, asked_by_file: String }
 
 type Acquisition
   = AcquisitionComplete { entries: std.types.List<String>, modules: std.types.List<AcquiredModule>, reads: std.types.List<String>, absent_probes: Int }
@@ -109,6 +111,7 @@ type MemberRequests {
   imports: std.types.List<String>
   members: std.types.List<String>
   references: std.types.List<String>
+  builtin_demands: std.types.List<v2.compiler.builtin_call_demand.BuiltinDemand>
 }
 
 type AcquisitionFrontEnd {
@@ -211,6 +214,7 @@ fn acquisition_request_exact(request: AcquisitionRequest) -> Bool {
     AcquireImportedModule => true
     AcquireImportedMember => false
     AcquireQualifiedReference => false
+    AcquireBuiltinCallDemand { module: _, declaration: _ } => false
   }
 }
 
@@ -656,6 +660,7 @@ fn acquisition_requests_ok(front: AcquisitionFrontEnd, sites: v2.compiler.refere
     requests: MemberRequests {
       imports: imported,
       members: concat(acquisition_uncovered_binding_texts(tree: front.tree, imported: imported), acquisition_sugar_member_texts(references: references), acquisition_generated_head_member_texts(root: front.parse_root)),
+      builtin_demands: v2.compiler.builtin_call_demand.builtin_call_demands(sites: sites.sites, root: front.parse_root),
       references: references
     },
     test_markers: std.algebra.list_map(xs: front.tree.test_markers.marked, f: fn(marked) { v2.std.node.symbol_lexeme(sym: marked.name) })
@@ -783,7 +788,12 @@ fn acquisition_import_requests(env: AcquisitionEnv, module: String, file: v2.com
                 AcquisitionMemberReadRefused { refusal: AcquisitionMemberRefused { module: module, file: file, diagnostics: d } }
               v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
                 AcquisitionMemberReadOk {
-                  requests: MemberRequests { imports: acquisition_import_texts(rows: admission.imports), members: [], references: [] },
+                  requests: MemberRequests {
+                    imports: acquisition_import_texts(rows: admission.imports),
+                    members: [],
+                    references: [],
+                    builtin_demands: []
+                  },
                   test_markers: []
                 }
             }
@@ -821,8 +831,27 @@ fn acquisition_member_request_list(module: String, tree: v2.std.cross_tree.impor
   concat(
     acquisition_requests_of(module: module, tree: tree, texts: requests.imports, kind: AcquireImportedModule),
     acquisition_requests_of(module: module, tree: tree, texts: requests.members, kind: AcquireImportedMember),
-    acquisition_requests_of(module: module, tree: tree, texts: requests.references, kind: AcquireQualifiedReference)
+    acquisition_requests_of(module: module, tree: tree, texts: requests.references, kind: AcquireQualifiedReference),
+    acquisition_builtin_demand_requests(module: module, tree: tree, demands: requests.builtin_demands)
   )
+}
+
+// One request per distinct declaration the authorities name. Identical declarations dedupe in
+// v2.compiler.builtin_call_demand, so a subject that calls the same head a hundred times owes
+// that module once, and a module that is not there is refused once.
+fn acquisition_builtin_demand_requests(
+  module: String,
+  tree: v2.std.cross_tree.import_model.SourceRootRef,
+  demands: std.types.List<v2.compiler.builtin_call_demand.BuiltinDemand>
+) -> std.types.List<AcquisitionRequest> {
+  std.algebra.list_map(xs: demands, f: fn(demand) {
+    AcquisitionRequest {
+      from_module: module,
+      from_tree: tree,
+      spelling: demand.declaration,
+      kind: AcquireBuiltinCallDemand { module: demand.module, declaration: demand.declaration }
+    }
+  })
 }
 
 fn acquisition_admitted(
@@ -876,19 +905,40 @@ fn acquisition_admit(
   }
 }
 
-fn acquisition_unknown_step(state: AcquisitionState, request: AcquisitionRequest) -> AcquisitionStep {
+fn acquisition_unknown_step(env: AcquisitionEnv, state: AcquisitionState, request: AcquisitionRequest) -> AcquisitionStep {
   match request.kind {
     AcquireQualifiedReference => AcquisitionAdvanced { state: state }
     AcquireEntry => AcquisitionStepRefused { refusal: AcquisitionUnknownModule { request: request }, state: state }
     AcquireImportedModule => AcquisitionStepRefused { refusal: AcquisitionUnknownModule { request: request }, state: state }
     AcquireImportedMember => AcquisitionStepRefused { refusal: AcquisitionUnknownModule { request: request }, state: state }
+    // The module an authority named for a bare call head is not in the program. This is the
+    // one place it is said: the request list holds one entry per distinct declaration, so a
+    // subject with a hundred calls of one head asks once, and the closure stops at the first
+    // refusal. It names the module the authority owns and the file that asked for it.
+    AcquireBuiltinCallDemand { module: module, declaration: declaration } =>
+      AcquisitionStepRefused {
+        refusal: AcquisitionBuiltinModuleMissing {
+          module: module,
+          declaration: declaration,
+          asked_by_module: request.from_module,
+          asked_by_file: acquisition_requesting_file(env: env, request: request)
+        },
+        state: state
+      }
+  }
+}
+
+fn acquisition_requesting_file(env: AcquisitionEnv, request: AcquisitionRequest) -> String {
+  match v2.compiler.source_authority.module_file(layout: env.layout, name: request.from_module) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => v2.compiler.source_authority.module_file_key(file: file)
+    v2.compiler.source_authority.ModuleNameUnderivable { name: name, cause: _ } => name
   }
 }
 
 fn acquisition_verdict_step(env: AcquisitionEnv, request: AcquisitionRequest, looked: CandidateLookup) -> AcquisitionStep {
   match looked.verdict {
     CandidateKnown { module: _ } => AcquisitionAdvanced { state: looked.state }
-    CandidateUnknown => acquisition_unknown_step(state: looked.state, request: request)
+    CandidateUnknown => acquisition_unknown_step(env: env, state: looked.state, request: request)
     CandidateRefusedBy { lookup: lookup } =>
       AcquisitionStepRefused { refusal: AcquisitionLookupRefused { request: request, lookup: lookup }, state: looked.state }
     CandidateTreeUnbound { tree: tree } =>
@@ -1587,6 +1637,11 @@ fn acquisition_refusal_text(refusal: AcquisitionRefusal) -> String {
       concat("module ", name, " at ", v2.compiler.source_authority.module_file_key(file: file), " parses as module ", declared)
     AcquisitionDerivedRosterRefused { module: name, refusal: carried_refusal } =>
       concat("derived roster ", name, ": ", derived_roster_refusal_text(refusal: carried_refusal))
+    AcquisitionBuiltinModuleMissing { module: name, declaration: declaration, asked_by_module: asked_by, asked_by_file: asked_by_file } =>
+      concat(
+        "module ", name, " is owed by the bare call ", declaration, " in module ", asked_by,
+        " at ", asked_by_file, ", and no module of that name is stored"
+      )
   }
 }
 
