@@ -452,3 +452,160 @@ test fn qualified_positional_variant_payload_right_compiles() -> gunbc.instrumen
     )
   )
 }
+// ---------------------------------------------------------------------------
+// Pair-question rows (2026-12-24 review): a comparison decides by the pair of
+// declarations; a bare name decides only when both sides are bare names.
+// Kernel-spelling equality (authority std.kernel_spelling.kernel_spelling_rows)
+// gives none on the three deciding paths: callable_component_ground_mismatch
+// (inside the two scalar branches only), product_declarations_agree (Present
+// false with same spelling answers none; Present true stands), and
+// settled_readings_for_comparison (both sides none when the spellings match,
+// before the exclusion checks). Base answers measured with the base binary at
+// base 1d13052ba097; refused subjects are the emitter's TypeMismatch actual
+// rendering (node_type_shape) as required by the census contract.
+// ---------------------------------------------------------------------------
+
+fn single_module_fixture(body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: body)
+    ],
+    entry: "k/a.dag"
+  )
+}
+
+fn row_accepted(body: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: single_module_fixture(body: body))
+}
+
+fn row_refused(body: String, diagnostic_class: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: single_module_fixture(body: body),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: diagnostic_class, subject_name: subject, count: 1)]
+  )
+}
+
+test fn v2int_int_at_int_field_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn probe(v: v2.std.integer.Int) -> Int { v }")
+}
+
+test fn v2int_int_at_stdint_int_field_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn probe(v: v2.std.integer.Int) -> std.integer.Int { v }")
+}
+
+test fn v2int_int_at_int_fold_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn fold_list[A](xs: List<A>, seed: A, f: fn(A, A) -> A) -> A { seed }\nfn sum(xs: List<v2.std.integer.Int>) -> v2.std.integer.Int { fold_list(xs, 0, fn(x, y) { x + y }) }")
+}
+
+test fn v2int_int_at_int_callback_plain_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: v2.std.integer.Int) -> Int { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_int_at_stdint_int_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: v2.std.integer.Int) -> std.integer.Int { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_list_at_list_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> List<Int>) -> List<Int> { f(1) }\nfn probe(v: std.types.List<Int>) -> List<Int> { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_set_at_set_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> Set<Int>) -> Set<Int> { f(1) }\nfn probe(v: std.types.Set<Int>) -> Set<Int> { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_map_at_map_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> Map<Int, Int>) -> Map<Int, Int> { f(1) }\nfn probe(v: std.types.Map<Int, Int>) -> Map<Int, Int> { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_bool_at_bool_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> Bool) -> Bool { f(1) }\nfn probe(v: std.types.Bool) -> Bool { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_string_at_string_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> String) -> String { f(1) }\nfn probe(v: v2.std.node.String) -> String { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_nat_at_nat_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> Nat) -> Nat { f(1) }\nfn probe(v: std.nat.Nat) -> Nat { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_uint8_at_uint8_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn take(f: fn(Int) -> UInt8) -> UInt8 { f(1) }\nfn probe(v: std.machine_constraints.UInt8) -> UInt8 { take(f: fn(_x) { v }) }")
+}
+
+test fn v2int_list_at_generic_list_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\nfn id[T](v: T) -> T { v }\nfn probe(v: std.types.List<Int>) -> List<Int> { id(v) }")
+}
+
+test fn same_args_set_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\ntype BoxA { tag: Int }\nfn take(f: fn(Int) -> Set<BoxA>) -> Set<BoxA> { f(1) }\nfn probe(v: Set<BoxA>) -> Set<BoxA> { take(f: fn(_x) { v }) }")
+}
+
+test fn same_args_set_field_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\ntype BoxA { tag: Int }\ntype SetBoxAField { s: Set<BoxA> }\nfn probe(v: Set<BoxA>) -> SetBoxAField { SetBoxAField { s: v } }")
+}
+
+test fn same_args_map_callback_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\ntype BoxA { tag: Int }\nfn take(f: fn(Int) -> Map<String, BoxA>) -> Map<String, BoxA> { f(1) }\nfn probe(v: Map<String, BoxA>) -> Map<String, BoxA> { take(f: fn(_x) { v }) }")
+}
+
+test fn same_args_map_field_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_accepted("module k.a\ntype BoxA { tag: Int }\ntype MapBoxAField { m: Map<String, BoxA> }\nfn probe(v: Map<String, BoxA>) -> MapBoxAField { MapBoxAField { m: v } }")
+}
+
+test fn foreign_kint_int_at_int_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_refused(
+    "module k.a\ntype Int { code: Bool }\ntype Holder { i: Int }\nfn probe(v: Int) -> Holder { Holder { i: v } }",
+    "DeclaredTypeNotInhabited",
+    "record literal field 'i'"
+  )
+}
+
+test fn foreign_kint_int_at_int_callback_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_refused(
+    "module k.a\ntype Int { code: Bool }\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: Int) -> Int { take(f: fn(_x) { v }) }",
+    "TypeMismatch",
+    "Callable(Primitive(Int)->Product(Int))"
+  )
+}
+
+test fn user_int_at_int_callback_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_refused(
+    "module k.a\ntype Int { code: Bool }\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: std.integer.Int) -> Int { take(f: fn(_x) { v }) }",
+    "TypeMismatch",
+    "Callable(Primitive(Int)->Product(Int))"
+  )
+}
+
+test fn int_at_user_int_callback_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_refused(
+    "module k.a\ntype Int { code: Bool }\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: Int) -> std.integer.Int { take(f: fn(_x) { v }) }",
+    "TypeMismatch",
+    "Callable(Primitive(Int)->Primitive(Int))"
+  )
+}
+
+test fn foreign_product_at_int_callback_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_refused(
+    "module k.a\ntype BoxB { tag: Bool }\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: BoxB) -> Int { take(f: fn(_x) { v }) }",
+    "TypeMismatch",
+    "Callable(Primitive(Int)->Product(BoxB))"
+  )
+}
+
+test fn alias_of_v2int_at_int_callback_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_refused(
+    "module k.a\ntype Count = v2.std.integer.Int\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: Count) -> Int { take(f: fn(_x) { v }) }",
+    "TypeMismatch",
+    "Callable(Primitive(Int)->Primitive(Count))"
+  )
+}
+
+test fn int_at_alias_of_v2int_callback_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  row_refused(
+    "module k.a\ntype Count = v2.std.integer.Int\nfn take(f: fn(Int) -> Int) -> Int { f(1) }\nfn probe(v: Int) -> Count { take(f: fn(_x) { v }) }",
+    "TypeMismatch",
+    "Callable(Primitive(Int)->Primitive(Int))"
+  )
+}
+
