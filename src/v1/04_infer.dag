@@ -4706,32 +4706,14 @@ fn applied_type_argument_optional_inside(arg: v1.std.core.Node, inside: v1.std.c
   }
 }
 
-fn applied_type_arguments_conflict_at_depth(
+fn applied_marker_arguments_conflict(
   declared_args: List<v1.std.core.Node>,
   produced_args: List<v1.std.core.Node>,
-  scope: InferScope,
-  depth: Int
+  scope: InferScope
 ) -> Bool {
-  if depth > 4 { return false }
-  if (declared_args |> count) == 0 { return false }
+  if (declared_args |> count) == 0 || (produced_args |> count) == 0 { return false }
   if (declared_args |> count) != (produced_args |> count) { return true }
-  match declared_args |> first {
-    Present { value: d } =>
-      match produced_args |> first {
-        Present { value: p } =>
-          if applied_type_argument_conflicts(declared_arg: d, produced_arg: p, scope: scope) {
-            true
-          } else {
-            applied_type_arguments_conflict_at_depth(
-              declared_args: declared_args |> skip(1),
-              produced_args: produced_args |> skip(1),
-              scope: scope,
-              depth: depth + 1)
-          }
-        Absent => true
-      }
-    Absent => false
-  }
+  applied_type_arguments_conflict_scan(declared_args: declared_args, produced_args: produced_args, scope: scope)
 }
 
 fn applied_type_arguments_of_side(n: v1.std.core.Node, scope: InferScope) -> List<v1.std.core.Node> {
@@ -4777,7 +4759,7 @@ fn applied_type_argument_marker_conflict(
                 || applied_type_argument_side_is_marker(head: p_settled.head, scope: scope) {
                 Present { value: declared_optional != produced_optional
                   || !std.decl_ref.declaration_ref_eq(a: d_settled.head, b: p_settled.head)
-                  || applied_type_arguments_conflict_at_depth(declared_args: d_settled.args, produced_args: p_settled.args, scope: scope, depth: 0) }
+                  || applied_marker_arguments_conflict(declared_args: d_settled.args, produced_args: p_settled.args, scope: scope) }
               } else {
                 none
               }
