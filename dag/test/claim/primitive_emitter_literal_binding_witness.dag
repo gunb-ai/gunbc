@@ -65,8 +65,6 @@ data dispatch_generated_path: String = "src/v1/stage0/src/v1_interpreter_dispatc
 
 data emitter_source_path: String = "src/v1/05_emit_rust.dag"
 
-data boundary_source_path: String = "dag/extdeps/languages/rust/emit.dag"
-
 data trim_emitter_definition_text: String = "pub fn trim(s: String) -> String {\n    v1_rt::trim(s)\n}\n"
 
 fn mirror_text(path: String) -> String {
@@ -390,30 +388,53 @@ test fn a_literal_backed_declaration_with_an_inadmissible_body_refuses() -> std.
     }
 }
 
-test fn the_emitter_routes_literal_backed_declarations_through_the_decision() -> std.types.Bool {
-  let emitter_text = mirror_text(path: emitter_source_path)
-  let boundary_text = mirror_text(path: boundary_source_path)
-  occurrences_in(haystack: emitter_text, needle: "let literal_route = extdeps.languages.rust.emit.native_emitter_route_output(") == 2
-    && occurrences_in(
-      haystack: emitter_text,
-      needle: "emitter_literal_definition_decision(name: name, params: params, body: body, scope: scope)"
-    ) == 2
-    && occurrences_in(
-      haystack: emitter_text,
-      needle: "extdeps.languages.rust.emit.native_emitter_definition_decision("
-    ) == 1
-    && occurrences_in(
-      haystack: emitter_text,
-      needle: "extdeps.languages.rust.emit.native_emitter_route_refusal(output: literal_route)"
-    ) == 2
-    && occurrences_in(
-      haystack: emitter_text,
-      needle: "extdeps.languages.rust.emit.native_emitter_route_literal_text(output: literal_route)"
-    ) == 2
-    && std.algebra.string_contains(s: boundary_text, pattern: "fn native_emitter_route_output(")
-    && std.algebra.string_contains(s: boundary_text, pattern: "NoEmitterLiteral { declaration: _ } => RouteAuthorsBody")
-    && occurrences_in(haystack: boundary_text, needle: "refusal: rust_host_seam_call_refusal(") == 2
+
+data emitter_probe_program_bearing_trim_source: String = "module std.host_text\n\nfn probe_authored_body_of_trim(s: String) -> String \{\n  s\n}\n\nfn trim(s: String) -> String \{\n  probe_authored_body_of_trim(s: s)\n}\n"
+
+data emitter_probe_effectful_trim_source: String = "module std.host_text\n\ntype ProbeTrimResource \{\n  id: Int\n}\n\nfn probe_text_for_trim(s: String, n: Int) -> String \{\n  s\n}\n\nfn trim(s: String) -> String\n  uses probe: ProbeTrimResource\n\{\n  probe_text_for_trim(s: s, n: probe.id)\n}\n"
+
+data emitter_probe_marker_trim_source: String = "module std.host_text\n\nfn trim(s: String) -> String \{\n  match (std.error_primitives.pure_dag_seam_unreachable()) \{\n  \}\n}\n"
+
+fn emitter_probe_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)
+  )
 }
+
+test data the_emitter_refuses_a_literal_backed_declaration_that_carries_a_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    emitter_probe_fixture(source: emitter_probe_program_bearing_trim_source),
+    "src/std/host_text.rs",
+    [
+      "compile_error!(",
+      "EMIT REFUSED: std.host_text: literal-backed host seam 'std.host_text.trim'",
+      "carries_program",
+      "This is a refusal, not a realization.\");"
+    ],
+    ["pub fn trim(s: String) -> String \{", "probe_authored_body_of_trim(s)"]
+  )
+
+test data the_effectful_emitter_route_refuses_a_literal_backed_declaration_that_carries_a_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    emitter_probe_fixture(source: emitter_probe_effectful_trim_source),
+    "src/std/host_text.rs",
+    [
+      "compile_error!(",
+      "EMIT REFUSED: std.host_text: literal-backed host seam 'std.host_text.trim'",
+      "carries_program",
+      "This is a refusal, not a realization.\");"
+    ],
+    ["pub fn trim(s: String) -> String \{", "probe_text_for_trim(s: s, n: probe.id)"]
+  )
+
+test data the_emitter_authors_a_literal_backed_declaration_whose_body_is_the_declared_marker: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    emitter_probe_fixture(source: emitter_probe_marker_trim_source),
+    "src/std/host_text.rs",
+    ["pub fn trim(s: String) -> String \{", "v1_rt::trim(s)"],
+    ["EMIT REFUSED", "compile_error!(", "pure_dag_seam_unreachable"]
+  )
+
 
 test fn every_literal_row_agrees_with_the_bridge_row_of_its_primitive() -> std.types.Bool {
   count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal => bridge_row_agrees_with_literal(literal: literal)))
