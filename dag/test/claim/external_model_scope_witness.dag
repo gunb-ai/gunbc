@@ -178,23 +178,30 @@ fn strings_contain(xs: std.types.List<String>, s: String) -> Bool {
   fold(xs, init: false, f: fn(acc, x) { acc || x == s })
 }
 
-fn read_manifest_rows() -> std.types.List<String> {
-  let r = filesystem_read(path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path)
-  gunbc.extdeps_scope_frontier.parse_frontier_manifest(content: r.content)
+fn check_file(path: String, check: fn(String) -> Bool) -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess)
+  read.success && check(read.content)
+}
+
+fn check_manifest(check: fn(std.types.List<String>) -> Bool) -> Bool {
+  check_file(path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path, check: fn(content) {
+    check(gunbc.extdeps_scope_frontier.parse_frontier_manifest(content: content))
+  })
 }
 
 test fn manifest_rows_nonempty_floor() -> Bool {
-  (read_manifest_rows() |> count) > 150
+  check_manifest(check: fn(rows) { (rows |> count) > 150 })
 }
 
 fn roster_path_resolves(path: String) -> Bool {
-  let r = filesystem_read(path: path)
-  r.content != ""
+  check_file(path: path, check: fn(content) { content != "" })
 }
 
 test fn roster_paths_resolve_on_disk() -> Bool {
-  let union = concat(gunbc.extdeps_scope_frontier.scope_carrier_paths, concat(gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, read_manifest_rows()))
-  all(union, p => roster_path_resolves(path: p))
+  check_manifest(check: fn(manifest) {
+    let union = concat(gunbc.extdeps_scope_frontier.scope_carrier_paths, concat(gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, manifest))
+    all(union, p => roster_path_resolves(path: p))
+  })
 }
 
 test fn red_scope_placement_refuses_unrostered_added_extdeps_file() -> Bool {
@@ -367,9 +374,10 @@ test fn red_manifest_deletion_refuses_through_parser() -> Bool {
 }
 
 test fn frontier_rosters_are_disjoint() -> Bool {
-  let manifest = read_manifest_rows()
-  all(gunbc.extdeps_scope_frontier.scope_carrier_paths, p => !strings_contain(xs: gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, s: p) && !strings_contain(xs: manifest, s: p))
-    && all(gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, p => !strings_contain(xs: manifest, s: p))
+  check_manifest(check: fn(manifest) {
+    all(gunbc.extdeps_scope_frontier.scope_carrier_paths, p => !strings_contain(xs: gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, s: p) && !strings_contain(xs: manifest, s: p))
+      && all(gunbc.extdeps_scope_frontier.scope_machinery_exempt_paths, p => !strings_contain(xs: manifest, s: p))
+  })
 }
 
 test fn red_cover_check_refuses_unrostered_file() -> Bool {
@@ -392,7 +400,7 @@ test fn red_carrier_content_check_refuses_undeclared() -> Bool {
 
 test fn carriers_declare_scope_on_disk() -> Bool {
   (gunbc.extdeps_scope_frontier.scope_carrier_paths |> count) > 0
-    && all(gunbc.extdeps_scope_frontier.scope_carrier_paths, p => gunbc.extdeps_scope_frontier.carrier_content_declares_scope(content: filesystem_read(path: p).content))
+    && all(gunbc.extdeps_scope_frontier.scope_carrier_paths, p => check_file(path: p, check: fn(content) { gunbc.extdeps_scope_frontier.carrier_content_declares_scope(content: content) }))
 }
 
 test fn red_manifest_freeze_refuses_post_freeze_row() -> Bool {

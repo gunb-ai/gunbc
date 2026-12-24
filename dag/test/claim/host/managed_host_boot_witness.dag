@@ -63,7 +63,7 @@ fn observation_at(o: extdeps.bmc.access_profile.BmcAccessObservation, host: Stri
 }
 
 test fn w_the_real_row_admits_a_boot_with_its_medium_and_the_boot_selection() -> Bool {
-  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
+  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
     gunbc.host.managed_host_boot.BootSubjectRefused { host: _, cause: _ } => false
     gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: s } =>
       (s.medium.image_name as String) == "gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-161b98b9bb389a80.iso"
@@ -83,16 +83,16 @@ test fn w_the_real_row_admits_a_boot_with_its_medium_and_the_boot_selection() ->
 }
 
 test fn w_a_boot_of_a_host_that_is_not_managed_is_refused() -> Bool {
-  let refused = match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_srv1, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
-    gunbc.host.managed_host_boot.BootSubjectRefused { host: h, cause: gunbc.host.managed_host_boot.BootSubjectHostNotManaged } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
+  let refused = match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
+    gunbc.host.managed_host_boot.BootSubjectRefused { host: h, cause: gunbc.host.managed_host_boot.BootSubjectHostNotManaged } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
     _ => false
   }
-  let admitted = match gunbc.host.managed_host_boot.boot_subject_admission_in(evidence: committed_evidence(), hosts: gunbc.host.managed_host.managed_hosts(), host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
+  let admitted = match gunbc.host.managed_host_boot.boot_subject_admission_in(evidence: committed_evidence(), hosts: gunbc.host.managed_host.managed_hosts(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
     gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: _ } => true
     gunbc.host.managed_host_boot.BootSubjectRefused { host: _, cause: _ } => false
   }
   refused && admitted
-    && (match gunbc.host.managed_host_boot.boot_subject_admission_refusal(admission: gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_srv1, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision)) {
+    && (match gunbc.host.managed_host_boot.boot_subject_admission_refusal(admission: gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision)) {
       Present { value: t } => std.algebra.string_contains(s: t as String, pattern: "not a managed host")
       Absent => false
     })
@@ -440,7 +440,7 @@ test fn w_the_operator_attestation_instant_is_coherent_with_its_own_origin() -> 
 }
 
 test fn w_the_admitted_machine_boots_off_the_current_release_and_not_the_probed_one() -> Bool {
-  match gunbc.host.managed_host.managed_membership_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match gunbc.host.managed_host.managed_membership_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     Absent => false
     Present { value: membership } => {
       let member = gunbc.host.managed_host.membership_host(membership: membership)
@@ -612,7 +612,7 @@ test fn w_the_handoff_consumes_the_row_the_boot_was_admitted_on() -> Bool {
 }
 
 fn pairing_scope_holds_the_mtcollins1_subject() -> Bool {
-  match filter(gunbc.host.managed_host.managed_hosts(), h => product.host_identity.host_identity_eq(a: h.host, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)) |> first() {
+  match filter(gunbc.host.managed_host.managed_hosts(), h => product.host_identity.host_identity_eq(a: h.host, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)) |> first() {
     Absent => false
     Present { value: h } => match gunbc.host.managed_host_boot.admit_boot_subject(
       evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(),
@@ -729,7 +729,7 @@ test fn w_the_boot_reaches_attach_with_the_screen_and_sensor_operations_unground
 }
 
 test fn w_the_removable_media_admission_is_unchanged_and_names_its_control() -> Bool {
-  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
+  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
     gunbc.host.managed_host_boot.BootSubjectRefused { host: _, cause: _ } => false
     gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: s } => s.control == gunbc.boot_artifact_delivery.BootFromRemovableMedia && s.selection.device == extdeps.bmc.ipmi_boot_selection.IpmiBootCdrom
   }

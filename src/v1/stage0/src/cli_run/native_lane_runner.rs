@@ -4702,7 +4702,7 @@ pub fn run_native_claim_program(
 /// `gunbc.native_serve_probe` `native_serve_probe_standing` needs and nothing it decides: the line
 /// each instance announced, the responses in request order, each refused launch's status and stderr,
 /// and each deadline launch's announcement, response and exit status. Every argv is the reader's
-/// (`gunbc.native_serve_probe_plan` `native_serve_probe_launch`); the host spells no flag. A status
+/// (`gunbc.http_ingress` `native_serve_probe_launch`); the host spells no flag. A status
 /// is None when the process had to be killed at the run deadline, which the reader receives as a
 /// negative status and so as a process that did not exit by itself.
 pub struct NativeServeProgramRun {

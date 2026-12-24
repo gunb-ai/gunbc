@@ -373,10 +373,10 @@ type RestrictedCompileEnvironment
 
 data restricted_compile_unit_directory: String = "/etc/systemd/system"
 
-fn restricted_compile_exec_text(what: String, e: gunbc.compute.work_provider_local.ComputeExec) -> String? {
+fn restricted_compile_exec_text(what: String, e: gunbc.compute.compute_exec.ComputeExec) -> String? {
   match e {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => if std.algebra.trim(s: stdout) == "" { none } else { std.optional.Present { value: stdout } }
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => if std.algebra.trim(s: stdout) == "" { none } else { std.optional.Present { value: stdout } }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
   }
 }
 
@@ -421,9 +421,9 @@ fn restricted_compile_environment_read_host(workdir: String, bundle: gunbc.compu
   })
   let manifest = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.compute.restricted_compile_units.restricted_compile_bundle_manifest(bundle: bundle))
   let kernel = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String)
-  let packages = restricted_compile_exec_text(what: "dpkg-query", e: gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/dpkg-query", workdir: workdir, args: extdeps.package_managers.dpkg.dpkg_query_show_all_versions_args()))
+  let packages = restricted_compile_exec_text(what: "dpkg-query", e: gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/dpkg-query", workdir: workdir, args: extdeps.package_managers.dpkg.dpkg_query_show_all_versions_args()))
   let systemd_words = extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_version_command())
-  let systemd = restricted_compile_exec_text(what: "systemctl", e: gunbc.compute.work_provider_local.compute_exec(program: match systemd_words |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: workdir, args: systemd_words |> skip(n: 1)))
+  let systemd = restricted_compile_exec_text(what: "systemctl", e: gunbc.compute.compute_exec.compute_exec(program: match systemd_words |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: workdir, args: systemd_words |> skip(n: 1)))
   if !installed_match {
     RestrictedCompileEnvironmentUnread { reason: "an installed unit file is missing or differs from the rendered one" }
   } else if !manifest.success || !kernel.success {
@@ -456,22 +456,22 @@ fn restricted_compile_triple_text(triple: extdeps.toolchain.types.TargetTriple) 
   match extdeps.rust.target_triple.render_rust_target_triple(triple: triple) { std.optional.Present { value: s } => s as String  std.optional.Absent => "a triple Rust does not spell" }
 }
 
-fn restricted_compile_toolchain_decide(rustc: gunbc.compute.work_provider_local.ComputeExec, cargo: gunbc.compute.work_provider_local.ComputeExec, service_tree: gunbc.compute.work_provider_local.ComputeExec, service_status: gunbc.compute.work_provider_local.ComputeExec, environment: std.content_hash.Sha256Digest, bundle_triple: extdeps.toolchain.types.TargetTriple) -> RestrictedCompileToolchain {
+fn restricted_compile_toolchain_decide(rustc: gunbc.compute.compute_exec.ComputeExec, cargo: gunbc.compute.compute_exec.ComputeExec, service_tree: gunbc.compute.compute_exec.ComputeExec, service_status: gunbc.compute.compute_exec.ComputeExec, environment: std.content_hash.Sha256Digest, bundle_triple: extdeps.toolchain.types.TargetTriple) -> RestrictedCompileToolchain {
   match rustc {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the bundle's rustc -vV exited ", to_string(value: exit_code), ": ", stderr], "") }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: verbose, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the bundle's rustc -vV exited ", to_string(value: exit_code), ": ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: _ } =>
       match cargo {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the bundle's cargo --version exited ", to_string(value: exit_code), ": ", stderr], "") }
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: cargo_line, stderr: _ } =>
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the bundle's cargo --version exited ", to_string(value: exit_code), ": ", stderr], "") }
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: cargo_line, stderr: _ } =>
           match service_status {
-            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the service tree's status could not be read (exit ", to_string(value: exit_code), "): ", stderr], "") }
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: status, stderr: _ } =>
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the service tree's status could not be read (exit ", to_string(value: exit_code), "): ", stderr], "") }
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: status, stderr: _ } =>
               if std.algebra.trim(s: status) != "" {
                 RestrictedCompileToolchainRefused { reason: "the service tree has local changes, so its revision does not name the program that serves" }
               } else {
                 match service_tree {
-                  gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the service tree could not be read (exit ", to_string(value: exit_code), "): ", stderr], "") }
-                  gunbc.compute.work_provider_local.ComputeExecOk { stdout: tree, stderr: _ } =>
+                  gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the service tree could not be read (exit ", to_string(value: exit_code), "): ", stderr], "") }
+                  gunbc.compute.compute_exec.ComputeExecOk { stdout: tree, stderr: _ } =>
                     match gunbc.compute.work_request.rustc_verbose_host_triple(verbose: verbose) {
                       std.optional.Absent => RestrictedCompileToolchainRefused { reason: "the bundle's rustc -vV reported no host: line" }
                       std.optional.Present { value: triple } =>
@@ -519,7 +519,7 @@ type RestrictedCompileTransferExchange {
 }
 
 fn restricted_compile_transfer_exchange(words: std.types.List<String>, scratch: String, answer: String) -> RestrictedCompileTransferExchange {
-  let ran = gunbc.compute.work_provider_local.compute_exec(program: match words |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: scratch, args: words |> skip(n: 1))
+  let ran = gunbc.compute.compute_exec.compute_exec(program: match words |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: scratch, args: words |> skip(n: 1))
   let sized = extdeps.tools.coreutils_stat.coreutils.Stat.PathSize(path: answer as std.types.NonEmptyStr)
   let size = if sized.success { parse_int(s: std.algebra.trim(s: sized.size_text)) } else { none }
   let exit_code = compute_exec_exit_code(e: ran)
@@ -552,7 +552,7 @@ fn restricted_compile_build_end_releases(end: RestrictedCompileBuildEnd) -> Bool
   }
 }
 
-fn restricted_compile_build_end_decide(transfer: RestrictedCompileTransfer, unit: std.types.NonEmptyStr?, instances: gunbc.compute.work_provider_local.ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
+fn restricted_compile_build_end_decide(transfer: RestrictedCompileTransfer, unit: std.types.NonEmptyStr?, instances: gunbc.compute.compute_exec.ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
   match transfer {
     TransferNeverLaunched => RestrictedCompileBuildNeverRan { reason: "the transfer was never launched, so no build unit ran" }
     TransferNeverConnected { exit_code } => RestrictedCompileBuildNeverRan { reason: join(["the transfer exited ", to_string(value: exit_code), " with an empty answer: it could not connect to the build socket, so no build unit ran"], "") }
@@ -560,13 +560,13 @@ fn restricted_compile_build_end_decide(transfer: RestrictedCompileTransfer, unit
   }
 }
 
-fn restricted_compile_build_end_after_transfer(unit: std.types.NonEmptyStr?, instances: gunbc.compute.work_provider_local.ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
+fn restricted_compile_build_end_after_transfer(unit: std.types.NonEmptyStr?, instances: gunbc.compute.compute_exec.ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
   if unit == none {
     RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" }
   } else {
     match instances {
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => RestrictedCompileBuildUnconfirmed { reason: "the build unit could not be listed" }
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } =>
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => RestrictedCompileBuildUnconfirmed { reason: "the build unit could not be listed" }
+      gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
         if std.algebra.trim(s: stdout) != "" {
           RestrictedCompileBuildRunning { reason: "the build unit is still shown" }
         } else {
@@ -589,12 +589,12 @@ fn restricted_compile_unit_events(unit: std.types.NonEmptyStr) -> String? {
 
 fn restricted_compile_build_end(workdir: String, transfer: RestrictedCompileTransfer, unit: std.types.NonEmptyStr?) -> RestrictedCompileBuildEnd {
   match unit {
-    std.optional.Absent => restricted_compile_build_end_decide(transfer: transfer, unit: none, instances: gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: 1, stdout: "", stderr: "" }, unit_events: none)
+    std.optional.Absent => restricted_compile_build_end_decide(transfer: transfer, unit: none, instances: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: "", stderr: "" }, unit_events: none)
     std.optional.Present { value: u } =>
       restricted_compile_build_end_decide(
         transfer: transfer,
         unit: unit,
-        instances: gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/systemctl", workdir: workdir, args: ["list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", u as String]),
+        instances: gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/systemctl", workdir: workdir, args: ["list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", u as String]),
         unit_events: restricted_compile_unit_events(unit: u),
       )
   }
@@ -643,11 +643,11 @@ fn restricted_compile_disk_floor_for(limits: gunbc.compute.restricted_compile_ca
 }
 
 fn restricted_compile_refused(text: String) -> gunbc.cli_wire.CliWireResponse {
-  gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeRequestRefused, text: concat("restricted-compile: ", text))
+  gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeRequestRefused, text: concat("restricted-compile: ", text))
 }
 
 fn restricted_compile_cannot_serve(text: String) -> gunbc.cli_wire.CliWireResponse {
-  gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeHostCannotServe, text: concat("restricted-compile: ", text))
+  gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeHostCannotServe, text: concat("restricted-compile: ", text))
 }
 
 fn restricted_compile_serve_cli(host: String, leg_ceiling: String, accept_instant: String, command_seconds: String = "", staged_payload: String? = none, attempt_key: String = "", attempt_ordinal: String = "") -> gunbc.cli_wire.CliWireResponse {
@@ -752,17 +752,17 @@ fn restricted_compile_in_scratch(instance: gunbc.roadmap.roadmap_dashboard_insta
   let parent = restricted_compile_scratch_parent(instance: instance)
   let env = extdeps.tools.env.env_absolute_program().invocation as String
   let made = match restricted_compile_private_directory(path: parent) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: exit_code, stdout: "", stderr: stderr }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => gunbc.compute.work_provider_local.compute_exec(program: env, workdir: parent, args: ["mktemp", "-d", concat(parent, "/request.XXXXXXXX")])
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => gunbc.compute.compute_exec.ComputeExecFailed { exit_code: exit_code, stdout: "", stderr: stderr }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => gunbc.compute.compute_exec.compute_exec(program: env, workdir: parent, args: ["mktemp", "-d", concat(parent, "/request.XXXXXXXX")])
   }
   match made {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the request's private directory could not be made: ", stderr))
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the request's private directory could not be made: ", stderr))
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => {
       let scratch = std.algebra.trim(s: stdout)
       let answer = restricted_compile_in_repository(instance: instance, attempt: attempt, work: work, bundle_path: bundle_path, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch)
-      match gunbc.compute.work_provider_local.compute_exec(program: env, workdir: parent, args: ["rm", "-rf", "--one-file-system", "--", scratch]) {
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => answer
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the request's private directory could not be removed after it was answered: ", stderr))
+      match gunbc.compute.compute_exec.compute_exec(program: env, workdir: parent, args: ["rm", "-rf", "--one-file-system", "--", scratch]) {
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => answer
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the request's private directory could not be removed after it was answered: ", stderr))
       }
     }
   }
@@ -773,15 +773,15 @@ fn restricted_compile_in_repository(instance: gunbc.roadmap.roadmap_dashboard_in
   let src = concat(scratch, "/src")
   let git = restricted_compile_git(repo: repo)
   let commit_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: work.commit) as String
-  match gunbc.compute.work_provider_local.compute_exec(program: git.program, workdir: scratch, args: concat(git.preamble, ["init", "-q", "--bare", repo])) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the fresh repository could not be made: ", stderr))
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
+  match gunbc.compute.compute_exec.compute_exec(program: git.program, workdir: scratch, args: concat(git.preamble, ["init", "-q", "--bare", repo])) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the fresh repository could not be made: ", stderr))
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
       match gunbc.compute.remote_build_serve.remote_build_verified_bundle_import(git: git, work: work, bundle_path: bundle_path) {
-        gunbc.compute.remote_build_serve.SourceDeliveryRefused { ending, detail } => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: detail)
+        gunbc.compute.remote_build_serve.SourceDeliveryRefused { ending, detail } => gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: detail)
         gunbc.compute.remote_build_serve.SourceDelivered =>
           match gunbc.compute.remote_build_serve.remote_build_serving_git_exec(git: git, args: extdeps.git.git_rev_parse_tree_args(repository_dir: repo, revision: commit_hex)) {
-            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted commit's tree could not be read: ", stderr))
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: tree_hex, stderr: _ } =>
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted commit's tree could not be read: ", stderr))
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: tree_hex, stderr: _ } =>
               match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: tree_hex)) {
                 std.optional.Absent => restricted_compile_cannot_serve(text: concat("the submitted commit's tree is not an object id: ", std.algebra.trim(s: tree_hex)))
                 std.optional.Present { value: tree } =>
@@ -798,10 +798,10 @@ fn restricted_compile_with_environment(instance: gunbc.roadmap.roadmap_dashboard
     RestrictedCompileEnvironmentRead { digest: before } => {
       let service = instance.repo_root as String
       let decided = restricted_compile_toolchain_decide(
-        rustc: gunbc.compute.work_provider_local.compute_exec(program: gunbc.compute.restricted_compile_units.restricted_compile_bundle_rustc(bundle: bundle), workdir: scratch, args: ["-vV"]),
-        cargo: gunbc.compute.work_provider_local.compute_exec(program: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo(bundle: bundle), workdir: scratch, args: ["--version"]),
-        service_tree: gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/git", workdir: service, args: extdeps.git.git_rev_parse_tree_args(repository_dir: service, revision: "HEAD")),
-        service_status: gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/git", workdir: service, args: extdeps.git.git_status_porcelain_unignored_args(repository_dir: service)),
+        rustc: gunbc.compute.compute_exec.compute_exec(program: gunbc.compute.restricted_compile_units.restricted_compile_bundle_rustc(bundle: bundle), workdir: scratch, args: ["-vV"]),
+        cargo: gunbc.compute.compute_exec.compute_exec(program: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo(bundle: bundle), workdir: scratch, args: ["--version"]),
+        service_tree: gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/git", workdir: service, args: extdeps.git.git_rev_parse_tree_args(repository_dir: service, revision: "HEAD")),
+        service_status: gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/git", workdir: service, args: extdeps.git.git_status_porcelain_unignored_args(repository_dir: service)),
         environment: before,
         bundle_triple: bundle.triple,
       )
@@ -860,8 +860,8 @@ fn restricted_compile_operation_composition(work: gunbc.compute.remote_build.Rem
 fn restricted_compile_derived(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, tree: extdeps.git.object_store.GitObjectId, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, git: gunbc.compute.remote_build_serve.RemoteBuildServingGit, src: String, observed: gunbc.compute.work_request.WorkToolchainIdentity, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, subject_request: std.materialization_provider.ArtifactRequest) -> gunbc.cli_wire.CliWireResponse {
   let commit_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: work.commit) as String
   match gunbc.compute.remote_build_serve.remote_build_serving_git_exec(git: git, args: extdeps.git.git_ls_tree_recursive_z_args(tree_ish: commit_hex as std.types.NonEmptyStr)) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted tree could not be listed: ", stderr))
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: listing, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted tree could not be listed: ", stderr))
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: listing, stderr: _ } =>
       match gunbc.compute.restricted_compile_source.restricted_compile_tree_admission(listing: std.bytes.utf8_encode_bytes(s: listing), format: extdeps.git.object_store.GitObjectFormatSha1) {
         gunbc.compute.restricted_compile_source.RestrictedCompileTreeRefused { reason } => restricted_compile_refused(text: concat("the submitted tree is refused: ", reason))
         gunbc.compute.restricted_compile_source.RestrictedCompileTreeAdmitted { files: admitted } => {
@@ -927,13 +927,13 @@ fn restricted_compile_checkout_order_admitted(steps: std.types.List<RestrictedCo
 
 fn restricted_compile_checkout_step_run(scratch: String, git: gunbc.compute.remote_build_serve.RemoteBuildServingGit, src: String, st: RestrictedCompileCheckoutStep) -> String? {
   let ran = match st {
-    CheckoutMakeSourceDirectory => gunbc.compute.work_provider_local.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: scratch, args: ["mkdir", "-m", "0700", src])
+    CheckoutMakeSourceDirectory => gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: scratch, args: ["mkdir", "-m", "0700", src])
     CheckoutGitStep { what: _, args } => gunbc.compute.remote_build_serve.remote_build_serving_git_exec(git: git, args: args)
   }
   let what = match st { CheckoutMakeSourceDirectory => "making the source directory"  CheckoutGitStep { what, args: _ } => what }
   match ran {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => none
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => std.optional.Present { value: join([what, " exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => std.optional.Present { value: join([what, " exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
   }
 }
 
@@ -1049,13 +1049,13 @@ fn restricted_compile_producer_admission(identity: String, acquired: gunbc.compu
   match acquired {
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold } => RestrictedCompileProducerAdmitted { hold: hold }
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold } => RestrictedCompileProducerAdmitted { hold: hold }
-    gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder } => RestrictedCompileProducerAnswered { response: gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeWorkInFlight, text: restricted_compile_in_flight_text(identity: identity, holder: holder)) }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder } => RestrictedCompileProducerAnswered { response: gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeWorkInFlight, text: restricted_compile_in_flight_text(identity: identity, holder: holder)) }
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail } => RestrictedCompileProducerAnswered { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, detail)) }
   }
 }
 
-fn restricted_compile_private_directory(path: String) -> gunbc.compute.work_provider_local.ComputeExec {
-  gunbc.compute.work_provider_local.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: "/", args: ["mkdir", "-p", "-m", "0700", path])
+fn restricted_compile_private_directory(path: String) -> gunbc.compute.compute_exec.ComputeExec {
+  gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: "/", args: ["mkdir", "-p", "-m", "0700", path])
 }
 
 fn restricted_compile_producer(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, identity: String, holder: String, term: Int) -> RestrictedCompileProducer {
@@ -1063,8 +1063,8 @@ fn restricted_compile_producer(instance: gunbc.roadmap.roadmap_dashboard_instanc
     gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail } => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, detail)) }
     gunbc.compute.compute_producer_lease.ComputeProducerLeasesReady { leases } =>
       match restricted_compile_private_directory(path: leases.root as String) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: join([restricted_compile_producer_unheld_text, "the lease directory could not be made: ", stderr], "")) }
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: join([restricted_compile_producer_unheld_text, "the lease directory could not be made: ", stderr], "")) }
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
           match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
             std.optional.Absent => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, "the host clock could not be read, so the lease has no term")) }
             std.optional.Present { value: now } => {
@@ -1115,7 +1115,7 @@ fn restricted_compile_seated_held(instance: gunbc.roadmap.roadmap_dashboard_inst
   match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: disk_floor) {
     RestrictedCompileDiskUnread { path, reason } => restricted_compile_seated_answer(response: restricted_compile_cannot_serve(text: join(["the free disk at ", path, " could not be read: ", reason], "")))
     RestrictedCompileDiskBelowFloor { path, available } =>
-      restricted_compile_seated_answer(response: gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: std.measure.byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: std.measure.byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], "")))
+      restricted_compile_seated_answer(response: gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: std.measure.byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: std.measure.byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], "")))
     RestrictedCompileDiskAdmitted => {
       let built = build(true)
       let end = restricted_compile_build_end_awaited(workdir: scratch, transfer: built.transfer, unit: built.unit, limits: limits, command_seconds: command_seconds)
@@ -1180,12 +1180,12 @@ fn restricted_compile_disk_admission(readings: std.types.List<RestrictedCompileD
 fn restricted_compile_disk_readings(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<RestrictedCompileDiskReading> {
   let env = extdeps.tools.env.env_absolute_program().invocation as String
   map(concat([restricted_compile_scratch_parent(instance: instance)], gunbc.compute.restricted_compile_units.restricted_compile_unit_temporary_roots), path => {
-    let ran = gunbc.compute.work_provider_local.compute_exec(program: env, workdir: "/", args: gunbc.host.host_disk_observation.host_disk_free_space_argv(path: path))
+    let ran = gunbc.compute.compute_exec.compute_exec(program: env, workdir: "/", args: gunbc.host.host_disk_observation.host_disk_free_space_argv(path: path))
     RestrictedCompileDiskReading {
       path: path,
       observation: match ran {
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr } => gunbc.host.host_disk_observation.host_disk_observation_of_df(exit_code: 0, stdout: stdout, stderr: stderr, observed_on: path as std.types.NonEmptyStr)
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout, stderr } => gunbc.host.host_disk_observation.host_disk_observation_of_df(exit_code: exit_code, stdout: stdout, stderr: stderr, observed_on: path as std.types.NonEmptyStr)
+        gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr } => gunbc.host.host_disk_observation.host_disk_observation_of_df(exit_code: 0, stdout: stdout, stderr: stderr, observed_on: path as std.types.NonEmptyStr)
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout, stderr } => gunbc.host.host_disk_observation.host_disk_observation_of_df(exit_code: exit_code, stdout: stdout, stderr: stderr, observed_on: path as std.types.NonEmptyStr)
       },
     }
   })
@@ -1208,7 +1208,7 @@ fn restricted_compile_build_answer(instance: gunbc.roadmap.roadmap_dashboard_ins
   match ending {
     RestrictedClaimsSettled { modules, output } => restricted_compile_claims_answer(instance: instance, work: work, modules: modules, output: output)
     RestrictedCompileBuildSettled { result } => gunbc.compute.remote_build_serve.remote_build_serve_settled(instance: instance, result: result, join: gunbc.compute.remote_build_serve.remote_build_realization_join(work: work))
-    RestrictedCompileBuildFailed { document, output } => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully, text: restricted_compile_failed_answer_text(document: document, output: output))
+    RestrictedCompileBuildFailed { document, output } => gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully, text: restricted_compile_failed_answer_text(document: document, output: output))
     RestrictedCompileBuildRefusedAtStart { step, detail } => restricted_compile_cannot_serve(text: restricted_compile_start_refusal_text(step: step, detail: detail))
   }
 }
@@ -1490,7 +1490,7 @@ fn restricted_compile_build(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   let archive = concat(scratch, "/request.tar")
   let answer = concat(scratch, "/answer")
   let env = extdeps.tools.env.env_absolute_program().invocation as String
-  let made = gunbc.compute.work_provider_local.compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
+  let made = gunbc.compute.compute_exec.compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
   let wrote_identity = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_run_identity_text(run: run, build_manifest_hex: build_manifest.hex as std.types.NonEmptyStr))
   let wrote_path = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
   let wrote_claims = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
@@ -1503,17 +1503,17 @@ fn restricted_compile_build(instance: gunbc.roadmap.roadmap_dashboard_instance.H
     gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => {
       let wrote_receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([src, "/", gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()], ""), content: body)
       let wrote_list = extdeps.filesystem.filesystem_io.Filesystem.Write(path: list_path, content: gunbc.compute.restricted_compile_source.restricted_compile_member_list_text(members: members))
-      if !(match made { gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_declared || !wrote_receipt.success || !wrote_list.success {
+      if !(match made { gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_declared || !wrote_receipt.success || !wrote_list.success {
         restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
       } else {
         let create = extdeps.exec.command.argv_words(command: extdeps.tools.tar.tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: gunbc.compute.restricted_compile_source.restricted_compile_archive_mode as String))
         let listed = extdeps.exec.command.argv_words(command: extdeps.tools.tar.tar_list_sizes_command(archive: archive))
-        match gunbc.compute.work_provider_local.compute_exec(program: env, workdir: scratch, args: create) {
-          gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be made: ", stderr))
-          gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
-            match gunbc.compute.work_provider_local.compute_exec(program: env, workdir: scratch, args: listed) {
-              gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be listed: ", stderr))
-              gunbc.compute.work_provider_local.ComputeExecOk { stdout: listing, stderr: _ } =>
+        match gunbc.compute.compute_exec.compute_exec(program: env, workdir: scratch, args: create) {
+          gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be made: ", stderr))
+          gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
+            match gunbc.compute.compute_exec.compute_exec(program: env, workdir: scratch, args: listed) {
+              gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be listed: ", stderr))
+              gunbc.compute.compute_exec.ComputeExecOk { stdout: listing, stderr: _ } =>
                 match gunbc.compute.restricted_compile_source.restricted_compile_archive_check(listing: listing, members: members) {
                   gunbc.compute.restricted_compile_source.RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
                   gunbc.compute.restricted_compile_source.RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, before: before, store: store, archive: archive, answer: answer)
@@ -1632,10 +1632,10 @@ fn restricted_compile_single_succeeded(transfer: RestrictedCompileTransfer, unit
   RestrictedCompileBuilt { transfer: transfer, unit: unit, ending: RestrictedCompileBuildSettled { result: settled.result }, consumption: concat(consumption, settled.consumption) }
 }
 
-fn compute_exec_exit_code(e: gunbc.compute.work_provider_local.ComputeExec) -> Int {
+fn compute_exec_exit_code(e: gunbc.compute.compute_exec.ComputeExec) -> Int {
   match e {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => 0
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => exit_code
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => 0
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => exit_code
   }
 }
 
@@ -1951,7 +1951,7 @@ type RestrictedClaimLookup
   | RestrictedClaimLookupRefused { detail: String }
 
 fn restricted_claim_module_lookup(store: gunbc.compute.work_provider_local.ComputeStore, subject: gunbc.compute.work_request.WorkSubject, toolchain: gunbc.compute.work_request.AdmittedToolchain, claim_module: gunbc.compute.remote_build.RemoteClaimModule) -> RestrictedClaimLookup {
-  let op = gunbc.compute.remote_build.remote_build_claim_module_operation(claim_module: claim_module)
+  let op = gunbc.compute.remote_build_serve.remote_build_claim_module_operation(claim_module: claim_module)
   let request = std.materialization_provider.ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
   let identity = gunbc.compute.work_provider_local.compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)
   let entry = claim_module.entry as String
@@ -2044,8 +2044,8 @@ fn restricted_compile_claims_answer(instance: gunbc.roadmap.roadmap_dashboard_in
       let ending = restricted_compile_claims_ending(modules: modules)
       match ending {
         gunbc.compute.remote_build_wire.ServeServed => gunbc.compute.remote_build_serve.remote_build_serve_document_settled(instance: instance, ending: ending, document: document, join: gunbc.compute.remote_build_serve.remote_build_realization_join(work: work))
-        gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: restricted_compile_failed_answer_text(document: document, output: output))
-        _ => gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: document)
+        gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully => gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: restricted_compile_failed_answer_text(document: document, output: output))
+        _ => gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: document)
       }
     }
   }

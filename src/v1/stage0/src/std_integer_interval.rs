@@ -10,17 +10,13 @@ use self::IntegerWidthHostRealization::*;
 use self::NonZeroDecimalDigit::*;
 use self::NonZeroDoubleLead::*;
 use self::StandardIntegerType::*;
-use crate::std_algebra::Ordering::{Equal, Greater, Less};
-pub use crate::std_algebra::{
-    fold_list, length, list_at_optional, list_head, list_map, list_snoc_item, FreeMonoid, Ordering,
-};
-use crate::std_integer::Signedness::{Signed, Unsigned};
-pub use crate::std_integer::{decimal_digit_of_units, int_compare, Signedness};
-pub use crate::std_measure::{bit_width, bit_width_count, BitWidth};
-use crate::std_nat::DecimalDigit::{D0, D1, D2, D3, D4, D5, D6, D7, D8, D9};
-pub use crate::std_nat::{decimal_digit_glyph, decimal_digit_value, DecimalDigit};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List};
+pub use crate::std_algebra::Ordering;
+use crate::std_algebra::Ordering::*;
+pub use crate::std_integer::Signedness;
+use crate::std_integer::Signedness::*;
+pub use crate::std_measure::BitWidth;
+pub use crate::std_nat::DecimalDigit;
+use crate::std_nat::DecimalDigit::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -65,7 +61,7 @@ pub enum NonZeroDecimalDigit {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DecimalNonZeroMagnitude {
     pub lead: NonZeroDecimalDigit,
-    pub tail: Rc<Vec<DecimalDigit>>,
+    pub tail: Rc<Vec<crate::std_nat::DecimalDigit>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -96,7 +92,7 @@ pub enum IntegerIntervalBound {
         magnitude: Rc<DecimalNonZeroMagnitude>,
     },
     IntegerPointerWidthBound {
-        signedness: Signedness,
+        signedness: crate::std_integer::Signedness,
         endpoint: IntegerRangeEndpoint,
     },
 }
@@ -164,7 +160,7 @@ pub fn nonzero_decimal_digit_of_positive_units(value: i64) -> NonZeroDecimalDigi
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DecimalDigitStep {
-    pub digit: DecimalDigit,
+    pub digit: crate::std_nat::DecimalDigit,
     pub carry: bool,
 }
 
@@ -199,11 +195,13 @@ pub fn decimal_digit_sub_borrow(d: DecimalDigit, borrow_in: bool) -> Rc<DecimalD
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DecimalDigitsStep {
-    pub digits: Rc<Vec<DecimalDigit>>,
+    pub digits: Rc<Vec<crate::std_nat::DecimalDigit>>,
     pub carry: bool,
 }
 
-pub fn decimal_digits_double(digits: Rc<FreeMonoid<DecimalDigit>>) -> Rc<DecimalDigitsStep> {
+pub fn decimal_digits_double(
+    digits: Rc<crate::std_algebra::FreeMonoid<DecimalDigit>>,
+) -> Rc<DecimalDigitsStep> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let __fm = digits.clone();
         if __fm.is_empty() {
@@ -234,7 +232,9 @@ pub fn decimal_digits_double(digits: Rc<FreeMonoid<DecimalDigit>>) -> Rc<Decimal
     })
 }
 
-pub fn decimal_digits_sub_one(digits: Rc<FreeMonoid<DecimalDigit>>) -> Rc<DecimalDigitsStep> {
+pub fn decimal_digits_sub_one(
+    digits: Rc<crate::std_algebra::FreeMonoid<DecimalDigit>>,
+) -> Rc<DecimalDigitsStep> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let __fm = digits.clone();
         if __fm.is_empty() {
@@ -266,7 +266,7 @@ pub fn decimal_digits_sub_one(digits: Rc<FreeMonoid<DecimalDigit>>) -> Rc<Decima
 }
 
 pub fn decimal_digits_to_magnitude(
-    mut __tco_loop_digits: Rc<FreeMonoid<DecimalDigit>>,
+    mut __tco_loop_digits: Rc<crate::std_algebra::FreeMonoid<DecimalDigit>>,
 ) -> Rc<DecimalMagnitude> {
     {
         loop {
@@ -304,8 +304,12 @@ pub fn decimal_digits_to_magnitude(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum NonZeroDoubleLead {
-    NonZeroDoubleStays { lead: NonZeroDecimalDigit },
-    NonZeroDoubleOverflows { pushed: DecimalDigit },
+    NonZeroDoubleStays {
+        lead: NonZeroDecimalDigit,
+    },
+    NonZeroDoubleOverflows {
+        pushed: crate::std_nat::DecimalDigit,
+    },
 }
 
 pub fn nonzero_decimal_digit_double_lead(
@@ -565,8 +569,8 @@ pub fn decimal_digit_compare(left: DecimalDigit, right: DecimalDigit) -> Orderin
 }
 
 pub fn decimal_digit_list_compare(
-    mut __tco_loop_left: Rc<FreeMonoid<DecimalDigit>>,
-    mut __tco_loop_right: Rc<FreeMonoid<DecimalDigit>>,
+    mut __tco_loop_left: Rc<crate::std_algebra::FreeMonoid<DecimalDigit>>,
+    mut __tco_loop_right: Rc<crate::std_algebra::FreeMonoid<DecimalDigit>>,
 ) -> Ordering {
     {
         let mut __tco_cursor_left: usize = 0;
@@ -1115,7 +1119,7 @@ pub fn integer_interval_spec_contains(
     }
 }
 
-pub fn integer_host_value_digits(value: i64) -> Rc<FreeMonoid<DecimalDigit>> {
+pub fn integer_host_value_digits(value: i64) -> Rc<crate::std_algebra::FreeMonoid<DecimalDigit>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let rest = v1_rt::int_div(value.clone(), 10);
         let digit = crate::std_integer::decimal_digit_of_units(v1_rt::int_sub(

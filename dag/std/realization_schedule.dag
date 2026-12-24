@@ -6,7 +6,7 @@ type CostAxis<M>
   | CostAxisPredicted { value: M }
   | CostAxisUnestablished
 
-type CostTimeAxis<S: Scale>
+type CostTimeAxis<S: std.measure.Scale>
   = CostTimeMeasured { value: std.measure.Measure<std.measure.Time, S, std.nat.Nat> }
   | CostTimePredicted { value: std.measure.Measure<std.measure.Time, S, std.nat.Nat> }
   | CostTimeUnestablished
@@ -20,13 +20,13 @@ data cost_time_axis_fork_disposition: std.disposition.Disposition = std.disposit
   }
 }
 
-type CostAccount<S: Scale> {
+type CostAccount<S: std.measure.Scale> {
   time: CostTimeAxis<S>
   space: CostAxis<std.measure.ByteSize>
   power: CostAxis<std.measure.Watt>
 }
 
-fn cost_account_predicted_zero<S: Scale>() -> CostAccount<S> {
+fn cost_account_predicted_zero<S: std.measure.Scale>() -> CostAccount<S> {
   CostAccount {
     time: CostTimePredicted { value: std.measure.time_measure(count: 0) }
     space: CostAxisPredicted { value: std.measure.byte_size(count: 0) }
@@ -34,7 +34,7 @@ fn cost_account_predicted_zero<S: Scale>() -> CostAccount<S> {
   }
 }
 
-fn cost_account_measured<S: Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> CostAccount<S> {
+fn cost_account_measured<S: std.measure.Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> CostAccount<S> {
   CostAccount {
     time: CostTimeMeasured { value: time }
     space: CostAxisUnestablished
@@ -42,7 +42,7 @@ fn cost_account_measured<S: Scale>(time: std.measure.Measure<std.measure.Time, S
   }
 }
 
-fn cost_time_axis_established<S: Scale>(axis: CostTimeAxis<S>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat>? {
+fn cost_time_axis_established<S: std.measure.Scale>(axis: CostTimeAxis<S>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat>? {
   match axis {
     CostTimeMeasured { value: t } => std.optional.Present { value: t }
     CostTimePredicted { value: t } => std.optional.Present { value: t }
@@ -50,7 +50,7 @@ fn cost_time_axis_established<S: Scale>(axis: CostTimeAxis<S>) -> std.measure.Me
   }
 }
 
-fn cost_account_time_count<S: Scale>(account: CostAccount<S>) -> std.nat.Nat? {
+fn cost_account_time_count<S: std.measure.Scale>(account: CostAccount<S>) -> std.nat.Nat? {
   match cost_time_axis_established(axis: account.time) {
     std.optional.Present { value: t } => std.optional.Present { value: std.measure.measure_count(m: t) }
     std.optional.Absent => none
@@ -379,7 +379,7 @@ type WalkPopulationBudgetRefusal {
 
 type Schedule = std.types.List<std.types.List<Runnable>>
 
-type RealizationPlan<S: Scale> {
+type RealizationPlan<S: std.measure.Scale> {
   target: std.content_hash.ContentHash
   schedule: Schedule
 
@@ -400,7 +400,7 @@ fn schedule_batch_contains_label(batch: std.types.List<Runnable>, target: String
   })
 }
 
-fn schedule_generates_same_batch_count<S: Scale>(left: RealizationPlan<S>, right: RealizationPlan<S>) -> Bool {
+fn schedule_generates_same_batch_count<S: std.measure.Scale>(left: RealizationPlan<S>, right: RealizationPlan<S>) -> Bool {
   left.schedule.count() == right.schedule.count()
 }
 
@@ -502,6 +502,6 @@ fn schedule_eq(left: Schedule, right: Schedule) -> Bool {
   }
 }
 
-fn schedule_generates_identical_schedule<S: Scale>(plan: RealizationPlan<S>, schedule: Schedule) -> Bool {
+fn schedule_generates_identical_schedule<S: std.measure.Scale>(plan: RealizationPlan<S>, schedule: Schedule) -> Bool {
   schedule_eq(left: plan.schedule, right: schedule)
 }

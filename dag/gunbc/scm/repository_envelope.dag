@@ -26,7 +26,7 @@ fn repository_generation_of_content(content: String) -> std.content_hash.Fnv1a64
 
 type RepositoryCommit sole_constructor {
   reference: gunbc.scm.ancestry.RepositoryCommitRef
-  root: CorpusManifestObjectRef
+  root: gunbc.scm.object_store.CorpusManifestObjectRef
   message: String
   ancestry: gunbc.scm.ancestry.CommitAncestry
   integration: gunbc.scm.integration.CommitIntegration
@@ -39,7 +39,7 @@ type RepositoryEnvelope {
   commits: std.types.List<RepositoryCommit>
   commit_allocator: std.minted_identity.MintedIdAllocator<gunbc.scm.ancestry.RepositoryCommitSubject>
   checked_out: gunbc.scm.ancestry.RepositoryCommitRef?
-  staged: CorpusManifestObjectRef?
+  staged: gunbc.scm.object_store.CorpusManifestObjectRef?
 }
 
 type RepositoryEncodeRefusal
@@ -142,7 +142,7 @@ type BrandedRootMint
 
 type RepositoryManifestRoot sole_constructor {
   repository: RepositoryEnvelope
-  root: CorpusManifestObjectRef
+  root: gunbc.scm.object_store.CorpusManifestObjectRef
 }
 
 type RepositoryManifestRootResolution
@@ -1225,7 +1225,7 @@ fn store_and_admit_merge_basis(subject: AdmittedMergeSubject) -> MergeStoreOutco
 }
 
 type BaseAdmission
-  = BaseAdmitted { basis: AdmittedCommitBasis, committed: CorpusManifestObjectRef }
+  = BaseAdmitted { basis: AdmittedCommitBasis, committed: gunbc.scm.object_store.CorpusManifestObjectRef }
   | BaseAbsentInRepository { reference: gunbc.scm.ancestry.RepositoryCommitRef }
 
 fn admit_base_in(
@@ -1343,7 +1343,7 @@ fn encode_optional_reference(selected: gunbc.scm.ancestry.RepositoryCommitRef?) 
   }
 }
 
-fn encode_optional_manifest_reference(acc: gunbc.scm.object_table_json.EncodeAcc, staged: CorpusManifestObjectRef?) -> extdeps.languages.json.emit.JsonValue {
+fn encode_optional_manifest_reference(acc: gunbc.scm.object_table_json.EncodeAcc, staged: gunbc.scm.object_store.CorpusManifestObjectRef?) -> extdeps.languages.json.emit.JsonValue {
   match staged {
     Absent => extdeps.languages.json.emit.JsonNull
     Present { value: reference } => gunbc.scm.commit_closure_json_v2.encoded_root_reference(acc: acc, root: reference.locator)
@@ -1655,7 +1655,7 @@ fn appended_commit_root_standing(store: gunbc.scm.object_store.ObjectStore, comm
   })
 }
 
-fn appended_staged_standing(store: gunbc.scm.object_store.ObjectStore, staged: CorpusManifestObjectRef?) -> ManifestLocatorStanding {
+fn appended_staged_standing(store: gunbc.scm.object_store.ObjectStore, staged: gunbc.scm.object_store.CorpusManifestObjectRef?) -> ManifestLocatorStanding {
   match staged {
     Absent => ManifestLocatorResolved
     Present { value: reference } => manifest_ref_standing(store: store, root: reference.locator)
@@ -1882,7 +1882,7 @@ fn manifest_locator_standing(acc: gunbc.scm.object_table_json.EncodeAcc, root: g
   }
 }
 
-fn staged_locator_standing(acc: gunbc.scm.object_table_json.EncodeAcc, staged: CorpusManifestObjectRef?) -> ManifestLocatorStanding {
+fn staged_locator_standing(acc: gunbc.scm.object_table_json.EncodeAcc, staged: gunbc.scm.object_store.CorpusManifestObjectRef?) -> ManifestLocatorStanding {
   match staged {
     Absent => ManifestLocatorResolved
     Present { value: reference } => manifest_locator_standing(acc: acc, root: reference.locator)
@@ -2075,7 +2075,7 @@ fn resolve_pending_step_admitted(
   next_ordinal: Int,
   acc: ResolvedCommitAcc,
   c: PendingCommit,
-  root: CorpusManifestObjectRef
+  root: gunbc.scm.object_store.CorpusManifestObjectRef
 ) -> ResolvedCommitAcc {
   match acc.refusal {
     Present { value: _ } => acc
@@ -2913,7 +2913,7 @@ fn checkout_selection_of_declared_reference(found: extdeps.languages.json.emit.J
 }
 
 type StagedDecode
-  = StagedDecoded { staged: CorpusManifestObjectRef? }
+  = StagedDecoded { staged: gunbc.scm.object_store.CorpusManifestObjectRef? }
   | StagedRefused { cause: RepositoryDecodeRefusal }
 
 fn decode_repository_stage(
