@@ -150,7 +150,7 @@ test fn install_fold_converges_at_small_size() -> Bool {
 }
 
 test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
-  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-receipt.XXXXXX")
+  let made_parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-receipt.XXXXXX")
   if !made_parent.success || (made_parent.path as String) == "" {
     false
   } else {
@@ -180,13 +180,13 @@ test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
         gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _reason } => false
       }
     }
-    let removed = shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
     planted && read.success && parses && removed.success
   }
 }
 
 test fn install_fold_refusal_writes_no_receipt() -> Bool {
-  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-refusal.XXXXXX")
+  let made_parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-refusal.XXXXXX")
   if !made_parent.success || (made_parent.path as String) == "" {
     false
   } else {
@@ -216,7 +216,7 @@ test fn install_fold_refusal_writes_no_receipt() -> Bool {
       extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _p, kind: _k, error: _e } => false
       extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _p, observed: _o, error: _e } => false
     }
-    let removed = shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
     planted && mint_refused && absent && removed.success
   }
 }
