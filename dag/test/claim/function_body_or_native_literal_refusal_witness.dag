@@ -92,12 +92,32 @@ test fn a_one_emitter_literal_declaration_is_accepted_at_the_boundary() -> std.t
     declaration: refusal_probe_declaration,
     kind: extdeps.languages.rust.emit.BareSelfCall) {
     extdeps.languages.rust.emit.DefinitionRendered { definition } =>
-      std.algebra.string_contains(s: definition, pattern: "pub fn trim(s: String) -> String {")
-        && std.algebra.string_contains(s: definition, pattern: "v1_rt::trim(s)")
+      count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+        std.host_seam_realization.host_seam_primitive_eq(
+          left: literal.primitive,
+          right: std.primitive_projection.primitive_identity_slug(name: "trim")))) == 1
+        && match extdeps.languages.rust.emit.native_emitter_literal_for_arm(
+          arm_identity: "free_call.trim" as std.types.NonEmptyStr,
+          primitive: std.primitive_projection.primitive_identity_slug(name: "trim")) {
+          std.optional.Present { value: row } =>
+            definition == extdeps.languages.rust.emit.render_native_emitter_definition(
+              name: "trim", literal: row)
+          std.optional.Absent => false
+        }
     extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
     extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
     extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
   }
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: refusal_probe_declaration,
+      kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } =>
+        extdeps.languages.rust.emit.native_emitter_definition_body_allowed(
+          kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker)
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
 }
 
 test fn every_literal_backed_declaration_refuses_a_program_bearing_body() -> std.types.Bool {

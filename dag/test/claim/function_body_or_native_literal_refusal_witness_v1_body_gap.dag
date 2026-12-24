@@ -358,9 +358,10 @@ test fn a_resolved_forwarding_self_call_renders_the_literal() -> std.types.Bool 
   let item = fixture_item(source: string_contains_forwarded_self_call_source)
   let body = body_with_resolved_call(
     body: fixture_body(source: string_contains_forwarded_self_call_source),
-    owner: "std.algebra",
+    owner: resolved_call_owner_algebra,
     decl_name: "string_contains",
-    params: item.params
+    first_argument_data: Present { value: parameter_binding_data() },
+    second_argument_data: Present { value: parameter_binding_data() }
   )
   let output = route_for_kind(
     declaration: string_contains_probe_declaration,
@@ -382,10 +383,9 @@ test fn a_resolved_forwarding_self_call_renders_the_literal() -> std.types.Bool 
           declaration: string_contains_probe_declaration,
           kind: extdeps.languages.rust.emit.BareSelfCall) {
           extdeps.languages.rust.emit.DefinitionRendered { definition } => rendered == definition
-      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
-      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
-      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
-      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+          extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+          extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+          extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
         }
       Absent => false
     }
@@ -416,10 +416,9 @@ test fn a_resolved_bottom_seam_marker_renders_the_literal() -> std.types.Bool {
           declaration: refusal_probe_declaration,
           kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker) {
           extdeps.languages.rust.emit.DefinitionRendered { definition } => rendered == definition
-      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
-      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
-      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
-      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+          extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+          extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+          extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
         }
       Absent => false
     }
