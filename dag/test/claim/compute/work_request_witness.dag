@@ -678,12 +678,12 @@ test fn a_compute_record_admits_binary_parts_and_refuses_any_other() -> Bool {
     && (match std.materialization_provider.artifact_from_manifest(m: stray) { std.materialization_provider.ManifestPartUndeclared { kind: _, part: p } => (p as String) == "stray"  _ => false })
 }
 
-test fn a_dependency_read_refuses_an_absent_or_refused_build() -> Bool {
+test fn a_dependency_read_answers_an_absent_build_apart_from_a_refused_one() -> Bool {
   let k = std.materialization_provider.request_key(req: req(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0"))
-  (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupMiss { key: k }), parts: [] })) { gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => true  gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false })
+  (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupMiss { key: k }), parts: [] })) { gunbc.compute.work_provider_local.ComputeDependencyAbsent => true  _ => false })
     && (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupRefused { key: k, refusal: (std.materialization_object.StoreLookupObjectMalformed { cause: "tampered" }) }), parts: [] })) {
       gunbc.compute.work_provider_local.ComputeDependencyRefused { detail } => string_contains(s: detail, pattern: "tampered")
-      gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false
+      _ => false
     })
 }
 
