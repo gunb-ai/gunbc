@@ -385,7 +385,7 @@ fn translate_arrow_carries_body(node: v2.std.node.Node) -> Bool {
     v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       match v2.std.node.arrow_body_target_lookup(children: node.children) {
         v2.std.node.Found { target: _ } => true
-        v2.std.node.Ambiguous => false
+        v2.std.node.Ambiguous => true
         v2.std.node.NotFound => false
       }
     _ => false
@@ -1301,19 +1301,21 @@ fn translate_target_atom_realization_candidates(
   target: v2.std.compilers.target_model.TargetModel,
   source_carrier: v2.std.node.Node
 ) -> v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.compilers.target_model.TargetAtomRealization>> {
-  v2.std.diagnostic.bind_outcome(
-    o: target_atom_realizations_catalog_from_model(
-      target: target,
-      source_carrier: source_carrier
-    ),
-    f: fn(catalog) {
+  match v2.compiler.target_serialize.target_bundle_optional_child(
+    target: target,
+    edge_name: ^target_model_edge_atom_realizations
+  ) {
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(value: v2.std.passing_candidate_fold.NoPassingCandidate)
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: catalog }, diagnostics: _ } =>
       v2.std.compilers.target_model.target_atom_realization_catalog_candidate_fold(
         catalog: catalog,
         source_carrier: source_carrier,
         host_target_model: target
       )
-    }
-  )
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
+  }
 }
 
 fn translate_apply_wrap_gate_to_value_expression(

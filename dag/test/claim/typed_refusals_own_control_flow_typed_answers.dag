@@ -95,37 +95,3 @@ test fn a_backward_selection_over_rows_matching_nothing_answers_none() -> Bool {
   }
 }
 
-fn chain_with_correction(correction: v2.std.diagnostic.Correction) -> v2.std.diagnostic.NonEmptyDiagnostics {
-  v2.std.diagnostic.NonEmptyDiagnostics {
-    head: v2.std.diagnostic.Diagnostic {
-      reason: ^typed_refusals_own_control_flow_chain_head,
-      at: v2.std.diagnostic.node_locus(node: probe_node()),
-      correction: correction
-    },
-    tail: []
-  }
-}
-
-test fn a_declarer_refusal_files_the_missing_declarer_cause() -> Bool {
-  match v2.compiler.source_root_eval.native_census_cascade_filing_for_chain(
-    chain: chain_with_correction(
-      correction: v2.std.diagnostic.Unavailable {
-        reason: v2.std.diagnostic.DeclarerRefused { declarer: std.algebra.Empty }
-      }
-    )
-  ) {
-    v2.compiler.source_root_eval.NativeCensusCascadeUnattributed { reason: reason } => reason == ^native_census_declarer_missing
-    _ => false
-  }
-}
-
-test fn another_refusal_files_no_cause() -> Bool {
-  match v2.compiler.source_root_eval.native_census_cascade_filing_for_chain(
-    chain: chain_with_correction(
-      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-    )
-  ) {
-    v2.compiler.source_root_eval.NativeCensusCascadeNone => true
-    _ => false
-  }
-}

@@ -2440,14 +2440,6 @@ type NativeCensusCauseStage
   | NativeCensusCauseResolve
   | NativeCensusCauseInfer
 
-fn native_census_cascade_filing_for_chain(chain: v2.std.diagnostic.NonEmptyDiagnostics) -> NativeCensusCascade {
-  match chain.head.correction {
-    v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: _ } } =>
-      NativeCensusCascadeUnattributed { reason: ^native_census_declarer_missing }
-    _ => NativeCensusCascadeNone
-  }
-}
-
 type NativeCensusCascade
   = NativeCensusCascadeNone
   | NativeCensusCascadeMemberOf { root: v2.std.node.Symbol, root_reason: v2.std.node.Symbol }
@@ -2783,7 +2775,11 @@ fn native_census_chain_cascade(
         }
     }
   } else {
-    native_census_cascade_filing_for_chain(chain: chain)
+    if v2.std.diagnostic.diagnostics_fatal_reason(d: chain) == ^resolve_reason_declarer_refused {
+      NativeCensusCascadeUnattributed { reason: ^native_census_declarer_missing }
+    } else {
+      NativeCensusCascadeNone
+    }
   }
 }
 
