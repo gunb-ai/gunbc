@@ -1,10 +1,10 @@
 # Trial programs
 
 106 programs, each a folder under `trial_programs/<name>/` with a `should` file and the
-modules under `eqh_marker/`. Five names end in `_g`: the expected answer there is the
+modules under `eqh_marker/`. Six names end in `_g`: the expected answer there is the
 refusal the compiler does not give today, so they are open gaps and not gate rows.
 
-Gate lists are `must_accept.txt` (52), `must_refuse.txt` (43) and `open_gaps.txt` (5),
+Gate lists are `must_accept.txt` (51), `must_refuse.txt` (43) and `open_gaps.txt` (6),
 100 programs; the six `visited_*` probes sit outside the gate, their answers being
 reported separately. `trial_table.py <tree> <binary> <label>` writes a TSV in which every
 cell comes from the compile's own output; `should` is the only hand-written expectation.
