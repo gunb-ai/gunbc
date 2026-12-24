@@ -1789,7 +1789,7 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                             let Some((_, k)) = bare_of(key) else {
                                 return true;
                             };
-                            !served.iter().any(|b| *b == k)
+                            !served.contains(&k)
                                 && !door_suffixes.iter().any(|s| {
                                     k.len() > s.len()
                                         && k.ends_with(s.as_str())
