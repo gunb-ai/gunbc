@@ -112,19 +112,12 @@ fn builtin_where_predicate_occurrences_in_node(
   seen: std.types.Map<Int, Bool>,
   node: v2.std.node.Node
 ) -> std.types.Map<Int, Bool> {
-  if builtin_node_is_where_refinement_clause(node: node) {
+  if v2.std.grammar.parse_production_is_where_refinement_clause(node: node) {
     builtin_mark_subtree_occurrences(seen: seen, node: node)
   } else {
     std.algebra.fold_list(xs: node.children, empty: seen, cons: fn(walk, edge) {
       builtin_where_predicate_occurrences_in_node(seen: walk, node: edge.target)
     })
-  }
-}
-
-fn builtin_node_is_where_refinement_clause(node: v2.std.node.Node) -> Bool {
-  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
-    std.optional.Present { value: emitted } => emitted == ^dag_surface_where_refinement_clause
-    std.optional.Absent => false
   }
 }
 

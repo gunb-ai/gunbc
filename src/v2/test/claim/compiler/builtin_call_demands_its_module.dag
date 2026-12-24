@@ -49,6 +49,15 @@ data bcd_brand_in_where_clause: String =
 data bcd_contract_head_in_where_clause: String =
   "module v2.test.subject\n\nfn subject(s: String) -> String {\n  s\n}\n\ntype Branded = String where replace(\"Branded\")\n"
 
+data bcd_count_as_a_value: String =
+  "module v2.test.subject\n\nfn apply_it(f: fn(std.types.List<Int>) -> Int, xs: std.types.List<Int>) -> Int {\n  f(xs)\n}\n\nfn subject(xs: std.types.List<Int>) -> Int {\n  apply_it(count, xs)\n}\n"
+
+data bcd_record_field_label_named_count: String =
+  "module v2.test.subject\n\nimport std.types { Int }\n\ntype Setting {\n  count: Int\n}\n\ndata setting: Setting = { count: 1 }\n"
+
+data bcd_named_argument_named_count: String =
+  "module v2.test.subject\n\nimport std.types { Int }\n\nfn scale(count: Int) -> Int {\n  count\n}\n\nfn subject() -> Int {\n  scale(count: 2)\n}\n"
+
 data bcd_primitives_declared: String =
   "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n}\n\ndata replace_contract: PrimitiveContract = {\n  name: \"replace\"\n  work: \"none\"\n  output_size: \"1\"\n}\n"
 
@@ -202,6 +211,54 @@ fn bcd_resolve_acquired(primitives_present: Bool) -> v2.std.node.Symbol {
   }
 }
 
+
+
+fn bcd_dag_tree_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [
+    v2.compiler.module_acquisition.SourceRootBinding {
+      tree: v2.std.cross_tree.import_model.V2Tree,
+      host_directory: concat(bcd_fixture_root(), "/v2")
+    },
+    v2.compiler.module_acquisition.SourceRootBinding {
+      tree: v2.std.cross_tree.import_model.DagTree,
+      host_directory: "dag"
+    }
+  ]
+}
+
+fn bcd_row_owner_index() -> std.optional.Optional<v2.std.symbol_index.SymbolIndex> {
+  match v2.compiler.module_acquisition.acquire_closure_of(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
+    bindings: bcd_dag_tree_bindings(),
+    entries: [bcd_primitives_module()]
+  ) {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      match v2.compiler.program_assembly.assemble_program_from_ingest(
+        ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+        admission: v2.compiler.name_resolve.Admission {
+          subject: v2.compiler.name_resolve.ResolutionSubject {
+            name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: bcd_primitives_module())
+          },
+          imports: std.algebra.Empty
+        },
+        lm: v2.extdeps.languages.dag.dag_language_model()
+      ) {
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.optional_present(value: tree.symbol_index)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+      }
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => std.optional.optional_absent()
+  }
+}
+
+fn bcd_row_owner_declares(declaration: String, index: v2.std.symbol_index.SymbolIndex) -> Bool {
+  match v2.std.symbol_index.symbol_index_entry_at(
+    index: index,
+    qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: concat(bcd_primitives_module(), ".", declaration))
+  ) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
 
 test fn a_bare_builtin_call_owes_the_module_that_holds_its_contract_row() -> Bool {
   bcd_owes(
@@ -385,4 +442,53 @@ test fn a_where_predicate_owes_nothing() -> Bool {
 test fn a_contract_head_written_as_a_where_predicate_owes_nothing() -> Bool {
   bcd_owes_nothing(content: bcd_contract_head_in_where_clause)
     && bcd_owes(content: bcd_replace_call, module: bcd_primitives_module(), declaration: concat(bcd_primitives_module(), ".replace_contract"))
+}
+
+test fn every_contract_name_names_a_declaration_of_the_row_owner() -> Bool {
+  match bcd_row_owner_index() {
+    std.optional.Absent => false
+    std.optional.Present { value: index } =>
+      match std.algebra.list_find_first(
+        xs: std.primitives.primitive_contract_roster(),
+        predicate: fn(row) {
+          !bcd_row_owner_declares(
+            declaration: v2.std.primitive_contract_ref.primitive_contract_declaration_name(
+              head: v2.std.node.symbol_intern_lexeme(lexeme: row.name)
+            ),
+            index: index
+          )
+        }
+      ) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
+      }
+  }
+}
+
+test fn a_head_in_both_tables_owes_the_roster_and_not_the_row_owner() -> Bool {
+  let head = v2.std.node.symbol_intern_lexeme(lexeme: "concat")
+  v2.compiler.builtin_call_demand.builtin_head_owns_a_contract_row(head: head)
+    && match bcd_roster_declaration(head: head) {
+         std.optional.Absent => false
+         std.optional.Present { value: row_name } =>
+           bcd_owes(content: bcd_concat_call, module: "std.algebra", declaration: concat("std.algebra.", v2.std.node.symbol_lexeme(sym: row_name)))
+             && !bcd_owes(content: bcd_concat_call, module: bcd_primitives_module(), declaration: concat(bcd_primitives_module(), ".concat_contract"))
+       }
+}
+
+test fn a_roster_head_used_as_a_value_owes_the_roster_too() -> Bool {
+  let head = v2.std.node.symbol_intern_lexeme(lexeme: "count")
+  match bcd_roster_declaration(head: head) {
+    std.optional.Absent => false
+    std.optional.Present { value: row_name } =>
+      bcd_owes(content: bcd_count_as_a_value, module: "std.algebra", declaration: concat("std.algebra.", v2.std.node.symbol_lexeme(sym: row_name)))
+  }
+}
+
+test fn a_record_field_label_named_like_a_builtin_demands_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_record_field_label_named_count)
+}
+
+test fn a_named_argument_label_named_like_a_builtin_demands_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_named_argument_named_count)
 }

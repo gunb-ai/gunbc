@@ -3524,7 +3524,7 @@ fn resolve_node_walk_entered(
             v2.std.diagnostic.Rejected { diagnostics: r } => resolve_walk_refused_one(chain: r)
           }
         std.optional.Absent =>
-      if resolve_is_where_refinement_clause(n: n) {
+      if v2.std.grammar.parse_production_is_where_refinement_clause(node: n) {
         resolve_where_refinement_clause(ctx: ctx, n: n)
       } else {
         match v2.std.node_query.construct_tag_reading(n: n) {
@@ -4055,13 +4055,6 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: v2.std.node.Node) -> 
           }
       }
     _ => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: malformed_tree_diagnostic(n: head)) }
-  }
-}
-
-fn resolve_is_where_refinement_clause(n: v2.std.node.Node) -> Bool {
-  match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
-    std.optional.Present { value: emitted } => emitted == ^dag_surface_where_refinement_clause
-    std.optional.Absent => false
   }
 }
 
