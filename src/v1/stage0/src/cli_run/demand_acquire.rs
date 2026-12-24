@@ -1467,10 +1467,11 @@ fn demanded_module_names(
     }
 
     let si = Rc::new(im::hashmap! {parsed.lines.file.clone() => parsed.lines.clone()});
+    let mut wildcards = Vec::new();
     for import in crate::v1_std_core::module_imports(tree.clone()).iter() {
         let target = names.entry(import.name.clone()).or_default();
         if crate::v1_std_core::import_is_all(import.clone()) {
-            target.whole = true;
+            wildcards.push(import.name.clone());
         } else {
             target.members.extend(
                 crate::v1_std_core::import_specific_names_at(import.clone(), si.clone())
@@ -1492,6 +1493,15 @@ fn demanded_module_names(
             .iter()
             .map(|chain| chain.join(".")),
     );
+    let service_owner = |file: &str, position: i64| {
+        super::source_layout_lookup::module_at_path(file).ok_or_else(|| {
+            let location = crate::v1_std_core::byte_to_line_col(parsed.lines.clone(), position);
+            ResolveFailure::Diagnostics(format!(
+                "{}:{}:{}: error: operation reference path '{file}' is outside the source layout",
+                parsed.lines.file, location.line, location.col
+            ))
+        })
+    };
     for item in tree.children.iter() {
         use v1_compiler_infer::AcquisitionRead::*;
         if item.module_item_kind
@@ -1518,10 +1528,8 @@ fn demanded_module_names(
                 )
             };
             if field("service").is_none() {
-                if let Some(owner) = field("path")
-                    .as_deref()
-                    .and_then(super::source_layout_lookup::module_at_path)
-                {
+                if let Some(file) = field("path") {
+                    let owner = service_owner(&file, literal.span.start)?;
                     names.entry(owner).or_default().service_catalog = true;
                 }
             }
@@ -1550,13 +1558,12 @@ fn demanded_module_names(
                     }
                 }
                 ReadServiceAt { file, service } => {
-                    if let Some(owner) = super::source_layout_lookup::module_at_path(file) {
-                        names
-                            .entry(owner)
-                            .or_default()
-                            .members
-                            .insert(service.clone());
-                    }
+                    let owner = service_owner(file, item.span.start)?;
+                    names
+                        .entry(owner)
+                        .or_default()
+                        .members
+                        .insert(service.clone());
                 }
             }
         }
@@ -1589,7 +1596,11 @@ fn demanded_module_names(
             target.members.insert(tail[..dot].to_owned());
         }
         if !local && owner.is_none() {
-            for ancestor in &ancestors {
+            for ancestor in ancestors
+                .iter()
+                .copied()
+                .chain(wildcards.iter().map(String::as_str))
+            {
                 names
                     .entry(ancestor.to_string())
                     .or_default()
@@ -2988,10 +2999,15 @@ mod tests {
             "fn main() -> Bool { qp.lib.twice(x: qp.lib.base) == 6 }\n\nfn unused() -> Int { 0 }\n",
         );
         let roots = [root];
-        let (full, full_lines) = resolve_entry_graph_demand_acquired(&roots, &entry).unwrap();
-        let (selected, selected_lines) =
-            super::resolve_entry_graph_demand_acquired_scoped(&roots, &entry, &["main".into()])
-                .unwrap();
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let projected = session
+            .resolve_path(&entry, &["main"])
+            .unwrap_or_else(|e| panic!("{}", e.message()));
+        let whole = session
+            .resolve_path(&entry, &[] as &[&str])
+            .unwrap_or_else(|e| panic!("{}", e.message()));
+        let (full, full_lines) = (whole.graph, whole.source_indices);
+        let (selected, selected_lines) = (projected.graph, projected.source_indices);
         fs::remove_dir_all(dir).unwrap();
         let item = |graph: &v1_compiler_compile::ResolvedGraph, owner: &str, name: &str| {
             graph
@@ -3017,7 +3033,9 @@ mod tests {
             let selected_body = actual.body.as_ref().expect("selected typed body");
             assert_eq!(selected_body, full_body, "{owner}.{name}");
         }
-        assert!(item(&full, "qp.consumer", "unused").is_some());
+        assert!(item(&full, "qp.consumer", "unused").unwrap().body.is_some());
+        assert!(item(&full, "qp.lib", "config").unwrap().body.is_some());
+        assert!(item(&selected, "qp.lib", "config").is_none());
         assert!(item(&selected, "qp.consumer", "unused").is_none());
         let expected = main_value(&full, full_lines);
         assert_eq!(expected, "Bool(true)");
@@ -3132,6 +3150,88 @@ mod tests {
         let scoped = measure(true);
         assert!(scoped.0 < full.0 && scoped.1 < full.1);
         assert_eq!(scoped.2, full.2);
+    }
+
+    #[test]
+    fn a_wildcard_import_does_not_realize_a_foreign_homonym() {
+        let (dir, root, entry) = qualified_fixture("consumer",
+            "import qp.sibling\nfn main() -> Bool { qp.sibling.needed() && qp.lib.twice(x: 3) == 6 }\n");
+        fs::write(dir.join("qp/sibling.dag"), "module qp.sibling\nfn needed() -> Bool { true }\nfn twice(x: Int) -> Int { \"wrong\" }\n").unwrap();
+        let session = DemandAcquisition::for_entry(&[root], CustomRootDuplicate::Refuse).unwrap();
+        let selected = session
+            .resolve_path(&entry, &["main"])
+            .unwrap_or_else(|e| panic!("{}", e.message()));
+        assert_eq!(
+            main_value(&selected.graph, selected.source_indices),
+            "Bool(true)"
+        );
+        let refused = session
+            .resolve_path(&entry, &[] as &[&str])
+            .err()
+            .expect("full check reaches the other body");
+        assert!(
+            refused.message().contains("sibling.dag:3:"),
+            "{}",
+            refused.message()
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_unmappable_operation_path_refuses_at_the_reader() {
+        for service in ["\"shell.Move\"", "computed"] {
+            let (dir, root, entry) = qualified_fixture("consumer", &format!(
+                "data computed: String = \"shell.Move\"\nfn main() -> std.operation_argv.OperationRef {{ std.operation_argv.OperationRef {{ path: \"../shell.dag\", service: {service}, operation: \"File\" }} }}\n"
+            ));
+            let mut roots = governed_roots();
+            roots.push(root);
+            let session =
+                DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+            let refused = session
+                .resolve_path(&entry, &["main"])
+                .err()
+                .expect("path outside layout");
+            assert!(
+                refused.message().contains("consumer.dag:4:")
+                    && refused.message().contains("../shell.dag"),
+                "{}",
+                refused.message()
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn scoped_provider_refusals_keep_the_site_and_the_read_failure() {
+        let (dir, root, entry) = qualified_fixture("consumer",
+            "fn take(t: v2.std.text.String) -> Int { 0 }\nfn main(s: String) -> Int { take(t: s) }\n");
+        let mut roots = governed_roots();
+        roots.push(root);
+        for (answer, expected) in [
+            (
+                Err("unreadable".to_string()),
+                "its module could not be read",
+            ),
+            (Ok(None), "its module is not in the source pool"),
+        ] {
+            let session =
+                DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+            session
+                .reads
+                .borrow_mut()
+                .insert("std.coercion".to_owned(), (answer, Default::default()));
+            let refused = session
+                .resolve_path(&entry, &["main"])
+                .err()
+                .expect("missing provider");
+            assert!(
+                refused.message().contains("consumer.dag:4:")
+                    && refused.message().contains(expected),
+                "{}",
+                refused.message()
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -3408,48 +3508,62 @@ mod tests {
             "phantom",
             "type Tag<T> = Tag { n: Int }\n\nfn read(t: qp.phantom.Tag<qp.lib.Color.Red>) -> Int { t.n }\n\nfn main() -> Bool { qp.phantom.read(t: qp.phantom.Tag { n: 2 }) == 2 }\n",
         );
-        let outcome = resolve_entry_graph_demand_acquired(&[root], &entry);
-        let _ = fs::remove_dir_all(&dir);
-        let (graph, _) = outcome.unwrap_or_else(|e| panic!("the phantom fixture resolves: {e}"));
-        let modules: Vec<String> = acquired_module_names(&graph);
-        let entry_module = graph
-            .modules
-            .iter()
-            .find(|m| m.type_env.module_path == "qp.phantom")
-            .expect("entry module typed");
-        let index = &entry_module.type_env.symbol_index.entries;
-        let mut stamped = Vec::new();
-        for item in entry_module.items.iter() {
-            nodes_with_declaration(item, 0, &mut stamped);
-        }
-        let variant: Vec<_> = stamped.iter().filter(|(name, _)| name == "Color").collect();
-        assert!(
-            !variant.is_empty(),
-            "the qualified variant reference carries a declaration: {:?}",
-            stamped
+        for functions in [vec![], vec!["main".to_string()]] {
+            let outcome = super::resolve_entry_graph_demand_acquired_scoped(
+                std::slice::from_ref(&root),
+                &entry,
+                &functions,
+            );
+            let (graph, _) =
+                outcome.unwrap_or_else(|e| panic!("the phantom fixture resolves: {e}"));
+            let modules: Vec<String> = acquired_module_names(&graph);
+            let entry_module = graph
+                .modules
                 .iter()
-                .map(|(n, d)| format!("{n} -> {}.{}", d.module_path, d.decl_name))
-                .collect::<Vec<_>>()
-        );
-        let selected = index
-            .get("qp.lib.Color.Red")
-            .expect("the index holds the variant key");
-        for (_, d) in variant {
+                .find(|m| m.type_env.module_path == "qp.phantom")
+                .expect("entry module typed");
+            let index = &entry_module.type_env.symbol_index.entries;
+            let mut stamped = Vec::new();
+            for item in entry_module.items.iter() {
+                nodes_with_declaration(item, 0, &mut stamped);
+            }
+            let variant: Vec<_> = stamped
+                .iter()
+                .filter(|(name, _)| name == "qp.lib.Color.Red")
+                .collect();
             assert!(
-                modules.iter().any(|m| m == &d.module_path),
-                "the stamped owner {}.{} names no module: {modules:?}",
-                d.module_path,
-                d.decl_name
+                !variant.is_empty(),
+                "the qualified variant reference carries a declaration: {:?}",
+                stamped
+                    .iter()
+                    .map(|(n, d)| format!("{n} -> {}.{}", d.module_path, d.decl_name))
+                    .collect::<Vec<_>>()
             );
-            let back = index
-                .get(&format!("{}.{}", d.module_path, d.decl_name))
-                .unwrap_or_else(|| panic!("{}.{} resolves to nothing", d.module_path, d.decl_name));
-            assert_eq!(
-                back.span, selected.span,
-                "{}.{} resolves to a different declaration than the reference selected",
-                d.module_path, d.decl_name
-            );
+            let selected = index
+                .get("qp.lib.Color.Red")
+                .expect("the index holds the variant key");
+            for (_, d) in variant {
+                assert_eq!(d.module_path, "qp.lib");
+                assert_eq!(d.decl_name, "Color");
+                assert!(
+                    modules.iter().any(|m| m == &d.module_path),
+                    "the stamped owner {}.{} names no module: {modules:?}",
+                    d.module_path,
+                    d.decl_name
+                );
+                let back = index
+                    .get(&format!("{}.{}", d.module_path, d.decl_name))
+                    .unwrap_or_else(|| {
+                        panic!("{}.{} resolves to nothing", d.module_path, d.decl_name)
+                    });
+                assert_eq!(
+                    back.span, selected.span,
+                    "{}.{} resolves to a different declaration than the reference selected",
+                    d.module_path, d.decl_name
+                );
+            }
         }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
