@@ -22,10 +22,10 @@ fn source_blocking_type_mismatch_row(source: String) -> gunbc.instruments.multi_
   )
 }
 
-fn unsatisfiable_missing_registration_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn unsatisfiable_probe_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: red_fixture(source: source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "ProbeRowAbsentCannotHold"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "ProbeRowCannotHold"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
@@ -51,23 +51,8 @@ fn probe_expectation_row(source: String, probe: gunbc.guarantee_measurement.Guar
             k: 0,
             measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
           ),
-          accepted_counted: fn(cls) {
-            gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-              gunbc.instruments.multi_module_compile_fixture.row_count(
-                fixture: red_fixture(source: source),
-                selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-                cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-                k: 0,
-                measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-              ),
-              gunbc.instruments.multi_module_compile_fixture.row_count(
-                fixture: red_fixture(source: source),
-                selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: cls as String), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
-                cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-                k: 1,
-                measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-              ),
-            ])
+          accepted_counted: fn(_) {
+            unsatisfiable_probe_row(source: source)
           },
           silent_acceptance_hole: fn(_) {
             gunbc.instruments.multi_module_compile_fixture.row_count(
@@ -80,7 +65,7 @@ fn probe_expectation_row(source: String, probe: gunbc.guarantee_measurement.Guar
           },
         },
       )
-    std.optional.Absent => unsatisfiable_missing_registration_row(source: source)
+    std.optional.Absent => unsatisfiable_probe_row(source: source)
   }
 }
 
