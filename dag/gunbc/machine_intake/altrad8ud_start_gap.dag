@@ -51,18 +51,35 @@ fn reported(words: std.types.List<Int>, stage: extdeps.ampere.scp_diagnostic.Amp
   })
 }
 
+fn report_stands(standing: Bool, word: Int, stage: extdeps.ampere.scp_diagnostic.AmpereBootStage, status: extdeps.ampere.scp_diagnostic.AmpereBootStatus) -> Bool {
+  let report = extdeps.ampere.smpro_register.smpro_bootstage_of(word: word)
+  match report.stage {
+    extdeps.ampere.smpro_register.SmproStageDefined { stage: reported_stage } => match report.status {
+      extdeps.ampere.smpro_register.SmproStatusDefined { status: reported_status } => (reported_stage == stage) && (reported_status == status)
+      extdeps.ampere.smpro_register.SmproStatusUndefined { code: _ } => (reported_stage == stage) && standing
+    }
+    extdeps.ampere.smpro_register.SmproStageUndefined { code: _ } => false
+  }
+}
+
+fn last_reported(words: std.types.List<Int>, stage: extdeps.ampere.scp_diagnostic.AmpereBootStage, status: extdeps.ampere.scp_diagnostic.AmpereBootStatus) -> Bool {
+  fold(words, init: false, f: (acc, w) => report_stands(standing: acc, word: w, stage: stage, status: status))
+}
+
 fn boot_loader_readings(words: std.types.List<Int>) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep>> {
-  if reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.Started) {
+  if reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.Started) || reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.Completed) {
     [seen(step: FirstBootLoaderStarted)]
-  } else if reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.NotStarted) {
+  } else if last_reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.NotStarted) {
     [seen(step: ControllerBooted), watched_and_absent(step: FirstBootLoaderStarted)]
+  } else if reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.NotStarted) {
+    [seen(step: ControllerBooted)]
   } else {
     []
   }
 }
 
 fn memory_readings(words: std.types.List<Int>) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep>> {
-  if reported(words: words, stage: extdeps.ampere.scp_diagnostic.DdrInitialization, status: extdeps.ampere.scp_diagnostic.Failed) { [watched_and_absent(step: MemoryTrained)] } else { [] }
+  if last_reported(words: words, stage: extdeps.ampere.scp_diagnostic.DdrInitialization, status: extdeps.ampere.scp_diagnostic.Failed) { [watched_and_absent(step: MemoryTrained)] } else { [] }
 }
 
 type RecordedAltrad8udStart {

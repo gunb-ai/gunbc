@@ -56,6 +56,29 @@ test fn w_a_booted_controller_does_not_prove_the_processor_is_seated() -> Bool {
   }
 }
 
+fn unfinished_after(controller_words: std.types.List<Int>, last: gunbc.machine_intake.altrad8ud_start_gap.Altrad8udStartStep) -> Bool {
+  match gunbc.machine_intake.altrad8ud_start_gap.altrad8ud_start_gap(start: gunbc.machine_intake.altrad8ud_start_gap.RecordedAltrad8udStart { captures: [], controller_words: controller_words, other_readings: [] }) {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: _ } => l == [last]
+    _ => false
+  }
+}
+
+test fn w_a_completed_loader_report_proves_the_loader_started() -> Bool {
+  unfinished_after(controller_words: [512, 514], last: gunbc.machine_intake.altrad8ud_start_gap.FirstBootLoaderStarted)
+}
+
+test fn w_a_failed_loader_report_does_not_say_the_loader_never_started() -> Bool {
+  unfinished_after(controller_words: [512, 515], last: gunbc.machine_intake.altrad8ud_start_gap.ControllerBooted)
+}
+
+test fn w_a_later_stage_report_withdraws_the_loader_not_started() -> Bool {
+  unfinished_after(controller_words: [512, 772], last: gunbc.machine_intake.altrad8ud_start_gap.ControllerBooted)
+}
+
+test fn w_a_memory_failure_followed_by_completion_is_not_a_missed_step() -> Bool {
+  unfinished_after(controller_words: [513, 771, 770], last: gunbc.machine_intake.altrad8ud_start_gap.FirstBootLoaderStarted)
+}
+
 fn led_state(leds: extdeps.boards.asrock_altrad8ud_board.Altrad8udSequenceLeds, state: extdeps.boards.asrock_altrad8ud_board.Altrad8udPowerSequenceState) -> Bool {
   match extdeps.boards.asrock_altrad8ud_board.altrad8ud_sequence_state(leds: leds) {
     std.optional.Present { value: s } => s == state
