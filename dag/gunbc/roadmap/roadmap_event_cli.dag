@@ -562,7 +562,7 @@ fn roadmap_read_back_refusals(
       },
       concat(
         match history {
-          RoadmapAcceptanceEventHistoryLoaded { events: _ } => []
+          RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } => []
           RoadmapAcceptanceEventHistoryLoadRefused { detail } => [join([
             "acceptance history: the one event log refused its acceptance history — ", detail,
             "; the page that stands on this reader would be serving no accepted work at all"], "")]
@@ -574,7 +574,7 @@ fn roadmap_read_back_refusals(
 }
 
 fn roadmap_event_log_retired_report_cli() -> std.process.ProcessExit {
-  match gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load() {
+  match gunbc.roadmap.roadmap_authority.roadmap_retired_identities_of_read(read: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read()) {
     RetiredIdentitiesLoaded { identities: _ } => std.process.ExitSuccess
     RetiredIdentitiesRefused { detail } => std.process.ExitFailure {
       code: 1,
@@ -586,8 +586,8 @@ fn roadmap_event_log_retired_report_cli() -> std.process.ProcessExit {
 }
 
 fn roadmap_event_log_acceptance_report_cli() -> std.process.ProcessExit {
-  match gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load() {
-    RoadmapAcceptanceEventHistoryLoaded { events: _ } => std.process.ExitSuccess
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read()) {
+    RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } => std.process.ExitSuccess
     RoadmapAcceptanceEventHistoryLoadRefused { detail } => std.process.ExitFailure {
       code: 1,
       reason: join([
@@ -618,8 +618,9 @@ fn roadmap_event_log_read_back_cli(
 ) -> std.process.ProcessExit {
   let verdict = gunbc.roadmap.roadmap_operator_acceptance.roadmap_acceptance_migration_verify(
     repo_root: repo_root, expected_manifest: expected_manifest, retired_roster: retired_roster)
-  let retired = gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load()
-  let history = gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load()
+  let render = gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()
+  let retired = render.retired
+  let history = render.history
   let standings = map(
     filter(split(s: retired_roster, delimiter: ","), n => std.algebra.trim(n) != ""),
     n => roadmap_event_standing_report_of(repo_root: repo_root, node: std.algebra.trim(n), identity: std.algebra.trim(n) as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity))
@@ -630,7 +631,7 @@ fn roadmap_event_log_read_back_cli(
       RetiredIdentitiesLoaded { identities: _ } => "admitted by the fail-closed retired read",
       RetiredIdentitiesRefused { detail } => join(["REFUSED — ", detail as String, " (a refusal, never an empty set)"], "") }, "\n",
     "ACCEPTANCE HISTORY: ", match history {
-      RoadmapAcceptanceEventHistoryLoaded { events: _ } => "admitted by the one decoder of the one home",
+      RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } => "admitted by the one decoder of the one home",
       RoadmapAcceptanceEventHistoryLoadRefused { detail } => join(["REFUSED — ", detail], "") }, "\n",
     "STANDINGS (one sentence per retired node, as the log's standing renders it):\n",
     join(standings, "\n"), "\n"], "")

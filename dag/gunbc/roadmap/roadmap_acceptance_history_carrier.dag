@@ -6,5 +6,12 @@ type RoadmapAcceptanceEventHistoryParse
   | RoadmapAcceptanceEventHistoryParseRefused { detail: String }
 
 type RoadmapAcceptanceEventHistoryLoad
-  = RoadmapAcceptanceEventHistoryLoaded { events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> }
+  = RoadmapAcceptanceEventHistoryLoaded {
+      events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+      replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState?
+    }
   | RoadmapAcceptanceEventHistoryLoadRefused { detail: String }
+
+fn roadmap_acceptance_event_history_loaded(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> RoadmapAcceptanceEventHistoryLoad {
+  RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: gunbc.roadmap.roadmap_model.replay_acceptance_history(events: events) }
+}

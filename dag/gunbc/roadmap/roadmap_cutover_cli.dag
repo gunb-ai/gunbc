@@ -62,7 +62,7 @@ fn roadmap_cutover_precheck_decide(
         join([
           "the live acceptance-history read REFUSED: ", detail,
           " — an acceptance the migration cannot see is an acceptance it would record twice"], "")] }
-      RoadmapAcceptanceEventHistoryLoaded { events: events } => {
+      RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: _ } => {
         let live_acceptances = map(events, e => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: e))
         let already_retired = filter(
           retire_roster,
@@ -128,9 +128,10 @@ fn roadmap_cutover_precheck_document(decision: RoadmapCutoverPrecheck) -> String
 fn roadmap_cutover_precheck_cli(report_path: String, roster_path: String) -> std.process.ProcessExit {
   let retire_roster = roadmap_cutover_retirement_roster()
   let accept_roster = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
+  let render = gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()
   let decision = roadmap_cutover_precheck_decide(
-    retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load(),
-    history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(),
+    retired: render.retired,
+    history: render.history,
     retire_roster: retire_roster,
     accept_roster: accept_roster)
   match decision {
