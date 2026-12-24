@@ -7339,9 +7339,22 @@ pub struct PreparedScopeIndexes {
     /// Wildcard (`import a.b.c` with no braces) binds no names and contributes nothing here.
     file_import_bindings: HashMap<(String, String), String>,
     service_ops: HashMap<String, ServiceOp>,
+    service_collisions: HashMap<String, std::collections::BTreeSet<String>>,
 }
 
 impl PreparedScopeIndexes {
+    fn indexed_service_operation(&self, key: &str) -> InterpResult<Option<&ServiceOp>> {
+        if let Some(owners) = self.service_collisions.get(key) {
+            return Err(InterpError::NoSuchFunction {
+                name: format!(
+                    "ambiguous operation {key} declared by {}",
+                    owners.iter().cloned().collect::<Vec<_>>().join(", ")
+                ),
+            });
+        }
+        Ok(self.service_ops.get(key))
+    }
+
     /// THE SITE-RELATIVE TIERS, AND THE ONLY IMPLEMENTATION OF THEM.
     ///
     /// A bare reference resolves first through the site file's OWN module's qualified
@@ -7927,7 +7940,8 @@ impl InterpContext {
         let mut bare_name_counts = HashMap::<String, usize>::new();
         let mut file_module_paths = HashMap::<String, String>::new();
         let mut file_import_bindings = HashMap::<(String, String), String>::new();
-        let mut service_ops = HashMap::new();
+        let mut service_ops: HashMap<String, ServiceOp> = HashMap::new();
+        let mut service_collisions = HashMap::new();
         let mut variant_arm_owners: HashMap<String, std::collections::BTreeSet<(String, String)>> =
             HashMap::new();
         for module in modules {
@@ -7991,15 +8005,49 @@ impl InterpContext {
                         if op_name.is_empty() {
                             continue;
                         }
-                        if !name.is_empty() {
-                            service_ops
-                                .insert(format!("{name}.{op_name}"), (item.clone(), op.clone()));
-                        }
-                        if !item.name.is_empty() && item.name != name {
-                            service_ops.insert(
-                                format!("{}.{op_name}", item.name),
-                                (item.clone(), op.clone()),
-                            );
+                        for service in
+                            std::iter::once(&name).chain((item.name != name).then_some(&item.name))
+                        {
+                            if service.is_empty() {
+                                continue;
+                            }
+                            let key = format!("{service}.{op_name}");
+                            if let Some((previous, _)) = service_ops.get(&key) {
+                                if previous.span.file != item.span.file
+                                    || previous.span.start != item.span.start
+                                {
+                                    let owners = service_collisions
+                                        .entry(key)
+                                        .or_insert_with(std::collections::BTreeSet::new);
+                                    for declaration in [previous, item] {
+                                        let owner = file_module_paths
+                                            .get(declaration.span.file.as_str())
+                                            .map(String::as_str)
+                                            .unwrap_or_default();
+                                        let span = &declaration.span;
+                                        let position = source_indices
+                                            .get(span.file.as_str())
+                                            .map(|si| {
+                                                let location = crate::v1_std_core::byte_to_line_col(
+                                                    si.clone(),
+                                                    span.start,
+                                                );
+                                                format!("{}:{}", location.line, location.col)
+                                            })
+                                            .unwrap_or_else(|| format!("byte {}", span.start));
+                                        owners.insert(format!(
+                                            "{owner}.{} ({}:{position})",
+                                            authored_name_at(
+                                                source_indices.clone(),
+                                                declaration.clone()
+                                            ),
+                                            span.file
+                                        ));
+                                    }
+                                }
+                            } else {
+                                service_ops.insert(key, (item.clone(), op.clone()));
+                            }
                         }
                     }
                 }
@@ -8051,6 +8099,7 @@ impl InterpContext {
             file_module_paths,
             file_import_bindings,
             service_ops,
+            service_collisions,
         })
     }
 
@@ -11279,8 +11328,7 @@ fn admit_modeled_realization(
         let (path, service, operation) = (part("path"), part("service"), part("operation"));
         let resolves = ctx
             .indexes
-            .service_ops
-            .get(&format!("{service}.{operation}"))
+            .indexed_service_operation(&format!("{service}.{operation}"))?
             .is_some_and(|(_, op_node)| op_node.span.file.as_ref() as &str == path.as_str());
         if !resolves {
             // A LOADER OMISSION IS NOT A VERDICT. An operation this run's program declares at that
@@ -17721,14 +17769,18 @@ fn eval_algebra_method_inner(
     v1_algebra_method_arms!(v1_algebra_dispatch, method, receiver, args, env, ctx)
 }
 
-pub fn fixture_now_secs(ctx: &InterpContext) -> Result<u64, crate::recorded_fixture::FixtureError> {
-    if ctx.indexes.service_ops.contains_key("Clock.UnixSecs") {
-        let val = wet_service_call(ctx, "Clock", "UnixSecs", &[], &Env::empty())
-            .map_err(|_| crate::recorded_fixture::FixtureError::ClockUnavailable)?;
+pub fn fixture_now_secs(ctx: &InterpContext) -> InterpResult<u64> {
+    let result = if ctx
+        .indexes
+        .indexed_service_operation("Clock.UnixSecs")?
+        .is_some()
+    {
+        let val = wet_service_call(ctx, "Clock", "UnixSecs", &[], &Env::empty())?;
         unix_secs_from_clock_value(&val, ctx)
     } else {
         realize_clock_unix_secs_transport()
-    }
+    };
+    result.map_err(|e| InterpError::TypeError { msg: e.to_string() })
 }
 
 fn wet_service_call(
@@ -17741,8 +17793,7 @@ fn wet_service_call(
     let key = format!("{}.{}", service_name, op_name);
     let (service_node, op_node) =
         ctx.indexes
-            .service_ops
-            .get(&key)
+            .indexed_service_operation(&key)?
             .ok_or_else(|| InterpError::Unimplemented {
                 what: format!("unknown service operation: {}", key),
             })?;
@@ -17828,8 +17879,8 @@ fn wet_env_var(name: &str) -> Option<String> {
 /// (`None`), then re-arm this site to `OutcomeIsData`. Recorded rather than done here because
 /// the split changes this function's return type and every caller — its own change with its
 /// own witnesses.
-fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> {
-    if ctx.indexes.service_ops.contains_key("shell.Env.Get") {
+fn resolve_env_var_token(ctx: &InterpContext, var_name: &str, declared: bool) -> Option<String> {
+    if declared {
         let args = [(Some("name".to_string()), str_value(var_name.to_string()))];
         match eval_service_call(
             "shell.Env",
@@ -17993,8 +18044,7 @@ fn eval_service_call(
         .set(ctx.effect_observation_count.get().wrapping_add(1));
     let (service_node, op_node) =
         ctx.indexes
-            .service_ops
-            .get(&key)
+            .indexed_service_operation(&key)?
             .ok_or_else(|| InterpError::Unimplemented {
                 what: format!("unknown service operation: {}", key),
             })?;
@@ -18099,8 +18149,7 @@ fn eval_service_call(
                 "[hermetic:fixture] {}.{} inputs_hash={}",
                 service_name, op_name, inputs_hash
             );
-            let now_secs =
-                fixture_now_secs(ctx).map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+            let now_secs = fixture_now_secs(ctx)?;
             let fixture = store
                 .lookup(&key, &inputs_hash, &inputs_json, now_secs)
                 .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
@@ -18187,8 +18236,7 @@ fn eval_service_call(
             .ok_or_else(|| InterpError::TypeError {
                 msg: "--record requires --fixture-store".to_string(),
             })?;
-        let now_secs =
-            fixture_now_secs(ctx).map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+        let now_secs = fixture_now_secs(ctx)?;
         store
             .record(&key, &inputs_hash, &inputs_json, &result, ctx, now_secs)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
@@ -23396,7 +23444,18 @@ pub fn resolve_auth(
         };
     }
 
-    match env_var_name.and_then(|var| resolve_env_var_token(ctx, &var)) {
+    let token = match env_var_name {
+        Some(var) => match ctx.indexes.indexed_service_operation("shell.Env.Get") {
+            Err(e) => {
+                return AuthResolution::DeclaredButUnwired {
+                    reason: e.to_string(),
+                }
+            }
+            Ok(op) => resolve_env_var_token(ctx, &var, op.is_some()),
+        },
+        None => None,
+    };
+    match token {
         Some(tok) if !tok.is_empty() => AuthResolution::Resolved {
             header: header_name,
             token: tok,
@@ -24854,8 +24913,9 @@ pub(crate) fn resolve_published_mock_keys(
                         if let Some(op_key) = published_case_operation_key(ctx, fields) {
                             if ctx
                                 .indexes
-                                .service_ops
-                                .get(&op_key)
+                                .indexed_service_operation(&op_key)
+                                .ok()
+                                .flatten()
                                 .is_some_and(|(service, _)| service.span.file == binding.span.file)
                             {
                                 keys.insert(op_key);
@@ -24899,7 +24959,11 @@ fn eval_mock_response(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<V
 }
 
 fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResult<Value> {
-    if !ctx.indexes.service_ops.contains_key("Filesystem.Read") {
+    if ctx
+        .indexes
+        .indexed_service_operation("Filesystem.Read")?
+        .is_none()
+    {
         return Err(if execution_mode_is_hermetic(ctx.execution_mode) {
             InterpError::TypeError {
                 msg:

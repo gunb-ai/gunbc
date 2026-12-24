@@ -14098,6 +14098,8 @@ fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.
     })
 }
 
+type InterpreterServiceUse = BuiltinCallRead { callee: String } | FixtureTimeRead | AuthSourceRead
+
 type RuntimeKeyReader =
     WireContractShape { name: String }
   | DeclaredKeyRow { name: String, reader_module: String, row_name: String }
@@ -14105,7 +14107,7 @@ type RuntimeKeyReader =
   | OperationReference { name: String }
   | RoutedEquality { name: String }
   | PublishedMockCatalog { member: std.decl_ref.DeclarationRef }
-  | InterpreterService { owner: String, service: String }
+  | InterpreterService { owner: String, service: String, trigger: InterpreterServiceUse }
 
 data runtime_key_readers: List<RuntimeKeyReader> = [
   WireContractShape { name: "wire_contract_index" },
@@ -14119,9 +14121,9 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   OperationReference { name: "operation_reference_service" },
   RoutedEquality { name: "routed_equality" },
   PublishedMockCatalog { member: std.decl_ref.decl_ref(module_path: "std.hermetic_replay", decl_name: "PublishedMockCase") },
-  InterpreterService { owner: "extdeps.filesystem.filesystem_io", service: "Filesystem" },
-  InterpreterService { owner: "extdeps.clock", service: "Clock" },
-  InterpreterService { owner: "extdeps.shell", service: "shell.Env" },
+  InterpreterService { owner: "extdeps.filesystem.filesystem_io", service: "Filesystem", trigger: BuiltinCallRead { callee: "filesystem_read" } },
+  InterpreterService { owner: "extdeps.clock", service: "Clock", trigger: FixtureTimeRead },
+  InterpreterService { owner: "extdeps.shell", service: "shell.Env", trigger: AuthSourceRead },
 ]
 
 type AcquisitionRead
@@ -14161,7 +14163,7 @@ fn acquisition_runtime_root(owner: String, item: v1.std.core.Node, source_indice
       OperationReference { name: _ } => false
       RoutedEquality { name: _ } => false
       PublishedMockCatalog { member: member } => published_mock_catalog(item: item, member: member, source_indices: source_indices)
-      InterpreterService { owner: m, service: s } => m == owner && interpreter_service_matches(item: item, service: s, source_indices: source_indices)
+      InterpreterService { owner: m, service: s, trigger: _ } => m == owner && interpreter_service_matches(item: item, service: s, source_indices: source_indices)
     })
 }
 
@@ -14205,6 +14207,20 @@ fn acquisition_contract_read(item: v1.std.core.Node, source_indices: Map<String,
   }
 }
 
+fn acquisition_interpreter_services(items: List<v1.std.core.Node>, callees: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+  flat_map(runtime_key_readers, reader => match reader {
+    InterpreterService { owner: m, service: s, trigger: trigger } => {
+      let reached = match trigger {
+        BuiltinCallRead { callee: target } => any(callees, callee => callee == target)
+        FixtureTimeRead => any(items, item => item.module_item_kind == v1.std.core.ModuleItemService)
+        AuthSourceRead => any(items, item => item.module_item_kind == v1.std.core.ModuleItemService && v1.std.core.service_config_auth_source(n: item, source_indices: source_indices) != none)
+      }
+      if reached { [ReadDeclaration { owner: m, member: s }] } else { [] }
+    }
+    _ => []
+  })
+}
+
 fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
   flat_map(runtime_key_readers, reader => match reader {
     WireContractShape { name: _ } =>
@@ -14226,7 +14242,7 @@ fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, source_indi
         Absent => []
       }
     PublishedMockCatalog { member: _ } => []
-    InterpreterService { owner: _, service: _ } => []
+    InterpreterService { owner: _, service: _, trigger: _ } => []
   })
 }
 
@@ -14291,7 +14307,7 @@ fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModul
         }
       OperationReference { name: _ } => acc
       RoutedEquality { name: _ } => acc
-      InterpreterService { owner: owner, service: service } =>
+      InterpreterService { owner: owner, service: service, trigger: _ } =>
         match runtime_key_module_by_name(modules: modules, module_name: owner, source_indices: source_indices) {
           Absent => acc
           Present { value: m } =>
@@ -14337,7 +14353,7 @@ fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<Stri
           Absent => acc
         }
       PublishedMockCatalog { member: _ } => acc
-      InterpreterService { owner: _, service: _ } => acc
+      InterpreterService { owner: _, service: _, trigger: _ } => acc
     })
 }
 
@@ -14345,7 +14361,7 @@ fn operation_reference_literals(n: v1.std.core.Node, source_indices: Map<String,
   let spelled = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
   let own = match n.expr_data {
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      if realization_last_segment(name: spelled, pos: 0, length: string_length(s: spelled)) == "OperationRef" {
+      if spelled == "std.operation_argv.OperationRef" {
         list_push(acc: acc, item: n)
       } else { acc }
     _ => acc
@@ -14368,7 +14384,7 @@ fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
        OperationReference { name: _ } => false
        RoutedEquality { name: n } => n == edge.reader
        PublishedMockCatalog { member: _ } => false
-       InterpreterService { owner: _, service: _ } => false
+       InterpreterService { owner: _, service: _, trigger: _ } => false
      })
 }
 
