@@ -75,6 +75,19 @@ fn merge_reached_effects(existing: List<ReachedEffect>, extra: List<ReachedEffec
   )
 }
 
+fn declaration_reached_effects(requirements: List<ResourceRequirement>, body_services: List<String>, default_services: List<String>, effect_services: List<String>, owner_module: String) -> List<ReachedEffect> {
+  merge_reached_effects(
+    existing: merge_reached_effects(
+      existing: merge_reached_effects(
+        existing: reached_effects_of(requirements: requirements, owner_module: owner_module),
+        extra: reached_service_effects_of(service_names: body_services, owner_module: owner_module)
+      ),
+      extra: reached_service_effects_of(service_names: default_services, owner_module: owner_module)
+    ),
+    extra: reached_service_effects_of(service_names: effect_services, owner_module: owner_module)
+  )
+}
+
 fn item_resource_names(info: ItemInfo) -> List<String> {
   info.resource_requirements |> map(r => r.binding_name)
 }

@@ -1,0 +1,49 @@
+module gunbc.integration_concern.a_parameter_default_that_runs_at_a_call_site_has_no_effect_context_in_emission
+
+
+data a_parameter_default_that_runs_at_a_call_site_has_no_effect_context_in_emission: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "a_parameter_default_that_runs_at_a_call_site_has_no_effect_context_in_emission",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "fill_default_args"),
+    requirement: "a parameter default that runs at a call site runs with the effect context the same expression has inside the declaring body: its service calls reach a live service receiver and an await point, and a call it makes of a declaration with a uses clause establishes that resource at that call site",
+    standing: gunbc.integration_concern.RequirementEstablished {
+      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "bind_call_arguments") },
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "fill_default_args"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "fill_op_default_args"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_operation_test"),
+      std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "bind_call_arguments"),
+      std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "build_service_param_env"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "collect_declaration_effect_sources"),
+    ],
+  },
+  question: "Who gives a parameter default its effect context when the caller omits the argument? Nothing does. v1_interpreter.bind_call_arguments evaluates the default expression itself when the argument is absent, so the default's effects really run; v1.compiler.emit_rust.fill_default_args substitutes the same expression's text at the call site, in a caller whose emitted signature, service receivers and resource arguments were decided from its OWN body. What is the harm boundary while this is unresolved, and which emitter owns it?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "REVISION_PLACEHOLDER",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "fill_default_args") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "fill_op_default_args") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "bind_call_arguments") },
+        ],
+      },
+      account: "Read at REVISION_PLACEHOLDER, on two fixtures emitted by a binary built from that revision and, for comparison, by a binary built from the same tree before this row's revision: the emitted files are byte-identical between the two, so this gap is main's, not one this change opened. Fixture: ctl.leaf declares fn reach_leaf(tag: String) -> String uses clk: ctl.resources.Clock; ctl.helper declares fn helper(tag: String = ctl.Probe.Ping(tag: \"d\").line, seed: String = reach_leaf(\"s\")) -> String { tag }; ctl.top declares fn supplied() -> String { helper(tag: \"t\", seed: \"u\") } and fn omitted() { helper() }. The supplied row emits clean Rust. The omitted row emits, in a non-async pub fn, `crate::ctl_helper::helper(ctl_probe.ping(\"d\".to_string()).await?, crate::ctl_leaf::reach_leaf(\"s\".to_string(), compile_error!(\"call to reach_leaf requires resource clk that the calling declaration does not establish\")).await?)`: an await outside an async fn, a service receiver ctl_probe no binding introduced, and a compile_error! for a resource the caller was never asked to establish. The emitted crate therefore does not compile, and the diagnostic that appears is the resource one -- the two service defects behind it are unlocated. Second arm, not witnessed by the fixture: the same gap on a service operation's parameter defaults, where v1.compiler.emit_rust.emit_operation_test builds its arguments from coercion checkpoints rather than v1.std.core.param_node_default_value and v1.compiler.emit_rust.fill_op_default_args substitutes at operation call sites, so an operation default's effects are neither collected by v1.compiler.infer_service.collect_declaration_effect_sources (which walks function declarations) nor given a context at the call site. What this revision changes is the analysis half only: a default's services and resources now reach the declaring row's reached_effects, so a purity reader can see them. The emission half is owed here.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "fill_default_args") },
+    preserve: [
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "fill_default_args"),
+        control: std.optional.Absent,
+        statement: "call-site default substitution keeps inlining the authored default text unchanged, so this row records the missing effect context and changes no emission behaviour and no emitted byte",
+      },
+    ],
+    next: gunbc.guarantee_stall.climbs_when(capability: "emission gives a parameter default that runs at a call site the effect context it has inside the declaring body -- await point, service receiver, resource argument -- for function parameters and service operation parameters alike, and a declaration whose supplied-argument call emits while its omitted-argument call does not compile is refused before emission rather than after it"),
+  },
+}

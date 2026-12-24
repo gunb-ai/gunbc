@@ -568,3 +568,85 @@ test fn a_primitive_edge_adds_no_effect() -> Bool {
     && service_names_in(analysis: r, module: "specimen.top", name: "f0") == []
     && !row_is_undetermined(analysis: r, module: "specimen.top", name: "f0")
 }
+
+fn plain_row(module: String, name: String, kind: v1.compiler.infer_items.ItemKind) -> v1.compiler.infer_items.ItemInfo {
+  v1.compiler.infer_items.ItemInfo {
+    name: name,
+    module_name: module,
+    kind: kind,
+    service_names: [],
+    resource_requirements: [],
+    reached_effects: [],
+    params: [],
+    is_self_recursive: false,
+    has_non_tail_self_call: false
+  }
+}
+
+fn value_reference_edge(name: String) -> v1.compiler.infer_service.CalleeEdge {
+  v1.compiler.infer_service.ValueReferenceCallee { name: name, call_site: call_site_marker() }
+}
+
+fn plain_method_edge(name: String) -> v1.compiler.infer_service.CalleeEdge {
+  v1.compiler.infer_service.PlainMethodCallee { name: name, call_site: call_site_marker() }
+}
+
+test fn a_function_referenced_as_value_marks_the_row_and_its_callers_undetermined() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.left", name: "f1", services: [], resources: []),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [value_reference_edge(name: "leaf_fn")]),
+    callees(module: "specimen.left", name: "f1", edges: [resolved_edge(module: "specimen.top", name: "f0")]),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && undetermined_causes_in(analysis: r, module: "specimen.top", name: "f0") == ["function_referenced_as_value:leaf_fn"]
+    && undetermined_causes_in(analysis: r, module: "specimen.left", name: "f1") == ["function_referenced_as_value:leaf_fn"]
+    && reached_effect_keys_in(analysis: r, module: "specimen.top", name: "f0") == ["u:specimen.top.f0:function_referenced_as_value:leaf_fn"]
+    && causes_of(items: items, rows: rows) |> count == 0
+}
+
+test fn a_plain_method_call_marks_the_row_undetermined_and_publishes_no_diagnostic() -> Bool {
+  let rows = [row(module: "specimen.top", name: "f0", services: [], resources: [])]
+  let items = [callees(module: "specimen.top", name: "f0", edges: [plain_method_edge(name: "to_upper")])]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && undetermined_causes_in(analysis: r, module: "specimen.top", name: "f0") == ["method_without_semantics:to_upper"]
+    && service_names_in(analysis: r, module: "specimen.top", name: "f0") == []
+    && causes_of(items: items, rows: rows) |> count == 0
+    && v1.compiler.infer_service.unresolved_callee_edges(module_callees: [v1.compiler.infer_service.ModuleCallees { items: items }]) |> count == 0
+}
+
+test fn a_resolved_callee_whose_row_is_not_a_function_marks_the_caller_undetermined() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    plain_row(module: "specimen.bodyless", name: "f1", kind: v1.compiler.infer_items.OtherItem),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.bodyless", name: "f1")]),
+    v1.compiler.infer_service.ItemCallees { item_identity: ident_in(module: "specimen.bodyless", name: "f1"), has_body: false, called: [] },
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && undetermined_causes_in(analysis: r, module: "specimen.top", name: "f0") == ["callee_without_body"]
+    && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == []
+}
+
+test fn a_value_reference_keeps_the_service_and_resource_facts_a_body_already_proved() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.leaf", name: "f2", services: ["S"], resources: [requirement(binding: "clk", resource: "specimen.Clock")]),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.leaf", name: "f2"), value_reference_edge(name: "callback"), plain_method_edge(name: "trim")]),
+    callees(module: "specimen.leaf", name: "f2", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && service_names_in(analysis: r, module: "specimen.top", name: "f0") == ["S"]
+    && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock"]
+    && reached_service_names_in(analysis: r, module: "specimen.top", name: "f0") == ["S"]
+    && undetermined_causes_in(analysis: r, module: "specimen.top", name: "f0") == ["function_referenced_as_value:callback", "method_without_semantics:trim"]
+}

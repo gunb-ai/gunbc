@@ -16580,12 +16580,12 @@ fn refresh_one_item_service_names(
         let sources = v1.compiler.infer_service.collect_declaration_effect_sources(item: item, source_indices: source_indices)
         map_insert(acc, key, with(info, {
           service_names: sources.body_services,
-          reached_effects: v1.compiler.infer_items.merge_reached_effects(
-            existing: v1.compiler.infer_items.merge_reached_effects(
-              existing: v1.compiler.infer_items.reached_effects_of(requirements: info.resource_requirements, owner_module: module_name),
-              extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.body_services, owner_module: module_name)
-            ),
-            extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.default_services, owner_module: module_name)
+          reached_effects: v1.compiler.infer_items.declaration_reached_effects(
+            requirements: info.resource_requirements,
+            body_services: sources.body_services,
+            default_services: sources.default_services,
+            effect_services: sources.effect_services,
+            owner_module: module_name
           )
         }))
       }
@@ -16616,12 +16616,12 @@ fn build_item_info(item: v1.std.core.Node, source_indices: Map<String, v1.std.co
         kind: kind,
         service_names: sources.body_services,
         resource_requirements: requirements,
-        reached_effects: v1.compiler.infer_items.merge_reached_effects(
-          existing: v1.compiler.infer_items.merge_reached_effects(
-            existing: v1.compiler.infer_items.reached_effects_of(requirements: requirements, owner_module: module_name),
-            extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.body_services, owner_module: module_name)
-          ),
-          extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.default_services, owner_module: module_name)
+        reached_effects: v1.compiler.infer_items.declaration_reached_effects(
+          requirements: requirements,
+          body_services: sources.body_services,
+          default_services: sources.default_services,
+          effect_services: sources.effect_services,
+          owner_module: module_name
         ),
         params: item.params,
         is_self_recursive: if item.body == none { false } else { v1.std.core.expr_has_self_call(texpr: item.body.value, fn_name: item_name_str, source_indices: source_indices) },

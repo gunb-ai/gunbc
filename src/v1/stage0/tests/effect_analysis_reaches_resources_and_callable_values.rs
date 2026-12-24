@@ -167,3 +167,95 @@ fn a_parameter_default_effect_reaches_the_purity_row_not_service_names() {
             .collect::<Vec<String>>()
     );
 }
+
+#[test]
+fn a_function_passed_as_a_value_marks_the_row_undetermined_whereas_a_pure_lambda_stays_complete() {
+    // The interpreter's purity admission (DemandShareReach::node in
+    // v1_compiler_v1_interpreter.rs) refuses a function value binding used as a value: it
+    // cannot judge what that value will be called with. The analysis walk now records the same
+    // fact on the row, so a reader never takes an empty reach as proof. A lambda whose body has
+    // no call is not a call at all, so `map` over a pure lambda stays complete with no effects,
+    // and an ordinary effect-free chain of ordinary functions stays complete with no effects.
+    let sources: Rc<im::Vector<Rc<SourceFile>>> = Rc::new(im::vector![
+        source(
+            "setsw/valleaf.dag",
+            "module setsw.valleaf\nfn pure(tag: String) -> String { tag }\n",
+        ),
+        source(
+            "setsw/valapply.dag",
+            "module setsw.valapply\nfn apply(f: fn(String) -> String, tag: String) -> String { f(tag: tag) }\n",
+        ),
+        source(
+            "setsw/valtop.dag",
+            "module setsw.valtop\nimport setsw.valleaf { pure }\nimport setsw.valapply { apply }\nservice setsw.Probe {\n  operation Ping {\n    input { tag: String }\n    output { line: String from \"stdout\" }\n    readonly\n    transport shell { argv: [\"echo\", \"{tag}\"] }\n    exit {\n      0 => Unit\n    }\n  }\n}\nfn pass(tag: String) -> String { apply(f: pure, tag: tag) }\nfn mapped(xs: List<String>) -> List<String> { xs |> map(x => x) }\nfn chain(n: Int) -> Int { twice(n) + 1 }\nfn twice(n: Int) -> Int { n * 2 }\nfn calls_service(tag: String) -> String { setsw.Probe.Ping(tag: tag).line }\n",
+        ),
+    ]);
+    let resolved = compile_to_resolved(sources);
+    let graph = resolved
+        .graph
+        .clone()
+        .expect("the three-module closure resolves");
+    let reached_keys_of = |module: &str, decl: &str| -> Vec<String> {
+        row_in(&graph.item_registry, module, decl)
+            .reached_effects
+            .iter()
+            .map(|entry| entry.key().clone())
+            .collect()
+    };
+    let causes_of = |module: &str, decl: &str| -> Vec<String> {
+        row_in(&graph.item_registry, module, decl)
+            .reached_effects
+            .iter()
+            .filter_map(|entry| match &**entry {
+                v1_compiler::v1_compiler_infer_items::ReachedEffect::UndeterminedEffect {
+                    cause,
+                    ..
+                } => Some(cause.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        causes_of("setsw.valapply", "apply"),
+        vec!["function_value_call".to_string()],
+        "a call through a callable parameter is recorded as undetermined on the declaring row"
+    );
+    assert_eq!(
+        reached_keys_of("setsw.valtop", "pass"),
+        vec![
+            "u:setsw.valapply.apply:function_value_call".to_string(),
+            "u:setsw.valtop.pass:function_referenced_as_value:pure".to_string()
+        ],
+        "a function named as an ARGUMENT is not a call, so its effects were invisible to the walk; \
+         the row now says undetermined for that reference and inherits the callee's own undetermined reach"
+    );
+    assert!(
+        reached_keys_of("setsw.valtop", "mapped").is_empty(),
+        "map over a pure lambda is not a call whose effects are unknown: {:?}",
+        reached_keys_of("setsw.valtop", "mapped")
+    );
+    assert!(
+        reached_keys_of("setsw.valtop", "chain").is_empty()
+            && reached_keys_of("setsw.valtop", "twice").is_empty()
+            && reached_keys_of("setsw.valleaf", "pure").is_empty(),
+        "an effect-free chain of ordinary functions stays complete with no effects: {:?} {:?} {:?}",
+        reached_keys_of("setsw.valtop", "chain"),
+        reached_keys_of("setsw.valtop", "twice"),
+        reached_keys_of("setsw.valleaf", "pure")
+    );
+    let service_call = row_in(&graph.item_registry, "setsw.valtop", "calls_service");
+    assert_eq!(
+        service_call
+            .service_names
+            .iter()
+            .cloned()
+            .collect::<Vec<String>>(),
+        vec!["setsw.Probe".to_string()],
+        "the receiver authority still feeds the emission field"
+    );
+    assert_eq!(
+        reached_keys_of("setsw.valtop", "calls_service"),
+        vec!["s:n:setsw.Probe".to_string()],
+        "the semantics authority feeds the purity reach; the two agree on a plain service method call"
+    );
+}

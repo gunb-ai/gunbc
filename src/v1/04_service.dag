@@ -53,6 +53,8 @@ type CalleeEdge
   | FunctionValueCallee { call_site: std.types.SourceSpan }
   | LocalBindingCallee { name: String, call_site: std.types.SourceSpan }
   | UnresolvedCallee { spelling: String, call_site: std.types.SourceSpan }
+  | ValueReferenceCallee { name: String, call_site: std.types.SourceSpan }
+  | PlainMethodCallee { name: String, call_site: std.types.SourceSpan }
 
 type MarkedCalleeEdge {
   edge: CalleeEdge
@@ -66,6 +68,8 @@ type EffectSourceAccum {
   body_services: List<String>
   default_service_seen: Map<String, Bool>
   default_services: List<String>
+  effect_service_seen: Map<String, Bool>
+  effect_services: List<String>
 }
 
 fn empty_effect_source_accum() -> EffectSourceAccum {
@@ -75,13 +79,84 @@ fn empty_effect_source_accum() -> EffectSourceAccum {
     body_service_seen: empty_map(),
     body_services: [],
     default_service_seen: empty_map(),
-    default_services: []
+    default_services: [],
+    effect_service_seen: empty_map(),
+    effect_services: []
+  }
+}
+
+fn push_effect_service(acc: EffectSourceAccum, service_name: String) -> EffectSourceAccum {
+  if v1.compiler.infer_types.emit_map_has(m: acc.effect_service_seen, key: service_name) { acc }
+  else {
+    EffectSourceAccum {
+      edge_seen: acc.edge_seen,
+      edges: acc.edges,
+      body_service_seen: acc.body_service_seen,
+      body_services: acc.body_services,
+      default_service_seen: acc.default_service_seen,
+      default_services: acc.default_services,
+      effect_service_seen: map_insert(acc.effect_service_seen, service_name, true),
+      effect_services: list_push(acc.effect_services, service_name)
+    }
+  }
+}
+
+fn push_service_name(acc: EffectSourceAccum, service_name: String, from_default: Bool) -> EffectSourceAccum {
+  let with_effect = push_effect_service(acc: acc, service_name: service_name)
+  if from_default {
+    if v1.compiler.infer_types.emit_map_has(m: with_effect.default_service_seen, key: service_name) { with_effect }
+    else {
+      EffectSourceAccum {
+        edge_seen: with_effect.edge_seen,
+        edges: with_effect.edges,
+        body_service_seen: with_effect.body_service_seen,
+        body_services: with_effect.body_services,
+        default_service_seen: map_insert(with_effect.default_service_seen, service_name, true),
+        default_services: list_push(with_effect.default_services, service_name),
+        effect_service_seen: with_effect.effect_service_seen,
+        effect_services: with_effect.effect_services
+      }
+    }
+  } else {
+    if v1.compiler.infer_types.emit_map_has(m: with_effect.body_service_seen, key: service_name) { with_effect }
+    else {
+      EffectSourceAccum {
+        edge_seen: with_effect.edge_seen,
+        edges: with_effect.edges,
+        body_service_seen: map_insert(with_effect.body_service_seen, service_name, true),
+        body_services: list_push(with_effect.body_services, service_name),
+        default_service_seen: with_effect.default_service_seen,
+        default_services: with_effect.default_services,
+        effect_service_seen: with_effect.effect_service_seen,
+        effect_services: with_effect.effect_services
+      }
+    }
+  }
+}
+fn push_callee_edge(acc: EffectSourceAccum, edge: CalleeEdge, from_default: Bool) -> EffectSourceAccum {
+  match callee_edge_dedup_key(edge: edge) {
+    NotTracked => acc
+    Tracked { key: key } =>
+      if v1.compiler.infer_types.emit_map_has(m: acc.edge_seen, key: key) { acc }
+      else {
+        EffectSourceAccum {
+          edge_seen: map_insert(acc.edge_seen, key, true),
+          edges: list_push(acc.edges, MarkedCalleeEdge { edge: edge, from_default: from_default }),
+          body_service_seen: acc.body_service_seen,
+          body_services: acc.body_services,
+          default_service_seen: acc.default_service_seen,
+          default_services: acc.default_services,
+          effect_service_seen: acc.effect_service_seen,
+          effect_services: acc.effect_services
+        }
+      }
   }
 }
 
 type DeclarationEffectSources {
   body_services: List<String>
   default_services: List<String>
+  effect_services: List<String>
   edges: List<MarkedCalleeEdge>
 }
 
@@ -110,65 +185,48 @@ fn callee_edge_dedup_key(edge: CalleeEdge) -> CalleeEdgeDedup {
     UnresolvedCallee { spelling: spelling, call_site: _ } => Tracked { key: concat("u:", spelling) }
     FunctionValueCallee { call_site: _ } => Tracked { key: "v:" }
     LocalBindingCallee { name: n, call_site: _ } => Tracked { key: concat("l:", n) }
+    ValueReferenceCallee { name: n, call_site: _ } => Tracked { key: concat("r:", n) }
+    PlainMethodCallee { name: n, call_site: _ } => Tracked { key: concat("m:", n) }
     PrimitiveCallee => NotTracked
   }
 }
 
 fn collect_declaration_effect_sources_into(texpr: v1.std.core.Node, acc: EffectSourceAccum, from_default: Bool, source_indices: Map<String, v1.std.core.NewlineIndex>) -> EffectSourceAccum {
   let after_services = match texpr.expr_data {
-    v1.std.core.ExprMethodCall { method_semantics: _ } =>
+    v1.std.core.ExprMethodCall { method_semantics: ms } =>
       let r = v1.std.core.method_receiver(texpr: texpr)
-      if is_typed_service_call_receiver(receiver: r, source_indices: source_indices) {
-        match extract_typed_service_name(receiver: r, source_indices: source_indices) {
-          Present { value: service_name } =>
-            if from_default {
-              if v1.compiler.infer_types.emit_map_has(m: acc.default_service_seen, key: service_name) { acc }
-              else {
-                EffectSourceAccum {
-                  edge_seen: acc.edge_seen,
-                  edges: acc.edges,
-                  body_service_seen: acc.body_service_seen,
-                  body_services: acc.body_services,
-                  default_service_seen: map_insert(acc.default_service_seen, service_name, true),
-                  default_services: list_push(acc.default_services, service_name)
-                }
-              }
-            } else {
-              if v1.compiler.infer_types.emit_map_has(m: acc.body_service_seen, key: service_name) { acc }
-              else {
-                EffectSourceAccum {
-                  edge_seen: acc.edge_seen,
-                  edges: acc.edges,
-                  body_service_seen: map_insert(acc.body_service_seen, service_name, true),
-                  body_services: list_push(acc.body_services, service_name),
-                  default_service_seen: acc.default_service_seen,
-                  default_services: acc.default_services
-                }
-              }
-            }
-          Absent => acc
-        }
-      } else { acc }
+      let with_receiver =
+        if is_typed_service_call_receiver(receiver: r, source_indices: source_indices) {
+          match extract_typed_service_name(receiver: r, source_indices: source_indices) {
+            Present { value: service_name } => push_service_name(acc: acc, service_name: service_name, from_default: from_default)
+            Absent => acc
+          }
+        } else { acc }
+      let with_semantic_service = match ms {
+        Present { value: v1.std.core.ServiceMethodSemantics { service_name: service_name, op_params: _ } } =>
+          push_effect_service(acc: with_receiver, service_name: service_name)
+        _ => with_receiver
+      }
+      match ms {
+        Present { value: v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: _ } } => with_semantic_service
+        Present { value: v1.std.core.ServiceMethodSemantics { service_name: _, op_params: _ } } => with_semantic_service
+        _ => push_callee_edge(acc: with_semantic_service, edge: PlainMethodCallee { name: v1.std.core.expr_method_name_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span }, from_default: from_default)
+      }
+    v1.std.core.ExprVar { binding_kind: bk } =>
+      match bk {
+        Present { value: v1.std.core.FunctionValueBinding } =>
+          push_callee_edge(acc: acc, edge: ValueReferenceCallee { name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span }, from_default: from_default)
+        _ => acc
+      }
     _ => acc
   }
   let after_edges = match texpr.expr_data {
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
-      let edge = callee_edge_of_semantics(cs: cs, spelling: v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span)
-      match callee_edge_dedup_key(edge: edge) {
-        NotTracked => after_services
-        Tracked { key: key } =>
-          if v1.compiler.infer_types.emit_map_has(m: after_services.edge_seen, key: key) { after_services }
-          else {
-            EffectSourceAccum {
-              edge_seen: map_insert(after_services.edge_seen, key, true),
-              edges: list_push(after_services.edges, MarkedCalleeEdge { edge: edge, from_default: from_default }),
-              body_service_seen: after_services.body_service_seen,
-              body_services: after_services.body_services,
-              default_service_seen: after_services.default_service_seen,
-              default_services: after_services.default_services
-            }
-          }
-      }
+      push_callee_edge(
+        acc: after_services,
+        edge: callee_edge_of_semantics(cs: cs, spelling: v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span),
+        from_default: from_default
+      )
     _ => after_services
   }
   texpr.children |> fold(init: after_edges, f: (a, child) =>
@@ -178,7 +236,7 @@ fn collect_declaration_effect_sources_into(texpr: v1.std.core.Node, acc: EffectS
 
 fn collect_declaration_effect_sources(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DeclarationEffectSources {
   match item.body {
-    Absent => DeclarationEffectSources { body_services: [], default_services: [], edges: [] }
+    Absent => DeclarationEffectSources { body_services: [], default_services: [], effect_services: [], edges: [] }
     Present { value: body } =>
       let from_body = collect_declaration_effect_sources_into(texpr: body, acc: empty_effect_source_accum(), from_default: false, source_indices: source_indices)
       let complete = item.params |> fold(init: from_body, f: (acc, param) =>
@@ -187,7 +245,7 @@ fn collect_declaration_effect_sources(item: v1.std.core.Node, source_indices: Ma
           Present { value: default_expr } => collect_declaration_effect_sources_into(texpr: default_expr, acc: acc, from_default: true, source_indices: source_indices)
         }
       )
-      DeclarationEffectSources { body_services: complete.body_services, default_services: complete.default_services, edges: complete.edges }
+      DeclarationEffectSources { body_services: complete.body_services, default_services: complete.default_services, effect_services: complete.effect_services, edges: complete.edges }
   }
 }
 
@@ -236,15 +294,23 @@ fn fold_callee_effects(called: List<MarkedCalleeEdge>, owner: v1.std.core.Declar
       ResolvedCallee { identity: callee_identity, call_site: call_site } =>
         match map_get(registry, v1.std.core.callable_identity(id: callee_identity)) {
           Present { value: callee_info } =>
-            if marked.from_default {
-              CalleeEffectAccum {
-                services: a.services,
-                effects: v1.compiler.infer_items.merge_reached_effects(existing: a.effects, extra: callee_info.reached_effects)
+            let joined =
+              if marked.from_default {
+                CalleeEffectAccum {
+                  services: a.services,
+                  effects: v1.compiler.infer_items.merge_reached_effects(existing: a.effects, extra: callee_info.reached_effects)
+                }
+              } else {
+                CalleeEffectAccum {
+                  services: concat(a.services, callee_info.service_names),
+                  effects: v1.compiler.infer_items.merge_reached_effects(existing: a.effects, extra: callee_info.reached_effects)
+                }
               }
-            } else {
-              CalleeEffectAccum {
-                services: concat(a.services, callee_info.service_names),
-                effects: v1.compiler.infer_items.merge_reached_effects(existing: a.effects, extra: callee_info.reached_effects)
+            match callee_info.kind {
+              v1.compiler.infer_items.FnItem => joined
+              _ => CalleeEffectAccum {
+                services: joined.services,
+                effects: list_push(joined.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: "callee_without_body", call_site: call_site))
               }
             }
           Absent => CalleeEffectAccum {
@@ -264,6 +330,14 @@ fn fold_callee_effects(called: List<MarkedCalleeEdge>, owner: v1.std.core.Declar
       UnresolvedCallee { spelling: spelling, call_site: call_site } => CalleeEffectAccum {
         services: a.services,
         effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("unresolved_callee:", spelling), call_site: call_site))
+      }
+      ValueReferenceCallee { name: n, call_site: call_site } => CalleeEffectAccum {
+        services: a.services,
+        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("function_referenced_as_value:", n), call_site: call_site))
+      }
+      PlainMethodCallee { name: n, call_site: call_site } => CalleeEffectAccum {
+        services: a.services,
+        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("method_without_semantics:", n), call_site: call_site))
       }
     }
   )
@@ -344,6 +418,8 @@ fn unresolved_callee_edges(module_callees: List<ModuleCallees>) -> List<EffectIn
           PrimitiveCallee => []
           FunctionValueCallee { call_site: _ } => []
           LocalBindingCallee { name: _, call_site: _ } => []
+          ValueReferenceCallee { name: _, call_site: _ } => []
+          PlainMethodCallee { name: _, call_site: _ } => []
         }
       )
     )
@@ -369,6 +445,8 @@ fn unjoinable_callee_edges(module_callees: List<ModuleCallees>, registry: Map<St
                 LocalBindingCallee { name: n, call_site: call_site } => [LocalBindingEffectsUnresolved { caller: entry.item_identity, name: n, call_site: call_site }]
                 PrimitiveCallee => []
                 UnresolvedCallee { spelling: _, call_site: _ } => []
+                ValueReferenceCallee { name: _, call_site: _ } => []
+                PlainMethodCallee { name: _, call_site: _ } => []
               }
             )
           }

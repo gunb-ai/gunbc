@@ -37661,12 +37661,12 @@ pub fn refresh_one_item_service_names(
                         let sources = crate::v1_compiler_infer_service::collect_declaration_effect_sources(item.clone(), source_indices.clone());
                         v1_rt::rc_map_insert(acc.clone(), key.clone(), Rc::new(ItemInfo {
                             service_names: sources.body_services.clone(),
-                            reached_effects: crate::v1_compiler_infer_items::merge_reached_effects(
-                                crate::v1_compiler_infer_items::merge_reached_effects(
-                                    crate::v1_compiler_infer_items::reached_effects_of(info.resource_requirements.clone(), module_name.clone()),
-                                    crate::v1_compiler_infer_items::reached_service_effects_of(sources.body_services.clone(), module_name.clone()),
-                                ),
-                                crate::v1_compiler_infer_items::reached_service_effects_of(sources.default_services.clone(), module_name.clone()),
+                            reached_effects: crate::v1_compiler_infer_items::declaration_reached_effects(
+                                info.resource_requirements.clone(),
+                                sources.body_services.clone(),
+                                sources.default_services.clone(),
+                                sources.effect_services.clone(),
+                                module_name.clone(),
                             ),
                             ..(*info.clone()).clone()
                         }))
@@ -37721,21 +37721,12 @@ pub fn build_item_info(
                     kind: kind.clone(),
                     service_names: sources.body_services.clone(),
                     resource_requirements: requirements.clone(),
-                    reached_effects: crate::v1_compiler_infer_items::merge_reached_effects(
-                        crate::v1_compiler_infer_items::merge_reached_effects(
-                            crate::v1_compiler_infer_items::reached_effects_of(
-                                requirements.clone(),
-                                module_name.clone(),
-                            ),
-                            crate::v1_compiler_infer_items::reached_service_effects_of(
-                                sources.body_services.clone(),
-                                module_name.clone(),
-                            ),
-                        ),
-                        crate::v1_compiler_infer_items::reached_service_effects_of(
-                            sources.default_services.clone(),
-                            module_name.clone(),
-                        ),
+                    reached_effects: crate::v1_compiler_infer_items::declaration_reached_effects(
+                        requirements.clone(),
+                        sources.body_services.clone(),
+                        sources.default_services.clone(),
+                        sources.effect_services.clone(),
+                        module_name.clone(),
                     ),
                     params: item.params.clone(),
                     is_self_recursive: if (item.body.clone() == std::option::Option::None) {

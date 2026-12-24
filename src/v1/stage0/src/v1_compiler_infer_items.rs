@@ -178,6 +178,37 @@ pub fn merge_reached_effects(
     })
 }
 
+pub fn declaration_reached_effects(
+    requirements: Rc<Vec<Rc<ResourceRequirement>>>,
+    body_services: Rc<Vec<String>>,
+    default_services: Rc<Vec<String>>,
+    effect_services: Rc<Vec<String>>,
+    owner_module: String,
+) -> Rc<Vec<Rc<ReachedEffect>>> {
+    crate::v1_compiler_infer_items::merge_reached_effects(
+        crate::v1_compiler_infer_items::merge_reached_effects(
+            crate::v1_compiler_infer_items::merge_reached_effects(
+                crate::v1_compiler_infer_items::reached_effects_of(
+                    requirements.clone(),
+                    owner_module.clone(),
+                ),
+                crate::v1_compiler_infer_items::reached_service_effects_of(
+                    body_services.clone(),
+                    owner_module.clone(),
+                ),
+            ),
+            crate::v1_compiler_infer_items::reached_service_effects_of(
+                default_services.clone(),
+                owner_module.clone(),
+            ),
+        ),
+        crate::v1_compiler_infer_items::reached_service_effects_of(
+            effect_services.clone(),
+            owner_module.clone(),
+        ),
+    )
+}
+
 pub fn reached_resource_key(requirement: Rc<ResourceRequirement>, owner_module: String) -> String {
     match requirement.resource.declaration.clone() {
         Some(d) => v1_rt::concat(
