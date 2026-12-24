@@ -11,7 +11,7 @@ fn generic_use_slot_bindings(scrut_node: v1.std.core.Node, decl: v1.std.core.Nod
   fold(decl.params |> enumerate, init: empty_map(), f: (acc, pair) =>
     let slot = v1.std.core.generic_param_name_at(n: pair.second, source_indices: env.source_indices)
     match scrut_node.children |> skip(pair.first) |> first {
-      Present { value: arg } => map_insert(acc, slot, arg)
+      Present { value: arg } => map_insert(acc, slot, arm_argument_spelling(arg: arg))
       Absent => acc
     }
   )
@@ -66,7 +66,7 @@ fn filled_alias_use_site(head_decl: v1.std.core.Node, alias_body: v1.std.core.No
     v1.compiler.infer_env.substitute_type_slots_scoped(
       n: alias_body,
       slot_bindings: generic_use_slot_bindings(
-        scrut_node: v1.compiler.infer_env.node_with_children(n: head_decl, children: args |> map(a => arm_argument_spelling(arg: a))),
+        scrut_node: v1.compiler.infer_env.node_with_children(n: head_decl, children: args),
         decl: head_decl,
         env: env
       ),
