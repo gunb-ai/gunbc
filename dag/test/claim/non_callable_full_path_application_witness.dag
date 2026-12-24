@@ -1,0 +1,43 @@
+module test.claim.non_callable_full_path_application_witness
+
+fn ss261_ncf_home_module() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+  gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_ncf_home.dag", "module test.claim.ss261_ncf_home\n\ndata setting: String = \"on\"\n\ndata fnbox: fn(Int) -> Bool = fn(i) { i > 0 }\n")
+}
+
+test fn a_full_path_call_to_a_non_callable_data_value_is_admitted_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      [ss261_ncf_home_module(), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_ncf_dotted.dag", "module test.claim.ss261_ncf_dotted\n\nfn probe() -> String {\n  test.claim.ss261_ncf_home.setting(1)\n}\n")],
+      "test/claim/ss261_ncf_dotted.dag"),
+    rows: [])
+}
+
+test fn a_bare_call_to_a_non_callable_data_value_is_admitted_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_ncf_bare\n\ndata setting: String = \"on\"\n\nfn probe() -> String {\n  setting(1)\n}\n")),
+    rows: [])
+}
+
+test fn a_full_path_call_to_a_callable_data_value_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      [ss261_ncf_home_module(), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_ncf_cb.dag", "module test.claim.ss261_ncf_cb\n\nfn probe() -> Bool {\n  test.claim.ss261_ncf_home.fnbox(1)\n}\n")],
+      "test/claim/ss261_ncf_cb.dag"),
+    rows: [])
+}
+
+test fn a_zero_argument_bare_call_to_a_non_callable_data_value_is_admitted_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_ncf_zero\n\ndata setting: String = \"on\"\n\nfn probe() -> String {\n  setting()\n}\n")),
+    rows: [])
+}
+
+test fn a_full_path_zero_argument_call_to_a_non_callable_data_value_is_admitted_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      [ss261_ncf_home_module(), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_ncf_zerodot.dag", "module test.claim.ss261_ncf_zerodot\n\nfn probe() -> String {\n  test.claim.ss261_ncf_home.setting()\n}\n")],
+      "test/claim/ss261_ncf_zerodot.dag"),
+    rows: [])
+}
