@@ -1,0 +1,89 @@
+module test.claim.infer_refusal_carries_its_cause_witness
+
+fn irc_infer_fatal(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: d)
+      }
+  }
+}
+
+fn irc_edge_label_is(e: v2.std.node.Edge, label: v2.std.node.Symbol) -> Bool {
+  match e.label {
+    v2.std.node.Authored { name: nm } => nm == label
+    _ => false
+  }
+}
+
+fn irc_suggested_carries(d: v2.std.diagnostic.NonEmptyDiagnostics, label: v2.std.node.Symbol) -> Bool {
+  match v2.std.diagnostic.diagnostics_fatal(d: d).correction {
+    v2.std.diagnostic.Suggested { node: n } =>
+      std.algebra.fold_list(xs: n.children, empty: false, cons: fn(acc, e) {
+        acc || irc_edge_label_is(e: e, label: label)
+      })
+    v2.std.diagnostic.Unavailable { reason: _ } => false
+  }
+}
+
+data irc_unseeded_formal_src: String = "module p\n\nimport std.types { List }\n\nfn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Int) -> Int {\n  r(a)\n}\n"
+
+fn irc_fmi_fatal(src: String) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  irc_infer_fatal(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: src))
+}
+
+test fn irc_unseeded_generic_formal_names_the_position_and_carries_the_shape_mismatch() -> Bool {
+  match irc_fmi_fatal(src: irc_unseeded_formal_src) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit
+        && irc_suggested_carries(d: d, label: ^infer_generic_formal_shape_mismatch)
+  }
+}
+
+test fn irc_seeded_generic_formal_keeps_the_no_candidate_cause() -> Bool {
+  match irc_fmi_fatal(src: v2.test.claim.compiler.generic_formal_instantiation.gfi_not_a_list) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit
+        && irc_suggested_carries(d: d, label: ^find_witness_reason_no_candidate)
+  }
+}
+
+test fn irc_never_derived_let_bound_condition_refuses_with_the_grounding_reason() -> Bool {
+  v2.test.claim.compiler.infer_arm_close_witness.ers_fatal_is(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"),
+    reason: ^infer_grounding_not_derived
+  )
+}
+
+test fn irc_derived_non_bool_condition_keeps_the_branch_reason() -> Bool {
+  v2.test.claim.compiler.equality_judged.eqj_reason(body: "fn k(a: Int) -> Int {\n  if a {\n    1\n  } else {\n    0\n  }\n}\n") == ^infer_branch_cond_not_bool
+}
+
+test fn irc_disagreeing_operands_still_say_they_disagree() -> Bool {
+  v2.test.claim.compiler.equality_judged.eqj_reason(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n") == ^infer_transform_operand_type_mismatch
+}
+
+test fn irc_operand_that_could_not_be_judged_says_so() -> Bool {
+  v2.test.claim.compiler.equality_judged.eqj_nat_reason(body: "fn zz(n: Nat) -> Nat {\n  n + 1\n}\n") == ^infer_transform_operand_types_not_judged
+}
+
+test fn irc_operation_the_carrier_lacks_says_so() -> Bool {
+  v2.test.claim.compiler.equality_judged.eqj_reason(body: "fn k(a: Bool, b: Bool) -> Bool {\n  a + b\n}\n") == ^infer_algebra_field_not_carried
+}
+
+test fn irc_law_well_typed_branch_and_int_addition_is_still_accepted() -> Bool {
+  v2.test.claim.compiler.infer_arm_close_witness.ers_infer_accepted(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "fn k(a: Int, b: Int) -> Int {\n  if a == b {\n    a + b\n  } else {\n    0\n  }\n}\n")
+  )
+}
+
+test fn irc_law_disagreeing_operands_are_still_refused() -> Bool {
+  v2.test.claim.compiler.infer_arm_close_witness.ers_fatal_is(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: "type P {\n  x: Int\n}\n\ntype Q {\n  x: Int\n}\n\nfn k(a: P, b: Q) -> Bool {\n  a == b\n}\n"),
+    reason: ^infer_transform_operand_type_mismatch
+  )
+}
