@@ -23068,21 +23068,12 @@ pub fn present_value_expected_from_optional(
                 }
             } else {
                 if node_is_std_optional(exp.clone(), scope.clone()) {
-                    match std_optional_payload_node(
+                    std_optional_payload_node(
                         exp.clone(),
                         type_name.clone(),
                         field_name.clone(),
                         scope.clone(),
-                    ) {
-                        Some(nominal_inner) => {
-                            if none_placeholder_unit_type(nominal_inner.clone()) {
-                                std::option::Option::None
-                            } else {
-                                Some(nominal_inner.clone())
-                            }
-                        }
-                        std::option::Option::None => std::option::Option::None,
-                    }
+                    )
                 } else {
                     std::option::Option::None
                 }

@@ -10722,11 +10722,7 @@ fn present_value_expected_from_optional(type_name: String, field_name: String, v
       let payload = if exp.return_cardinality == v1.std.core.CardOptional && names_present_payload {
         if none_placeholder_unit_type(n: exp) { none } else { Present { value: v1.std.core.with_required_cardinality(n: exp) } }
       } else if node_is_std_optional(n: exp, scope: scope) {
-        match std_optional_payload_node(exp: exp, type_name: type_name, field_name: field_name, scope: scope) {
-          Present { value: nominal_inner } =>
-            if none_placeholder_unit_type(n: nominal_inner) { none } else { Present { value: nominal_inner } }
-          Absent => none
-        }
+        std_optional_payload_node(exp: exp, type_name: type_name, field_name: field_name, scope: scope)
       } else { none }
       match payload {
         Absent => none
