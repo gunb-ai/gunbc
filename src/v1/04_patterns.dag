@@ -58,49 +58,88 @@ fn node_bears_a_shape(n: v1.std.core.Node) -> Bool {
   n.connective == v1.std.core.Disj || n.connective == v1.std.core.Conj
 }
 
+fn decide_arm_application(decl_ref: std.decl_ref.DeclarationRef, head_decl: v1.std.core.Node, args: List<v1.std.core.Node>, type_name: String, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> SettledArmApplication {
+  let params = head_decl.params |> count
+  if params == 0 {
+    if head_decl.connective != v1.std.core.NoConnective {
+      SettledArmPlain
+    } else {
+      match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: decl_ref, env: env) {
+        Present { value: alias_rhs } =>
+          if alias_rhs.return_cardinality == v1.std.core.CardOptional {
+            SettledArmPlain
+          } else if fuel <= 1 {
+            SettledArmUndecided { type_name: type_name }
+          } else {
+            settled_arm_application(scrut_node: alias_rhs, env: env, fuel: fuel - 1)
+          }
+        Absent => SettledArmPlain
+      }
+    }
+  } else if params != (args |> count) {
+    SettledArmUndecided { type_name: type_name }
+  } else {
+    let instantiated = instantiate_decl_from_args(decl: head_decl, args: args, env: env)
+    if node_bears_a_shape(n: instantiated) {
+      SettledArmInstantiated { node: instantiated }
+    } else {
+      SettledArmUndecided { type_name: type_name }
+    }
+  }
+}
+
+fn kernel_spelling_home(name: String, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
+  if contains(name, ".") || map_get(env.str_bindings, name) != none {
+    none
+  } else {
+    match std.kernel_spelling.kernel_spelling_admission_optional(name: name) {
+      Present { value: kernel } =>
+        match std.kernel_spelling.kernel_declaration_home(kernel: kernel) {
+          std.kernel_spelling.KernelDeclarationHomeDeclared { spelling: _, declaration: home } => Present { value: home }
+          std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: _ } => none
+          std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: _, candidate_count: _ } => none
+        }
+      Absent => none
+    }
+  }
+}
+
+fn kernel_home_application(scrut_node: v1.std.core.Node, type_name: String, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> SettledArmApplication? {
+  match kernel_spelling_home(name: type_name, env: env) {
+    Present { value: home } =>
+      match v1.compiler.infer_env.declaration_node_of_ref(d: home, env: env) {
+        Present { value: head_decl } => Present { value: decide_arm_application(decl_ref: home, head_decl: head_decl, args: scrut_node.children, type_name: type_name, env: env, fuel: fuel) }
+        Absent => Present { value: SettledArmUndecided { type_name: type_name } }
+      }
+    Absent => none
+  }
+}
+
 fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> SettledArmApplication {
   let type_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: scrut_node)
   if scrut_node.connective == v1.std.core.Disj || scrut_node.connective == v1.std.core.Conj {
     SettledArmPlain
   } else {
-    match v1.compiler.infer_env.settled_type(n: scrut_node, source_indices: env.source_indices, env: env, fuel: 16) {
+    match v1.compiler.infer_env.settled_type(n: scrut_node, source_indices: env.source_indices, env: env, fuel: fuel) {
       Present { value: settled } =>
         match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: env) {
           Present { value: head_decl } =>
-            let params = head_decl.params |> count
-            if params == 0 {
-              if head_decl.connective != v1.std.core.NoConnective {
-                SettledArmPlain
-              } else {
-                match head_decl.target {
-                  Absent => SettledArmPlain
-                  Present { value: alias_target } =>
-                    if alias_target.return_cardinality == v1.std.core.CardOptional {
-                      SettledArmPlain
-                    } else if fuel <= 1 {
-                      SettledArmUndecided { type_name: type_name }
-                    } else {
-                      settled_arm_application(scrut_node: alias_target, env: env, fuel: fuel - 1)
-                    }
-                }
-              }
-            } else if params != (settled.args |> count) {
-              SettledArmUndecided { type_name: type_name }
-            } else {
-              let instantiated = instantiate_decl_from_args(decl: head_decl, args: settled.args, env: env)
-              if node_bears_a_shape(n: instantiated) {
-                SettledArmInstantiated { node: instantiated }
-              } else {
-                SettledArmUndecided { type_name: type_name }
-              }
+            decide_arm_application(decl_ref: settled.head, head_decl: head_decl, args: settled.args, type_name: type_name, env: env, fuel: fuel)
+          Absent =>
+            match kernel_home_application(scrut_node: scrut_node, type_name: type_name, env: env, fuel: fuel) {
+              Present { value: application } => application
+              Absent => SettledArmUndecided { type_name: type_name }
             }
-          Absent => SettledArmUndecided { type_name: type_name }
         }
       Absent =>
-        if use_site_names_generic_declaration(scrut_node: scrut_node, env: env) {
-          SettledArmUndecided { type_name: type_name }
-        } else {
-          SettledArmPlain
+        match kernel_home_application(scrut_node: scrut_node, type_name: type_name, env: env, fuel: fuel) {
+          Present { value: application } => application
+          Absent =>
+            if use_site_names_generic_declaration(scrut_node: scrut_node, env: env) {
+              SettledArmUndecided { type_name: type_name }
+            } else {
+              SettledArmPlain
+            }
         }
     }
   }
