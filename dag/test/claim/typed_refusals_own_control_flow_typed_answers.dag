@@ -1,0 +1,97 @@
+module test.claim.typed_refusals_own_control_flow_typed_answers
+
+fn probe_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_own_control_flow_probe } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn bool_row_node() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_atom_realization_to_node(
+    row: v2.extdeps.languages.typescript.ts_target_atom_realization_bool,
+    host_bundle: v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model_node()
+  )
+}
+
+fn conj_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: children,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn positional_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Positional,
+    target: target,
+    declaration: v2.std.node.NotADeclaration
+  }
+}
+
+fn authored_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn host_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+}
+
+test fn an_empty_realization_catalog_answers_no_passing_candidate() -> Bool {
+  match v2.std.compilers.target_model.target_atom_realization_catalog_candidate_fold(
+    catalog: conj_node([]),
+    source_carrier: v2.std.logic.bool_node(),
+    host_target_model: host_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: _ } => true
+    _ => false
+  }
+}
+
+test fn one_realization_row_for_the_carrier_answers_one_passing_candidate() -> Bool {
+  match v2.std.compilers.target_model.target_atom_realization_catalog_candidate_fold(
+    catalog: conj_node([positional_edge(bool_row_node())]),
+    source_carrier: v2.std.logic.bool_node(),
+    host_target_model: host_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ }, diagnostics: _ } => true
+    _ => false
+  }
+}
+
+test fn two_realization_rows_for_the_carrier_answer_many_passing_candidates() -> Bool {
+  match v2.std.compilers.target_model.target_atom_realization_catalog_candidate_fold(
+    catalog: conj_node([positional_edge(bool_row_node()), positional_edge(bool_row_node())]),
+    source_carrier: v2.std.logic.bool_node(),
+    host_target_model: host_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.ManyPassingCandidates, diagnostics: _ } => true
+    _ => false
+  }
+}
+
+test fn an_empty_signature_catalog_answers_no_passing_candidate() -> Bool {
+  match v2.std.compilers.target_model.target_function_signature_realization_catalog_candidates(
+    catalog: conj_node([]),
+    source_carrier: v2.std.logic.bool_node(),
+    boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam,
+    host_target_model: host_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: _ } => true
+    _ => false
+  }
+}
+
+test fn a_backward_selection_over_rows_matching_nothing_answers_none() -> Bool {
+  match v2.std.grammar.grammar_relation_row_backward_selection_state(
+    productions: std.algebra.Empty,
+    rules: conj_node([authored_edge(^typed_refusals_own_control_flow_row, probe_node())]),
+    emitted: probe_node()
+  ) {
+    v2.std.diagnostic.Accepted { value: v2.std.grammar.BackwardRowNone, diagnostics: _ } => true
+    _ => false
+  }
+}
+
