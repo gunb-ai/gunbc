@@ -353,3 +353,25 @@ test fn bph_circle_probe_refused_unbound() -> Bool {
 test fn bph_circle_probe_head_binds_the_row_not_the_contract() -> Bool {
   bph_binds_dotted(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count), dotted: "std.algebra.length")
 }
+
+test fn bph_cardinality_law_filter_and_concat_under_new_names() -> Bool {
+  (match v2.std.cardinality.cardinality_law_for(operation: ^list_filter) {
+    std.optional.Present { value: v2.std.cardinality.CountFloored } => true
+    _ => false
+  })
+    && (match v2.std.cardinality.cardinality_law_for(operation: ^list_append) {
+      std.optional.Present { value: v2.std.cardinality.CountSummed } => true
+      _ => false
+    })
+}
+
+test fn bph_cardinality_law_old_shape_names_carry_no_law() -> Bool {
+  (match v2.std.cardinality.cardinality_law_for(operation: ^collection_filter_shape) {
+    std.optional.Absent => true
+    _ => false
+  })
+    && (match v2.std.cardinality.cardinality_law_for(operation: ^collection_concat_shape) {
+      std.optional.Absent => true
+      _ => false
+    })
+}
