@@ -2687,7 +2687,6 @@ fn interpreted_serve_reader_frame_exit(
     ) = ctx.allocation_keyed_memo_counts();
     let (cross_claim_stores, cross_claim_overflow) =
         crate::v1_interpreter::cross_claim_pure_memo_counts();
-    crate::v1_interpreter::eval_call_memo_frame_exit(ctx);
     let retained = crate::v1_interpreter::eval_call_memo_entries(ctx) as i64;
     let peak_rss_kib = interpreted_serve_status_kib(std::process::id(), "VmHWM").unwrap_or(0);
     eprintln!(
