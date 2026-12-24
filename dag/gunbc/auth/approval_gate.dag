@@ -98,30 +98,26 @@ data approval_request_window: std.measure.Second = std.measure.second(count: 144
 
 data approval_submit_timeout: std.measure.Second = std.measure.second(count: 30)
 
-data approval_poll_overrun_ticks: Int = 4
+data approval_poll_overrun_ticks: std.nat.Nat = 4
 
 data approval_poll_no_post_decision_work: std.measure.Second = std.measure.second(count: 0)
 
-fn approval_poll_tick_budget(window: std.measure.Second, cadence: std.measure.Second, overrun_ticks: Int) -> Int {
+fn approval_poll_tick_budget(window: std.measure.Second, cadence: std.measure.Second, overrun_ticks: std.nat.Nat) -> Int {
   let cadence_seconds = std.integer.nat_to_int(n: std.measure.second_count(s: cadence))
   let window_seconds = std.integer.nat_to_int(n: std.measure.second_count(s: window))
-  (window_seconds + cadence_seconds - 1) / cadence_seconds + overrun_ticks
+  (window_seconds + cadence_seconds - 1) / cadence_seconds + std.integer.nat_to_int(n: overrun_ticks)
 }
 
 fn approval_poll_step_timeout_minutes(
   window: std.measure.Second,
   cadence: std.measure.Second,
-  overrun_ticks: Int,
+  overrun_ticks: std.nat.Nat,
   pre_decision_allowance: std.measure.Second,
   post_decision_allowance: std.measure.Second,
   step_margin: std.measure.Second
 ) -> std.measure.Minute {
-  let secs = std.integer.nat_to_int(n: std.measure.second_count(s: pre_decision_allowance))
-    + std.integer.nat_to_int(n: std.measure.second_count(s: window))
-    + std.integer.nat_to_int(n: std.measure.second_count(s: cadence)) * overrun_ticks
-    + std.integer.nat_to_int(n: std.measure.second_count(s: post_decision_allowance))
-    + std.integer.nat_to_int(n: std.measure.second_count(s: step_margin))
-  std.measure.minute(count: (secs + 59) / 60)
+  let secs_nat = std.nat.nat_add(a: std.nat.nat_add(a: std.nat.nat_add(a: std.nat.nat_add(a: std.measure.second_count(s: pre_decision_allowance), b: std.measure.second_count(s: window)), b: std.nat.nat_mul(a: std.measure.second_count(s: cadence), b: overrun_ticks)), b: std.measure.second_count(s: post_decision_allowance)), b: std.measure.second_count(s: step_margin))
+  std.measure.minute(count: secs_nat / 60 + if secs_nat % 60 == 0 { 0 } else { 1 })
 }
 
 fn approval_credential_bounded_window(
@@ -129,12 +125,12 @@ fn approval_credential_bounded_window(
   pre_decision_allowance: std.measure.Second,
   post_decision_allowance: std.measure.Second,
   cadence: std.measure.Second,
-  overrun_ticks: Int
+  overrun_ticks: std.nat.Nat
 ) -> std.measure.Second {
   let room = std.integer.nat_to_int(n: std.measure.second_count(s: lifetime)) -
     std.integer.nat_to_int(n: std.measure.second_count(s: pre_decision_allowance)) -
     std.integer.nat_to_int(n: std.measure.second_count(s: post_decision_allowance)) -
-    std.integer.nat_to_int(n: std.measure.second_count(s: cadence)) * overrun_ticks
+    std.integer.nat_to_int(n: std.measure.second_count(s: cadence)) * std.integer.nat_to_int(n: overrun_ticks)
   if room > 0 { std.measure.second(count: std.checked_arithmetic.nat_magnitude(a: room)) } else { std.measure.second(count: 0) }
 }
 
