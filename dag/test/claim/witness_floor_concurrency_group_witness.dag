@@ -15,11 +15,12 @@ fn group_fx(event: String, inputs: std.types.List<gunbc.witness.witness_floor_wo
     run_id: "rid",
     pull_request_number: "7",
     github_ref: "refs/heads/main",
+    repository: "gunb-ai/gunbc",
     dispatch_inputs: inputs
   }
 }
 
-test fn w_concurrency_group_joins_every_push_to_one_ref() -> Bool {
+test fn w_concurrency_group_joins_every_push_to_main() -> Bool {
   group_resolved_as(
     fx: group_fx(event: extdeps.github.actions.github_event_name_push, inputs: []),
     expected: "witness-floor-ref-refs/heads/main"
@@ -31,4 +32,24 @@ test fn w_concurrency_group_keeps_a_scheduled_run_out_of_the_push_group() -> Boo
     fx: group_fx(event: extdeps.github.actions.github_event_name_schedule, inputs: []),
     expected: "witness-floor-run-rid"
   )
+}
+
+fn push_fx(repository: String, github_ref: String) -> gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture {
+  gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture {
+    event: extdeps.github.actions.github_event_name_push,
+    sha: "mgsha",
+    run_id: "rid",
+    pull_request_number: "",
+    github_ref: github_ref,
+    repository: repository,
+    dispatch_inputs: []
+  }
+}
+
+test fn w_concurrency_group_leaves_a_calling_repository_its_own_runs() -> Bool {
+  group_resolved_as(fx: push_fx(repository: "example/caller", github_ref: "refs/heads/main"), expected: "witness-floor-run-rid")
+}
+
+test fn w_concurrency_group_leaves_a_push_to_another_ref_its_own_run() -> Bool {
+  group_resolved_as(fx: push_fx(repository: "gunb-ai/gunbc", github_ref: "refs/heads/side"), expected: "witness-floor-run-rid")
 }

@@ -249,7 +249,7 @@ test fn w_emitted_group_expression_names_each_event_branch() -> Bool {
          )
        )
     && string_contains(s: s, pattern: concat("github.event_name == '", concat(extdeps.github.actions.github_event_name_pull_request, "' && format('pr-{0}', github.event.pull_request.number)")))
-    && string_contains(s: s, pattern: concat("github.event_name == '", concat(extdeps.github.actions.github_event_name_push, "' && format('ref-{0}', github.ref)")))
+    && string_contains(s: s, pattern: concat("github.event_name == '", concat(extdeps.github.actions.github_event_name_push, "' && github.repository == 'gunb-ai/gunbc' && github.ref == 'refs/heads/main' && format('ref-{0}', github.ref)")))
 }
 
 test fn w_RED_unmodeled_format_arity_and_base_ref_refuse() -> Bool {
@@ -259,6 +259,7 @@ test fn w_RED_unmodeled_format_arity_and_base_ref_refuse() -> Bool {
     run_id: "rid",
     pull_request_number: "7",
     github_ref: "refs/heads/main",
+    repository: "gunb-ai/gunbc",
     dispatch_inputs: []
   }
   let two_arg_format = extdeps.github.expressions.FunctionCall {

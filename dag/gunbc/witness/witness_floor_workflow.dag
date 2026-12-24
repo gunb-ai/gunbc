@@ -23,6 +23,7 @@ fn gha_format_prefix(prefix: String, arg: extdeps.github.expressions.Expression)
 
 fn github_sha_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] } }
 fn github_ref_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["ref"] } }
+fn github_repository_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["repository"] } }
 fn github_run_id_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["run_id"] } }
 fn github_pr_number_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "number"] } }
 fn github_dispatch_input_expr(name: String) -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "inputs", name] } }
@@ -31,7 +32,7 @@ type WitnessFloorGroupBranch
   = ShaAfterEvent { event: String, prefix: String }
   | NonemptyInputAfterEvent { event: String, input: String, prefix: String }
   | PrNumberAfterEvent { event: String, prefix: String }
-  | RefAfterEvent { event: String, prefix: String }
+  | OwnRefAfterEvent { event: String, repository: String, github_ref: String, prefix: String }
   | RunIdFallback { prefix: String }
 
 fn nonempty_input_after_event_expr(event: String, input: String, prefix: String) -> extdeps.github.expressions.Expression {
@@ -52,8 +53,17 @@ fn group_branch_expr(branch: WitnessFloorGroupBranch) -> extdeps.github.expressi
       nonempty_input_after_event_expr(event: e, input: i, prefix: p)
     PrNumberAfterEvent { event: e, prefix: p } =>
       extdeps.github.expressions.LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_pr_number_expr()) }
-    RefAfterEvent { event: e, prefix: p } =>
-      extdeps.github.expressions.LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_ref_expr()) }
+    OwnRefAfterEvent { event: e, repository: o, github_ref: r, prefix: p } =>
+      extdeps.github.expressions.LogicalAnd {
+        left: github_event_name_equals(event: e),
+        right: extdeps.github.expressions.LogicalAnd {
+          left: extdeps.github.expressions.Equals { left: github_repository_expr(), right: extdeps.github.expressions.StringLiteral { value: o } },
+          right: extdeps.github.expressions.LogicalAnd {
+            left: extdeps.github.expressions.Equals { left: github_ref_expr(), right: extdeps.github.expressions.StringLiteral { value: r } },
+            right: gha_format_prefix(prefix: p, arg: github_ref_expr())
+          }
+        }
+      }
     RunIdFallback { prefix: p } =>
       gha_format_prefix(prefix: p, arg: github_run_id_expr())
   }
@@ -84,7 +94,12 @@ fn witness_floor_group_branches() -> std.types.List<WitnessFloorGroupBranch> {
       prefix: "heal-"
     },
     PrNumberAfterEvent { event: extdeps.github.actions.github_event_name_pull_request, prefix: "pr-" },
-    RefAfterEvent { event: extdeps.github.actions.github_event_name_push, prefix: "ref-" },
+    OwnRefAfterEvent {
+      event: extdeps.github.actions.github_event_name_push,
+      repository: gunbc.ci.repository_ci_profile.gunbc_repository_slug as String,
+      github_ref: concat("refs/heads/", gunbc.repo.repo_identity.gunbc_default_branch_name),
+      prefix: "ref-"
+    },
     RunIdFallback { prefix: "run-" }
   ]
 }
@@ -100,6 +115,7 @@ type WitnessFloorGroupFixture {
   run_id: String
   pull_request_number: String
   github_ref: String
+  repository: String
   dispatch_inputs: std.types.List<DispatchInputBinding>
 }
 
@@ -131,6 +147,8 @@ fn fixture_github_path(fx: WitnessFloorGroupFixture, path: std.types.List<String
     } else {
       if key == "ref" {
         extdeps.github.expressions.GithubPathValue { value: fx.github_ref }
+      } else if key == "repository" {
+        extdeps.github.expressions.GithubPathValue { value: fx.repository }
       } else {
         if key == "run_id" {
           extdeps.github.expressions.GithubPathValue { value: fx.run_id }
