@@ -1,0 +1,29 @@
+module test.claim.claims_share_one_grammar_preparation_witness
+
+
+fn grammar_under_test() -> v2.std.grammar.ParseGrammar {
+  v2.extdeps.languages.dag.dag_language_model().grammar
+}
+
+fn is_accepted(outcome: v2.std.diagnostic.Outcome<v2.compiler.parse.PreparedGrammar>) -> Bool {
+  match outcome {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn prepare_grammar() -> String {
+  "the witness answers for itself"
+}
+
+test fn the_first_claim_admits_the_prepared_grammar_holds() -> Bool {
+  is_accepted(outcome: v2.compiler.parse.prepare_grammar(grammar: grammar_under_test()))
+}
+
+test fn the_second_claim_admits_the_prepared_grammar_holds() -> Bool {
+  is_accepted(outcome: v2.compiler.parse.prepare_grammar(grammar: grammar_under_test()))
+}
+
+test fn the_witness_own_prepare_grammar_answers_from_the_witness_holds() -> Bool {
+  prepare_grammar() == "the witness answers for itself"
+}
