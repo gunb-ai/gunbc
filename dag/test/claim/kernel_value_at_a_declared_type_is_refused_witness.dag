@@ -109,6 +109,14 @@ fn m_std_optional(owner: String, use: String) -> gunbc.instruments.multi_module_
   )
 }
 
+fn owner_int_alias_chain() -> String {
+  "module k.a\n\ntype N1 = N2\ntype N2 = Int\n"
+}
+
+fn owner_map_named() -> String {
+  "module k.a\n\ntype Map { v: Int }\n\ntype Row { code: Int }\n"
+}
+
 fn kernel_subject(kind: String) -> String {
   if kind == "Bool" { "Coproduct(Bool)" } else { "Primitive(" + kind + ")" }
 }
@@ -578,3 +586,12 @@ test data int_at_std_optional_written_full_field_read_off: gunbc.instruments.mul
 
 test data bool_named_user_record_at_foreign_record_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_bool_named(), use: "module k.z\ntype Bool { v: Int }\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"), rows: [])
+
+test data int_at_alias_of_alias_of_int_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_int_alias_chain(), use: "module k.z\nfn b(s: Int) -> k.a.N1 { s }\n"))
+
+test data int_at_alias_of_alias_of_int_argument_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_int_alias_chain(), use: "module k.z\nfn w(r: k.a.N1) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data map_named_user_record_at_foreign_record_read_off: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_map_named(), use: "module k.z\ntype Map { v: Int }\nfn w(r: k.a.Row) -> Int { 1 }\nfn b(s: Map) -> Int { w(r: s) }\n"), rows: [])
