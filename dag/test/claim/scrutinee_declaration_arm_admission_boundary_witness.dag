@@ -383,7 +383,7 @@ fn sdaw_infer_match_fielded(tag_up: v2.std.node.Node, tag_down: v2.std.node.Node
 }
 
 fn sdaw_reject_detail(d: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
-  "reject:" + v2.std.diagnostic.diagnostics_reason_lexemes(d: d)
+  "reject:" + v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)
 }
 
 test fn sdaw_red_field_binder_bare_arm_body_uses_binder_at_payload_type() -> std.process.ProcessExit {
@@ -394,7 +394,7 @@ test fn sdaw_red_field_binder_bare_arm_body_uses_binder_at_payload_type() -> std
     v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
       match facts.grounding {
         v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => std.process.ExitSuccess
-        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.process.exit_failure(reason: "match-frontier-underived")
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => std.process.exit_failure(reason: "match-frontier-underived")
         v2.compiler.inferred_tree.GroundingNoValue { node: _ } => std.process.exit_failure(reason: "match-grounding-no-value")
       }
     v2.std.diagnostic.Rejected { diagnostics: d } => std.process.exit_failure(reason: sdaw_reject_detail(d: d))
@@ -406,7 +406,7 @@ test fn sdaw_control_field_binder_qualified_arm_body_uses_binder() -> std.proces
     v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
       match facts.grounding {
         v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => std.process.ExitSuccess
-        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.process.exit_failure(reason: "match-frontier-underived")
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => std.process.exit_failure(reason: "match-frontier-underived")
         v2.compiler.inferred_tree.GroundingNoValue { node: _ } => std.process.exit_failure(reason: "match-grounding-no-value")
       }
     v2.std.diagnostic.Rejected { diagnostics: d } => std.process.exit_failure(reason: sdaw_reject_detail(d: d))
