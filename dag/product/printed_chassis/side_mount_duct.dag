@@ -18,7 +18,7 @@ fn side_mount_rear_spend(d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> s
 }
 
 fn side_mount_side_spend(d: product.printed_chassis.gpu_duct.GpuDuctDesign, b: product.printed_chassis.gpu_duct.BlowerDuctDesign) -> std.measure.Micrometer {
-  std.measure.micrometer(count: product.printed_chassis.gpu_duct.um(m: side_mount_card_gap) + 2 * product.printed_chassis.gpu_duct.um(m: d.wall) + 2 * product.printed_chassis.gpu_duct.um(m: b.socket_clearance) + product.printed_chassis.gpu_duct.um(m: b.blower.thickness) + product.printed_chassis.gpu_duct.um(m: b.blower.thickness_tolerance))
+  std.measure.micrometer(count: std.nat.nat_add(a: std.nat.nat_add(a: std.nat.nat_add(a: std.nat.nat_add(a: std.measure.micrometer_count(m: side_mount_card_gap), b: std.nat.nat_mul(a: std.measure.micrometer_count(m: d.wall), b: 2)), b: std.nat.nat_mul(a: std.measure.micrometer_count(m: b.socket_clearance), b: 2)), b: std.measure.micrometer_count(m: b.blower.thickness)), b: std.measure.micrometer_count(m: b.blower.thickness_tolerance)))
 }
 
 type SideSpan { lo: Int, hi: Int }
@@ -107,7 +107,7 @@ fn side_mount_parts(f: product.printed_chassis.gpu_duct.EndFaceMeasurement, card
     x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: -60000, plane: side_mount_duct_print_plane,
     notes: join(["One piece. Prints ", product.printed_chassis.assembly_geometry.print_plane_pose(plane: side_mount_duct_print_plane), ", as exported: nothing inside the closed chamber needs support, and bed-only supports carry the plug lip and flange overhangs outside. Screw the blower in BEFORE the duct goes on the card: ", product.printed_chassis.blower_outlet_mount.outlet_mount_note(), " Then drive both ", product.printed_chassis.gpu_duct.card_screw_label(f: f), " card screws with the duct seated (front side: from behind the flange; back side: through the two access holes in the back wall). PLA for an unpowered fit prototype only; PETG or ASA for service."], ""))
   let blower = product.printed_chassis.assembly_geometry.part(id: "FAN", name: join(["Delta BFB1012M radial blower envelope, broad face against the card's ", product.printed_chassis.printable_assembly.card_face_side_wire(side: side), " face"], ""), kind: product.printed_chassis.assembly_geometry.Purchased, scope: product.printed_chassis.assembly_geometry.FixedFrame,
-    adds: product.printed_chassis.blower_outlet_mount.housing_boxes(m: mount, half: th / 2, edge_length: std.measure.micrometer(count: hl), rise: std.measure.micrometer(count: reach)),
+    adds: product.printed_chassis.blower_outlet_mount.housing_boxes(m: mount, half: th / 2, edge_length: std.measure.micrometer(count: std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.blower_cavity_edge_measurement(b: b))), rise: std.measure.micrometer(count: std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.blower_reach_behind_measurement(b: b)))),
     cuts: [],
     x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: 120000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
     notes: "Bounding envelope only: the housing is a rounded scroll inside it. Outlet edge down in the socket, body along the card's side, intake facing away from the card -- keep the intake face open.")

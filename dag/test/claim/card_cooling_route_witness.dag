@@ -13,6 +13,10 @@ fn extent_count(e: product.printed_chassis.card_cooling_route.ShapeExtent) -> In
   match e { Fits {at_most: v, capped_by: _} => std.measure.micrometer_count(m: v) FullySubscribed {short_by: _, capped_by: _} => 0 - 1 Unread {obligation: _} => 0 - 1 }
 }
 
+fn um_opt(m: std.measure.Micrometer?) -> Int { match m { std.optional.Present { value: v } => product.printed_chassis.gpu_duct.um(m: v) std.optional.Absent => 0 - 1 } }
+
+fn head_reach_or_never_admits() -> std.measure.Micrometer { match product.printed_chassis.card_cooling_route.plugged_head_reach() { std.optional.Present { value: r } => r std.optional.Absent => std.measure.micrometer(count: 1000000) } }
+
 fn is_admitted(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => true product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} => false product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _} => false } }
 fn is_chassis_refusal(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => false product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} => true product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _} => false } }
 fn is_admitted_on_operator_bound(a: product.printed_chassis.card_cooling_route.RouteAdmission) -> Bool { match a { product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: _, on_bound: _, governed_by: _, margin: _} => true _ => false } }
@@ -88,16 +92,18 @@ test fn w_the_margin_is_the_governing_readings_and_the_report_says_which_row_gov
 
 test fn w_the_plugged_head_fits_the_relief_window_and_the_margin_is_derived() -> Bool {
   product.printed_chassis.card_cooling_route.plugged_head_admits(s: product.printed_chassis.card_cooling_route.a16_route_subject())
-    && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.plugged_head_reach()) == 7000
-    && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.plugged_head_margin(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 18500
-    && product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: product.printed_chassis.card_cooling_route.plugged_head_reach(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 70000))
+    && um_opt(product.printed_chassis.card_cooling_route.plugged_head_reach()) == 7000
+    && um_opt(product.printed_chassis.card_cooling_route.plugged_head_margin(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 18500
+    && product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: head_reach_or_never_admits(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 70000))
 }
 
 test fn w_the_head_admits_until_the_rear_room_runs_out_and_then_refuses() -> Bool {
-  product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: product.printed_chassis.card_cooling_route.plugged_head_reach(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 59000))
-    && product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: product.printed_chassis.card_cooling_route.plugged_head_reach(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 40500))
-    && !product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: product.printed_chassis.card_cooling_route.plugged_head_reach(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 40000))
+  product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: head_reach_or_never_admits(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 59000))
+    && product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: head_reach_or_never_admits(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 40500))
+    && !product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: head_reach_or_never_admits(), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 40000))
     && !product.printed_chassis.gpu_duct.plane_on_end_connector_protrusion_admits(reach: std.measure.micrometer(count: 26000), b: product.printed_chassis.gpu_duct.a16_blower_duct_design(), d: product.printed_chassis.card_cooling_route.a16_wall_design(), rear_bound: std.measure.micrometer(count: 59000))
+    && product.printed_chassis.card_cooling_route.plugged_head_admits_head(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head_gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion)
+    && !product.printed_chassis.card_cooling_route.plugged_head_admits_head(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head_gap: product.printed_chassis.chassis_clearances.NeedsMeasurement {name: "witness: power connector head, unmeasured", from_point: "a16 deck", to_point: "plug end", read_obligation: "depth gauge before print"})
 }
 
 test fn w_the_cable_bend_keepout_is_still_unmeasured_and_still_owed() -> Bool {
@@ -108,7 +114,7 @@ test fn w_the_cable_bend_keepout_is_still_unmeasured_and_still_owed() -> Bool {
 
 test fn w_the_cable_bend_is_discharged_by_the_relief_and_names_the_surface_it_would_meet() -> Bool {
   cable_bend_is_discharged_by_geometry(s: product.printed_chassis.card_cooling_route.a16_route_subject())
-    && match product.printed_chassis.card_cooling_route.cable_bend_path(depth: product.printed_chassis.card_cooling_route.plugged_head_reach(), s: product.printed_chassis.card_cooling_route.a16_route_subject(), stays_across_the_window: true) {
+    && match product.printed_chassis.card_cooling_route.cable_bend_path(depth: head_reach_or_never_admits(), s: product.printed_chassis.card_cooling_route.a16_route_subject(), stays_across_the_window: true) {
          product.printed_chassis.card_cooling_route.ClearOfPrintedMaterial {cable_depth_behind_face: d, cleared_to: c, why: _} =>
            product.printed_chassis.gpu_duct.um(m: d) == 7000 && product.printed_chassis.gpu_duct.um(m: c) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_relief_back_reach(product.printed_chassis.card_cooling_route.a16_wall_design())) && product.printed_chassis.gpu_duct.um(m: c) > product.printed_chassis.gpu_duct.um(m: d)
          _ => false
@@ -130,11 +136,11 @@ test fn w_the_cable_bend_is_discharged_by_the_relief_and_names_the_surface_it_wo
 
 test fn w_the_plugged_head_clears_the_built_seat_and_the_seat_is_affordable() -> Bool {
   product.printed_chassis.card_cooling_route.plane_on_end_plugged_head_clears_blower(s: product.printed_chassis.card_cooling_route.a16_route_subject())
-    && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.plane_on_end_head_vs_blower_overlap_without_the_seat(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 5000
-    && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.plane_on_end_fan_standoff_required(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 5500
+    && um_opt(product.printed_chassis.card_cooling_route.plane_on_end_head_vs_blower_overlap_without_the_seat(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 5000
+    && um_opt(product.printed_chassis.card_cooling_route.plane_on_end_fan_standoff_required(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 5500
     && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_blower_bottom_standoff(d: product.printed_chassis.card_cooling_route.a16_wall_design())) == 7500
-    && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.plane_on_end_head_clearance(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 500
-    && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.plane_on_end_head_clearance(s: product.printed_chassis.card_cooling_route.a16_route_subject())) > 0
+    && um_opt(product.printed_chassis.card_cooling_route.plane_on_end_head_clearance(s: product.printed_chassis.card_cooling_route.a16_route_subject())) == 500
+    && um_opt(product.printed_chassis.card_cooling_route.plane_on_end_head_clearance(s: product.printed_chassis.card_cooling_route.a16_route_subject())) > 0
     && product.printed_chassis.card_cooling_route.plane_on_end_standoff_admits(s: product.printed_chassis.card_cooling_route.a16_route_subject())
     && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, d: product.printed_chassis.card_cooling_route.a16_wall_design())) <= product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.rear_of_end_governing_room())
     && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.card_cooling_route.rear_of_end_governing_room()) - product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, d: product.printed_chassis.card_cooling_route.a16_wall_design())) == 18000

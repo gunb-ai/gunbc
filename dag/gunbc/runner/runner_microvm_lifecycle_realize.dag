@@ -602,10 +602,20 @@ fn read_workspace_superblock(workspace_path: String) -> gunbc.runner.runner_atte
         extdeps.tools.e2fsprogs.Ext2SuperblockUnreadable { cause: c } =>
           gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": ", c], "") as std.types.NonEmptyStr }
         extdeps.tools.e2fsprogs.Ext2SuperblockRead { magic: m, block_count: bc, block_size: bs } =>
-          gunbc.runner.runner_attempt_launch.WorkspaceSuperblockRead {
-            image_path: workspace_path,
-            ext_magic: m == extdeps.tools.e2fsprogs.ext2_superblock_magic,
-            bytes: std.measure.byte_size(count: bc * bs),
+          match std.checked_arithmetic.checked_int_to_nat(n: bc) {
+            std.optional.Absent =>
+              gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": dumpe2fs reported a negative block count"], "") as std.types.NonEmptyStr }
+            std.optional.Present { value: block_count_nat } =>
+              match std.checked_arithmetic.checked_int_to_nat(n: bs) {
+                std.optional.Absent =>
+                  gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": dumpe2fs reported a negative block size"], "") as std.types.NonEmptyStr }
+                std.optional.Present { value: block_size_nat } =>
+                  gunbc.runner.runner_attempt_launch.WorkspaceSuperblockRead {
+                    image_path: workspace_path,
+                    ext_magic: m == extdeps.tools.e2fsprogs.ext2_superblock_magic,
+                    bytes: std.measure.byte_size(count: std.nat.nat_mul(a: block_count_nat, b: block_size_nat)),
+                  }
+              }
           }
       }
   }
