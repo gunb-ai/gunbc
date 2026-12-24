@@ -37,11 +37,16 @@ use crate::{
 };
 use std::rc::Rc;
 
-/// The operand types ARE `extdeps.bazel.label` `Label` and `extdeps.bazel.target_pattern`
-/// `TargetPattern`, in the shared-ownership handle the emitted grammar uses at its boundaries. This
-/// file once carried a flat pair beside them and converted every crossing; nothing is left to convert.
 type Label = Rc<labels::Label>;
 type TargetPattern = Rc<patterns::TargetPattern>;
+
+/// The package segments as an owned `Vec`, the shape this file's own consumers store.
+fn host_package(package: &Rc<labels::PackageName>) -> Vec<String> {
+    patterns::package_segments(package.clone())
+        .iter()
+        .cloned()
+        .collect()
+}
 
 /// Modules this producer evaluates by name at spawn. Listing here is what makes that by-name
 /// evaluation legitimate rather than an undeclared reach.
@@ -88,12 +93,6 @@ pub fn operand_is_declared_operation_label(operand: &str) -> bool {
     })
 }
 
-/// A test asks the MODEL what an operand means, rather than this file spelling an arm beside its
-/// grammar: a hand-built `TargetPattern` or `Label` here would be the second representation the two
-/// emitted modules already own, and the round-trip below would then only compare a host copy with
-/// itself. `instrument_label` and every test that names an operand goes through them, so the model's
-/// parser is the only place an operand becomes a value, and a refusal is a test failure with the
-/// model's own cause, not a silent fallback.
 #[cfg(test)]
 fn pattern(text: &str) -> TargetPattern {
     match patterns::parse_target_pattern(text.to_string()).as_ref() {
@@ -3762,11 +3761,7 @@ fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
         .filter_map(|pattern| match pattern.as_ref() {
             patterns::TargetPattern::SingleTarget { label } => Some(format!(
                 "`//{}:all`",
-                patterns::package_segments(label.package.clone())
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<String>>()
-                    .join("/")
+                host_package(&label.package).join("/")
             )),
             patterns::TargetPattern::PackageTargets { .. }
             | patterns::TargetPattern::SubtreeTargets { .. } => None,
@@ -4155,24 +4150,15 @@ fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelec
         .iter()
         .map(|pattern| match pattern.as_ref() {
             patterns::TargetPattern::SingleTarget { label } => cli_run::ClaimSelectionScope {
-                module_segments: patterns::package_segments(label.package.clone())
-                    .iter()
-                    .cloned()
-                    .collect(),
+                module_segments: host_package(&label.package),
                 beneath: false,
             },
             patterns::TargetPattern::PackageTargets { package } => cli_run::ClaimSelectionScope {
-                module_segments: patterns::package_segments(package.clone())
-                    .iter()
-                    .cloned()
-                    .collect(),
+                module_segments: host_package(package),
                 beneath: false,
             },
             patterns::TargetPattern::SubtreeTargets { package } => cli_run::ClaimSelectionScope {
-                module_segments: patterns::package_segments(package.clone())
-                    .iter()
-                    .cloned()
-                    .collect(),
+                module_segments: host_package(package),
                 beneath: true,
             },
         })
@@ -5690,11 +5676,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             let acquisition = cli_run::DemandAcquisition::for_claims(&roots)?;
             let mut held = std::collections::HashSet::new();
             for label in &requested {
-                let name = patterns::package_segments(label.package.clone())
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<String>>()
-                    .join(".");
+                let name = host_package(&label.package).join(".");
                 if acquisition.read(&name)?.is_some() {
                     held.insert(name);
                 }
@@ -5723,13 +5705,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         };
         prepared = Some(acquisition);
         match admit_resolvable_exact_targets(&classes, instrument_registry_binds, |label| {
-            modules.contains(
-                &patterns::package_segments(label.package.clone())
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<String>>()
-                    .join("."),
-            )
+            modules.contains(&host_package(&label.package).join("."))
         }) {
             Ok(promoted) => promoted,
             Err(refused) => return refused,
@@ -8664,18 +8640,7 @@ mod test_batch_admission_controls {
         );
         let mut labels: Vec<String> = members
             .iter()
-            .map(|member| {
-                labels::render_label(Rc::new(labels::Label {
-                    package: Rc::new(labels::PackageName::PackagePath {
-                        segments: Rc::new(
-                            member.module_path.split('.').map(str::to_string).collect(),
-                        ),
-                    }),
-                    target: Rc::new(labels::TargetName {
-                        name: member.function.clone(),
-                    }),
-                }))
-            })
+            .map(|member| labels::render_label(claim_route_member_label(member)))
             .collect();
         labels.sort();
         assert_eq!(
