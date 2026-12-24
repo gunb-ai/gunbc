@@ -353,6 +353,30 @@ fn test_claim_evaluation_nodes_digest(c: v2.std.verification.TestClaim) -> v2.st
   )
 }
 
+fn no_correction_optional_symbol_digest(o: std.optional.Optional<v2.std.node.Symbol>) -> v2.std.node.Hash {
+  match o {
+    std.optional.Present { value: v } => test_claim_symbol_digest(sym: v)
+    std.optional.Absent => test_claim_symbol_digest(sym: ^test_claim_no_correction_absent_symbol_tag)
+  }
+}
+
+fn no_correction_grounding_site_unruled_digest(
+  site: v2.std.node.Symbol,
+  cause: std.optional.Optional<v2.std.node.Symbol>,
+  binder: std.optional.Optional<v2.std.node.Symbol>
+) -> v2.std.node.Hash {
+  v2.std.node.combine_hash(
+    a: v2.std.node.combine_hash(
+      a: test_claim_symbol_digest(sym: ^test_claim_no_correction_grounding_site_unruled_tag),
+      b: test_claim_symbol_digest(sym: site)
+    ),
+    b: v2.std.node.combine_hash(
+      a: no_correction_optional_symbol_digest(o: cause),
+      b: no_correction_optional_symbol_digest(o: binder)
+    )
+  )
+}
+
 fn no_correction_reason_digest(reason: v2.std.diagnostic.NoCorrectionReason) -> v2.std.node.Hash {
   match reason {
     v2.std.diagnostic.UserInputBoundary =>
@@ -375,6 +399,8 @@ fn no_correction_reason_digest(reason: v2.std.diagnostic.NoCorrectionReason) -> 
         empty: test_claim_symbol_digest(sym: ^test_claim_no_correction_module_root_missing_tag),
         cons: fn(acc, s) { v2.std.node.combine_hash(a: acc, b: test_claim_symbol_digest(sym: s)) }
       )
+    GroundingSiteUnruled { site: s, cause: c, binder: b } =>
+      no_correction_grounding_site_unruled_digest(site: s, cause: c, binder: b)
   }
 }
 

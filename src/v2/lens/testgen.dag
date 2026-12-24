@@ -991,6 +991,13 @@ fn witness_validity_subject_node(
   )
 }
 
+fn witness_validity_optional_symbol_node(o: std.optional.Optional<v2.std.node.Symbol>) -> v2.std.node.Node {
+  match o {
+    std.optional.Present { value: v } => witness_validity_symbol_atom_node(s: v)
+    std.optional.Absent => witness_validity_symbol_atom_node(s: ^witness_validity_no_correction_tag_absent_symbol)
+  }
+}
+
 fn witness_validity_no_correction_reason_node(r: v2.std.diagnostic.NoCorrectionReason) -> v2.std.node.Node {
   match r {
     v2.std.diagnostic.UserInputBoundary =>
@@ -1015,6 +1022,16 @@ fn witness_validity_no_correction_reason_node(r: v2.std.diagnostic.NoCorrectionR
         children: std.algebra.list_map(xs: r, f: fn(s) {
           v2.std.node.Edge { label: v2.std.node.Authored { name: ^witness_validity_no_correction_tag_module_root_missing }, target: witness_validity_symbol_atom_node(s: s) }
         }),
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      }
+    GroundingSiteUnruled { site: s, cause: c, binder: b } =>
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+        children: [
+          v2.std.node.Edge { label: v2.std.node.Authored { name: ^witness_validity_no_correction_tag_grounding_site }, target: witness_validity_symbol_atom_node(s: s) },
+          v2.std.node.Edge { label: v2.std.node.Authored { name: ^witness_validity_no_correction_tag_grounding_cause }, target: witness_validity_optional_symbol_node(o: c) },
+          v2.std.node.Edge { label: v2.std.node.Authored { name: ^witness_validity_no_correction_tag_grounding_binder }, target: witness_validity_optional_symbol_node(o: b) }
+        ],
         occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
   }
