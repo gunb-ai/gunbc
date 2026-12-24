@@ -3010,6 +3010,18 @@ fn equality_resolved_declaration_structure(rt: v1.std.core.Node, peeled: v1.std.
   }
 }
 
+fn equality_referenced_declaration_is_marker(n: v1.std.core.Node, scope: InferScope) -> Bool {
+  let source_indices = scope.type_env.source_indices
+  match v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: source_indices, env: scope.type_env) {
+    Present { value: d } =>
+      match v1.compiler.infer_env.declaration_node_of_ref(d: d, env: scope.type_env) {
+        Present { value: owner } => equality_declaration_is_marker(item: owner, source_indices: source_indices)
+        Absent => false
+      }
+    Absent => false
+  }
+}
+
 fn equality_argument_is_enclosing_type_parameter(n: v1.std.core.Node, scope: InferScope) -> Bool {
   name_is_enclosing_declared_type_parameter(name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: n), scope: scope)
 }
@@ -3083,6 +3095,8 @@ fn equality_argument_by_target(n: v1.std.core.Node, scope: InferScope, depth: In
                     } else if is_unit_variant_phantom_argument(n: peeled, scope: scope) {
                       true
                     } else if equality_argument_is_enclosing_type_parameter(n: peeled, scope: scope) {
+                      true
+                    } else if equality_referenced_declaration_is_marker(n: peeled, scope: scope) {
                       true
                     } else {
                       false
@@ -4663,6 +4677,40 @@ fn applied_type_arguments_conflict_scan(
   }
 }
 
+fn applied_type_argument_marker_conflict(
+  declared: v1.std.core.Node,
+  produced: v1.std.core.Node,
+  scope: InferScope
+) -> Bool? {
+  let env = scope.type_env
+  match v1.compiler.infer_env.settled_type(n: declared, source_indices: env.source_indices, env: env, fuel: 16) {
+    Present { value: d_settled } =>
+      match v1.compiler.infer_env.settled_type(n: produced, source_indices: env.source_indices, env: env, fuel: 16) {
+        Present { value: p_settled } =>
+          match v1.compiler.infer_env.symbol_index_lookup(
+            index: env.symbol_index,
+            qualified_name: concat(d_settled.head.module_path as String, ".", d_settled.head.decl_name as String)) {
+            Present { value: d_decl } =>
+              match v1.compiler.infer_env.symbol_index_lookup(
+                index: env.symbol_index,
+                qualified_name: concat(p_settled.head.module_path as String, ".", p_settled.head.decl_name as String)) {
+                Present { value: p_decl } =>
+                  if equality_declaration_is_marker(item: d_decl, source_indices: env.source_indices)
+                    || equality_declaration_is_marker(item: p_decl, source_indices: env.source_indices) {
+                    Present { value: !std.decl_ref.declaration_ref_eq(a: d_settled.head, b: p_settled.head) }
+                  } else {
+                    none
+                  }
+                Absent => none
+              }
+            Absent => none
+          }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
 fn applied_type_argument_conflicts(
   declared_arg: v1.std.core.Node,
   produced_arg: v1.std.core.Node,
@@ -4679,12 +4727,16 @@ fn applied_type_argument_conflicts(
     let p = v1.compiler.infer_types.child_type_node(ch: produced_arg)
     let d_name = v1.std.core.authored_name_at(source_indices: source_indices, node: d)
     let p_name = v1.std.core.authored_name_at(source_indices: source_indices, node: p)
-    if applied_type_argument_identity_known(name: d_name, scope: scope) == false
-      || applied_type_argument_identity_known(name: p_name, scope: scope) == false {
-      false
-    } else {
-      nominal_product_heads_agree(
-        declared: d, produced: p, declared_name: d_name, produced_name: p_name, scope: scope) == false
+    match applied_type_argument_marker_conflict(declared: d, produced: p, scope: scope) {
+      Present { value: marker_conflict } => marker_conflict
+      Absent =>
+        if applied_type_argument_identity_known(name: d_name, scope: scope) == false
+          || applied_type_argument_identity_known(name: p_name, scope: scope) == false {
+          false
+        } else {
+          nominal_product_heads_agree(
+            declared: d, produced: p, declared_name: d_name, produced_name: p_name, scope: scope) == false
+        }
     }
   }
 }
