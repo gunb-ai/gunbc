@@ -47213,10 +47213,17 @@ pub fn rust_rest_result_path() -> String {
         v1_rt::concat(
             "crate::".to_string(),
             crate::gunbc_rust_emitted_edge::module_to_filename(
-                "extdeps.transports.rest".to_string(),
+                crate::v1_compiler_infer::rest_result_carrier_declaration()
+                    .module_path
+                    .clone(),
             ),
         ),
-        "::RestResult".to_string(),
+        v1_rt::concat(
+            "::".to_string(),
+            crate::v1_compiler_infer::rest_result_carrier_declaration()
+                .decl_name
+                .clone(),
+        ),
     )
 }
 
