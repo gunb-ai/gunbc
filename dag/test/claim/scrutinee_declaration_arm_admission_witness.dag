@@ -289,6 +289,41 @@ test fn sdaw_red_emit_bare_field_arm_refuses_program() -> std.process.ProcessExi
   sdaw_emission_exit(entry: sdaw_entry_emit_bare_field)
 }
 
+fn sdaw_text_contains(text: String, needle: String) -> Bool {
+  std.host_text.string_length(text: std.host_text.replace(s: text, from: needle, to: "")) != std.host_text.string_length(text: text)
+}
+
+fn sdaw_emission_positive_exit(entry: String) -> std.process.ProcessExit {
+  match sdaw_resolves(entry: entry) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      std.process.exit_failure(reason: "assemble: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          std.process.exit_failure(reason: "infer: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+            inferred: inferred,
+            target: v2.extdeps.languages.rust.rust_target_model(),
+            declarations: tree.resolved_declarations
+          ) {
+            v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
+              if sdaw_text_contains(text: candidate.source.carried, needle: "Up") && sdaw_text_contains(text: candidate.source.carried, needle: "Down") {
+                std.process.ExitSuccess
+              } else {
+                std.process.exit_failure(reason: "no arm text in candidate")
+              }
+            v2.std.diagnostic.Rejected { diagnostics: r } =>
+              std.process.exit_failure(reason: "refused: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
+          }
+      }
+  }
+}
+
+test fn sdaw_control_qualified_arm_emits_program() -> std.process.ProcessExit {
+  sdaw_emission_positive_exit(entry: sdaw_entry_qualified)
+}
+
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
   v2.std.node.symbol_lexeme(sym: v2.std.cardinality.structural_node_size_dimension().measured) == "cardinality_structural_node_size"
 }
