@@ -1,14 +1,5 @@
 module v2.compiler.builtin_call_demand
 
-// A bare call head that no binder, no own declaration and no import answers is answered
-// by an authority: the collection roster owns some heads, primitive authority owns every
-// head the roster does not own. Each authority names the declaration that carries the
-// head, so the module holding that declaration is owed, by reference, exactly the way a
-// list literal owes std.algebra (v2.compiler.generated_head_demand). This file asks the
-// two authorities that already exist; it keeps no list of head spellings of its own.
-// A head the roster owns is never asked of primitive authority: the roster's own row is
-// the answer, and when that row is not visible the refusal names the roster's declaration
-// (v2.compiler.resolve). Which declaration the roster names is the roster's business.
 
 type BuiltinDemand {
   module: String
@@ -56,9 +47,6 @@ fn builtin_call_demand_add_site(
   }
 }
 
-// The collector answers "who binds this head?" for every site it walks. Only the
-// lexically unbound answer means an authority has to be asked: a parameter, a let, an
-// own declaration or an undecided import binds the head itself and owes nothing.
 fn builtin_head_is_lexically_unbound(head: v2.compiler.reference_site_collector.SiteHeadBinding) -> Bool {
   match head {
     v2.compiler.reference_site_collector.HeadLexicallyUnbound => true
@@ -80,7 +68,6 @@ fn builtin_call_demand_add(acc: std.types.List<BuiltinDemand>, demand: BuiltinDe
   }
 }
 
-// The ownership question, asked once, of the two authorities that already exist.
 fn builtin_call_demand_of(head: v2.std.node.Symbol) -> BuiltinDemand {
   match v2.compiler.fold_lowering.collection_roster_row_optional(head: head) {
     std.optional.Present { value: row } =>
@@ -100,14 +87,6 @@ fn builtin_call_demand_of(head: v2.std.node.Symbol) -> BuiltinDemand {
   }
 }
 
-// Which sites stand in callee position. The collector marks a site with a ReferencePosition,
-// which has no callee variant, so callee-ness is read off the shape the resolver itself uses:
-// the first positional child of a Transform node is the operator child
-// (v2.compiler.resolve.resolve_transform_children, ordinal 0), which is where a call names
-// what it calls. A pipeline is not lowered yet when acquisition runs, so `x |> count` is still
-// an infix node here: its right operand is the callee, bare (`(tied |> count) > 0`) or already
-// a call node (`x |> count()`), and both are covered - the bare head by the infix rule below,
-// the call by the Transform rule.
 fn builtin_callee_head_occurrences(root: v2.std.node.Node) -> std.types.Map<Int, Bool> {
   builtin_callee_head_occurrences_in_node(seen: std.algebra.empty_map(), node: root)
 }

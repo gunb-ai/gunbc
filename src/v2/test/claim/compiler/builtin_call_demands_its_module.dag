@@ -2,14 +2,7 @@ module v2.test.claim.compiler.builtin_call_demands_its_module
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-// A bare call head that no binder and no own declaration answers is answered by an
-// authority, and the authority's own declaration names the module that carries it. So the
-// module is owed by reference, once, the way a list literal owes std.algebra - no file list
-// that always loads std.primitives, no import, no second copy of the rows, and no list of
-// head spellings anywhere in the rule. These rows read the rule through acquisition's own
-// request list and through a closure over planted files.
 
-// ---------------------------------------------------------------- subjects
 
 data bcd_replace_call: String =
   "module v2.test.subject\n\nfn substitute(s: String, from: String, to: String) -> String {\n  replace(s, from, to)\n}\n"
@@ -26,15 +19,12 @@ data bcd_count_after_a_pipe: String =
 data bcd_concat_call: String =
   "module v2.test.subject\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
-// `count` is a parameter: the frame answers the head, so no authority is asked and nothing is owed.
 data bcd_parameter_named_count: String =
   "module v2.test.subject\n\nfn subject(count: fn(Int) -> Int, x: Int) -> Int {\n  count(x)\n}\n"
 
-// `concat` is a let-bound name: the same, in a body.
 data bcd_let_named_concat: String =
   "module v2.test.subject\n\nfn subject(g: fn(Bool, Bool) -> Bool, a: Bool, b: Bool) -> Bool {\n  let concat = g\n  concat(a, b)\n}\n"
 
-// `replace` stands in value position, passed as an operand: a callee is owed a module, a value is not.
 data bcd_replace_in_value_position: String =
   "module v2.test.subject\n\nfn apply_it(f: fn(Bool, Bool) -> Bool, a: Bool, b: Bool) -> Bool {\n  f(a, b)\n}\n\nfn subject(a: Bool, b: Bool) -> Bool {\n  apply_it(replace, a, b)\n}\n"
 
@@ -44,7 +34,6 @@ data bcd_local_named_count: String =
 data bcd_plain: String =
   "module v2.test.subject\n\nfn subject(a: Bool) -> Bool {\n  a\n}\n"
 
-// ---------------------------------------------------------------- demand readers
 
 fn bcd_demands(content: String) -> std.types.List<v2.compiler.builtin_call_demand.BuiltinDemand> {
   match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
@@ -87,8 +76,6 @@ fn bcd_demand_count_for(content: String, module: String) -> Int {
   })
 }
 
-// The two authorities, asked as the rule asks them, so no row in this file repeats a path
-// or a head that the compiler already declares.
 fn bcd_primitives_module() -> String {
   v2.std.primitive_contract_ref.primitive_contract_module_path()
 }
@@ -100,7 +87,6 @@ fn bcd_roster_declaration(head: v2.std.node.Symbol) -> std.optional.Optional<v2.
   }
 }
 
-// ---------------------------------------------------------------- closure over planted files
 
 fn bcd_fixture_root() -> String {
   "fixtures/builtin_call_demands_its_module"
@@ -178,8 +164,6 @@ fn bcd_missing_refusal(
   }
 }
 
-// Resolving what the closure brought in: the same text a hand-built peer would have handed
-// the assembler, so a refusal naming the head means the demand did not deliver the rows.
 fn bcd_resolve_acquired(primitives_present: Bool) -> v2.std.node.Symbol {
   match bcd_closure(primitives_present: primitives_present) {
     v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
@@ -200,7 +184,6 @@ fn bcd_resolve_acquired(primitives_present: Bool) -> v2.std.node.Symbol {
   }
 }
 
-// ---------------------------------------------------------------- the rows
 
 test fn a_bare_builtin_call_owes_the_module_that_holds_its_contract_row() -> Bool {
   bcd_owes(
@@ -270,9 +253,6 @@ test fn a_subject_that_calls_one_builtin_thrice_owes_that_module_once() -> Bool 
   bcd_demand_count_for(content: bcd_replace_calls_thrice, module: bcd_primitives_module()) == 1
 }
 
-// The decisive control: no compiler module is in this program, and nothing imports
-// std.primitives. Before the demand it is refused as an unbound head; the closure owes the
-// module by reference and the rows arrive.
 test fn a_program_without_the_compiler_owes_the_module_that_holds_the_rows() -> Bool {
   bcd_names(names: bcd_acquired_names(acquisition: bcd_closure(primitives_present: true)), name: bcd_primitives_module())
 }
@@ -282,9 +262,6 @@ test fn a_program_without_the_compiler_resolves_the_head_the_rows_admit() -> Boo
     && bcd_resolve_acquired(primitives_present: true) != ^resolve_reason_unbound_symbol
 }
 
-// One refusal, and it says which module is missing and which file asked for it. The request
-// list holds one entry per distinct declaration, so a subject that calls the same head three
-// times still asks once; the closure stops at the first refusal, so nothing else is refused.
 test fn a_missing_builtin_module_is_refused_once_and_named() -> Bool {
   match bcd_missing_refusal(acquisition: bcd_closure(primitives_present: false)) {
     std.optional.Absent => false
@@ -296,12 +273,7 @@ test fn a_missing_builtin_module_is_refused_once_and_named() -> Bool {
   }
 }
 
-// ---------------------------------------------------------------- the roster arm
 
-// The pool here is handed over by hand, so it shows what the resolver does with what it has:
-// std.primitives is loaded with the contract row of the same spelling, std.algebra is not in
-// the program. A head the roster owns must then refuse, naming the declaration the roster
-// itself names, and must not bind to the contract row.
 data bcd_subject_concat: String =
   "module p\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
@@ -330,7 +302,6 @@ fn bcd_fatal(subject: String, peer_rows: String) -> std.optional.Optional<v2.std
   }
 }
 
-// The path is compared as data, not as text: it is the very path the roster row carries.
 fn bcd_names_the_rosters_own_declaration(head: String, correction: v2.std.diagnostic.Correction) -> Bool {
   match correction {
     v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarationNotVisible { declaration: path } } =>
