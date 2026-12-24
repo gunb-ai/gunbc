@@ -64,7 +64,7 @@ test data the_harness_runs_and_a_clean_source_is_clean: gunbc.instruments.multi_
 
 test data a_bare_string_cannot_be_walked_out_of_the_boundary_and_a_value_cannot_be_self_classified: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    located_row(source: probe_bare_string_from_boundary_probe_source, diagnostic_class: "InternalError", subject_name: "no field 'email' on type 'Classified'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    located_row(source: probe_bare_string_from_boundary_probe_source, diagnostic_class: "InternalError", subject_name: "no field 'email' on type 'product.data_class.Classified'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
     located_row(source: probe_bare_string_from_boundary_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "Classified", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
   ])
 
@@ -73,8 +73,8 @@ data durable_write_literal_control_source: String = "module probe_durable_write_
 test data the_durable_write_refuses_a_bare_string_literal_where_the_permit_is_declared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   located_row(source: durable_write_literal_control_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'permit'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test data the_durable_write_still_admits_a_file_path_where_the_permit_is_declared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  subject_row(source: probe_durable_write_takes_the_value_probe_source, subject_name: "direct call argument for parameter 'permit'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+test data the_durable_write_refuses_a_file_path_where_the_permit_is_declared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_durable_write_takes_the_value_probe_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'permit'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 test data a_permit_cannot_be_authored_outside_the_fold: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
