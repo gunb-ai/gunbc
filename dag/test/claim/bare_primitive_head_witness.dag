@@ -114,6 +114,13 @@ test fn bph_head_with_no_collection_roster_row_admitted_by_declared_contract() -
   bph_admits(subject_src: bph_subject_split, peers: bph_peers(contract_src: bph_contract_split))
 }
 
+fn bph_head_is_roster_row(head: v2.std.node.Symbol) -> Bool {
+  match v2.compiler.fold_lowering.collection_roster_row_optional(head: head) {
+    v2.std.optional.Present { value: _ } => true
+    v2.std.optional.Absent => false
+  }
+}
+
 data bph_algebra_with_roster_rows: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n\nfn collection_count_shape() -> Int {\n  0\n}\n"
 
 data bph_algebra_without_roster_rows: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n"
@@ -127,11 +134,11 @@ test fn bph_roster_count_admitted_when_row_declaration_is_in_the_program() -> Bo
 }
 
 test fn bph_roster_concat_without_row_declaration_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_without_roster_rows), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_without_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
 }
 
 test fn bph_roster_count_without_row_declaration_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_count_stmt, peers: bph_peers(contract_src: bph_algebra_without_roster_rows), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_count_stmt, peers: bph_peers(contract_src: bph_algebra_without_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^count)
 }
 
 data bph_algebra_concat_row_is_record_type: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape {\n  name: String\n}\n"
@@ -141,13 +148,13 @@ data bph_algebra_concat_row_is_alias: String = "module std.algebra\n\nfn other_s
 data bph_subject_type_slot: String = "module p\n\nfn f(x: concat) -> Int {\n  0\n}\n"
 
 test fn bph_roster_concat_row_as_record_type_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_record_type), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_record_type), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
 }
 
 test fn bph_roster_concat_row_as_alias_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_alias), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_alias), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
 }
 
 test fn bph_roster_concat_in_type_slot_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_type_slot, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_type_slot, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
 }
