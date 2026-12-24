@@ -1,0 +1,393 @@
+module test.claim.test_route_placement_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn claim(text: String) -> gunbc.test_route.TestRouteOperand {
+  gunbc.test_route.TestRouteOperand { text: text, declared_operation_label: false }
+}
+
+fn declared(text: String) -> gunbc.test_route.TestRouteOperand {
+  gunbc.test_route.TestRouteOperand { text: text, declared_operation_label: true }
+}
+
+fn root(name: String, governed: Bool) -> gunbc.test_route.TestRouteSourceRoot {
+  gunbc.test_route.TestRouteSourceRoot { name: name, governed: governed }
+}
+
+fn served_roots() -> std.types.List<gunbc.test_route.TestRouteSourceRoot> {
+  [root(name: "dag", governed: true), root(name: "src/v2", governed: true)]
+}
+
+fn none_store() -> std.optional.Optional<String> { std.optional.Absent }
+
+fn some_store(value: String) -> std.optional.Optional<String> { std.optional.Present { value: value } }
+
+fn no_pin() -> std.optional.Optional<String> { std.optional.Absent }
+
+fn pin(host: String) -> std.optional.Optional<String> { std.optional.Present { value: host } }
+
+fn run(operands: std.types.List<gunbc.test_route.TestRouteOperand>) -> gunbc.test_route.TestRoute {
+  gunbc.test_route.test_route(
+    operands: operands,
+    local: false,
+    wet: false,
+    record: false,
+    dry_run: false,
+    fixture_store: none_store(),
+    source_roots: served_roots(),
+    host: no_pin(),
+    env_spells_local: false,
+    env_places_here: false
+  )
+}
+
+fn claim_operand() -> gunbc.test_route.TestRouteOperand { claim(text: "//test/claim:w_holds") }
+
+test fn w_test_route_admits_the_bare_claim_pattern() -> Bool {
+  gunbc.test_route.test_route_word(route: run(operands: [claim(text: "//test/claim")])) == "remote"
+}
+
+test fn w_test_route_admits_a_claim_pattern_under_the_subtree() -> Bool {
+  gunbc.test_route.test_route_word(route: run(operands: [claim(text: "//test/claim/w_holds")])) == "remote"
+}
+
+test fn w_test_route_admits_the_colon_spelling() -> Bool {
+  gunbc.test_route.test_route_word(route: run(operands: [claim(text: "//test/claim:w_holds")])) == "remote"
+}
+
+test fn w_test_route_rejects_a_lookalike_package() -> Bool {
+  gunbc.test_route.test_route_word(route: run(operands: [claim(text: "//test/claimfoo:x")])) == "local"
+}
+
+test fn w_test_route_a_declared_operation_label_runs_remote() -> Bool {
+  gunbc.test_route.test_route_word(route: run(operands: [declared(text: "//gunbc/instruments:my_instrument")])) == "remote"
+}
+
+test fn w_test_route_only_non_claim_undeclared_labels_run_here() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: run(operands: [claim(text: "//gunbc/instruments:my_instrument"), claim(text: "//v2/...")])
+  ) == "local"
+}
+
+test fn w_test_route_blank_fixture_store_refuses() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: some_store(value: "   "),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "blank_fixture_store"
+}
+
+test fn w_test_route_local_flag_runs_here() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: true,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "local"
+}
+
+test fn w_test_route_wet_flag_runs_here() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: true,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "local"
+}
+
+test fn w_test_route_record_flag_runs_here() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: true,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "local"
+}
+
+test fn w_test_route_a_store_runs_here() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: some_store(value: "/tmp/store"),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "local"
+}
+
+test fn w_test_route_env_spelling_local_runs_here() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: true,
+      env_places_here: false
+    )
+  ) == "local"
+}
+
+test fn w_test_route_a_served_unit_or_ci_runs_here() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: true
+    )
+  ) == "local"
+}
+
+test fn w_test_route_mixed_targets_refuses_and_names_the_others() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: run(operands: [claim_operand(), claim(text: "//gunbc/instruments:my_instrument")])
+  ) == "mixed_targets"
+}
+
+test fn w_test_route_unserved_source_root_refuses() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: [root(name: "dag", governed: true), root(name: "src/v1", governed: false)],
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "unserved_source_roots"
+}
+
+test fn w_test_route_dry_run_refuses() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: true,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "dry_run_dispatch"
+}
+
+test fn w_test_route_pinned_host_with_a_local_decision_refuses() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim(text: "//gunbc/instruments:my_instrument")],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: pin(host: "srv1"),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "host_pinned_while_local"
+}
+
+test fn w_test_route_pinned_host_with_a_remote_decision_stays_remote() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: pin(host: "srv1"),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "remote"
+}
+
+test fn w_test_route_a_pinned_host_keeps_the_first_refusal() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: true,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: pin(host: "srv1"),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "dry_run_dispatch"
+}
+
+test fn w_test_route_blank_store_beats_the_local_flag() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: true,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: some_store(value: ""),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "blank_fixture_store"
+}
+
+test fn w_test_route_local_flag_beats_mixed_targets() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand(), claim(text: "//gunbc/instruments:my_instrument")],
+      local: true,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "local"
+}
+
+test fn w_test_route_mixed_targets_beats_an_unserved_root() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand(), claim(text: "//gunbc/instruments:my_instrument")],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: [root(name: "src/v1", governed: false)],
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "mixed_targets"
+}
+
+test fn w_test_route_unserved_root_beats_dry_run() -> Bool {
+  gunbc.test_route.test_route_cause_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: true,
+      fixture_store: none_store(),
+      source_roots: [root(name: "src/v1", governed: false)],
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "unserved_source_roots"
+}
+
+test fn w_test_route_environment_beats_an_all_remote_batch() -> Bool {
+  gunbc.test_route.test_route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: false,
+      fixture_store: none_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: true
+    )
+  ) == "local"
+}
+
+test fn w_test_route_renders_the_blank_fixture_store_text() -> Bool {
+  gunbc.test_route.test_route_refusal_rendered(cause: gunbc.test_route.BlankFixtureStore)
+    == "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
+}
+
+test fn w_test_route_renders_the_mixed_targets_text() -> Bool {
+  gunbc.test_route.test_route_refusal_rendered(
+    cause: gunbc.test_route.MixedTargets { others: ["//gunbc/instruments:my_instrument", "//v2/..."] }
+  ) == "this request mixes targets that run remotely (//test/claim, declared-operation labels) with //gunbc/instruments:my_instrument, //v2/... (which run here); run them as two commands, or pass --local to run all of them here"
+}
+
+test fn w_test_route_renders_the_unserved_source_roots_text() -> Bool {
+  gunbc.test_route.test_route_refusal_rendered(
+    cause: gunbc.test_route.UnservedSourceRoots { roots: ["src/v1"] }
+  ) == "a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names src/v1; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it"
+}
+
+test fn w_test_route_renders_the_dry_run_text() -> Bool {
+  gunbc.test_route.test_route_refusal_rendered(cause: gunbc.test_route.DryRunDispatch)
+    == "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it"
+}
+
+test fn w_test_route_renders_the_host_pinned_text() -> Bool {
+  gunbc.test_route.test_route_refusal_rendered(cause: gunbc.test_route.HostPinnedWhileLocal { pin: "srv1" })
+    == "--host srv1 pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"
+}
