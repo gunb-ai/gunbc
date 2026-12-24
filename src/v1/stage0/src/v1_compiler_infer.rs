@@ -9427,56 +9427,26 @@ pub fn product_versus_coproduct_head_mismatch(
     produced: Rc<Node>,
     scope: Rc<InferScope>,
 ) -> bool {
-    {
-        let declared_name = crate::v1_std_core::authored_name_at(
-            scope.type_env.source_indices.clone(),
-            declared.clone(),
-        );
-        let produced_name = crate::v1_std_core::authored_name_at(
-            scope.type_env.source_indices.clone(),
-            produced.clone(),
-        );
-        if (application_type_names_compatible(
-            declared_name,
-            produced_name,
-            scope.type_env.clone(),
-            scope.module_name.clone(),
-            scope.type_env.source_indices.clone(),
-        ) || crate::v1_compiler_infer_types::alias_identity_in_judgment(
-            declared.clone(),
-            produced.clone(),
-            scope.type_env.source_indices.clone(),
-            Rc::new(TextJudgment::TextJudgedIn {
-                env: scope.type_env.clone(),
-            }),
-        )) {
-            false
-        } else {
-            match (
-                product_versus_coproduct_name_path(declared.clone(), produced.clone(), scope.clone()),
-                settled_declaration_reading(declared.clone(), scope.type_env.clone()),
-                settled_declaration_reading(produced.clone(), scope.type_env.clone()),
+    let readings =
+        settled_readings_for_comparison(declared.clone(), produced.clone(), scope.clone());
+    match (readings.declared.clone(), readings.produced.clone()) {
+        (Some(expected), Some(actual)) => {
+            if crate::std_decl_ref::declaration_ref_eq(
+                expected.head.clone(),
+                actual.head.clone(),
             ) {
-                (Some(path), _, _) => path,
-                (None, Some(declared_reading), Some(produced_reading)) => {
-                    declared_reading.declaration != produced_reading.declaration
-                }
-                (None, _, _) => {
-                    let declared_product =
-                        nominal_product_head_name(declared.clone(), scope.clone());
-                    let produced_product =
-                        nominal_product_head_name(produced.clone(), scope.clone());
-                    let declared_coproduct =
-                        nominal_coproduct_head_name(declared.clone(), scope.clone());
-                    let produced_coproduct =
-                        nominal_coproduct_head_name(produced.clone(), scope.clone());
-                    ((declared_product.clone() != "".to_string()
-                        && produced_coproduct.clone() != "".to_string())
-                        || (declared_coproduct.clone() != "".to_string()
-                            && produced_product.clone() != "".to_string()))
-                }
+                false
+            } else {
+                settled_crossing_rejects(
+                    &expected,
+                    &actual,
+                    declared.clone(),
+                    produced.clone(),
+                    scope.clone(),
+                )
             }
         }
+        _ => product_versus_coproduct_name_path(declared, produced, scope),
     }
 }
 
@@ -9484,107 +9454,62 @@ fn product_versus_coproduct_name_path(
     declared: Rc<Node>,
     produced: Rc<Node>,
     scope: Rc<InferScope>,
-) -> Option<bool> {
+) -> bool {
     {
         let declared_product = nominal_product_head_name(declared.clone(), scope.clone());
         let produced_product = nominal_product_head_name(produced.clone(), scope.clone());
         let declared_coproduct = nominal_coproduct_head_name(declared.clone(), scope.clone());
         let produced_coproduct = nominal_coproduct_head_name(produced.clone(), scope.clone());
-        if (declared_product.clone() != "".to_string()
+        ((declared_product.clone() != "".to_string()
             && produced_coproduct.clone() != "".to_string())
             || (declared_coproduct.clone() != "".to_string()
-                && produced_product.clone() != "".to_string())
-        {
-            Some(true)
-        } else {
-            if declared_coproduct.clone() != "".to_string()
-                && produced_coproduct.clone() != "".to_string()
-                && declared_coproduct.clone() != produced_coproduct.clone()
-            {
-                Some(true)
-            } else {
-                if declared_product.clone() != "".to_string()
-                    && produced_product.clone() != "".to_string()
-                    && declared_product.clone() != produced_product.clone()
-                {
-                    Some(true)
-                } else {
-                    None
-                }
-            }
-        }
+                && produced_product.clone() != "".to_string()))
     }
 }
 
-fn nominal_head_name_excluded(head: String) -> bool {
-    (((((((head.clone() == "Bool".to_string()
-        || head.clone() == "Empty".to_string())
-        || head.clone() == "Optional".to_string())
-        || head.clone() == "Json".to_string())
-        || head.clone() == "Secret".to_string())
-        || head.clone() == "List".to_string())
-        || head.clone() == "FreeMonoid".to_string())
-        || head.clone() == "FreeSemigroup".to_string())
-        || head.clone() == "FinitelySupportedFunction".to_string()
+fn nominal_head_name_excluded(n: Rc<Node>, scope: Rc<InferScope>) -> bool {
+    let source_indices = scope.type_env.source_indices.clone();
+    let name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+    let empty_name = name.clone() == "".to_string();
+    let optional_cardinality =
+        n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional;
+    let callable = crate::v1_compiler_infer_types::type_node_is_callable(n.clone());
+    let kernel_named = crate::std_types::is_kernel_type(name.clone());
+    let optional_named =
+        crate::v1_std_core::qualified_last_segment(name.clone()) == "Optional".to_string();
+    let element_collection =
+        crate::v1_compiler_infer_types::node_is_element_collection(n.clone(), source_indices.clone());
+    let keyed_collection =
+        crate::v1_compiler_infer_types::node_is_keyed_collection(n.clone(), source_indices.clone());
+    empty_name
+        || optional_cardinality
+        || callable
+        || kernel_named
+        || optional_named
+        || element_collection
+        || keyed_collection
 }
 
 fn coproduct_head_names_disagree(
-    position: DeclaredTypePosition,
-    declared_head: String,
-    produced_head: String,
     declared: Rc<Node>,
     produced: Rc<Node>,
     scope: Rc<InferScope>,
 ) -> bool {
-    if declared_head.clone() == "".to_string() || produced_head.clone() == "".to_string() {
-        false
-    } else {
-        if !kernel_lane_admitted_position(position) {
+    {
+        let declared_coproduct = nominal_coproduct_head_name(declared.clone(), scope.clone());
+        let produced_coproduct = nominal_coproduct_head_name(produced.clone(), scope.clone());
+        if (declared_coproduct.clone() == "".to_string()
+            || produced_coproduct.clone() == "".to_string())
+        {
             false
         } else {
-            if nominal_head_name_excluded(declared_head.clone())
-                && nominal_head_name_excluded(produced_head.clone())
-                && !settled_head_is_known_excluded_declaration(
-                    declared.clone(),
-                    scope.type_env.clone(),
-                )
-                && !settled_head_is_known_excluded_declaration(
-                    produced.clone(),
-                    scope.type_env.clone(),
-                )
-            {
-                match (
-                    settled_declaration_reading(declared.clone(), scope.type_env.clone()),
-                    settled_declaration_reading(produced.clone(), scope.type_env.clone()),
-                ) {
-                    (Some(declared_reading), Some(produced_reading)) => {
-                        if declared_reading.declaration != produced_reading.declaration {
-                            true
-                        } else {
-                            declared_realizes_as_kernel_numeric(
-                                declared.clone(),
-                                produced.clone(),
-                                scope.type_env.source_indices.clone(),
-                            ) == false
-                        }
-                    }
-                    _ => !application_type_names_compatible(
-                        declared_head.clone(),
-                        produced_head.clone(),
-                        scope.type_env.clone(),
-                        scope.module_name.clone(),
-                        scope.type_env.source_indices.clone(),
-                    ),
-                }
-            } else {
-                !application_type_names_compatible(
-                    declared_head.clone(),
-                    produced_head.clone(),
-                    scope.type_env.clone(),
-                    scope.module_name.clone(),
-                    scope.type_env.source_indices.clone(),
-                )
-            }
+            !application_type_names_compatible(
+                declared_coproduct.clone(),
+                produced_coproduct.clone(),
+                scope.type_env.clone(),
+                scope.module_name.clone(),
+                scope.type_env.source_indices.clone(),
+            )
         }
     }
 }
@@ -9595,22 +9520,48 @@ pub fn coproduct_declared_head_rejects_foreign_coproduct(
     produced: Rc<Node>,
     scope: Rc<InferScope>,
 ) -> bool {
-    let declared_head = nominal_coproduct_head_name(declared.clone(), scope.clone());
-    let produced_head = nominal_coproduct_head_name(produced.clone(), scope.clone());
-    if declared_head.clone() != "".to_string() && produced_head.clone() != "".to_string() {
-        coproduct_head_names_disagree(
-            position,
-            declared_head,
-            produced_head,
-            declared,
-            produced,
-            scope,
-        )
-    } else {
-        product_versus_coproduct_name_path(declared, produced, scope) == Some(true)
+    if !kernel_lane_admitted_position(position) {
+        return false;
+    }
+    let readings =
+        settled_readings_for_comparison(declared.clone(), produced.clone(), scope.clone());
+    match (readings.declared.clone(), readings.produced.clone()) {
+        (Some(expected), Some(actual)) => {
+            if (crate::v1_compiler_infer_types::is_coproduct_type(
+                expected.declaration.clone(),
+            ) && crate::v1_compiler_infer_types::is_coproduct_type(
+                actual.declaration.clone(),
+            ))
+            {
+                if crate::std_decl_ref::declaration_ref_eq(
+                    expected.head.clone(),
+                    actual.head.clone(),
+                ) {
+                    false
+                } else if declared_realizes_as_kernel_numeric(
+                    expected.declaration.clone(),
+                    produced.clone(),
+                    scope.type_env.source_indices.clone(),
+                ) {
+                    false
+                } else {
+                    true
+                }
+            } else {
+                settled_crossing_rejects(
+                    &expected,
+                    &actual,
+                    declared.clone(),
+                    produced.clone(),
+                    scope.clone(),
+                )
+            }
+        }
+        _ => coproduct_head_names_disagree(declared, produced, scope),
     }
 }
 
+#[derive(Debug, Clone)]
 struct SettledDeclarationReading {
     head: Rc<crate::std_decl_ref::DeclarationRef>,
     declaration: Rc<crate::v1_std_core::Node>,
@@ -9621,6 +9572,9 @@ fn settled_declaration_reading(
     env: Rc<TypeEnv>,
 ) -> Option<SettledDeclarationReading> {
     {
+        if (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional) {
+            return std::option::Option::None;
+        }
         match crate::v1_compiler_infer_env::settled_type(
             n.clone(),
             env.source_indices.clone(),
@@ -9629,6 +9583,9 @@ fn settled_declaration_reading(
         ) {
             Some(settled) => {
                 let head = settled.head.clone();
+                if crate::std_decl_ref::declaration_ref_is_type_parameter(head.clone()) {
+                    return std::option::Option::None;
+                }
                 match crate::v1_compiler_infer_env::symbol_index_lookup(
                     env.symbol_index.clone(),
                     v1_rt::concat(
@@ -9651,6 +9608,86 @@ fn settled_declaration_reading(
             }
             std::option::Option::None => std::option::Option::None,
         }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct SettledComparisonReadings {
+    declared: Option<SettledDeclarationReading>,
+    produced: Option<SettledDeclarationReading>,
+}
+
+fn settled_readings_for_comparison(
+    declared: Rc<Node>,
+    produced: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> SettledComparisonReadings {
+    {
+        let d_excl = nominal_head_name_excluded(declared.clone(), scope.clone())
+            && settled_head_is_known_excluded_declaration(
+                declared.clone(),
+                scope.type_env.clone(),
+            );
+        let p_excl = nominal_head_name_excluded(produced.clone(), scope.clone())
+            && settled_head_is_known_excluded_declaration(
+                produced.clone(),
+                scope.type_env.clone(),
+            );
+        if (d_excl || p_excl) {
+            SettledComparisonReadings {
+                declared: std::option::Option::None,
+                produced: std::option::Option::None,
+            }
+        } else {
+            SettledComparisonReadings {
+                declared: settled_declaration_reading(declared, scope.type_env.clone()),
+                produced: settled_declaration_reading(produced, scope.type_env.clone()),
+            }
+        }
+    }
+}
+
+fn settled_crossing_rejects(
+    expected: &SettledDeclarationReading,
+    actual: &SettledDeclarationReading,
+    declared: Rc<Node>,
+    produced: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> bool {
+    {
+        let crossing = (crate::v1_compiler_infer_types::is_product_type(
+            expected.declaration.clone(),
+        ) && crate::v1_compiler_infer_types::is_coproduct_type(
+            actual.declaration.clone(),
+        ))
+            || (crate::v1_compiler_infer_types::is_coproduct_type(
+                expected.declaration.clone(),
+            ) && crate::v1_compiler_infer_types::is_product_type(
+                actual.declaration.clone(),
+            ));
+        if !crossing {
+            false
+        } else if (settled_head_is_std_algebra_empty(declared, scope.type_env.clone())
+            || settled_head_is_std_algebra_empty(produced, scope.type_env.clone()))
+        {
+            // match_bound_element_type_mask: the binder of a `Present { value: list }` pattern loses
+            // the element type (dag/std/occurrence_binding_candidates.dag:755) and the element arrives
+            // as the Empty variant of std.algebra.FreeMonoid. On this route it cannot be judged, so
+            // main's name comparison answers, as on main. The Present repair deletes this branch.
+            false
+        } else {
+            true
+        }
+    }
+}
+
+fn settled_head_is_std_algebra_empty(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
+    match settled_declaration_reading(n, env) {
+        Some(reading) => {
+            reading.head.module_path.clone() == "std.algebra".to_string()
+                && reading.head.decl_name.clone() == "Empty".to_string()
+        }
+        std::option::Option::None => false,
     }
 }
 
@@ -9702,41 +9739,20 @@ pub fn declared_realizes_as_kernel_numeric(
 }
 
 pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
+    if ((n.declaration.clone() == std::option::Option::None)
+        && (n.connective.clone() != Connective::Conj))
     {
-        if ((n.declaration.clone() == std::option::Option::None)
-            && (n.connective.clone() != Connective::Conj))
-        {
-            return std::option::Option::None;
-        }
-        match crate::v1_compiler_infer_env::settled_type(
-            n.clone(),
-            env.source_indices.clone(),
-            env.clone(),
-            16,
-        ) {
-            Some(settled) => {
-                let head = settled.head.clone();
-                match crate::v1_compiler_infer_env::symbol_index_lookup(
-                    env.symbol_index.clone(),
-                    v1_rt::concat(
-                        v1_rt::concat(head.module_path.clone(), ".".to_string()),
-                        head.decl_name.clone(),
-                    ),
-                ) {
-                    Some(decl) => {
-                        if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
-                            && !is_where_refinement_type(decl.clone()))
-                        {
-                            Some(head.clone())
-                        } else {
-                            std::option::Option::None
-                        }
-                    }
-                    std::option::Option::None => std::option::Option::None,
-                }
+        return std::option::Option::None;
+    }
+    match settled_declaration_reading(n.clone(), env.clone()) {
+        Some(reading) => {
+            if crate::v1_compiler_infer_types::is_product_type(reading.declaration.clone()) {
+                Some(reading.head.clone())
+            } else {
+                std::option::Option::None
             }
-            std::option::Option::None => std::option::Option::None,
         }
+        std::option::Option::None => std::option::Option::None,
     }
 }
 
