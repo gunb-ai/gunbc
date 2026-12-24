@@ -2004,9 +2004,22 @@ fn resolve_atom_not_string_literal(ctx: ResolveContext, n: v2.std.node.Node, ide
 
 fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.DeclarationRef) -> Bool {
   let path = declaration_ref_path(r: row)
-  match v2.std.symbol_index.symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: path) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
+  match v2.std.symbol_index.symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: path) {
+    v2.std.symbol_index.MentionDeclaringUnique { declaring: declaring } =>
+      if declaring != path {
+        false
+      } else {
+        match v2.std.symbol_index.symbol_index_entry_at(index: ctx.namespace.symbol_index, qualified_path: path) {
+          std.optional.Present { value: node } =>
+            match v2.std.symbol_index.symbol_index_candidate_category(index: ctx.namespace.symbol_index, candidate: v2.std.symbol_index.LexicalBindingCandidate { path: path, node: node }) {
+              std.occurrence_identity.CallableOccurrence => true
+              std.occurrence_identity.LexicalValueOccurrence => true
+              _ => false
+            }
+          std.optional.Absent => false
+        }
+      }
+    _ => false
   }
 }
 
@@ -2168,26 +2181,30 @@ fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: v2.std.node.Node, ident
         diagnostics: pending
       }
     std.optional.Absent =>
-      match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: identity) {
-        std.optional.Present { value: r } =>
-          if collection_roster_template_visible(ctx: ctx, row: r.row) {
-            resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
-          } else {
-            v2.std.diagnostic.Rejected {
-              diagnostics: v2.std.diagnostic.rejected_with_pending(
-                pending: pending,
-                rejected: v2.std.diagnostic.diagnostics_singleton(d: collection_roster_row_unavailable_diagnostic(n: n, row: r.row))
-              )
+      if ctx.reference_category == std.occurrence_identity.LexicalValueOccurrence {
+        match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: identity) {
+          std.optional.Present { value: r } =>
+            if collection_roster_template_visible(ctx: ctx, row: r.row) {
+              resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
+            } else {
+              v2.std.diagnostic.Rejected {
+                diagnostics: v2.std.diagnostic.rejected_with_pending(
+                  pending: pending,
+                  rejected: v2.std.diagnostic.diagnostics_singleton(d: collection_roster_row_unavailable_diagnostic(n: n, row: r.row))
+                )
+              }
             }
-          }
-        std.optional.Absent =>
-          resolve_atom_with_primitive_authority(
-            ctx: ctx,
-            n: n,
-            identity: identity,
-            pending: pending,
-            no_row: fn() { resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending) }
-          )
+          std.optional.Absent =>
+            resolve_atom_with_primitive_authority(
+              ctx: ctx,
+              n: n,
+              identity: identity,
+              pending: pending,
+              no_row: fn() { resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending) }
+            )
+        }
+      } else {
+        resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
       }
   }
 }
