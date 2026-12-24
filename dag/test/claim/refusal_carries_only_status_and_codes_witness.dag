@@ -1,0 +1,61 @@
+module test.claim.refusal_carries_only_status_and_codes_witness
+
+
+data readable_error_body: String = "{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"note\":\"ZQXV7T-outer\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"CREDENTIALS_MISSING\",\"marker\":\"ZQXV7T\"}]}}"
+
+data unreadable_body_with_marker: String = "ZQXV7T is not an error record"
+
+test fn add_version_refusal_keeps_status_and_codes_and_drops_body_text() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: readable_error_body })
+  !text.contains("ZQXV7T")
+    && text.contains("400")
+    && text.contains("status=INVALID_ARGUMENT")
+    && text.contains("reason=CREDENTIALS_MISSING")
+    && text.contains("nothing was sent to the BMC")
+}
+
+test fn add_version_refusal_of_unreadable_body_says_so_plainly() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestStatusRefused { status: 503, body: unreadable_body_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("503")
+    && text.contains("body not shown, not readable as an error record")
+}
+
+test fn read_back_refusal_keeps_status_and_codes_and_drops_body_text() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: readable_error_body })
+  !text.contains("ZQXV7T")
+    && text.contains("403")
+    && text.contains("status=INVALID_ARGUMENT")
+    && text.contains("reason=CREDENTIALS_MISSING")
+}
+
+test fn read_back_refusal_of_unreadable_body_says_so_plainly() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestStatusRefused { status: 500, body: unreadable_body_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("500")
+    && text.contains("body not shown, not readable as an error record")
+}
+
+test fn actuator_read_back_refusal_keeps_status_and_codes_and_drops_body_text() -> Bool {
+  let text = gunbc.secret_provision_actuator.read_back_refusal_text(refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: readable_error_body })
+  !text.contains("ZQXV7T")
+    && text.contains("400")
+    && text.contains("status=INVALID_ARGUMENT")
+    && text.contains("reason=CREDENTIALS_MISSING")
+}
+
+test fn actuator_read_back_refusal_of_unreadable_body_says_so_plainly() -> Bool {
+  let text = gunbc.secret_provision_actuator.read_back_refusal_text(refusal: extdeps.transports.rest.RestStatusRefused { status: 500, body: unreadable_body_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("500")
+    && text.contains("body not shown, not readable as an error record")
+}
+
+test fn add_version_refusal_of_ambiguous_server_error_keeps_unknown_and_status_without_body() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestStatusRefused { status: 503, body: readable_error_body })
+  !text.contains("ZQXV7T")
+    && text.contains("UNKNOWN")
+    && text.contains("503")
+    && text.contains("status=INVALID_ARGUMENT")
+    && text.contains("reason=CREDENTIALS_MISSING")
+}
